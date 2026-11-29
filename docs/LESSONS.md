@@ -169,3 +169,15 @@ One numbered entry per mistake already made, written the moment it is found: wha
 23 November 2026, Part 2 of `docs/human-tests/P0b-panel-agent.md`. After a loop stopped by **Stop**, the conversation ends with `tool` messages, so the next user message directly follows a tool message. The stub chose its scenario from "the last user message that does not directly follow a tool message", a rule written for the editor's chat, which puts a tool's image in such a message. It therefore read the marker of the stopped message (`agent-loop`) instead of the new one (`agent-edit`), and the step showed three reads instead of an edit. The extension had sent the right conversation; only the stub's choice was wrong. The unit tests had never sent a message after a stopped loop.
 
 **Rule:** a scripted stub that guesses which message is "real" is tested with every shape of conversation the client can produce, including after a stop and after a failure. A user message after a tool message is a real message when its content is plain text; only a list of parts is a tool's image.
+
+## 29. Lesson 27 happened again at the start of Lot P1
+
+23 November 2026. To cut four provider-only blocks out of `src/messages.ts`, the agent ran a Python script fed by a shell heredoc, which lessons 8, 18, 21 and 27 forbid. The file came out intact (read back, compiled, covered by the suite), but only by luck. The agent said so to the owner at once and made every later change with the editing tool.
+
+**Rule:** lessons 8, 18, 21 and 27 again. Removing a block is an edit like any other: one editing-tool call per block, even when there are several. A shell command never carries source text, not even text it only searches for.
+
+## 30. The lot file named fewer existing tests than its changes touched
+
+23 November 2026, Lot P1. The lot file named two existing tests as exceptions (`test/manifest.test.ts`, `test/tools.test.ts`). Two more stood in the way, found only while building: `test/session-agent.test.ts` pinned the `.` of the **List** line that task 4 changes, and the shape helper of `test/render.test.ts` stopped compiling when `render.Block` gained the `table` kind of task 2. Both needed the owner's go-ahead in the middle of the lot.
+
+**Rule:** a lot file that changes a shown value or a type lists the existing tests that hold that value or narrow that type (search the tests for the old value and for every `switch` or `if` on the type's `kind`) and names them as exceptions before the lot starts; the agent repeats that search in its first hour and asks for all the exceptions at once.

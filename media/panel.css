@@ -276,11 +276,58 @@ svg {
   overflow: hidden;
 }
 
+/* The bar above a code block (Lot P1): its language on the left, the copy icon on the right. */
+
+.code-bar {
+  display: flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 0 2px 0 10px;
+  border-bottom: 1px solid var(--vscode-widget-border, transparent);
+}
+
 .code-language {
-  padding: 3px 10px;
+  flex: 1;
   font-size: 0.85em;
   color: var(--vscode-descriptionForeground);
-  border-bottom: 1px solid var(--vscode-widget-border, transparent);
+}
+
+.copy-code {
+  margin-left: auto;
+  width: 22px;
+  height: 22px;
+}
+
+/* Tables (Lot P1): a frame that scrolls sideways when the table is wider than the panel. */
+
+.table-wrap {
+  margin: 0.5em 0;
+  overflow-x: auto;
+}
+
+.table-wrap table {
+  border-collapse: collapse;
+}
+
+.table-wrap th,
+.table-wrap td {
+  padding: 3px 8px;
+  border: 1px solid var(--vscode-widget-border, var(--vscode-panel-border, transparent));
+  text-align: left;
+  vertical-align: top;
+}
+
+.table-wrap th {
+  font-weight: 600;
+  background: var(--vscode-textCodeBlock-background, transparent);
+}
+
+.table-wrap .align-center {
+  text-align: center;
+}
+
+.table-wrap .align-right {
+  text-align: right;
 }
 
 .code-block pre {

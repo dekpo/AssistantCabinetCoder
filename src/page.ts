@@ -42,6 +42,14 @@ export const TOOL_ICONS: Readonly<Record<string, string>> = {
   diff: "M1.5 2.5h13v11h-13zm1.2 1.2v8.6h4.7V3.7zm5.9 0v8.6h4.7V3.7zM3.6 7.4h2.9v1.2H3.6zm5.9 0h1v-1h1.2v1h1v1.2h-1v1h-1.2v-1h-1z",
 };
 
+/**
+ * The icons of code blocks (Lot P1), in a third hidden element: `copy` two overlapping sheets.
+ * After a click the button shows the tools' `accept` check mark for a moment.
+ */
+export const CODE_ICONS: Readonly<Record<string, string>> = {
+  copy: "M5.5 1.5h7.8v9.8H5.5zm1.2 1.2v7.4h5.4V2.7zM2.7 4.7h1.2v8.6h6.4v1.2H2.7z",
+};
+
 function iconMarkup(icons: Readonly<Record<string, string>> = ICONS): string {
   return Object.entries(icons)
     .map(
@@ -97,6 +105,7 @@ export function panelHtml(parts: PageParts): string {
     "<body>",
     `<div id="icons" hidden>${iconMarkup()}</div>`,
     `<div id="tool-icons" hidden>${iconMarkup(TOOL_ICONS)}</div>`,
+    `<div id="code-icons" hidden>${iconMarkup(CODE_ICONS)}</div>`,
     '<div id="app"></div>',
     `<script nonce="${attribute(parts.nonce)}" src="${attribute(parts.scriptUri)}"></script>`,
     "</body>",

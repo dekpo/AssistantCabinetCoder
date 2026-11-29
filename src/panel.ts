@@ -50,6 +50,9 @@ export function registerChatView(
     rememberModel: (model) => void context.workspaceState.update(MODEL_KEY, model),
     newId: (now) => newConversationId(now),
     clock: () => Date.now(),
+    copyText: async (text) => {
+      await vscode.env.clipboard.writeText(text);
+    },
     ...(deps.workspace === undefined ? {} : { workspace: deps.workspace }),
   });
   const media = vscode.Uri.joinPath(context.extensionUri, "media");

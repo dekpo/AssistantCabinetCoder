@@ -1,9 +1,10 @@
 /**
  * The model's text as a tree of blocks for the chat panel. Pure.
- * Paragraphs, headings, lists, fenced code blocks with their language, inline code, bold and
- * italic. Links stay plain text. Every leaf is plain text: the webview builds elements with
- * `textContent`, so nothing the model writes can become markup. Each marker search runs forward
- * only, so a hostile text costs time in proportion to its length.
+ * Paragraphs, headings, lists, fenced code blocks with their language, tables (Lot P1), inline
+ * code, bold and italic. Links stay plain text. Every leaf is plain text: the webview builds
+ * elements with `textContent`, so nothing the model writes can become markup. Each marker search
+ * runs forward only, and each line is split into table cells at most twice, so a hostile text
+ * costs time in proportion to its length.
  */
 
 export type Inline =
@@ -18,13 +19,19 @@ export interface ListItem {
   inlines: Inline[];
 }
 
+/** A column's alignment, from the colons of the separator row; `""` for none. */
+export type Align = "" | "left" | "center" | "right";
+
 export type Block =
   | { kind: "paragraph"; inlines: Inline[] }
   | { kind: "heading"; level: number; inlines: Inline[] }
   | { kind: "list"; ordered: boolean; start: number; items: ListItem[] }
-  | { kind: "code"; language: string; text: string };
+  | { kind: "code"; language: string; text: string }
+  | { kind: "table"; align: Align[]; header: Inline[][]; rows: Inline[][][] };
 
 export const MAX_INDENT = 4;
+/** A header row with more cells than this is not read as a table. */
+export const MAX_TABLE_COLUMNS = 32;
 const MAX_INLINE_DEPTH = 3;
 const LANGUAGE_PATTERN = /^[A-Za-z0-9_+#.-]{1,32}$/;
 
@@ -42,6 +49,67 @@ function indentOf(spaces: string): number {
   return Math.min(MAX_INDENT, Math.floor(width / 2));
 }
 
+/**
+ * The cells of a table row, or `undefined` when the line holds no cell separator. One forward
+ * pass: an outer pipe at either end is dropped, a pipe after a backslash is text (`\|` becomes
+ * `|`), and each cell is trimmed.
+ */
+export function splitRow(line: string): string[] | undefined {
+  let text = line.trim();
+  if (!text.includes("|")) {
+    return undefined;
+  }
+  if (text.startsWith("|")) {
+    text = text.slice(1);
+  }
+  if (text.endsWith("|") && !text.endsWith("\\|")) {
+    text = text.slice(0, -1);
+  }
+  const cells: string[] = [];
+  let cell = "";
+  for (let index = 0; index < text.length; index++) {
+    const char = text[index];
+    if (char === "\\" && text[index + 1] === "|") {
+      cell += "|";
+      index += 1;
+    } else if (char === "|") {
+      cells.push(cell.trim());
+      cell = "";
+    } else {
+      cell += char;
+    }
+  }
+  cells.push(cell.trim());
+  return cells;
+}
+
+const SEPARATOR_CELL = /^:?-+:?$/;
+
+/** The alignments of a separator row (dashes with optional colons), or `undefined`. */
+function separatorOf(line: string): Align[] | undefined {
+  const cells = splitRow(line);
+  if (cells === undefined || !cells.every((cell) => SEPARATOR_CELL.test(cell))) {
+    return undefined;
+  }
+  return cells.map((cell) => {
+    const left = cell.startsWith(":");
+    const right = cell.endsWith(":");
+    return left && right ? "center" : right ? "right" : left ? "left" : "";
+  });
+}
+
+/** A body row fitted to the header: missing cells are empty, extra ones join the last cell. */
+function fitRow(cells: string[], width: number): Inline[][] {
+  const fitted = cells.slice(0, width);
+  if (cells.length > width) {
+    fitted[width - 1] = cells.slice(width - 1).join(" | ");
+  }
+  while (fitted.length < width) {
+    fitted.push("");
+  }
+  return fitted.map((cell) => renderInline(cell));
+}
+
 /** The blocks of a text. */
 export function renderBlocks(text: string): Block[] {
   const blocks: Block[] = [];
@@ -50,8 +118,13 @@ export function renderBlocks(text: string): Block[] {
   let list:
     { ordered: boolean; start: number; items: { indent: number; text: string }[] } | undefined;
   let fence: { marker: string; language: string; lines: string[] } | undefined;
+  let table: Extract<Block, { kind: "table" }> | undefined;
 
   const flush = (): void => {
+    if (table !== undefined) {
+      blocks.push(table);
+      table = undefined;
+    }
     if (paragraph.length > 0) {
       blocks.push({ kind: "paragraph", inlines: renderInline(paragraph.join("\n")) });
       paragraph = [];
@@ -70,7 +143,8 @@ export function renderBlocks(text: string): Block[] {
     }
   };
 
-  for (const line of lines) {
+  for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
+    const line = lines[lineIndex] ?? "";
     if (fence !== undefined) {
       const closing = line.trim();
       if (
@@ -92,6 +166,32 @@ export function renderBlocks(text: string): Block[] {
     }
     if (line.trim() === "") {
       flush();
+      continue;
+    }
+    if (table !== undefined) {
+      const cells = splitRow(line);
+      if (cells !== undefined) {
+        table.rows.push(fitRow(cells, table.header.length));
+        continue;
+      }
+      flush();
+    }
+    const header = splitRow(line);
+    const align = header === undefined ? undefined : separatorOf(lines[lineIndex + 1] ?? "");
+    if (
+      header !== undefined &&
+      align !== undefined &&
+      align.length === header.length &&
+      header.length <= MAX_TABLE_COLUMNS
+    ) {
+      flush();
+      table = {
+        kind: "table",
+        align,
+        header: header.map((cell) => renderInline(cell)),
+        rows: [],
+      };
+      lineIndex += 1;
       continue;
     }
     const heading = HEADING.exec(line);

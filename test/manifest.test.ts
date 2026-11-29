@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import * as path from "node:path";
 import { describe, it } from "node:test";
-import { readJson, readText } from "./support/repo";
+import { ROOT, listFiles, readJson, readText } from "./support/repo";
 
 interface Manifest {
   name: string;
@@ -22,6 +24,7 @@ interface Manifest {
   };
   dependencies?: unknown;
   devDependencies: Record<string, string>;
+  scripts: Record<string, string>;
 }
 
 const manifest = readJson<Manifest>("package.json");
@@ -31,7 +34,7 @@ describe("manifest", () => {
     assert.equal(manifest.name, "assistant-cabinet-coder");
     assert.equal(manifest.displayName, "Assistant Cabinet Coder");
     assert.equal(manifest.publisher, "assistantcabinet");
-    assert.equal(manifest.version, "0.4.0");
+    assert.equal(manifest.version, "0.5.0");
     assert.equal(manifest.main, "./out/src/extension.js");
     assert.deepEqual(manifest.categories, ["AI", "Chat"]);
   });
@@ -98,5 +101,61 @@ describe("manifest", () => {
       assert.match(version, /^\d+\.\d+\.\d+$/, name);
     }
     assert.match(readText(".npmrc"), /^ignore-scripts=true$/m);
+  });
+});
+
+// Lot P1: the checks of the deleted `test/provider-guards.test.ts` that outlive the provider.
+describe("manifest after the editor-chat provider was removed (D-031)", () => {
+  it("names the package file of its version in the README", () => {
+    assert.ok(readText("README.md").includes(`assistant-cabinet-coder-${manifest.version}.vsix`));
+  });
+
+  it("adds no explicit activation event besides the start-up one", () => {
+    assert.deepEqual(manifest.activationEvents, ["onStartupFinished"]);
+  });
+
+  it("contributes no model provider, and no source registers one", () => {
+    assert.equal("languageModelChatProviders" in manifest.contributes, false);
+    for (const file of listFiles("src", [".ts"])) {
+      assert.equal(/registerLanguageModelChatProvider|\blm\.register/.test(readText(file)), false);
+    }
+    for (const module of ["provider", "convert", "tokens"]) {
+      assert.equal(existsSync(path.join(ROOT, "src", `${module}.ts`)), false, module);
+    }
+  });
+
+  it("cleans the build output before compiling, so a removed module never reaches the package", () => {
+    assert.match(manifest.scripts["build"] ?? "", /rmSync\('out'.*&& tsc -p tsconfig\.json$/);
+  });
+});
+
+describe("the removed probe", () => {
+  // Spelled in two pieces so that this file does not contain the word it looks for.
+  const WORD = new RegExp("sp" + "ike");
+
+  it("is gone, with its scripts, outside the frozen records", () => {
+    assert.equal(existsSync(path.join(ROOT, "sp" + "ike")), false);
+    assert.deepEqual(
+      Object.keys(manifest.scripts).filter(
+        (name) => WORD.test(name) || WORD.test(manifest.scripts[name] ?? ""),
+      ),
+      [],
+    );
+    const checked = [
+      ...listFiles("src", [".ts"]),
+      ...listFiles("test", [".ts", ".json", ".md"]),
+      "README.md",
+      "AGENTS.md",
+      "package.json",
+      "eslint.config.mjs",
+      ".prettierignore",
+      "docs/ARCHITECTURE.md",
+      "docs/HUMAN-TESTS-PROTOCOL.md",
+      "docs/human-tests/X1b-chat.md",
+    ];
+    const offenders = checked.filter(
+      (file) => existsSync(path.join(ROOT, file)) && WORD.test(readText(file)),
+    );
+    assert.deepEqual(offenders, []);
   });
 });

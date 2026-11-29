@@ -1,6 +1,7 @@
 /**
- * The thin VS Code adapter: registration, secret storage, commands and the status bar. Everything
- * it calls is tested elsewhere; it holds no logic of its own beyond wiring.
+ * The thin VS Code adapter: the chat panel's registration, the editor side of its tools, secret
+ * storage, commands and the status bar. Everything it calls is tested elsewhere; it holds no logic
+ * of its own beyond wiring.
  */
 import * as vscode from "vscode";
 import {
@@ -11,7 +12,6 @@ import {
   type ConnectionState,
 } from "./client";
 import { codeOf } from "./codes";
-import type { ChatPart } from "./convert";
 import { discoverServer, readTextFile, type NoServerReason, type Target } from "./discovery";
 import { readKey, removeKey, saveKey } from "./keys";
 import { CallLog } from "./log";
@@ -25,14 +25,12 @@ import {
   UI,
 } from "./messages";
 import { registerChatView } from "./panel";
-import { ChatProvider, type Host, type Resolution } from "./provider";
-import type { SessionWorkspace } from "./session";
+import type { SessionResolution, SessionWorkspace } from "./session";
 import type { EditProposal } from "./tools";
 import { closeAgents, loadCaFile } from "./transport";
 import { nodeWorkspaceFs } from "./workspace";
 
 const PREFIX = "assistantCabinetCoder";
-const VENDOR = "assistantcabinetcoder";
 const COMMANDS = {
   manage: `${PREFIX}.manage`,
   setKey: `${PREFIX}.setKey`,
@@ -176,12 +174,6 @@ function editorWorkspace(): { workspace: SessionWorkspace; registration: vscode.
   return { workspace, registration };
 }
 
-function toEditorPart(part: ChatPart): vscode.LanguageModelResponsePart {
-  return part.kind === "text"
-    ? new vscode.LanguageModelTextPart(part.value)
-    : new vscode.LanguageModelToolCallPart(part.callId, part.name, part.input);
-}
-
 export function activate(context: vscode.ExtensionContext): void {
   const output = vscode.window.createOutputChannel(UI.outputChannelName);
   const log = new CallLog((line) => output.appendLine(line));
@@ -189,7 +181,6 @@ export function activate(context: vscode.ExtensionContext): void {
   status.command = COMMANDS.manage;
   status.tooltip = STATUS_TOOLTIP;
   let refreshCounter = 0;
-  const modelChanges = new vscode.EventEmitter<void>();
 
   async function resolve(): Promise<Resolved> {
     const config = vscode.workspace.getConfiguration(PREFIX);
@@ -215,28 +206,12 @@ export function activate(context: vscode.ExtensionContext): void {
     return { ok: true, target: outcome.target, options };
   }
 
-  const host: Host = {
-    resolve: async (): Promise<Resolution> => {
-      const resolved = await resolve();
-      return resolved.ok
-        ? { ok: true, url: resolved.target.url, options: resolved.options }
-        : resolved;
-    },
-    show: (text, offerKey) => {
-      const actions = offerKey === true ? [UI.actionSetKey] : [];
-      void vscode.window.showWarningMessage(text, ...actions).then((choice) => {
-        if (choice === UI.actionSetKey) {
-          void vscode.commands.executeCommand(COMMANDS.setKey);
-        }
-      });
-    },
-    log: (record) => log.record(record),
-    fireChange: () => modelChanges.fire(),
-  };
-  const provider = new ChatProvider(host);
   const tools = editorWorkspace();
   const chatView = registerChatView(context, {
-    resolve: () => host.resolve(),
+    resolve: async (): Promise<SessionResolution> => {
+      const resolved = await resolve();
+      return resolved.ok ? { ok: true, options: resolved.options } : resolved;
+    },
     log: (record) => log.record(record),
     workspace: tools.workspace,
   });
@@ -247,7 +222,6 @@ export function activate(context: vscode.ExtensionContext): void {
   }
 
   async function refreshStatus(): Promise<void> {
-    provider.invalidate();
     const ticket = ++refreshCounter;
     const resolved = await resolve();
     if (ticket !== refreshCounter) {
@@ -388,40 +362,9 @@ export function activate(context: vscode.ExtensionContext): void {
     }
   }
 
-  const languageModels: vscode.LanguageModelChatProvider = {
-    onDidChangeLanguageModelChatInformation: modelChanges.event,
-    provideLanguageModelChatInformation: (options) => provider.information(options.silent),
-    provideLanguageModelChatResponse: (model, messages, options, progress, token) =>
-      provider.chat(
-        {
-          model: { id: model.id, imageInput: model.capabilities.imageInput === true },
-          // The editor sends a System role that its type declarations do not list, so roles go by name.
-          messages: messages.map((entry) => ({
-            role: String(vscode.LanguageModelChatMessageRole[entry.role]),
-            content: entry.content,
-          })),
-          tools: options.tools,
-          toolMode:
-            options.toolMode === vscode.LanguageModelChatToolMode.Required ? "required" : "auto",
-          modelOptions: options.modelOptions,
-        },
-        (part) => progress.report(toEditorPart(part)),
-        toSignal(token),
-      ),
-    provideTokenCount: (model, input) =>
-      Promise.resolve(
-        provider.countTokens(
-          model.id,
-          typeof input === "string" ? input : { content: input.content },
-        ),
-      ),
-  };
-
   context.subscriptions.push(
     output,
     status,
-    modelChanges,
-    vscode.lm.registerLanguageModelChatProvider(VENDOR, languageModels),
     chatView.registration,
     tools.registration,
     vscode.workspace.onDidGrantWorkspaceTrust(() => chatView.session.toolsChanged()),

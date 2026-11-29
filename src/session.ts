@@ -110,6 +110,8 @@ export interface SessionHost {
   clock(): number;
   /** The workspace for the panel's tools; without it the panel is a plain chat (Lot P0a). */
   workspace?: SessionWorkspace;
+  /** Puts a text in the system clipboard (Lot P1, the copy icon of code blocks). */
+  copyText?(text: string): Promise<void>;
 }
 
 export interface SessionOptions {
@@ -147,6 +149,10 @@ export class ChatSession {
   private saving: Promise<void> = Promise.resolve();
   /** The models that report tool calling (only they are offered the tools). */
   private toolModels = new Set<string>();
+  /** What the server's model list says beyond the names (server D-101, Lot P1). */
+  private serverFacts: { stopAtEveryStage?: boolean; maxWindows: Map<string, number | null> } = {
+    maxWindows: new Map(),
+  };
   /** The change waiting for the user's decision, if any. */
   private awaiting: Awaiting | undefined;
 
@@ -252,6 +258,14 @@ export class ChatSession {
       this.toolModels = new Set(
         result.models.filter((model) => model.tools).map((model) => model.id),
       );
+      this.serverFacts = {
+        maxWindows: new Map(
+          result.models.map((model) => [model.id, model.maxContextWindow ?? null]),
+        ),
+      };
+      if (result.features.stopAtEveryStage !== undefined) {
+        this.serverFacts.stopAtEveryStage = result.features.stopAtEveryStage;
+      }
       this.connectionNotice = undefined;
       this.chooseModel(this.model);
     } catch (error) {
@@ -314,6 +328,15 @@ export class ChatSession {
           await this.host.workspace?.showProposal(this.awaiting.proposal).catch(() => undefined);
         }
         return;
+      case "copyCode": {
+        // The text comes from the extension's own copy of the conversation, never from the page.
+        const turn = this.current.turns[message.turn];
+        const text = turn === undefined ? undefined : codeBlocksOf(turn)[message.block];
+        if (text !== undefined) {
+          await this.host.copyText?.(text).catch(() => undefined);
+        }
+        return;
+      }
     }
   }
 
@@ -749,17 +772,35 @@ export class ChatSession {
       this.host.post({
         type: "answer",
         index,
-        turn: viewTurn(turn, this.awaiting?.callId),
+        turn: viewTurn(turn, this.awaiting?.callId, this.viewContext()),
         phase: this.phase,
       });
     }
   }
 
+  /**
+   * What a turn's drawing depends on besides the turn (Lot P1): the name of the first workspace
+   * folder, which relative paths start from, and what the server's model list says.
+   */
+  private viewContext(): ViewContext {
+    const root = this.host.workspace?.roots()[0];
+    const folder = root === undefined ? undefined : folderNameOf(root);
+    const context: ViewContext = { maxWindows: this.serverFacts.maxWindows };
+    if (folder !== undefined) {
+      context.folder = folder;
+    }
+    if (this.serverFacts.stopAtEveryStage !== undefined) {
+      context.stopAtEveryStage = this.serverFacts.stopAtEveryStage;
+    }
+    return context;
+  }
+
   private postState(draft?: string): void {
     const awaitingCallId = this.awaiting?.callId;
+    const context = this.viewContext();
     const state: ViewState = {
       conversationId: this.current.turns.length > 0 ? this.current.id : undefined,
-      turns: this.current.turns.map((turn) => viewTurn(turn, awaitingCallId)),
+      turns: this.current.turns.map((turn) => viewTurn(turn, awaitingCallId, context)),
       phase: this.phase,
       since: this.since,
       models: [...this.models],
@@ -787,36 +828,77 @@ export function labels(): Record<string, string> {
   return out;
 }
 
+/** The last segment of an absolute folder path, on any platform; `undefined` when there is none. */
+export function folderNameOf(root: string): string | undefined {
+  const name = root
+    .split(/[\\/]/)
+    .filter((part) => part !== "")
+    .pop();
+  return name === undefined || /^[A-Za-z]:$/.test(name) ? undefined : name;
+}
+
+/** What a turn's drawing depends on besides the turn itself (Lot P1). */
+export interface ViewContext {
+  /** The name of the workspace folder, for a List line of the folder itself. */
+  folder?: string;
+  /** The server's `features.stop_at_every_stage`; absent when not known. */
+  stopAtEveryStage?: boolean;
+  /** Each model's own maximum window, as the server's list gave it. */
+  maxWindows?: ReadonlyMap<string, number | null>;
+}
+
 /**
  * One turn as the webview draws it. `awaitingCallId` is the call whose change waits for the
  * user's decision, if any.
  */
-export function viewTurn(turn: Turn, awaitingCallId?: string): ViewTurn {
+export function viewTurn(turn: Turn, awaitingCallId?: string, context: ViewContext = {}): ViewTurn {
   if (turn.role === "user") {
     return { role: "user", text: turn.text };
   }
+  const note = noteOf(turn);
+  const maxContextWindow = context.maxWindows?.get(turn.model);
   const view: ViewTurn = {
     role: "assistant",
     model: turn.model,
     blocks: renderBlocks(turn.text),
     pending: turn.state === "pending",
-    note: noteOf(turn),
+    // A server that ends a closed request at every stage frees its place at once: the sentence
+    // about an older server would be wrong there, so the note is the plain "Stopped.".
+    note:
+      note === "stoppedReading" && context.stopAtEveryStage === true ? "stoppedAnswering" : note,
     failure:
       turn.state !== "failed"
         ? undefined
         : turn.overflow !== undefined
-          ? describeOverflow(turn.overflow)
+          ? describeOverflow(
+              turn.overflow,
+              maxContextWindow === undefined ? undefined : { alias: turn.model, maxContextWindow },
+            )
           : describeCode(turn.code ?? "unexpected_response"),
   };
   if (turn.steps !== undefined && turn.steps.length > 0) {
     view.steps = turn.steps.map((round) => ({
       blocks: renderBlocks(round.text),
       calls: round.calls.map((call) =>
-        viewCall(call, turn.state === "pending" && call.id === awaitingCallId),
+        viewCall(call, turn.state === "pending" && call.id === awaitingCallId, context.folder),
       ),
     }));
   }
   return view;
+}
+
+/**
+ * The texts of an answer's code blocks, in the order the webview draws them: the steps' text
+ * first, then the final text. A user's turn has none (it is shown as typed).
+ */
+export function codeBlocksOf(turn: Turn): string[] {
+  if (turn.role === "user") {
+    return [];
+  }
+  const texts = [...(turn.steps ?? []).map((round) => round.text), turn.text];
+  return texts.flatMap((text) =>
+    renderBlocks(text).flatMap((block) => (block.kind === "code" ? [block.text] : [])),
+  );
 }
 
 const TOOL_VIEWS: Record<string, { icon: ToolIcon; label: string }> = {
@@ -829,12 +911,23 @@ const TOOL_VIEWS: Record<string, { icon: ToolIcon; label: string }> = {
 /** The longest target shown on a tool line, in characters. */
 const MAX_TARGET_CHARS = 200;
 
-/** One tool call as a line of the panel: never the arguments' content beyond a path or a query. */
-export function viewCall(call: ToolStep, awaiting = false): ViewCall {
+/** How a model names the workspace folder itself in `list_files`. */
+const FOLDER_ITSELF = new Set([".", "./", ".\\"]);
+
+/**
+ * One tool call as a line of the panel: never the arguments' content beyond a path or a query.
+ * A listing of the workspace folder itself shows the folder's name (`folder`), or a word when it
+ * is not known, never a lone dot that reads like punctuation (Lot P1).
+ */
+export function viewCall(call: ToolStep, awaiting = false, folder?: string): ViewCall {
   const known = Object.prototype.hasOwnProperty.call(TOOL_VIEWS, call.name)
     ? TOOL_VIEWS[call.name]
     : undefined;
-  const target = targetOf(call.name, call.arguments).replace(/\s+/g, " ");
+  const raw = targetOf(call.name, call.arguments).replace(/\s+/g, " ");
+  const target =
+    call.name === "list_files" && FOLDER_ITSELF.has(raw)
+      ? (folder ?? AGENT_PANEL.projectFolder)
+      : raw;
   return {
     icon: known?.icon ?? "tool",
     label: known?.label ?? AGENT_PANEL.toolOther,

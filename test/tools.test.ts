@@ -26,7 +26,7 @@ import { nodeWorkspaceFs } from "../src/workspace";
 import { readText } from "./support/repo";
 
 /** The size of the system prompt, in characters: a change of it is a decision, not an accident. */
-const SYSTEM_PROMPT_CHARS = 500;
+const SYSTEM_PROMPT_CHARS = 528;
 
 let parent: string;
 let root: string;

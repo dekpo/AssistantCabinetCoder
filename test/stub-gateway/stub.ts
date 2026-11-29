@@ -30,12 +30,24 @@
  * Mode `small-model` answers like `ok` and lists one more model, `cabinet-small` (window 32768,
  * ceiling 16384, tools, no vision: the shape of the 32768-token code models of a real server), so
  * the input budget of Agent mode can be tried without the shared server.
+ * Lot P1 adds the scenario `table` (an answer with a Markdown table and two fenced code blocks,
+ * in pieces of seven characters) and the mode `newer-server` (like `ok`, plus what server D-101
+ * adds to the model list: `features.stop_at_every_stage` true and each model's
+ * `max_context_window`: 131072 for `cabinet-chat`, its own window for `cabinet-code`, `null` for
+ * `cabinet-plain`).
  */
 import * as http from "node:http";
 import * as https from "node:https";
 
 export type StubMode =
-  "ok" | "version-mismatch" | "off" | "key-needed" | "oversize" | "redirect" | "small-model";
+  | "ok"
+  | "version-mismatch"
+  | "off"
+  | "key-needed"
+  | "oversize"
+  | "redirect"
+  | "small-model"
+  | "newer-server";
 
 export const STUB_MODES: readonly StubMode[] = [
   "ok",
@@ -45,6 +57,7 @@ export const STUB_MODES: readonly StubMode[] = [
   "oversize",
   "redirect",
   "small-model",
+  "newer-server",
 ];
 
 export type Scenario =
@@ -59,6 +72,7 @@ export type Scenario =
   | "cut"
   | "refuse"
   | "markup"
+  | "table"
   | AgentScenario;
 
 /**
@@ -100,6 +114,7 @@ export const SCENARIOS: readonly Scenario[] = [
   "cut",
   "refuse",
   "markup",
+  "table",
   ...AGENT_SCENARIOS,
 ];
 
@@ -272,6 +287,40 @@ export const MARKUP_TEXT = [
   "<b>not bold</b>",
   "```",
 ].join("\n");
+
+/** The answer of the scenario `table` (Lot P1): a table, then two code blocks to copy. */
+export const TABLE_TEXT = [
+  "Three functions:",
+  "",
+  "| Function | Line | What it does |",
+  "| :------- | ---: | :----------: |",
+  "| `add` | 1 | returns **a + b** |",
+  "| `subtract` | 5 | returns a - b |",
+  "| `multiply` | 9 | uses a \\| b as text |",
+  "",
+  "```python",
+  "def add(a, b):",
+  "    return a + b",
+  "```",
+  "",
+  "```",
+  "copied from the stub",
+  "```",
+].join("\n");
+
+/** The text of a scenario, streamed in pieces of seven characters that cut through its markers. */
+function piecesStream(text: string): string[] {
+  const pieces: string[] = [];
+  for (let at = 0; at < text.length; at += 7) {
+    pieces.push(chunk({ content: text.slice(at, at + 7) }));
+  }
+  return [
+    chunk({ role: "assistant", content: "" }),
+    ...pieces,
+    chunk({}, "stop"),
+    "data: [DONE]\n\n",
+  ];
+}
 
 function markupStream(): string[] {
   const pieces: string[] = [];
@@ -753,6 +802,10 @@ async function chat(
       sse(res);
       res.end(withUsage(markupStream(), usage(MARKUP_TEXT.length)).join(""));
       return;
+    case "table":
+      sse(res);
+      res.end(withUsage(piecesStream(TABLE_TEXT), usage(TABLE_TEXT.length)).join(""));
+      return;
     case "long": {
       sse(res);
       res.write(chunk({ role: "assistant", content: "" }));
@@ -805,7 +858,30 @@ async function chat(
   }
 }
 
+/** Each model's own maximum in mode `newer-server` (server D-101). */
+export const STUB_MAX_CONTEXT_WINDOWS: Readonly<Record<string, number | null>> = {
+  "cabinet-chat": 131072,
+  "cabinet-code": 131072,
+  "cabinet-plain": null,
+};
+
 function modelsBody(mode: StubMode): string {
+  if (mode === "newer-server") {
+    return JSON.stringify({
+      object: "list",
+      ide_api: 1,
+      features: {
+        agents: false,
+        document_analysis: false,
+        image_description: false,
+        stop_at_every_stage: true,
+      },
+      data: STUB_MODELS.map((model) => ({
+        ...model,
+        max_context_window: STUB_MAX_CONTEXT_WINDOWS[model.id] ?? null,
+      })),
+    });
+  }
   return JSON.stringify({
     object: "list",
     ide_api: mode === "version-mismatch" ? 2 : 1,

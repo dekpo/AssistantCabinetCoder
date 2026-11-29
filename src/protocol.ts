@@ -26,7 +26,21 @@ export type WebviewMessage =
   | { type: "selectModel"; model: string }
   | { type: "acceptEdit" }
   | { type: "rejectEdit" }
-  | { type: "showDiff" };
+  | { type: "showDiff" }
+  /** Lot P1: copy a code block, named by its turn and its rank among that answer's code blocks. */
+  | { type: "copyCode"; turn: number; block: number };
+
+/** The largest turn index or code-block rank a `copyCode` message may name. */
+export const MAX_COPY_INDEX = 100_000;
+
+function isIndex(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isSafeInteger(value) &&
+    value >= 0 &&
+    value <= MAX_COPY_INDEX
+  );
+}
 
 const NO_FIELDS = new Set([
   "ready",
@@ -89,6 +103,13 @@ export function parseWebviewMessage(value: unknown): WebviewMessage | undefined 
         typeof model === "string" &&
         ALIAS_PATTERN.test(model)
         ? { type, model }
+        : undefined;
+    }
+    case "copyCode": {
+      const turn = record["turn"];
+      const block = record["block"];
+      return exactKeys(record, ["type", "turn", "block"]) && isIndex(turn) && isIndex(block)
+        ? { type, turn, block }
         : undefined;
     }
     default:

@@ -1,8 +1,8 @@
 {
   "name": "assistant-cabinet-coder",
   "displayName": "Assistant Cabinet Coder",
-  "description": "A chat panel and the VS Code chat models of an Assistant Cabinet server.",
-  "version": "0.4.0",
+  "description": "A chat panel with a coding agent for the models of an Assistant Cabinet server.",
+  "version": "0.5.0",
   "publisher": "assistantcabinet",
   "icon": "images/icon.png",
   "license": "MIT",
@@ -28,12 +28,12 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "In a workspace that is not trusted, VS Code disables the chat and the models of extensions. The Assistant Cabinet Coder commands stay available."
+      "description": "In a workspace that is not trusted, the chat panel only chats: its tools, which read and change the project's files, stay off. The Assistant Cabinet Coder commands stay available."
     }
   },
   "main": "./out/src/extension.js",
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "node -e \"require('node:fs').rmSync('out', { recursive: true, force: true })\" && tsc -p tsconfig.json",
     "test": "npm run build && node --test \"out/test/**/*.test.js\"",
     "lint": "eslint .",
     "format": "prettier --write .",
@@ -51,13 +51,6 @@
     "typescript-eslint": "8.72.1"
   },
   "contributes": {
-    "languageModelChatProviders": [
-      {
-        "vendor": "assistantcabinetcoder",
-        "displayName": "Assistant Cabinet Coder",
-        "managementCommand": "assistantCabinetCoder.manage"
-      }
-    ],
     "viewsContainers": {
       "secondarySidebar": [
         {

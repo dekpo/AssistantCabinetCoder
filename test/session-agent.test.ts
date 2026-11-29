@@ -194,7 +194,7 @@ function chatEventsSince(mark: number): ChatEvent[] {
 
 describe("the panel's agent loop", () => {
   it("takes several steps with tools and shows one line per call", async () => {
-    const { host, session } = await setup();
+    const { host, session, project } = await setup();
     const mark = events.length;
     await session.receive({ type: "send", text: "[stub:agent-steps:src/main.py] explain" });
     const state = host.lastState();
@@ -208,7 +208,7 @@ describe("the panel's agent loop", () => {
     assert.deepEqual(
       calls(state).map((call) => [call.icon, call.label, call.target, call.status]),
       [
-        ["list", AGENT_PANEL.toolList, ".", "done"],
+        ["list", AGENT_PANEL.toolList, path.basename(project), "done"],
         ["read", AGENT_PANEL.toolRead, "src/main.py", "done"],
         ["search", AGENT_PANEL.toolSearch, "a", "done"],
       ],
