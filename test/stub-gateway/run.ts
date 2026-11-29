@@ -1,7 +1,7 @@
 /**
  * `npm run stub`: starts the stub gateway for a demonstration.
  *
- *   npm run stub -- --mode ok|version-mismatch|off|key-needed|oversize|redirect
+ *   npm run stub -- --mode ok|version-mismatch|off|key-needed|oversize|redirect|small-model|newer-server
  *                   [--port 8099] [--key SECRET] [--https FOLDER]
  *
  * With `--https FOLDER` the stub speaks HTTPS with a throw-away authority and writes the public
@@ -32,6 +32,8 @@ async function main(): Promise<void> {
     mode,
     // A person needs time to click Stop: 12 steps of 5 seconds give a minute (AGENTS.md).
     loopStepMs: 5000,
+    // Lot P1: a stop before the first word needs a window of 20 to 30 seconds (AGENTS.md).
+    slowFirstByteMs: 30000,
     onChat: (event) => {
       const time = new Date().toISOString().slice(11, 19);
       const what = `scenario=${event.scenario}${event.code !== undefined ? ` code=${event.code}` : ""}`;

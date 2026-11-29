@@ -11,7 +11,6 @@
  * Malformed arguments are never thrown: they become a result the model reads
  * ("invalid arguments: ...") so that it can correct itself.
  */
-import { parseArguments } from "./convert";
 import { TOOL_NOTES } from "./messages";
 import {
   MAX_QUERY_CHARS,
@@ -40,7 +39,9 @@ export const SYSTEM_PROMPT = [
   "To change a file, call propose_edit; read the file first and copy old_text exactly from it.",
   "Paths are relative to the project folder.",
   "Each edit is shown to the user, who accepts or rejects it: say a change was made only when the result says it was applied.",
-  "Answer in the language of the user's message, briefly.",
+  "Keep answers brief.",
+  // Lot P1: a model once answered an English message in Polish; the rule stands alone, last.
+  "Write every answer in the language of the user's last message.",
 ].join(" ");
 
 export interface ToolDefinition {
@@ -169,6 +170,25 @@ function optionalPath(value: unknown): string | null {
   return value === undefined || value === null ? "" : typeof value === "string" ? value : null;
 }
 
+/**
+ * The arguments of a call: a JSON object, or empty text (meaning no arguments); `undefined` for
+ * anything else. Nothing is thrown, so the text the model sent never reaches an error.
+ */
+export function parseArguments(text: string): Record<string, unknown> | undefined {
+  if (text.trim() === "") {
+    return {};
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
+    ? (parsed as Record<string, unknown>)
+    : undefined;
+}
+
 /** Checks a call's name and arguments (the JSON text the model sent). */
 export function parseToolCall(name: string, argumentsText: string): ParsedCall {
   if (!isToolName(name)) {
@@ -178,10 +198,8 @@ export function parseToolCall(name: string, argumentsText: string): ParsedCall {
       result: `Error: there is no tool with that name. The tools are ${TOOL_NAMES.join(", ")}.`,
     };
   }
-  let args: Record<string, unknown>;
-  try {
-    args = parseArguments(argumentsText, undefined) as Record<string, unknown>;
-  } catch {
+  const args = parseArguments(argumentsText);
+  if (args === undefined) {
     return invalid("the arguments are not a JSON object");
   }
   switch (name) {

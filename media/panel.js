@@ -5,7 +5,7 @@
  * extension) and keeps nothing: the extension redraws it whenever it is shown again.
  * Every element is built with createElement and every text is set with textContent, so nothing
  * the model or the user writes can become markup. Icons are copied from the page's hidden
- * `#icons` element, drawn by `src/page.ts`.
+ * `#icons`, `#tool-icons` and `#code-icons` elements, drawn by `src/page.ts`.
  * Layout: a header (the conversation's title, then the New and History icons), the conversation,
  * and the composer (an input that grows with its text, then the model and the send or stop button).
  */
@@ -41,8 +41,12 @@
     return typeof labels[key] === "string" ? labels[key] : "";
   }
 
-  // The page's icons, copied on demand: the panel's own, then those of the tools.
-  const iconSources = [document.getElementById("icons"), document.getElementById("tool-icons")];
+  // The page's icons, copied on demand: the panel's own, those of the tools, those of code blocks.
+  const iconSources = [
+    document.getElementById("icons"),
+    document.getElementById("tool-icons"),
+    document.getElementById("code-icons"),
+  ];
 
   function icon(name) {
     for (const source of iconSources) {
@@ -123,7 +127,59 @@
     }
   }
 
-  function blockNode(block) {
+  const ALIGNS = ["left", "center", "right"];
+
+  /** One row of a table: a cell per column, with its inline marks and its column's alignment. */
+  function rowNode(cells, align, tag) {
+    const row = el("tr");
+    const count = Array.isArray(align) ? align.length : 0;
+    for (let column = 0; column < count; column++) {
+      const cell = el(tag, ALIGNS.indexOf(align[column]) >= 0 ? "align-" + align[column] : "");
+      appendInline(cell, Array.isArray(cells) ? cells[column] : [], 0);
+      row.append(cell);
+    }
+    return row;
+  }
+
+  /** A table, in a frame that scrolls sideways when it is wider than the panel. */
+  function tableNode(block) {
+    const wrapper = el("div", "table-wrap");
+    const table = el("table");
+    const head = el("thead");
+    head.append(rowNode(block.header, block.align, "th"));
+    const body = el("tbody");
+    for (const cells of block.rows || []) {
+      body.append(rowNode(cells, block.align, "td"));
+    }
+    table.append(head, body);
+    wrapper.append(table);
+    return wrapper;
+  }
+
+  const COPIED_MS = 1500;
+
+  /**
+   * The copy icon of a code block. The click names the block by the turn's index and the block's
+   * rank among that answer's code blocks; the extension copies its own text, never this page's.
+   */
+  function copyButton(turnIndex, codeIndex) {
+    const button = el("button", "icon-button copy-code");
+    setIcon(button, "copy", "copy");
+    button.addEventListener("click", function () {
+      post({ type: "copyCode", turn: turnIndex, block: codeIndex });
+      setIcon(button, "accept", "copied");
+      setTimeout(function () {
+        setIcon(button, "copy", "copy");
+      }, COPIED_MS);
+    });
+    return button;
+  }
+
+  /** `place` counts the code blocks of one answer: `{ turn, code }`. */
+  function blockNode(block, place) {
+    if (block.kind === "table") {
+      return tableNode(block);
+    }
     if (block.kind === "heading") {
       const level = Math.min(6, Math.max(1, Number(block.level) || 1));
       const node = el("h" + level);
@@ -145,9 +201,15 @@
     }
     if (block.kind === "code") {
       const wrapper = el("div", "code-block");
+      const bar = el("div", "code-bar");
       if (block.language) {
-        wrapper.append(el("div", "code-language", block.language));
+        bar.append(el("span", "code-language", block.language));
       }
+      if (place && Number.isInteger(place.turn)) {
+        bar.append(copyButton(place.turn, place.code));
+        place.code += 1;
+      }
+      wrapper.append(bar);
       const pre = el("pre");
       pre.append(el("code", undefined, block.text));
       wrapper.append(pre);
@@ -210,13 +272,14 @@
     return node;
   }
 
-  function appendBlocks(body, blocks) {
+  function appendBlocks(body, blocks, place) {
     for (const block of blocks || []) {
-      body.append(blockNode(block));
+      body.append(blockNode(block, place));
     }
   }
 
-  function turnNode(turn) {
+  /** One turn; `index` is its place in the conversation, which names its code blocks. */
+  function turnNode(turn, index) {
     if (turn.role === "user") {
       const node = el("div", "turn user");
       node.append(el("div", "user-text", turn.text));
@@ -225,15 +288,17 @@
     const node = el("div", "turn assistant" + (turn.pending ? " pending" : ""));
     node.title = turn.model;
     const body = el("div", "answer");
+    // The steps' code blocks come first, in the order the extension counts them.
+    const place = { turn: index, code: 0 };
     for (const round of turn.steps || []) {
-      appendBlocks(body, round.blocks);
+      appendBlocks(body, round.blocks, place);
       const calls = el("div", "tool-calls");
       for (const call of round.calls || []) {
         calls.append(callNode(call));
       }
       body.append(calls);
     }
-    appendBlocks(body, turn.blocks);
+    appendBlocks(body, turn.blocks, place);
     node.append(body);
     if (turn.pending) {
       const phase = el("div", "phase");
@@ -263,8 +328,8 @@
     turnsView.replaceChildren();
     turnNodes = [];
     phaseNode = undefined;
-    for (const turn of state.turns) {
-      const node = turnNode(turn);
+    for (let index = 0; index < state.turns.length; index++) {
+      const node = turnNode(state.turns[index], index);
       turnNodes.push(node);
       turnsView.append(node);
     }
@@ -427,7 +492,7 @@
     state.turns[message.index] = message.turn;
     state.phase = message.phase;
     const follow = nearBottom();
-    const node = turnNode(message.turn);
+    const node = turnNode(message.turn, message.index);
     const old = turnNodes[message.index];
     if (old) {
       old.replaceWith(node);

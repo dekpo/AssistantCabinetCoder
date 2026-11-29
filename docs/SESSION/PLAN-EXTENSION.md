@@ -1,6 +1,6 @@
 # Implementation plan: the VS Code extension "Assistant Cabinet Coder" (revised 27 October 2026)
 
-> **Superseded in part (23 November 2026, decision D-026).** The extension is moving from the editor's chat to a chat panel of its own. The next lots are `SESSION-P0a-panel.md` and `SESSION-P0b-panel-agent.md`; Lots X2a, X2b, X3 and X4 below are paused and will be planned again on the panel after the owner's verdict on P0b. The rest of this plan is kept as the record of the first design.
+> **Superseded in part (23 November 2026, decision D-026).** The extension is moving from the editor's chat to a chat panel of its own. Lots X2a, X2b, X3 and X4 below are paused and replaced by the panel's lots. **The current plan is section 4, "State and rolling plan (revised 29 November 2026)".** The rest of this plan is kept as the record of the first design.
 
 Project: **AssistantCabinetCoder** (folder `C:\Users\dwyol\Documents\CURSOR\AssistantCabinetCoder`, remote `https://github.com/dekpo/AssistantCabinetCoder.git`). It replaces the first plan, which called the project `AssistantCabinetVSCode`. The binding rules of every chat are in `COMMON-RULES.md`; the contract with the server is `docs/IDE-CONTRACT.md` (tracked); the lots are the `SESSION-X*.md` files, one per chat. This plan is a local session document (the folder is in `.gitignore`); anything of it that is committed is in English.
 
@@ -46,6 +46,32 @@ The first plan had four lots (X1 at 14 to 18 hours and X2 at 7 to 10 hours were 
 | **X3** | `feat/x3-agents` | **Agents**: five shipped agents, sync of the server's catalogue (preview, marker, never a silent overwrite) | 5 to 7 h | about 25 min | Lot 16 (or the stub) |
 | **X4** | `feat/x4-release` | **Robustness, security, `.vsix` release**, final README, full human test | 5 to 7 h | about 60 min | all |
 
+### State and rolling plan (revised 29 November 2026, after a pause of six days)
+
+Facts of the day: Lot P1 was built (395 tests, version 0.5.0, D-034) but left uncommitted on `develop` and its human test was never played; the owner commits it on `feat/p1-panel-finish` and plays the test in `SESSION-P1-test.md`. The Mac's server is **0.1.14** (server Lot 55, D-M14): it carries D-100 and D-101 (`features.stop_at_every_stage`, `max_context_window`), tested on the Mac on 28 November 2026; Windows MSI 0.1.36 to 0.1.42 carry them too (not tested on the editor door). The server's Lot 46 (the coding recipe, plain-text tool calls, the range of code models) **was never run**: the server still waits for the P0b measures that `docs/handoffs/SERVER.md` section 1 already gives (the owner carries a one-line message, see that file's section 3). The server now has its own model catalogue (`cabinet-xxl` to `cabinet-nano`, no code alias), a fresh install serves no chat model (server D-102 (4)), the default port is 1975, and Linux is its third platform (no package yet; `server.env` in `/etc/assistant-cabinet-server/`).
+
+Lot P2 of the table below is split in two, each about six hours (practice 3):
+
+| Lot | Branch | Content | Version | State | Prompt |
+| --- | --- | --- | --- | --- | --- |
+| P1 test | `feat/p1-panel-finish` | The human test of P1 on 0.1.14, its run record, the verdict D-036, the merge into `develop` | 0.5.0 | **done** 29 November 2026: validated (D-036), merged into `develop`, `main` stays at 0.4.0; 395 tests | `SESSION-P1-test.md` |
+| P2a | `feat/p2a-images` | Images pasted or attached in the composer for a vision model; the tool `view_image`; images kept with the conversation | 0.6.0 | **next** (aligned 29 November 2026) | `SESSION-P2a-images.md` |
+| P2b | `feat/p2b-documents` | Documents through `POST /ide/v1/files/analyze`: the tool `read_document`, documents attached, images described for a model that cannot see (server settings `IDE_DOCUMENT_ANALYSIS`, `IDE_VISION_ALIAS`) | 0.7.0 | planned | `SESSION-P2b-documents.md` |
+| P3 | `feat/p3-agents` | The server's agent catalogue (`GET /ide/v1/agents`) as roles in the panel (a sample `ide-agents.json`) | 0.8.0 | planned | `SESSION-P3-agents.md` |
+| P4a | `feat/p4a-reliability-and-models` | The window budget of long conversations, Continue after 12 steps, a server with no chat model, Linux discovery, the tested range of code models (with the server's answer) | 0.9.0 | planned | `SESSION-P4a-reliability-and-models.md` |
+| P4b | `feat/p4b-release` | Security review, the README as a user's guide, the package, the full human test, merge into `main` and tag | 1.0.0 (owner's choice) | planned | `SESSION-P4b-release.md` |
+
+Every prompt after the next one is a plan, aligned at the end of the lot before it (COMMON-RULES section 9).
+
+**Server D-120 and the owner's choices (extension D-035, 29 November 2026):** the `cabinet-*` catalogue is the desktop's and never appears in the panel (the panel hides the prefix from P4a, unless the server marks an alias fit for coding); the tested code models get names of the server's own, not `cabinet-` (for example `coder-medium`); the gateway never converts a tool call written as text, and the extension waits for the server's Qwen finding; the order stays, and **P4a starts only after server Lot 46's answers** (its `CODER-EXTENSION.md` section 7 and `CODER-PROMPT-P-code-models.md`, Mac package 0.1.15).
+
+### After the release (ideas for the owner to choose from; not planned)
+
+- The active editor's file or selection added to a message in one click, and `@file` mentions in the composer.
+- A tool that runs a command or the tests in the editor's terminal, each command approved by the user (a new safety design: a lot of its own).
+- Tool calls written as plain text by some code models, if the server leaves them to the extension.
+- Editor-only keys (server Lot 19, optional) and the pairing by a one-time code (server Lot 29) to hand the key to the extension.
+
 ### State and rolling plan (revised 23 November 2026, after the verdict of Lot P0b, D-031)
 
 The extension left the editor's chat for a panel of its own (D-026). Lots X2a, X2b, X3 and X4 below are replaced by the panel's lots:
@@ -54,7 +80,7 @@ The extension left the editor's chat for a panel of its own (D-026). Lots X2a, X
 | --- | --- | --- | --- | --- |
 | P0a | `feat/p0a-panel` | The panel, a plain chat, a real stop, saved conversations (0.3.0) | done, tested | none |
 | P0b | `feat/p0b-panel-agent` | The agent loop, four workspace tools, edits after Accept (0.4.0) | done, tested; verdict D-031 | none |
-| **P1** | `feat/p1-panel-finish` | The editor-chat provider removed; tables, a copy icon on code blocks, the List target, the answer's language; the server's stop flag and model maximum (0.5.0). Prompt: `SESSION-P1-panel-finish.md` | next | none; tests the stop flag on 0.1.14 if installed |
+| **P1** | `feat/p1-panel-finish` | The editor-chat provider removed; tables, a copy icon on code blocks, the List target, the answer's language; the server's stop flag and model maximum (0.5.0). Prompt: `SESSION-P1-panel-finish.md` | built (474 at the start, 126 tests of the provider removed, 47 added: 395, D-034); human test `docs/human-tests/P1-panel-finish.md` | none; tests the stop flag on 0.1.14 if installed |
 | P2 | `feat/p2-documents-images` | Images in a message (vision models) and documents through `POST /ide/v1/files/analyze`, with P0b's path rules (the goals of X2a and X2b, on the panel) | to plan at the end of P1 | none new (server Lot 17b, settings) |
 | P3 | `feat/p3-agents` | The server's agent catalogue (`GET /ide/v1/agents`) chosen in the panel (the goal of X3) | to plan | none new (server Lot 16, a catalogue file) |
 | P4 | `feat/p4-release` | Robustness, the tested range of code models (D-031 (5)), release, the full human test (the goal of X4) | to plan | Mac 0.1.14 and MSI 0.1.36 (server Lot 46) |

@@ -55,3 +55,41 @@ Everything the extension can foresee up to its release is listed here, so that n
 - **Extension Lot P1** (finishing the panel) starts now and needs nothing new to be built. Its human test runs on 0.1.13 if 0.1.14 is not installed, and checks the stop flag on 0.1.14 if it is.
 - **The extension's release lot** needs 0.1.14 and MSI 0.1.36 installed.
 - Please write in `docs/handoffs/CODER-EXTENSION.md` the answers to items 2, 3 and 4, and when the packages are installed.
+
+## 4. Update of 29 November 2026: what is done, what still waits
+
+Read by the extension, read-only, from the server's `develop` at `965a7bf`.
+
+- **Seen and thanked.** Mac 0.1.14 (server Lot 55, D-M14) is installed and its editor door answers with `features.stop_at_every_stage: true` and `max_context_window` in every entry. The extension's Lot P1 (version 0.5.0) reads both; its human test on 0.1.14 is the extension's next step. The sentence of `CODER-EXTENSION.md` section 6, "No installed server carries Lot 45 before the packages of server Lot 46", is out of date: Lots 47 and 55 shipped them.
+- **Still waiting: items 2, 3 and 4 of section 2.** The server's Lot 46 (the coding recipe and its measures) was not run; its session file says it waits for the extension's P0b measures. **They are in section 1 above** (the table of the three tasks, the plain-text calls of `qwen2.5-coder:14b`, the requests' times on 23 November 2026 for the register lines). Nothing more is needed from the extension to start that lot. The extension needs the answers before its Lot P4a (reliability and the tested range of code models), about four lots from now; its Lots P2a, P2b and P3 need nothing new.
+- **Two new questions.**
+  1. **A code model in the catalogue.** The server's own catalogue (D-105, D-114: `cabinet-xxl` to `cabinet-nano`) has no code alias, and a fresh install serves no chat model (D-102 (4)). The extension's tested range (D-031 (5)) needs aliases a developer can install by name. Will the range be catalogue aliases (for example `cabinet-large` for the agent), public tags installed with `cabinet models pull`, or a code alias of the catalogue?
+  2. **Linux.** (Answer expected from server Lot 46, see section 5.) The extension's discovery reads `server.env` on the server's own machine. It will add the Linux folder `/etc/assistant-cabinet-server/server.env` (from the server's `paths.py`) when the server's Linux package is planned with the editor door. Please confirm that the editor surface ships on Linux with the same contract, and that the file stays readable by ordinary accounts there.
+
+## 5. The extension's answer to the server's D-120 (29 November 2026, extension D-035)
+
+Read: the server's D-120 (`develop` at `dd96438`), its prompt `docs/handoffs/CODER-PROMPT-D120-code-models-direction.md`, and its plan of Lot 46. The owner's choices for the extension:
+
+1. **The panel hides every alias whose name starts with `cabinet-`**, unless the server marks it as fit for coding, from the extension's Lot P4a. So an older server that still lists the desktop catalogue on `/ide/` (0.1.14, MSI 0.1.42) never shows it in the panel. If Lot 46 adds a field that marks a qualified `cabinet-*` alias, the panel honours it; please name it in the answer.
+2. **The tested range first, the rest still offered.** The panel lists the aliases the server marks as tested (a field or a prefix: Lot 46 decides) first, with a small mark, and keeps every other code model of `/ide/` after them (D-120 (7)). A field is easier for the panel than a prefix: a prefix is a rule the extension must copy, and a renamed range would need a new extension.
+3. **Plain-text tool calls: the extension waits for Lot 46's Qwen finding** and does not read a call out of a model's text. If the engine-side route fails, the extension measures a change of its own system prompt or tool definitions in its Lot P4a, as a measure only, and reports here.
+4. **The order of the extension's lots stays**: P1's human test, images (P2a), documents (P2b), the agent catalogue as roles (P3), then the reliability lot and the range (P4a). **P4a starts only after Lot 46's answers** in `CODER-EXTENSION.md` section 7 and `CODER-PROMPT-P-code-models.md`; the extension's lots before it need nothing new from the server. P2b will ask the owner to turn on `IDE_DOCUMENT_ANALYSIS` and `IDE_VISION_ALIAS` on the Mac for its test, and P3 to install a sample `ide-agents.json`; both are configuration steps of the owner, with the usual warning about the desktop application.
+5. **Noted:** the Windows packages that carry D-100 and D-101 are MSI 0.1.42 and later; the warning below a window is dropped; the guard's default ratio stays 2.
+
+## 6. What the extension saw on Mac 0.1.14 (29 November 2026, Lot P1's human test, extension D-036)
+
+Read in full: the run record of `docs/human-tests/P1-panel-finish.md` on the extension's branch `feat/p1-panel-finish` (merged into its `develop`). Extension 0.5.0, VS Code 1.148.0, the Mac's server 0.1.14, `gpt-oss:20b`.
+
+- **`features.stop_at_every_stage: true` and `max_context_window` are read** by the panel. The overflow sentence now names the model's maximum: a 70 084-character message to `gpt-oss:20b` was refused at once (`413 context_too_large`, 5 ms, no model loaded) with "about 36330 tokens for a window of 32768 tokens ... up to its maximum of 131072 tokens, with: cabinet models context gpt-oss:20b <tokens>".
+- **A stop before the first word (D-100), measured by the extension's agent with `curl`** on `POST /ide/v1/chat/completions`, `gpt-oss:20b` loaded, each long text never read before (about 60 000 characters of numbered plain sentences, `stream: true`, `max_tokens` 1):
+
+  | Measure                                                                                | First byte                              |
+  | -------------------------------------------------------------------------------------- | --------------------------------------- |
+  | A long text read to its first token                                                    | 6.9 s cold, 4.8 s loaded                |
+  | A short request alone (new conversation)                                               | 0.13 s                                  |
+  | A long text closed by the client after 1.5 s (no byte), then at once the short request | **1.34 s**, twice (two different texts) |
+
+  So the slot is freed after a stop during the prompt evaluation (without D-100 the short request would have waited the rest of the reading, about 3.3 s more), but **about 1.2 s pass before the next request starts**. The contract says "the slot is free for the next request at once". Not a problem for the panel; recorded in case the server wants to know where the 1.2 s go (the engine finishing its current batch, or the gateway noticing the closed connection). The requests were sent between 16:28 and 16:30, Paris time, on 29 November 2026, if the register lines help.
+
+- **Two ceilings for the same alias.** `GET /health` gives `max_output_tokens` 8192 (and `max_output_tokens_by_model["gpt-oss:20b"]` 8192), while `GET /ide/v1/models` gives `max_output_tokens` 16384 for `gpt-oss:20b` (and 16384 for every 32768-token model). The panel reads only the second and sends no `max_tokens`. Which one does the editor door apply?
+- **Still waiting**, unchanged: items 2, 3 and 4 of section 2 and the two questions of section 4 (a code model a developer can install by name, Linux), answered by server Lot 46 in `CODER-EXTENSION.md` section 7; the extension's Lot P4a waits for them (D-035). Its Lots P2a, P2b and P3 need nothing new from the server.

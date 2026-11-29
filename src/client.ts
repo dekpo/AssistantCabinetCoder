@@ -4,7 +4,6 @@
  * No sentence, no response text and no key ever leaves this module: errors carry codes only (and
  * the numbers of a window overflow).
  */
-import { createHash } from "node:crypto";
 import {
   CabinetError,
   codeFromEnvelope,
@@ -35,12 +34,24 @@ export interface ModelInfo {
   maxOutputTokens: number | undefined;
   tools: boolean;
   vision: boolean;
+  /**
+   * The model's own maximum window (server D-101, `data[].max_context_window`): a number, or
+   * `null` when the server sent the field but cannot say (or sent something unreadable). Absent
+   * when the server does not send the field (before server package 0.1.14): read it as
+   * `maxContextWindow ?? null`.
+   */
+  maxContextWindow?: number | null;
 }
 
 export interface ServerFeatures {
   agents: boolean;
   documentAnalysis: boolean;
   imageDescription: boolean;
+  /**
+   * Whether the server ends a closed request at every stage (server D-100 and D-101,
+   * `features.stop_at_every_stage`). Absent when the server does not say: not known.
+   */
+  stopAtEveryStage?: boolean;
 }
 
 export interface ModelsResult {
@@ -93,14 +104,6 @@ export function failureFromResponse(
     return new CabinetError("server_error", { status });
   }
   return new CabinetError("unexpected_response", { status });
-}
-
-/**
- * A digest of a server address and a request body, so that a request can be recognised without
- * keeping its text. Kept in memory only by the provider, never written or logged.
- */
-export function requestFingerprint(url: string, body: string): string {
-  return createHash("sha256").update(url).update("\n").update(body).digest("hex");
 }
 
 /** The `code` and `data` of an error envelope; the `message` is never read. */
@@ -211,23 +214,28 @@ export function parseModels(body: unknown): ModelsResult {
       continue;
     }
     const capabilities = asRecord(entry["capabilities"]) ?? {};
-    models.push({
+    const model: ModelInfo = {
       id: entry["id"],
       contextWindow: positiveInteger(entry["context_window"]),
       maxOutputTokens: positiveInteger(entry["max_output_tokens"]),
       tools: capabilities["tools"] === true,
       vision: capabilities["vision"] === true,
-    });
+    };
+    if ("max_context_window" in entry) {
+      model.maxContextWindow = positiveInteger(entry["max_context_window"]) ?? null;
+    }
+    models.push(model);
   }
-  return {
-    ideApi: SUPPORTED_IDE_API,
-    features: {
-      agents: features["agents"] === true,
-      documentAnalysis: features["document_analysis"] === true,
-      imageDescription: features["image_description"] === true,
-    },
-    models,
+  const serverFeatures: ServerFeatures = {
+    agents: features["agents"] === true,
+    documentAnalysis: features["document_analysis"] === true,
+    imageDescription: features["image_description"] === true,
   };
+  const stop = features["stop_at_every_stage"];
+  if (typeof stop === "boolean") {
+    serverFeatures.stopAtEveryStage = stop;
+  }
+  return { ideApi: SUPPORTED_IDE_API, features: serverFeatures, models };
 }
 
 /** `GET /ide/v1/models`. */
