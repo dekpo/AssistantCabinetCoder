@@ -4,7 +4,7 @@
 >
 > **Read first:**
 > - `docs/VIBE-CODING-PRACTICES.md`, `docs/SESSION/COMMON-RULES.md`, `AGENTS.md`;
-> - `docs/DECISIONS.md` D-031 to D-034 and `docs/LESSONS.md` (all of it, up to lesson 30);
+> - `docs/DECISIONS.md` D-031 to D-035 and `docs/LESSONS.md` (all of it, up to lesson 31);
 > - `docs/ARCHITECTURE.md`, `docs/HUMAN-TESTS-PROTOCOL.md`;
 > - `docs/SESSION/SESSION-P1-panel-finish.md` (the lot file this tab finishes) and **`docs/human-tests/P1-panel-finish.md`** (the script to play);
 > - `docs/handoffs/SERVER.md`, and read-only `git -C ../AssistantCabinetServer show develop:docs/handoffs/CODER-EXTENSION.md` (no fetch, no checkout).
@@ -22,7 +22,7 @@
 2. Play the script part by part (Part 0 is yours: you build the package with `npm run package`, write the scratch project, install 0.5.0 in the throw-away profile only, take the settings hash). Before Part 2, **warn the owner about the desktop application** (loading `gpt-oss:20b`) and let the owner choose the moment.
 3. Append the **run record** to `docs/human-tests/P1-panel-finish.md`: what matched, what deviated, what was not shown, the measures read in the log.
 4. A deviation is a finding about the product or the test first. A defect of the product that is small and inside P1's scope (its file list in `SESSION-P1-panel-finish.md`) is fixed here, with its test, and the part that showed it is played again; anything bigger is written down for the next lot and the owner decides. Write a lesson the moment a mistake is found.
-5. The owner's verdict on 0.5.0 goes in `docs/DECISIONS.md` (next free number, **D-035**).
+5. The owner's verdict on 0.5.0 goes in `docs/DECISIONS.md` (next free number, **D-036**; D-035 records the server's D-120 and the owner's choices on it).
 6. Update `docs/handoffs/SERVER.md`: what the extension saw on 0.1.14 (the stop flag, the maximum), and keep section 2's questions that the server has not answered yet.
 7. Align `docs/SESSION/SESSION-P2a-images.md` (COMMON-RULES section 9: the baseline count, the start branch, anything the run changed) and name it to the owner as the next tab.
 

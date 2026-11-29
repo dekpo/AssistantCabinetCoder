@@ -1,6 +1,6 @@
 # Lot P4a: reliability of long work, and the tested range of code models
 
-> **Status of this file: planned on 29 November 2026 by the planning chat; to be aligned at the end of Lot P3** (COMMON-RULES section 9), and **after reading the server's answer** to `docs/handoffs/SERVER.md` section 2 (items 2 to 4: plain-text tool calls, the range of code models, the ratio and the warning). On 29 November 2026 the server had not answered: its Lot 46 (the coding recipe and the measures) was never run, and its plan still says it waits for the extension's P0b measures, which `docs/handoffs/SERVER.md` section 1 already gives. This lot starts in a **new chat tab** and stands on its own. Talk to the owner in French; every file stays English.
+> **Status of this file: planned on 29 November 2026 by the planning chat, revised the same day after the server's D-120 (extension D-035); to be aligned at the end of Lot P3** (COMMON-RULES section 9). **Do not start before server Lot 46 has answered**: its `docs/handoffs/CODER-EXTENSION.md` section 7 and its prompt `docs/handoffs/CODER-PROMPT-P-code-models.md` (read-only in `../AssistantCabinetServer`) give the tested range of code models and their names, how the panel recognises them (an additive field of `GET /ide/v1/models` or a name prefix), the Qwen finding, the recipe's ratio and the answer on Linux; Mac package 0.1.15 carries them. If they are missing, stop and tell the owner. Already settled (D-035): the gateway never converts a tool call written as text and the extension does not read one out of a model's text; the warning below a window is dropped; the guard's default ratio stays 2. This lot starts in a **new chat tab** and stands on its own. Talk to the owner in French; every file stays English.
 >
 > **Read first:** `docs/VIBE-CODING-PRACTICES.md`, `docs/SESSION/COMMON-RULES.md`, `AGENTS.md`, `docs/DECISIONS.md`, `docs/LESSONS.md`, `docs/ARCHITECTURE.md`, `docs/HUMAN-TESTS-PROTOCOL.md`, every run record of `docs/human-tests/P*.md`, `docs/handoffs/SERVER.md`, and read-only `git -C ../AssistantCabinetServer show develop:docs/handoffs/CODER-EXTENSION.md` (no fetch, no checkout).
 
@@ -16,13 +16,18 @@ The panel must hold a real working session (a long conversation, many tool steps
 2. **The agent's long tasks.** `agent.MAX_STEPS` is 12: when the loop stops there, offer a **Continue** button that runs 12 more steps on the same message, rather than raising the bound silently. Large tool results (a long file, a broad search) are already bounded in `workspace`: check the bounds against a 32768-token window and say so in the README.
 3. **A server with no chat model** (server D-102 (4): a fresh install serves no chat model, `DEFAULT_MODEL_ALIAS` empty), a server whose runtime is down (every model `tools: false`), `server_busy` and a gateway restarted in the middle of a turn: each ends in a sentence that says what to do, tested against the stub.
 4. **Linux discovery.** The server is gaining Linux (server Lots L0 to L2, a `.deb` for Ubuntu 24.04 and Debian 12; `server.env` in `/etc/assistant-cabinet-server/`, per the server's `src/cabinet_server/paths.py`). Add the Linux branch of `platform.ts` (a named exception to the untouchable list, with its tests), only if the server's Linux layout is merged in its `develop` when this lot starts; otherwise leave it to P4b and say so.
-5. **The range of code models (D-031 (5)).** With the server's answer (if any) and the Mac's list of that day, run the panel's three tasks of P0b (read, search, edit with approval) on candidates small, medium and large (for example `gpt-oss:20b`, `gpt-oss:120b`, and those the server proposes; `qwen2.5-coder` only if the server now turns its text calls into `tool_calls`). Record times, valid calls and results in `docs/handoffs/SERVER.md`. If the server added a field that marks the range, the model menu lists those first; otherwise the README names the tested range and the menu stays the server's list.
+5. **The model menu after D-120 (D-035).**
+   - **Hide the desktop catalogue:** an alias whose name starts with `cabinet-` is never offered, unless the server marks it as fit for coding (the field server Lot 46 designed, if any). A pure rule in the session's model list, with tests (an older server that still lists `cabinet-*`, a qualified one, none). The connection's details may count what was hidden, never name it in the log.
+   - **The tested range first:** the aliases the server marks (field or prefix, as server Lot 46 decided) come first in the menu with a small mark and a tooltip from `messages`; every other code model the editor door lists stays offered after them (D-120 (7): many models, not a closed list); a model without tool calling keeps the plain chat.
+   - **Check the range through the panel**, not measure it again from scratch: the server measured it; play the panel's three tasks of P0b (read, search, edit with approval) once on one small and one large model of the range on the Mac, and record what the panel saw in `docs/handoffs/SERVER.md`.
+   - **The Qwen coders:** follow the server's finding. If the server found an engine-side way (a corrected template, a model of its own, a later Qwen coder that calls tools), check it with the same three tasks. If not, and only then, measure whether a change of the panel's own system prompt or tool definitions makes them call tools natively (a measure only; any change it suggests is put to the owner with its effect on `gpt-oss:20b`). No reading of a tool call out of text (D-035 (2)).
 6. **Version 0.9.0**, README, `docs/ARCHITECTURE.md`, decisions, lessons, `docs/human-tests/P4a-reliability-and-models.md`, then align `SESSION-P4b-release.md`.
 
 ## Open questions (ask at the start)
 
-1. Which candidates the owner wants measured, and on which machine (the Mac only, or the Windows PC too).
+1. Which models of the range the panel checks, and on which machine (the Mac only, or the Windows PC too).
 2. The Continue button (task 2), or a larger fixed bound.
+3. The look of the tested range in the menu (a mark, a separate group, or both), if server Lot 46 left it to the extension.
 
 ## Files this lot may change or create
 
@@ -30,7 +35,7 @@ The panel's modules in `src/`, `src/client.ts` (by addition), `src/platform.ts` 
 
 ## Human test (about 30 minutes)
 
-Against the stub: a long conversation that would overflow (the left-out note, the gauge), the Continue button, a server with no chat model, a gateway stopped during a turn. On the Mac: the three tasks on each candidate of the range, one at a time, with the warning about the desktop application before each model is loaded.
+Against the stub: a long conversation that would overflow (the left-out note, the gauge), the Continue button, a server with no chat model, a gateway stopped during a turn. Against the stub: a list holding `cabinet-*` aliases (hidden), one marked fit for coding (shown), and the tested range first. On the Mac (0.1.15 or newer): the menu shows no `cabinet-*` alias and the range first; the three tasks on the models chosen at question 1, one at a time, with the warning about the desktop application before each model is loaded.
 
 ## Done means
 

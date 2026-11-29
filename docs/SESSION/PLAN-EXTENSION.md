@@ -54,7 +54,7 @@ Lot P2 of the table below is split in two, each about six hours (practice 3):
 
 | Lot | Branch | Content | Version | State | Prompt |
 | --- | --- | --- | --- | --- | --- |
-| P1 test | `feat/p1-panel-finish` | The human test of P1 on 0.1.14, its run record, the verdict D-035, the merge into `develop` | 0.5.0 | **next** | `SESSION-P1-test.md` |
+| P1 test | `feat/p1-panel-finish` | The human test of P1 on 0.1.14, its run record, the verdict D-036, the merge into `develop` | 0.5.0 | **next** | `SESSION-P1-test.md` |
 | P2a | `feat/p2a-images` | Images pasted or attached in the composer for a vision model; the tool `view_image`; images kept with the conversation | 0.6.0 | planned | `SESSION-P2a-images.md` |
 | P2b | `feat/p2b-documents` | Documents through `POST /ide/v1/files/analyze`: the tool `read_document`, documents attached, images described for a model that cannot see (server settings `IDE_DOCUMENT_ANALYSIS`, `IDE_VISION_ALIAS`) | 0.7.0 | planned | `SESSION-P2b-documents.md` |
 | P3 | `feat/p3-agents` | The server's agent catalogue (`GET /ide/v1/agents`) as roles in the panel (a sample `ide-agents.json`) | 0.8.0 | planned | `SESSION-P3-agents.md` |
@@ -62,6 +62,8 @@ Lot P2 of the table below is split in two, each about six hours (practice 3):
 | P4b | `feat/p4b-release` | Security review, the README as a user's guide, the package, the full human test, merge into `main` and tag | 1.0.0 (owner's choice) | planned | `SESSION-P4b-release.md` |
 
 Every prompt after the next one is a plan, aligned at the end of the lot before it (COMMON-RULES section 9).
+
+**Server D-120 and the owner's choices (extension D-035, 29 November 2026):** the `cabinet-*` catalogue is the desktop's and never appears in the panel (the panel hides the prefix from P4a, unless the server marks an alias fit for coding); the tested code models get names of the server's own, not `cabinet-` (for example `coder-medium`); the gateway never converts a tool call written as text, and the extension waits for the server's Qwen finding; the order stays, and **P4a starts only after server Lot 46's answers** (its `CODER-EXTENSION.md` section 7 and `CODER-PROMPT-P-code-models.md`, Mac package 0.1.15).
 
 ### After the release (ideas for the owner to choose from; not planned)
 

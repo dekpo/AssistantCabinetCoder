@@ -4,7 +4,7 @@
 >
 > **Read first:**
 > - `docs/VIBE-CODING-PRACTICES.md`, `docs/SESSION/COMMON-RULES.md`, `AGENTS.md`;
-> - `docs/DECISIONS.md` (D-026 to the last, above all D-027, D-030, D-031, D-034 and the P1 verdict D-035);
+> - `docs/DECISIONS.md` (D-026 to the last, above all D-027, D-030, D-031, D-034, D-035 and the P1 verdict D-036);
 > - `docs/LESSONS.md` (all of it);
 > - `docs/ARCHITECTURE.md` (above all "Where to add a feature"), `docs/HUMAN-TESTS-PROTOCOL.md`;
 > - `docs/IDE-CONTRACT.md` section 3 (image parts: `user` messages only, `data:` URLs, the four media types, `IDE_MAX_IMAGES_PER_REQUEST` 8 and `IDE_MAX_IMAGE_BYTES` 8 MiB by default, a tool's image goes in a following `user` message, `provider_capability_unsupported` for a model without vision) and section 7;
