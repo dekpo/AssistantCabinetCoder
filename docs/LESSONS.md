@@ -187,3 +187,9 @@ One numbered entry per mistake already made, written the moment it is found: wha
 29 November 2026, planning chat after the server's D-120. Decision D-035 was appended to `docs/DECISIONS.md` with `cat >> ... <<'EOF'`, which lessons 18, 21, 27 and 29 forbid. The text came out intact (read back, `npx prettier --check .` clean), but only by luck; the agent told the owner at once and made every later change with the editing tool. The tool's general advice that small shell edits are fine does not override this repository's rule.
 
 **Rule:** lessons 18 and 29 bind every chat of this repository, planning chats included, and every file, documents included: text that goes into a tracked file is written with the file-writing or editing tool, never through a shell command.
+
+## 32. A stop before the first word on a real model was planned without knowing how long the model reads
+
+29 November 2026, Part 2 of `docs/human-tests/P1-panel-finish.md`. The session file said the stop before the first word "is played" on the Mac's 0.1.14 with `gpt-oss:20b`, and the owner's rule asks for 20 to 30 seconds of window for a stop. The agent's measure before the step (added to the script before the run) showed that `gpt-oss:20b` reads 60 000 characters, about the most its 32768-token window lets the server's guard accept, in 6.9 s cold and 4.8 s loaded: no text it accepts gives the owner 20 seconds. The step was replaced, on the owner's choice, by the agent's own check with `curl`.
+
+**Rule:** a stop step on a real model is written only after the model's reading time of the longest text its window accepts was measured (a `curl` with `max_tokens` 1 and `time_starttransfer`); below 25 seconds the step needs a model with a larger window or becomes the agent's own `curl` check, and the owner chooses before it is played. In zsh a loop over `set -- $spec` does not split words: run each command as written.

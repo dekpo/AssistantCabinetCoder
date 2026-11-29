@@ -309,3 +309,14 @@ The owner's choices for the extension:
 2. **Plain-text tool calls (the Qwen coders): the extension waits for the server's finding** (server Lot 46 looks at the engine's template). If that finding is not enough, Lot P4a measures a change of the panel's own system prompt or tool definitions, as a measure only. The extension does not read a tool call out of a model's text.
 3. **The order of the lots stays** P1 test, P2a, P2b, P3, then P4a, which starts only after the server's answers of its Lot 46 (`docs/handoffs/CODER-EXTENSION.md` section 7 and its prompt `CODER-PROMPT-P-code-models.md`).
 4. **Many models, not a closed list** (D-120 (7)): the model menu keeps every code model the editor door lists, the tested range first; a model without tool calling keeps the plain chat.
+
+## D-036 The owner's verdict on 0.5.0 (the panel finished)
+
+29 November 2026, decided by the owner after the human test of Lot P1 (run record of `docs/human-tests/P1-panel-finish.md`, VS Code 1.148.0, the stub then the Mac's server 0.1.14).
+
+What the run showed: VS Code's own chat no longer lists the extension; tables are drawn and both code blocks were copied exactly; the **List** line names the project folder; `gpt-oss:20b` answered the English task in English and the French task in French, every tool call valid, in 2.5 s and 1.9 s of model time; on the stub, a stop before the first word gives the plain **Stopped.** and the next request starts at once; the overflow sentence names the model's maximum, on the stub and on the real server (`gpt-oss:20b`: about 36330 tokens for 32768, up to 131072). The panel's stop before the first word was not played on the real server: `gpt-oss:20b` reads the longest text its window accepts in under 7 s, too short for an unhurried click (lesson 32); on the owner's choice the agent checked the server's stop with `curl` instead (the next request started 1.34 s after the stop, against 0.13 s alone and about 3.4 s had the server finished the stopped reading first).
+
+1. **0.5.0 is validated.** `feat/p1-panel-finish` is merged into `develop` (`git merge --no-ff`).
+2. **`main` stays at 0.4.0** for now: 0.5.0 is not released as a version on its own; `develop` goes into `main` when the owner judges a later version good enough.
+3. **The next lot is P2a** (images in the panel, `docs/SESSION/SESSION-P2a-images.md`), started from `develop` after the merge.
+4. A stop step on a real model in a later human test follows lesson 32 (the reading time measured first; below 25 seconds, a larger window or the agent's own check, the owner choosing).

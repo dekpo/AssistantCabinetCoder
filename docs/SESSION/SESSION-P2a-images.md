@@ -1,6 +1,6 @@
 # Lot P2a: images in the panel, for the models that can see
 
-> **Status of this file: planned on 29 November 2026 by the planning chat; to be aligned at the end of the P1 test tab** (`SESSION-P1-test.md`, COMMON-RULES section 9): the baseline count, the start commit of `develop`, the verdict D-035 and anything the P1 run changed. This lot starts in a **new chat tab** and stands on its own. Talk to the owner in French; every file stays English. Open with the task list, ask at once the questions this file leaves open (section "Open questions"), and walk the human test with no action of the owner faster than about 20 seconds.
+> **Status of this file: planned on 29 November 2026 by the planning chat; aligned the same day at the end of the P1 test tab** (COMMON-RULES section 9; see "What P1 left" below). This lot starts in a **new chat tab** and stands on its own. Talk to the owner in French; every file stays English. Open with the task list, ask at once the questions this file leaves open (section "Open questions"), and walk the human test with no action of the owner faster than about 20 seconds.
 >
 > **Read first:**
 > - `docs/VIBE-CODING-PRACTICES.md`, `docs/SESSION/COMMON-RULES.md`, `AGENTS.md`;
@@ -11,7 +11,14 @@
 > - `docs/SESSION/SESSION-X2a-view-image.md` (paused record: its safety rules are reused, its editor-chat parts are not);
 > - `docs/SPIKE-FINDINGS.md` and lesson 12 (no picture could be put in the editor's own chat: the panel is the way now).
 
-Branch: `feat/p2a-images`, from `develop` once `feat/p1-panel-finish` is merged into it (D-033). The base of every `git diff --stat` is `develop`. Estimate: 6 hours of agent work, then the owner's test (about 20 minutes). Version **0.6.0** (from 0.5.0). Needs nothing new from the server: the Mac's 0.1.14 lists vision models (on 29 November 2026: `gemma4:12b`, `gemma4:e4b`, `ministral-3:3b`, `muse-glimmer:30b`, the `qwen3.5` models, `qwen3.8:27b`; read `GET /ide/v1/models` again, do not trust this list).
+Branch: `feat/p2a-images`, from `develop` once `feat/p1-panel-finish` is merged into it (D-033, D-036). Check first with `git log --oneline -3 develop`: its newest commit must be the merge "chore: merge the finished panel (0.5.0) into develop"; if it is missing, stop and tell the owner. The base of every `git diff --stat` is `develop`. Estimate: 6 hours of agent work, then the owner's test (about 20 minutes). Version **0.6.0** (from 0.5.0). Needs nothing new from the server: the Mac's 0.1.14 lists vision models (on 29 November 2026: `gemma4:12b`, `gemma4:e4b`, `ministral-3:3b`, `muse-glimmer:30b`, the `qwen3.5` models, `qwen3.8:27b`; read `GET /ide/v1/models` again, do not trust this list).
+
+## What P1 left (facts of 29 November 2026)
+
+- **Baseline:** `npm test` gives **395 tests, 395 passing** on `develop` after the merge; `npm run lint` and `npx prettier --check .` are clean. Run them first; a red baseline is reported to the owner before anything is built (lesson 7).
+- **Verdict D-036:** 0.5.0 validated and merged into `develop`; `main` stays at 0.4.0. The P1 run record (`docs/human-tests/P1-panel-finish.md`) is now one of the earlier run records: untouchable.
+- **Seen in the P1 run:** VS Code is **1.148.0** on the Mac (read `code --version` again); the panel sits in the right side bar next to VS Code's own **Chat** tab; tables, copy icons, the **List** folder name and the answer's language all worked; `gpt-oss:20b` did both tasks in 3 steps each, `prompt_tokens` about 600 at step 1. The Mac's server is 0.1.14; `GET /ide/v1/models` gives `max_output_tokens` 16384 for the 32768-token models (not 8192 as `/health` says; asked of the server in `docs/handoffs/SERVER.md` section 6).
+- **For this lot's human test:** the agent can put a text in the owner's clipboard with `pbcopy` and read it with `pbpaste`; for an image, the clipboard needs a real picture (lesson 12: a screen capture with Cmd+Ctrl+Shift+4, or a picture file put there by the agent with `osascript -e 'set the clipboard to (read (POSIX file "<path>") as {class PNGf})'`, which the agent tries itself first). A stop step on a real model follows lesson 32 (measure the reading time first). The scratch-file and long-text folders are deleted in the cleanup part.
 
 ## Goal
 
@@ -46,7 +53,7 @@ Before the first edit, search the tests for every value and type this lot change
 - Change: `src/` panel modules (`protocol`, `conversation`, `history`, `store`, `session`, `page`, `panel`, `tools`, `workspace`, `agent` only if the following `user` message cannot live elsewhere, `messages`, `log`, `extension`), `media/panel.js`, `media/panel.css`, `package.json`, the stub (additions only), `README.md`, `docs/ARCHITECTURE.md`, `docs/DECISIONS.md`, `docs/LESSONS.md`, `docs/handoffs/SERVER.md`, `docs/SESSION/PLAN-EXTENSION.md`, `docs/SESSION/SESSION-P2b-documents.md`.
 - Create: new tests, `docs/human-tests/P2a-images.md`.
 - Existing tests: only by addition, apart from the named exceptions the owner approved.
-- **Untouchable** (an empty `git diff --stat develop -- <paths>` in the report): `src/transport.ts`, `src/sse.ts`, `src/discovery.ts`, `src/platform.ts`, `src/keys.ts`, `src/codes.ts` (unless a new code is needed: ask), `src/client.ts`, `src/chat.ts`, `docs/IDE-CONTRACT.md`, `docs/VIBE-CODING-PRACTICES.md`, `docs/SPIKE-FINDINGS.md`, the run records of the earlier human tests, `test/guards.test.ts`, `test/support/pki.ts`.
+- **Untouchable** (an empty `git diff --stat develop -- <paths>` in the report): `src/transport.ts`, `src/sse.ts`, `src/discovery.ts`, `src/platform.ts`, `src/keys.ts`, `src/codes.ts` (unless a new code is needed: ask), `src/client.ts`, `src/chat.ts`, `docs/IDE-CONTRACT.md`, `docs/VIBE-CODING-PRACTICES.md`, `docs/SPIKE-FINDINGS.md`, the run records of the earlier human tests (P1's included), `test/guards.test.ts`, `test/support/pki.ts`.
 
 ## Human test (about 20 minutes, the Mac, a throw-away profile `p2a-vscode-*`)
 
