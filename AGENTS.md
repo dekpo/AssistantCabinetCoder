@@ -1,6 +1,6 @@
 # Rules for any agent working in this repository
 
-Short form of the binding rules. The practices are in `docs/VIBE-CODING-PRACTICES.md` (read it first, it is not repeated here). Then read `docs/DECISIONS.md`, `docs/LESSONS.md` (all of it), `docs/ARCHITECTURE.md`, `docs/HUMAN-TESTS-PROTOCOL.md` and `docs/SPIKE-FINDINGS.md` (the facts measured by Lot X0 override any assumption about VS Code).
+Short form of the binding rules. The practices are in `docs/VIBE-CODING-PRACTICES.md` (read it first, it is not repeated here). **The owner's product vision is in `docs/PRODUCT-VISION.md` (D-039): read it before planning or recommending anything** (a professional coding agent that rivals the large vendors' tools; code first, large files and huge projects; office documents left to the desktop application; one ecosystem with the server and the desktop application). Then read `docs/DECISIONS.md`, `docs/LESSONS.md` (all of it), `docs/ARCHITECTURE.md`, `docs/HUMAN-TESTS-PROTOCOL.md` and `docs/SPIKE-FINDINGS.md` (the facts measured by Lot X0 override any assumption about VS Code).
 
 ## Language
 

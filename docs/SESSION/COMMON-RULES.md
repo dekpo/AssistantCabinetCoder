@@ -37,7 +37,7 @@ Every lot file of this folder says "read `docs/SESSION/COMMON-RULES.md` first". 
 
 ## 3. Read first, in every chat
 
-`docs/VIBE-CODING-PRACTICES.md`; this file; the lot file; then, when they exist, `AGENTS.md`, `docs/DECISIONS.md`, `docs/LESSONS.md` (all of it), `docs/ARCHITECTURE.md`, `docs/HUMAN-TESTS-PROTOCOL.md`, `docs/SPIKE-FINDINGS.md` (**the facts measured by Lot X0 override every assumption in section 8 below**), and the files named in the lot's "Read first". Read each file once.
+`docs/VIBE-CODING-PRACTICES.md`; `docs/PRODUCT-VISION.md` (the owner's product vision, D-039: it decides what a lot is for); this file; the lot file; then, when they exist, `AGENTS.md`, `docs/DECISIONS.md`, `docs/LESSONS.md` (all of it), `docs/ARCHITECTURE.md`, `docs/HUMAN-TESTS-PROTOCOL.md`, `docs/SPIKE-FINDINGS.md` (**the facts measured by Lot X0 override every assumption in section 8 below**), and the files named in the lot's "Read first". Read each file once.
 
 ## 4. Binding rules
 
