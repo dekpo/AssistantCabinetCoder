@@ -14,8 +14,11 @@ import type { ChatResult } from "./chat";
 import type { RawToolCall } from "./conversation";
 import type { ToolOutcome } from "./tools";
 
-/** The most steps (requests to the model) for one message of the user. */
-export const MAX_STEPS = 12;
+/**
+ * The most steps (requests to the model) for one message of the user. 25 since Lot P2b (D-040):
+ * old tool results are masked, so a long task no longer fills the window with them.
+ */
+export const MAX_STEPS = 25;
 
 export interface AgentDriver {
   /** Sends the conversation as it is now (step 1, 2, ...) and streams the answer. */

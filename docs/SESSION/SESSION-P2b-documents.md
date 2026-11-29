@@ -1,5 +1,7 @@
 # Lot P2b: documents in the panel, and images described for the models that cannot see
 
+> **REPLACED (29 November 2026, decisions D-039 and D-040).** Not built. The owner's product vision puts code first and leaves office documents to the desktop application; Lot P2b is now `SESSION-P2b-context.md`. This file is kept as a record.
+
 > **Status of this file: planned on 29 November 2026 by the planning chat; aligned the same day at the end of Lot P2a** (COMMON-RULES section 9; see "What P2a left" below: its build, its human test and the owner's verdict D-038). This lot starts in a **new chat tab** and stands on its own. Talk to the owner in French; every file stays English. Open with the task list, ask the open questions at once, and walk the human test with no action of the owner faster than about 20 seconds.
 >
 > **Read first:**

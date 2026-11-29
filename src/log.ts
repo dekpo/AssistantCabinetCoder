@@ -44,6 +44,8 @@ export const LOG_TOOL_REASONS = [
   "binary",
   "unreadable",
   "not_an_image",
+  "desktop_document",
+  "repeated_call",
   "text_not_found",
   "text_not_unique",
   "file_missing",
@@ -90,6 +92,8 @@ export interface CallRecord {
   /** For a chat request that carries images (Lot P2a): how many, and their decoded bytes. */
   images?: number | undefined;
   imageBytes?: number | undefined;
+  /** For a chat request of the agent loop (Lot P2b): how many old tool results it left out. */
+  masked?: number | undefined;
 }
 
 function oneOf(value: unknown, list: readonly string[]): string | undefined {
@@ -129,6 +133,7 @@ export function formatCallLine(record: CallRecord, now: Date): string {
     ["dropped", count(record.dropped)],
     ["images", count(record.images)],
     ["image_bytes", count(record.imageBytes)],
+    ["masked", count(record.masked)],
   ];
   for (const [name, value] of tokens) {
     if (value !== undefined) {

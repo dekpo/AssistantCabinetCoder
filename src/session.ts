@@ -10,19 +10,22 @@ import { streamChat, type ChatResult } from "./chat";
 import { getModels, type ClientOptions, type ModelsResult } from "./client";
 import { codeOf } from "./codes";
 import {
-  agentRequestBody,
   beginTurn,
   closeInterrupted,
   closeOpenCalls,
   finishAnswer,
   imageCounts,
   imagesOf,
+  maskToFit,
+  maskedAgentRequest,
   newConversation,
   nextImageName,
   noteOf,
   pendingAnswer,
   recordCalls,
   requestBody,
+  requestChars,
+  roundCount,
   type AssistantTurn,
   type ChatBody,
   type Conversation,
@@ -61,8 +64,11 @@ import { StoreError, type ConversationStore } from "./store";
 import {
   IMAGE_LEFT_OUT_TEXT,
   INTERRUPTED_RESULT,
+  REPEATED_RESULT,
   STOPPED_RESULT,
   TOOL_IMAGES_TEXT,
+  maskedResult,
+  parseArguments,
   runToolCall,
   systemPromptFor,
   targetOf,
@@ -153,6 +159,21 @@ export interface SessionOptions {
 const ANSWER_UPDATE_MS = 50;
 const SAVE_EVERY_MS = 2000;
 
+/**
+ * The window budget of the agent loop (Lot P2b, D-040). The server refuses a request whose
+ * characters divided by 2 exceed the window (contract section 3); the loop stays below 90 % of
+ * that, and below 60 % of the window in real tokens, counted with the characters per token
+ * measured on the conversation's last request (3 until a request has been measured; English, JSON
+ * and code measured about 3.5). The window is the server's; 32768 when it did not say.
+ */
+export const DEFAULT_WINDOW_TOKENS = 32768;
+export const GUARD_CHARS_PER_TOKEN = 2;
+export const GUARD_SHARE = 0.9;
+export const FILL_SHARE = 0.6;
+export const DEFAULT_CHARS_PER_TOKEN = 3;
+const MIN_CHARS_PER_TOKEN = 1.5;
+const MAX_CHARS_PER_TOKEN = 5;
+
 export class ChatSession {
   private readonly send: typeof streamChat;
   private readonly answerUpdateMs: number;
@@ -193,6 +214,12 @@ export class ChatSession {
   private shownKeys = new Set<string>();
   /** The conversations already told that images were left out of a request (said once). */
   private leftOutSaid = new Set<string>();
+  /** Each model's window in tokens, as the server's list gave it (Lot P2b). */
+  private windows = new Map<string, number>();
+  /** The characters per token measured on each conversation's last request (Lot P2b). */
+  private ratios = new Map<string, number>();
+  /** The share of the window the open conversation's last request used, in percent. */
+  private fill: { conversationId: string; percent: number } | undefined;
 
   constructor(
     private readonly host: SessionHost,
@@ -298,6 +325,11 @@ export class ChatSession {
       );
       this.visionModels = new Set(
         result.models.filter((model) => model.vision).map((model) => model.id),
+      );
+      this.windows = new Map(
+        result.models.flatMap((model) =>
+          model.contextWindow === undefined ? [] : [[model.id, model.contextWindow] as const],
+        ),
       );
       this.serverFacts = {
         maxWindows: new Map(
@@ -833,23 +865,39 @@ export class ChatSession {
     const images = this.requestImages(conversation, model);
     // The image tool goes only to a model that can see (and only with the tools).
     const imageTool = this.visionModels.has(model);
-    const body =
-      step === undefined
-        ? requestBody(conversation, model, images)
-        : agentRequestBody(
-            conversation,
-            model,
-            systemPromptFor(imageTool),
-            toolDefinitionsFor(imageTool),
-            images,
-          );
+    let body: ChatBody;
+    let masked = 0;
+    if (step === undefined) {
+      body = requestBody(conversation, model, images);
+    } else {
+      // Lot P2b: old tool results are left out when the request would fill too much of the window.
+      const build = (before: number): ReturnType<typeof maskedAgentRequest> =>
+        maskedAgentRequest(
+          conversation,
+          model,
+          systemPromptFor(imageTool),
+          toolDefinitionsFor(imageTool),
+          images,
+          { before, text: maskedResult },
+        );
+      const before = maskToFit(
+        roundCount(conversation),
+        this.requestLimitChars(model),
+        (count) => build(count).body,
+      );
+      const built = build(before);
+      body = built.body;
+      masked = built.masked;
+    }
     const counts = imageCounts(body);
     this.noteLeftOut(conversation, body, images?.vision === true);
+    const chars = requestChars(body);
     const extra = {
       ...(step === undefined ? {} : { step }),
       ...(counts.images === 0 ? {} : { images: counts.images, imageBytes: counts.bytes }),
+      ...(masked === 0 ? {} : { masked }),
     };
-    return this.send(
+    const sent = this.send(
       options,
       body,
       {
@@ -869,6 +917,73 @@ export class ChatSession {
       (record) => this.host.log({ ...record, ...extra }),
       () => this.host.clock(),
     );
+    return sent.then((result) => {
+      this.noteUsage(conversation, model, chars, result.promptTokens);
+      return result;
+    });
+  }
+
+  /**
+   * The share of its model's window a conversation's last request used, in percent (Lot P2b): the
+   * step measured last in this window, else the newest answer whose prompt tokens were saved.
+   * `undefined` when nothing was measured or the model's window is not known.
+   */
+  private fillOf(conversation: Conversation): number | undefined {
+    if (this.fill?.conversationId === conversation.id) {
+      return this.fill.percent;
+    }
+    for (let index = conversation.turns.length - 1; index >= 0; index -= 1) {
+      const turn = conversation.turns[index];
+      if (turn?.role === "assistant" && turn.promptTokens !== undefined && turn.promptTokens > 0) {
+        const window = this.windows.get(turn.model);
+        return window === undefined ? undefined : Math.round((turn.promptTokens / window) * 100);
+      }
+    }
+    return undefined;
+  }
+
+  /** The chosen model's window in tokens, or a cautious default when the server did not say. */
+  private windowOf(model: string): number {
+    return this.windows.get(model) ?? DEFAULT_WINDOW_TOKENS;
+  }
+
+  /**
+   * The most characters a request of the agent loop should hold (Lot P2b): below the server's
+   * certain-overflow guard (2 characters per token) with room for the answer, and below a share of
+   * the window in real tokens, at the characters per token measured on this conversation.
+   */
+  private requestLimitChars(model: string): number {
+    const window = this.windowOf(model);
+    const ratio = this.ratios.get(this.current.id) ?? DEFAULT_CHARS_PER_TOKEN;
+    return Math.floor(
+      Math.min(GUARD_SHARE * GUARD_CHARS_PER_TOKEN * window, FILL_SHARE * ratio * window),
+    );
+  }
+
+  /** The longest tool result for the chosen model (Lot P2b): a quarter of its window. */
+  private resultLimitChars(model: string): number {
+    return Math.floor((this.windowOf(model) * GUARD_CHARS_PER_TOKEN) / 4);
+  }
+
+  /** What a step's usage teaches: the characters per token, and the window's fill to show. */
+  private noteUsage(
+    conversation: Conversation,
+    model: string,
+    chars: number,
+    promptTokens: number | undefined,
+  ): void {
+    if (promptTokens === undefined || promptTokens <= 0) {
+      return;
+    }
+    const ratio = Math.min(
+      MAX_CHARS_PER_TOKEN,
+      Math.max(MIN_CHARS_PER_TOKEN, chars / promptTokens),
+    );
+    this.ratios.set(conversation.id, ratio);
+    this.fill = {
+      conversationId: conversation.id,
+      percent: Math.round((promptTokens / this.windowOf(model)) * 100),
+    };
   }
 
   /** The agent loop of one message: steps, tool calls, changes waiting for the user. */
@@ -902,12 +1017,21 @@ export class ChatSession {
           this.phase = "tool";
           this.postState();
           const started = this.host.clock();
-          const outcome = await runToolCall(call.name, call.arguments, {
-            fs: workspace.fs,
-            roots: workspace.roots(),
-            proposeEdit: (proposal) => this.waitForDecision(call.id, proposal, signal),
-            imageTool: this.visionModels.has(model),
-          });
+          const outcome: ToolOutcome =
+            timesCalled(answer, call) >= REPEAT_LIMIT
+              ? {
+                  status: "failed",
+                  result: REPEATED_RESULT,
+                  note: TOOL_NOTES.reason("repeated_call"),
+                  reason: "repeated_call",
+                }
+              : await runToolCall(call.name, call.arguments, {
+                  fs: workspace.fs,
+                  roots: workspace.roots(),
+                  proposeEdit: (proposal) => this.waitForDecision(call.id, proposal, signal),
+                  imageTool: this.visionModels.has(model),
+                  maxResultChars: this.resultLimitChars(model),
+                });
           this.host.log({
             call: "tool",
             durationMs: this.host.clock() - started,
@@ -1054,6 +1178,10 @@ export class ChatSession {
         mediaType: image.mediaType,
       }));
     }
+    const fill = this.fillOf(this.current);
+    if (fill !== undefined) {
+      state.contextFill = fill;
+    }
     this.postImages(state);
     this.host.post({ type: "state", state });
   }
@@ -1098,6 +1226,40 @@ export class ChatSession {
     const prefix = `${this.current.id}:`;
     return key.startsWith(prefix) ? this.imageData.get(key.slice(prefix.length)) : undefined;
   }
+}
+
+/** A call made this many times already in one message is not run again (Lot P2b). */
+export const REPEAT_LIMIT = 2;
+
+/** The same call: the same tool and the same arguments, whatever their order or spacing. */
+function callKey(name: string, argumentsText: string): string {
+  const args = parseArguments(argumentsText);
+  if (args === undefined) {
+    return `${name}\n${argumentsText}`;
+  }
+  const sorted = Object.keys(args)
+    .sort()
+    .map((key) => [key, args[key]]);
+  return `${name}\n${JSON.stringify(sorted)}`;
+}
+
+/**
+ * How many times the open answer already ran this exact call, counted since the last edit the
+ * user accepted (after an accepted edit, reading the same file again is new information).
+ */
+export function timesCalled(answer: AssistantTurn | undefined, call: RawToolCall): number {
+  const key = callKey(call.name, call.arguments);
+  let count = 0;
+  for (const round of answer?.steps ?? []) {
+    for (const step of round.calls) {
+      if (step.status === "accepted") {
+        count = 0;
+      } else if (step.result !== undefined && callKey(step.name, step.arguments) === key) {
+        count += 1;
+      }
+    }
+  }
+  return count;
 }
 
 /** The panel's labels for the webview (the sentences that take a number are sent apart). */

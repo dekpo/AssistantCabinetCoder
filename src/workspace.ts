@@ -86,7 +86,40 @@ export type WorkspaceReason =
   | "too_large"
   | "binary"
   | "unreadable"
-  | "not_an_image";
+  | "not_an_image"
+  | "desktop_document";
+
+/**
+ * The endings of PDF and office documents (Lot P2b, D-039): the coding tools do not read them; the
+ * desktop application of the same family does. Search skips them without reading them.
+ */
+export const OFFICE_EXTENSIONS: readonly string[] = [
+  "pdf",
+  "doc",
+  "docx",
+  "dot",
+  "dotx",
+  "docm",
+  "xls",
+  "xlsx",
+  "xlsm",
+  "xlsb",
+  "ppt",
+  "pptx",
+  "pps",
+  "ppsx",
+  "pptm",
+  "odt",
+  "ods",
+  "odp",
+  "rtf",
+];
+
+/** Whether a path names a PDF or an office document, by its ending (case ignored). */
+export function isOfficeDocument(file: string): boolean {
+  const ending = path.extname(file).slice(1).toLowerCase();
+  return ending !== "" && OFFICE_EXTENSIONS.includes(ending);
+}
 
 /** A refusal. `message` is the reason: never a path, never content. */
 export class WorkspaceError extends Error {
@@ -349,15 +382,24 @@ export interface FileExcerpt {
   more: boolean;
 }
 
-/** Lines `start` to `end` of a file (1-based, inclusive), bounded in lines and characters. */
+/**
+ * Lines `start` to `end` of a file (1-based, inclusive), bounded in lines and characters.
+ * `maxChars` (Lot P2b) lowers the character bound for a model with a small window; it never
+ * raises it above `MAX_READ_CHARS`. A PDF or office document is refused before it is read.
+ */
 export async function readFileExcerpt(
   fs: WorkspaceFs,
   roots: readonly string[],
   requested: string,
   start?: number,
   end?: number,
+  maxChars: number = MAX_READ_CHARS,
 ): Promise<FileExcerpt> {
   const target = await resolvePath(fs, roots, requested);
+  if (isOfficeDocument(target.absolute)) {
+    throw new WorkspaceError("desktop_document");
+  }
+  const bound = Math.max(1, Math.min(MAX_READ_CHARS, Math.floor(maxChars)));
   const { text } = await readWorkspaceText(fs, target.absolute);
   const lines = splitLines(text);
   const from = Math.max(1, start ?? 1);
@@ -367,10 +409,10 @@ export async function readFileExcerpt(
   let to = from - 1;
   for (let line = from; line <= last; line += 1) {
     const entry = `${line}\t${lines[line - 1] ?? ""}`;
-    if (numbered.length > 0 && chars + entry.length > MAX_READ_CHARS) {
+    if (numbered.length > 0 && chars + entry.length > bound) {
       break;
     }
-    numbered.push(entry.length > MAX_READ_CHARS ? entry.slice(0, MAX_READ_CHARS) : entry);
+    numbered.push(entry.length > bound ? entry.slice(0, bound) : entry);
     chars += entry.length + 1;
     to = line;
   }
@@ -488,6 +530,9 @@ export async function searchText(
     outcome.truncated = true;
   }
   for (const file of files) {
+    if (isOfficeDocument(file)) {
+      continue;
+    }
     let text: string;
     try {
       text = (await readWorkspaceText(fs, file)).text;

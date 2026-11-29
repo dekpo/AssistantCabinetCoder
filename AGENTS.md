@@ -1,6 +1,6 @@
 # Rules for any agent working in this repository
 
-Short form of the binding rules. The practices are in `docs/VIBE-CODING-PRACTICES.md` (read it first, it is not repeated here). Then read `docs/DECISIONS.md`, `docs/LESSONS.md` (all of it), `docs/ARCHITECTURE.md`, `docs/HUMAN-TESTS-PROTOCOL.md` and `docs/SPIKE-FINDINGS.md` (the facts measured by Lot X0 override any assumption about VS Code).
+Short form of the binding rules. The practices are in `docs/VIBE-CODING-PRACTICES.md` (read it first, it is not repeated here). **The owner's product vision is in `docs/PRODUCT-VISION.md` (D-039): read it before planning or recommending anything** (a professional coding agent that rivals the large vendors' tools; code first, large files and huge projects; office documents left to the desktop application; one ecosystem with the server and the desktop application). Then read `docs/DECISIONS.md`, `docs/LESSONS.md` (all of it), `docs/ARCHITECTURE.md`, `docs/HUMAN-TESTS-PROTOCOL.md` and `docs/SPIKE-FINDINGS.md` (the facts measured by Lot X0 override any assumption about VS Code).
 
 ## Language
 
@@ -34,6 +34,7 @@ Short form of the binding rules. The practices are in `docs/VIBE-CODING-PRACTICE
 - Run the targeted test while working; the full suite, `npm run lint` and `npm run format` once at the end.
 - An existing test is never edited to make it pass: stop and tell the owner.
 - Never claim what was not shown: the agent cannot see the owner's screen, so every editor step is the owner's.
+- **A command asked of the owner is written in full in the very message that asks for it** (owner, 29 November 2026, lesson 36): every time the agent asks the owner to run a command (Terminal, `sudo`, git, anything) or to paste a text, the full command or text is in that message, in its own code block, ready to copy, even if it was given before in the thread or sits in a document. Never "the command above", "as before" or a pointer to a file. Repeating it is always right; making the owner search the thread is never acceptable.
 - Human tests (owner, 23 November 2026): no step needs an action faster than about 20 seconds (a stop scenario leaves 20 to 30 seconds of window), and the owner is never asked what they saw or felt during a few seconds. The agent checks that itself (stub console, log, files, the screenshots already sent) and asks only for unhurried clicks, texts to paste (given ready to copy) and named screenshots.
 
 ## Sessions

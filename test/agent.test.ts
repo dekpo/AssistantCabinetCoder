@@ -103,7 +103,7 @@ describe("the agent loop", () => {
   it("stops after the step limit with the model still calling tools", async () => {
     const script = new Script([]);
     const end = await runAgent(script, new AbortController().signal);
-    assert.equal(MAX_STEPS, 12);
+    assert.equal(MAX_STEPS, 25);
     assert.deepEqual([end.outcome, end.steps, end.stepLimit], ["complete", MAX_STEPS, true]);
     assert.equal(script.events.filter((event) => event.startsWith("send")).length, MAX_STEPS);
   });
