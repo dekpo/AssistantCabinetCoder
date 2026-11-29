@@ -181,3 +181,9 @@ One numbered entry per mistake already made, written the moment it is found: wha
 23 November 2026, Lot P1. The lot file named two existing tests as exceptions (`test/manifest.test.ts`, `test/tools.test.ts`). Two more stood in the way, found only while building: `test/session-agent.test.ts` pinned the `.` of the **List** line that task 4 changes, and the shape helper of `test/render.test.ts` stopped compiling when `render.Block` gained the `table` kind of task 2. Both needed the owner's go-ahead in the middle of the lot.
 
 **Rule:** a lot file that changes a shown value or a type lists the existing tests that hold that value or narrow that type (search the tests for the old value and for every `switch` or `if` on the type's `kind`) and names them as exceptions before the lot starts; the agent repeats that search in its first hour and asks for all the exceptions at once.
+
+## 31. A decision was appended with a shell heredoc by the planning chat
+
+29 November 2026, planning chat after the server's D-120. Decision D-035 was appended to `docs/DECISIONS.md` with `cat >> ... <<'EOF'`, which lessons 18, 21, 27 and 29 forbid. The text came out intact (read back, `npx prettier --check .` clean), but only by luck; the agent told the owner at once and made every later change with the editing tool. The tool's general advice that small shell edits are fine does not override this repository's rule.
+
+**Rule:** lessons 18 and 29 bind every chat of this repository, planning chats included, and every file, documents included: text that goes into a tracked file is written with the file-writing or editing tool, never through a shell command.
