@@ -1,6 +1,6 @@
 # Lot P2b: documents in the panel, and images described for the models that cannot see
 
-> **Status of this file: planned on 29 November 2026 by the planning chat; aligned the same day at the end of the build of Lot P2a** (COMMON-RULES section 9; see "What P2a left" below; the facts of P2a's human test are added there after its run). This lot starts in a **new chat tab** and stands on its own. Talk to the owner in French; every file stays English. Open with the task list, ask the open questions at once, and walk the human test with no action of the owner faster than about 20 seconds.
+> **Status of this file: planned on 29 November 2026 by the planning chat; aligned the same day at the end of Lot P2a** (COMMON-RULES section 9; see "What P2a left" below: its build, its human test and the owner's verdict D-038). This lot starts in a **new chat tab** and stands on its own. Talk to the owner in French; every file stays English. Open with the task list, ask the open questions at once, and walk the human test with no action of the owner faster than about 20 seconds.
 >
 > **Read first:**
 > - `docs/VIBE-CODING-PRACTICES.md`, `docs/SESSION/COMMON-RULES.md`, `AGENTS.md`;
@@ -9,7 +9,7 @@
 > - `docs/IDE-CONTRACT.md` section 5 **with its clarifications** (the twelve media types, `extract` and `describe`, `pages` may be `null`, the warning codes, which refusal gives which error, one slot of the editor gate for the whole request) and section 7 (`IDE_DOCUMENT_ANALYSIS`, `IDE_VISION_ALIAS`, `IDE_MAX_FILE_BYTES`, `IDE_MAX_FILE_PAGES`, `IDE_MAX_ANALYSIS_CHARS`);
 > - `docs/SESSION/SESSION-X2b-read-document.md` (paused record: its tests and its safety rules are reused; the editor-chat parts are not).
 
-Branch: `feat/p2b-documents`, from `develop` once `feat/p2a-images` is merged into it. Check first with `git log --oneline -3 develop`: its newest commit must be the merge of `feat/p2a-images`; if it is missing, stop and tell the owner. The base of every `git diff --stat` is `develop`. Estimate: 6 hours of agent work, then the owner's test (about 25 minutes). Version **0.7.0** (from 0.6.0).
+Branch: `feat/p2b-documents`, from `develop` once `feat/p2a-images` is merged into it. Check first with `git log --oneline -3 develop`: it must hold the merge "chore: merge images in the panel (0.6.0) into develop" (`3821dc6`, verdict D-038), followed by the commit that records the verdict; if the merge is missing, stop and tell the owner. The base of every `git diff --stat` is `develop`. Estimate: 6 hours of agent work, then the owner's test (about 25 minutes). Version **0.7.0** (from 0.6.0).
 
 ## What P2a left (facts of 29 November 2026)
 

@@ -344,4 +344,13 @@ Choices of the agent, where the code or the existing guards decided:
 9. **The stub** (additions): the server's image limits (`payload_too_large`, `invalid_request`), the counts on `onChat` and on the console, the scenario `agent-image`, and an option `maxBodyBytes`: the stub cut every request body at 1 000 000 bytes, so a real screenshot would never have reached it whole; the default is unchanged and `npm run stub` uses the contract's 32 MiB.
 10. **The paper clip is greyed by `aria-disabled`, not `disabled`** (changed during the human test, when its tooltip did not show; it did not show after the change either). The owner decided on 29 November 2026 that **tooltips are not a priority and human tests check function only** (lesson 34); the cause is not pursued.
 
-The owner's test on 29 November 2026 (run record of `docs/human-tests/P2a-images.md`, VS Code 1.148.0, the stub then the Mac's server 0.1.14 with `gemma4:12b`) showed every function of the lot: a pasted and an attached picture reached the request as parts, a send with pictures waiting for a model that cannot see was refused with nothing lost, `gemma4:12b` read the words of a picture and described the project's diagram through `view_image`, a conversation's picture came back after a reload and went again with the next message, and a deleted conversation took its picture file with it. The verdict on 0.6.0 is the owner's.
+The owner's test on 29 November 2026 (run record of `docs/human-tests/P2a-images.md`, VS Code 1.148.0, the stub then the Mac's server 0.1.14 with `gemma4:12b`) showed every function of the lot: a pasted and an attached picture reached the request as parts, a send with pictures waiting for a model that cannot see was refused with nothing lost, `gemma4:12b` read the words of a picture and described the project's diagram through `view_image`, a conversation's picture came back after a reload and went again with the next message, and a deleted conversation took its picture file with it. The owner's verdict is D-038.
+
+## D-038 The owner's verdict on 0.6.0 (images in the panel)
+
+29 November 2026, decided by the owner after the human test of Lot P2a (run record of `docs/human-tests/P2a-images.md`, VS Code 1.148.0, the stub then the Mac's server 0.1.14 with `gemma4:12b`).
+
+1. **0.6.0 is validated.** `feat/p2a-images` is merged into `develop` (`git merge --no-ff`, commit `3821dc6`, pushed).
+2. **`main` stays at 0.4.0** for now; `develop` goes into `main` when the owner judges a later version good enough (D-033).
+3. **Tooltips and other cosmetic details are not a priority**: the work and the human tests are about what the extension does (lesson 34). The paper clip's missing tooltip is not pursued.
+4. **The next lot is P2b** (documents, and images described for a model that cannot see, `docs/SESSION/SESSION-P2b-documents.md`), started from `develop` in a new chat tab.
