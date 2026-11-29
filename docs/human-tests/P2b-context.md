@@ -165,3 +165,25 @@ Nothing was changed on the server, so nothing is undone there.
   Largest request after: 13 454 prompt tokens of 32 768; no masking was needed (`masked=` never appeared: the bounded results kept every request below its limit). A fifth task (the chapter titles of `docs/USER-GUIDE.md`, 213 561 characters) finished right in 10 steps, largest request 9 302 tokens. Four answers of 17 came in French to English questions (asked to the server project, `docs/handoffs/SERVER.md` section 7).
 
 - **Not walked**, the owner's part: everything in the editor (the fill drawn beside the model, the tool line of the PDF, the reload) and the real run in VS Code.
+
+## Run record (29 November 2026, the owner's Mac, VS Code 1.148.0, server 0.1.14, `gpt-oss:20b`)
+
+Played with the owner part by part in the chat; the agent read the test profile's log, the files and the screenshots itself.
+
+**Matched:**
+
+- **Part 0:** no test window running (`0`); VS Code 1.148.0; settings hash `90df2fbc142df5617cf88a0747ba487a9b1c203b940b5b7a7c792acf41e16143`; package 0.7.0 built; the project copy of 383 files plus `spec.pdf` (checked with `file`: a PDF document); 0.7.0 installed in the test profile only; `/health` version 0.1.14; the test window showed 0.7.0, **Cabinet: connected** and `gpt-oss:20b` (screenshot sent by the owner).
+- **Part 1 (a), a long task** (screenshot `p2b-a-long.png`): 20 steps (`step=20` in the log, beyond the old limit of 12), about 22 seconds, largest request 11 398 prompt tokens; the fill showed **35 %** beside the model; the list of `/ide/v1` routes with their Python files was right. One tool call failed `not_found` (the model asked for a file that does not exist) and the model went on.
+- **Part 1 (b), a large file** (screenshot `p2b-b-large.png`): 7 steps, about 12 seconds, largest request 14 516 prompt tokens, the fill at **44 %**; the first read of `docs/DECISIONS.md` was bounded (it stopped at line 100 of 727 and said so), the model read on by range; the three-point summary of D-101 was right, in English. This is the task that was refused `context_too_large` before 0.7.0.
+- **Part 2 (c), a PDF** (screenshot `p2b-c-pdf.png`): the log line `call=tool ms=0 tool=read_file outcome=failed reason=desktop_document`; the tool line showed the note "PDF or office document: open it in the desktop application".
+- **The whole log** (read before the profile was deleted): 30 `call=chat` lines, none failed; no `code=context_too_large`; `masked=` never appeared (the bounded results kept every request below its limit, as in the bench; the masking stays proved by `test/context.test.ts`); 2 failed tool calls (`not_found` and `desktop_document` above); no path, file name or text in any line.
+- **Part 3:** the owner ran the `sudo grep` on the gateway's log: three `provider_error` lines of `gpt-oss:20b`, all from the agent's bench earlier the same evening (none from this run), each fast (0.5 to 1.3 s) after the model began to think, with no tool call and no engine detail. Recorded for the server project, metadata only (`docs/handoffs/SERVER.md` section 7).
+- **Part 4:** no test window left (`0`); the settings hash unchanged (`90df2fbc142df...`); the normal profile's extensions unchanged (`assistantcabinet.assistant-cabinet-coder-0.2.1` only); the three test folders deleted. Nothing was changed on the server.
+
+**Deviated:**
+
+- **The answer's language (task a):** the question was English, the answer came in Italian. The bench saw French 4 times in 17; the model drifts, the system prompt asks for the user's language. Asked to the server project (section 7, question 2); a stronger prompt is to be measured in a later lot.
+- **The PDF answer (task c):** the model told the user to open the file "in a PDF viewer" instead of naming the desktop application, although the tool's result names it. The tool line itself named it. Carried to Lot P2e (D-042), which replaces the refusal by the desktop bridge and words the result so the model passes it on.
+- **Found during the test, not a defect of 0.7.0:** the owner's directive on the desktop application's text database, checked in the desktop's code and recorded as D-042 (`docs/STUDY-LARGE-CODEBASES.md` section 1, `docs/handoffs/DESKTOP.md`, Lot P2e planned). Lesson 36 (a command asked of the owner without the command) was written during Part 3.
+
+**Verdict:** the owner's (recorded below once given).

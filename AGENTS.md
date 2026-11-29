@@ -34,6 +34,7 @@ Short form of the binding rules. The practices are in `docs/VIBE-CODING-PRACTICE
 - Run the targeted test while working; the full suite, `npm run lint` and `npm run format` once at the end.
 - An existing test is never edited to make it pass: stop and tell the owner.
 - Never claim what was not shown: the agent cannot see the owner's screen, so every editor step is the owner's.
+- **A command asked of the owner is written in full in the very message that asks for it** (owner, 29 November 2026, lesson 36): every time the agent asks the owner to run a command (Terminal, `sudo`, git, anything) or to paste a text, the full command or text is in that message, in its own code block, ready to copy, even if it was given before in the thread or sits in a document. Never "the command above", "as before" or a pointer to a file. Repeating it is always right; making the owner search the thread is never acceptable.
 - Human tests (owner, 23 November 2026): no step needs an action faster than about 20 seconds (a stop scenario leaves 20 to 30 seconds of window), and the owner is never asked what they saw or felt during a few seconds. The agent checks that itself (stub console, log, files, the screenshots already sent) and asks only for unhurried clicks, texts to paste (given ready to copy) and named screenshots.
 
 ## Sessions

@@ -1,0 +1,45 @@
+# Handoff from the extension to the desktop project
+
+Written by the extension project (`AssistantCabinetCoder`) for the desktop project (`AssistantCabinetDesktop`), which reads it read-only (`git -C ../AssistantCabinetCoder show <branch>:docs/handoffs/DESKTOP.md`). The extension never changes the desktop project; the desktop writes its answer in its own repository (for example a `docs/handoffs/CODER-EXTENSION.md`), and the owner carries a one-line message between the two chats, as with the server (extension D-032). Decisions of the extension behind this file: D-039 (the product vision) and **D-042** (the extension and the desktop application work together on documents).
+
+## 1. Who asks, and why (29 November 2026)
+
+Assistant Cabinet Coder is a VS Code extension: a coding agent in a chat panel, against the server's `/ide/v1` door, for developers. Its job is code, on large projects, with local models of small windows. The owner decided (D-039, D-042) that the extension does **not** read PDF, Word, Excel or PowerPoint files itself: when a user's request is about such a document, the extension uses the work the desktop application has already done (its text, OCR included, its structure, its tabular engine) and points the user to the desktop application, or to LibreOffice with the Assistant Cabinet extension, for the tasks they do well.
+
+Today (extension 0.7.0) the extension only refuses such a file, with a sentence that names the desktop application. Its next step on documents is Lot P2e, "the desktop bridge", after two coding lots; nothing is asked of the desktop before its own planning allows it.
+
+## 2. Rules the extension takes on (from the desktop's own rules)
+
+- **The desktop application always has priority** (desktop `AGENTS.md`, owner instruction of 27 October 2026, written for the LibreOffice extension "and any other later"): the extension never stops, delays or alters what the desktop does; on a shared resource the desktop wins and the extension gets `busy` or is stopped.
+- When the extension reads the desktop's index itself (way A below): read-only, a few milliseconds per read, never inside an open transaction, no busy wait (it gives up at once and says the desktop is busy), the columns and versions checked before use, the text used only when its `sha256` matches the file on disk.
+- No telemetry; no network call but to the configured server; no document text in any log; nothing of the desktop's data written by the extension.
+- The extension speaks HTTPS to the server already (`node:https`, the server's authority file).
+
+## 3. What the extension needs (to be designed by the desktop project)
+
+In order of value for a coding agent. For each: what the agent would ask, and what it needs back.
+
+1. **Is this file known, and ready?** Given a file's absolute path: whether it is inside the desktop's folders, whether it is analysed, its `sha256` as analysed, its kind (text document, workbook), its page count, its reading quality (`origin` per page, OCR confidence), and the text version. This is what lets the extension tell "already in the index, ready to read" from "from outside: open it in the desktop application" (D-042 (1)).
+2. **The document's outline.** Its sections (`doc_sections`: level, title, page range) and its card, so the agent reads a long document by section and by page range, as it reads a large source file by outline and line range.
+3. **The text of a page range or a section,** as the desktop's cleaned Markdown (`doc_text`), bounded by a character count the extension gives (its model's window), with a flag when cut.
+4. **A long document read the desktop's way.** The summaries the desktop already keeps (`whole_document_parts`), and, when none exist, either the desktop's own long reading (as `long.read.begin` does for LibreOffice) or the extension reading part by part itself.
+5. **Workbooks:** the card (structure only, no cell) and **the deterministic engine's answers** (count, sum, mean, median, groups, filter, sort) with their provenance, or `NOT_DETERMINISTICALLY_ANSWERABLE`. This cannot be had by reading the index: it needs a verb of the application.
+6. **Where to send the user.** For a task that the desktop or the LibreOffice extension does well (a question over many documents, filling a template, a chart, a cleaned table...), a short, stable list of what each can do, so the extension names the right tool instead of doing the task badly.
+
+## 4. Three ways, all wanted (D-042 (8))
+
+- **A. The index read directly** (`index.sqlite3`, with Node's built-in `node:sqlite`, read-only). It needs nothing from the desktop to start, but the tables are the application's own with no promise of stability (desktop `src/index_store.rs:330-333`). **Asked:** a small, versioned, read-only contract for the tables the extension may read (at least `documents`, `doc_text`, `doc_sections`, `document_cards`, `whole_document_parts`, `tabular_inventories`), with a schema version the extension checks, and any rule about locks the desktop wants readers to follow.
+- **B. A channel for the extension,** as the plugin channel serves LibreOffice. Today `hello` requires `office_version` and the channel is shaped for LibreOffice. **Asked:** a client kind for the coding extension (or a second door), read-only verbs that cover section 3 (above all items 1, 2, 3 and 5), the same `busy` rule, a version the extension checks, and the desktop's own masking and audit kept on what leaves through it. How the extension finds the channel and proves itself (the HMAC challenge, the pairing) is the desktop's design.
+- **C. The Markdown copy** the viewer can already write into the generated folder (`src/reference_text/command.rs`): a plain file the extension reads with `node:fs`. **Asked:** whether that folder's place and the file's name are stable enough for the extension to look there, read-only.
+
+## 5. Questions to the desktop project
+
+1. Which of A, B and C does the desktop project prefer to support first, and in which package?
+2. For A: which tables, which columns, and which version marker; and is a reader that never waits (no busy timeout) safe for the application's Analyse, in rollback-journal mode?
+3. For B: does a second client kind fit the channel's design (one request at a time, 30 per minute), and is the channel on by default once the user pairs the extension?
+4. Masking: the desktop replaces identifier-like values before a document's text leaves the workstation. The owner's position (D-042 (6)): the text stays local, the server keeps nothing, HTTPS is available. Should the extension apply the desktop's masking to document text it sends to the server, and can the desktop give it (through B) rather than the extension copying the patterns?
+5. Windows and macOS: are the index's path (`%LOCALAPPDATA%\com.assistantcabinetai.desktop\`, `~/Library/Application Support/com.assistantcabinetai.desktop/`) and the `settings.json` holding the folders stable to rely on?
+
+## 6. When
+
+Nothing is urgent: the extension's Lot P2e comes after its Lots P2c and P2d (navigation in large projects, memory and plan). The extension's prompt for P2e (`docs/SESSION/SESSION-P2e-desktop-bridge.md`) is aligned with the desktop's answer before it starts; without an answer, P2e builds way A alone, read-only, under the rules of section 2.
