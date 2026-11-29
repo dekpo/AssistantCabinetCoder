@@ -9,6 +9,8 @@ import type { OverflowNumbers } from "./codes";
 import { MAX_STEPS } from "./agent";
 import type { NoServerReason } from "./discovery";
 import type { ToolReason } from "./tools";
+import { MAX_IMAGES_PER_REQUEST } from "./conversation";
+import { MAX_IMAGE_BYTES } from "./workspace";
 
 /** One sentence per machine code. */
 export const CODE_MESSAGES: Record<MachineCode, string> = {
@@ -251,6 +253,22 @@ export const PANEL = {
   modelGone:
     "The model of this conversation is no longer offered by the server. Choose another one.",
   noModels: "The server offers no model. Ask the administrator to add one.",
+  // Images (Lot P2a): the attach button's tooltips, the file dialog, the notes about images.
+  attach: "Attach an image",
+  attachNeedsVision:
+    "This model cannot see images. Choose a model that can see to attach an image.",
+  attachDialogTitle: "Attach an image",
+  attachDialogButton: "Attach",
+  removeImage: "Remove the image",
+  image: "Image",
+  imageMissing: "Image not available",
+  imageType: "Only PNG, JPEG, WebP and GIF images can be attached.",
+  imageTooLarge: `The image is larger than ${MAX_IMAGE_BYTES / (1024 * 1024)} MB, the most the server accepts. Attach a smaller one.`,
+  imageUnreadable: "The image could not be read.",
+  tooManyImages: `At most ${MAX_IMAGES_PER_REQUEST} images can be attached to one message.`,
+  imagesNeedVision:
+    "The chosen model cannot see images. Remove the images or choose a model that can see them; your message was not sent.",
+  imagesLeftOut: `The oldest images of this conversation were left out of the request: one request carries at most ${MAX_IMAGES_PER_REQUEST} images.`,
 } as const;
 
 export type PanelLabels = Omit<typeof PANEL, "tooLong" | "deleteConfirm">;
@@ -265,6 +283,7 @@ export const AGENT_PANEL = {
   toolList: "List",
   toolSearch: "Search",
   toolEdit: "Edit",
+  toolView: "View",
   toolOther: "Tool",
   // The target of a List line for the workspace folder itself, when its name is not known.
   projectFolder: "the project folder",
@@ -300,6 +319,7 @@ const TOOL_REASON_NOTES: Record<ToolReason, string> = {
   too_large: "file too large",
   binary: "not a text file",
   unreadable: "cannot be read",
+  not_an_image: "not a PNG, JPEG, WebP or GIF image",
   text_not_found: "text to replace not found",
   text_not_unique: "text to replace found more than once",
   file_missing: "file does not exist",
@@ -320,5 +340,6 @@ export const TOOL_NOTES = {
   accepted: "accepted",
   rejected: "rejected",
   stopped: "stopped",
+  imageShown: "shown to the model",
   reason: (reason: ToolReason): string => TOOL_REASON_NOTES[reason],
 } as const;

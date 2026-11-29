@@ -50,6 +50,18 @@ export const CODE_ICONS: Readonly<Record<string, string>> = {
   copy: "M5.5 1.5h7.8v9.8H5.5zm1.2 1.2v7.4h5.4V2.7zM2.7 4.7h1.2v8.6h6.4v1.2H2.7z",
 };
 
+/**
+ * The icons of images (Lot P2a), in a fourth hidden element: `attach` a paper clip (the attach
+ * button), `image` a picture (the tool `view_image`, and an image whose bytes cannot be drawn).
+ * Removing a waiting image uses the tools' `reject` cross.
+ */
+export const IMAGE_ICONS: Readonly<Record<string, string>> = {
+  attach:
+    "M11 4v6.5a3.5 3.5 0 0 1-7 0V3.5a2.5 2.5 0 0 1 5 0V10H8V3.5a1.5 1.5 0 0 0-3 0v7a2.5 2.5 0 0 0 5 0V4z",
+  image:
+    "M1.5 2.5h13v11h-13zm1.2 1.2v8.6h10.6V3.7zM4 11.2l2.8-3.8 2 2.4 1.4-1.4 2.6 2.8zM9.6 6a1 1 0 1 0 2 0 1 1 0 1 0-2 0z",
+};
+
 function iconMarkup(icons: Readonly<Record<string, string>> = ICONS): string {
   return Object.entries(icons)
     .map(
@@ -106,6 +118,7 @@ export function panelHtml(parts: PageParts): string {
     `<div id="icons" hidden>${iconMarkup()}</div>`,
     `<div id="tool-icons" hidden>${iconMarkup(TOOL_ICONS)}</div>`,
     `<div id="code-icons" hidden>${iconMarkup(CODE_ICONS)}</div>`,
+    `<div id="image-icons" hidden>${iconMarkup(IMAGE_ICONS)}</div>`,
     '<div id="app"></div>',
     `<script nonce="${attribute(parts.nonce)}" src="${attribute(parts.scriptUri)}"></script>`,
     "</body>",

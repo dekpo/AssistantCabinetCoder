@@ -6,6 +6,7 @@
  */
 import { isMachineCode, type MachineCode, type OverflowNumbers } from "./codes";
 import type { AnswerNote } from "./protocol";
+import { IMAGE_EXTENSIONS, type ImageMediaType } from "./workspace";
 
 /** The phase of one request to the model: before or after the first event of its answer. */
 export type RequestPhase = "reading" | "answering";
@@ -13,10 +14,35 @@ export type RequestPhase = "reading" | "answering";
 /** How an answer ended. `pending` is an answer still coming (or cut off by a closed window). */
 export type AnswerState = "pending" | "complete" | "stopped" | "failed" | "interrupted";
 
+/**
+ * The most images one request carries: the contract's default `IDE_MAX_IMAGES_PER_REQUEST` (Lot
+ * P2a). A conversation with more sends its newest ones and a short text in place of the others.
+ */
+export const MAX_IMAGES_PER_REQUEST = 8;
+/**
+ * The most image bytes (decoded) one request carries, so that their text form (a third larger)
+ * stays well under the contract's default body ceiling `IDE_MAX_REQUEST_BODY_BYTES` (32 MiB) and
+ * leaves room for the conversation's text.
+ */
+export const MAX_REQUEST_IMAGE_BYTES = 18 * 1024 * 1024;
+/** The name of a saved image: its number in the conversation and its type's ending. */
+export const IMAGE_NAME_PATTERN = /^[1-9][0-9]{0,4}\.(png|jpg|webp|gif)$/;
+
+/** An image of the conversation (Lot P2a): the bytes are kept apart, by the store. */
+export interface ImageAttachment {
+  /** `<n>.<ext>`, unique in its conversation (`IMAGE_NAME_PATTERN`). */
+  name: string;
+  mediaType: ImageMediaType;
+  /** The decoded size. */
+  bytes: number;
+}
+
 export interface UserTurn {
   role: "user";
   text: string;
   at: number;
+  /** The images the user attached to this message (Lot P2a); absent for a text-only message. */
+  images?: ImageAttachment[];
 }
 
 export interface AssistantTurn {
@@ -58,6 +84,8 @@ export interface ToolStep {
   status?: ToolStepStatus;
   /** The short note the panel shows beside the call (from `messages.ts`). */
   note?: string;
+  /** The image a `view_image` call read (Lot P2a), sent in a user message after the results. */
+  image?: ImageAttachment;
 }
 
 export type ToolStepStatus = "done" | "failed" | "accepted" | "rejected" | "stopped";
@@ -98,15 +126,54 @@ export function pendingAnswer(conversation: Conversation): AssistantTurn | undef
   return last?.role === "assistant" && last.state === "pending" ? last : undefined;
 }
 
+/** Every image of a conversation, in order: the user's, and those the tools returned. */
+export function imagesOf(conversation: Conversation): ImageAttachment[] {
+  const out: ImageAttachment[] = [];
+  for (const turn of conversation.turns) {
+    if (turn.role === "user") {
+      out.push(...(turn.images ?? []));
+      continue;
+    }
+    for (const round of turn.steps ?? []) {
+      for (const call of round.calls) {
+        if (call.image !== undefined) {
+          out.push(call.image);
+        }
+      }
+    }
+  }
+  return out;
+}
+
+function highestImageNumber(conversation: Conversation): number {
+  let highest = 0;
+  for (const image of imagesOf(conversation)) {
+    highest = Math.max(highest, Number.parseInt(image.name, 10) || 0);
+  }
+  return highest;
+}
+
+/** The name for the next image of a conversation: one more than the highest number used. */
+export function nextImageName(conversation: Conversation, mediaType: ImageMediaType): string {
+  return `${highestImageNumber(conversation) + 1}.${IMAGE_EXTENSIONS[mediaType]}`;
+}
+
+/** An image the user attaches to a message: its type and decoded size (the bytes are kept apart). */
+export interface NewImage {
+  mediaType: ImageMediaType;
+  bytes: number;
+}
+
 /**
  * Adds the user's message and an empty answer to come. Refused (returns `false`) while another
- * answer is open: one request at a time.
+ * answer is open: one request at a time. Attached images get their names here, in order.
  */
 export function beginTurn(
   conversation: Conversation,
   text: string,
   model: string,
   now: number,
+  images: readonly NewImage[] = [],
 ): boolean {
   if (pendingAnswer(conversation) !== undefined) {
     return false;
@@ -115,7 +182,16 @@ export function beginTurn(
     conversation.title = titleFrom(text);
   }
   conversation.model = model;
-  conversation.turns.push({ role: "user", text, at: now });
+  const turn: UserTurn = { role: "user", text, at: now };
+  if (images.length > 0) {
+    const first = highestImageNumber(conversation) + 1;
+    turn.images = images.map((image, index) => ({
+      name: `${first + index}.${IMAGE_EXTENSIONS[image.mediaType]}`,
+      mediaType: image.mediaType,
+      bytes: image.bytes,
+    }));
+  }
+  conversation.turns.push(turn);
   conversation.turns.push({ role: "assistant", text: "", at: now, model, state: "pending" });
   conversation.updatedAt = now;
   return true;
@@ -127,11 +203,88 @@ export interface RequestToolCall {
   function: { name: string; arguments: string };
 }
 
+/** A part of a user message that carries images (docs/IDE-CONTRACT.md section 3). */
+export type ContentPart =
+  { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } };
+
 export type RequestMessage =
   | { role: "user" | "assistant"; content: string }
+  | { role: "user"; content: ContentPart[] }
   | { role: "system"; content: string }
   | { role: "assistant"; content: string | null; tool_calls: RequestToolCall[] }
   | { role: "tool"; tool_call_id: string; content: string };
+
+/**
+ * How a request carries the conversation's images (Lot P2a). Without it, images are ignored and
+ * every user message is plain text (the requests of Lots P0a to P1, byte for byte).
+ */
+export interface RequestImages {
+  /** Whether the model reports vision; when it does not, every image is left out. */
+  vision: boolean;
+  /** The base64 text of a kept image, by name; `undefined` when it is not available. */
+  data(name: string): string | undefined;
+  /** The text that stands for an image left out (the limit, no vision, not available). */
+  leftOutText: string;
+  /** The text before the images a step's tools returned, in the following user message. */
+  toolImagesText: string;
+  maxImages?: number;
+  maxBytes?: number;
+}
+
+/**
+ * The images a request sends: the newest first, while they fit the count and the bytes, and only
+ * those whose bytes are available. Returns their names.
+ */
+export function selectImages(conversation: Conversation, images: RequestImages): Set<string> {
+  const chosen = new Set<string>();
+  if (!images.vision) {
+    return chosen;
+  }
+  const maxImages = images.maxImages ?? MAX_IMAGES_PER_REQUEST;
+  const maxBytes = images.maxBytes ?? MAX_REQUEST_IMAGE_BYTES;
+  let bytes = 0;
+  const all = imagesOf(conversation);
+  for (let index = all.length - 1; index >= 0 && chosen.size < maxImages; index -= 1) {
+    const image = all[index] as ImageAttachment;
+    if (bytes + image.bytes > maxBytes || images.data(image.name) === undefined) {
+      continue;
+    }
+    chosen.add(image.name);
+    bytes += image.bytes;
+  }
+  return chosen;
+}
+
+function imagePart(
+  image: ImageAttachment,
+  chosen: ReadonlySet<string>,
+  images: RequestImages,
+): ContentPart {
+  const data = chosen.has(image.name) ? images.data(image.name) : undefined;
+  return data === undefined
+    ? { type: "text", text: images.leftOutText }
+    : { type: "image_url", image_url: { url: `data:${image.mediaType};base64,${data}` } };
+}
+
+/** What a request body carries in images: how many, and their decoded bytes (for the log). */
+export function imageCounts(body: ChatBody): { images: number; bytes: number } {
+  let images = 0;
+  let bytes = 0;
+  for (const message of body.messages) {
+    if (message.role !== "user" || typeof message.content === "string") {
+      continue;
+    }
+    for (const part of message.content) {
+      if (part.type === "image_url") {
+        images += 1;
+        const data = part.image_url.url.slice(part.image_url.url.indexOf(",") + 1);
+        const padding = data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0;
+        bytes += (data.length / 4) * 3 - padding;
+      }
+    }
+  }
+  return { images, bytes };
+}
 
 export interface ChatBody {
   model: string;
@@ -142,8 +295,21 @@ export interface ChatBody {
   tools?: readonly object[];
 }
 
-/** The messages of the steps that ended with tool calls: each step's calls, then their results. */
-function roundMessages(rounds: readonly ToolRound[]): RequestMessage[] {
+/** Which images a request sends, and how it says the others were left out. */
+interface ImagePlan {
+  images: RequestImages;
+  chosen: ReadonlySet<string>;
+}
+
+/**
+ * The messages of the steps that ended with tool calls: each step's calls, then their results,
+ * then (Lot P2a) one user message with the images that step's `view_image` calls returned, as the
+ * contract asks of a tool's image.
+ */
+function roundMessages(
+  rounds: readonly ToolRound[],
+  plan: ImagePlan | undefined,
+): RequestMessage[] {
   const messages: RequestMessage[] = [];
   for (const round of rounds) {
     messages.push({
@@ -158,23 +324,56 @@ function roundMessages(rounds: readonly ToolRound[]): RequestMessage[] {
     for (const call of round.calls) {
       messages.push({ role: "tool", tool_call_id: call.id, content: call.result ?? "" });
     }
+    const returned = round.calls.flatMap((call) => (call.image === undefined ? [] : [call.image]));
+    if (plan !== undefined && returned.length > 0) {
+      messages.push({
+        role: "user",
+        content: [
+          { type: "text", text: plan.images.toolImagesText },
+          ...returned.map((image) => imagePart(image, plan.chosen, plan.images)),
+        ],
+      });
+    }
   }
   return messages;
+}
+
+/** A user turn as a message: plain text, or (with images) the text and then each image. */
+function userMessage(turn: UserTurn, plan: ImagePlan | undefined): RequestMessage {
+  const images = turn.images ?? [];
+  if (plan === undefined || images.length === 0) {
+    return { role: "user", content: turn.text };
+  }
+  return {
+    role: "user",
+    content: [
+      { type: "text", text: turn.text },
+      ...images.map((image) => imagePart(image, plan.chosen, plan.images)),
+    ],
+  };
 }
 
 /**
  * The request body for the open answer: every user turn, and every earlier answer that holds text
  * (a stopped answer's words included, so the model sees what it said). The open answer is left out,
  * except the steps it already took with tools, which the next step of the loop needs.
+ * With `images` (Lot P2a), a turn that holds images carries them as parts; a text-only turn stays a
+ * plain string, so a conversation without images gives the same body as before.
  */
-export function requestBody(conversation: Conversation, model: string): ChatBody {
+export function requestBody(
+  conversation: Conversation,
+  model: string,
+  images?: RequestImages,
+): ChatBody {
+  const plan =
+    images === undefined ? undefined : { images, chosen: selectImages(conversation, images) };
   const messages: RequestMessage[] = [];
   for (const turn of conversation.turns) {
     if (turn.role === "user") {
-      messages.push({ role: "user", content: turn.text });
+      messages.push(userMessage(turn, plan));
       continue;
     }
-    messages.push(...roundMessages(turn.steps ?? []));
+    messages.push(...roundMessages(turn.steps ?? [], plan));
     if (turn.state !== "pending" && turn.text !== "") {
       messages.push({ role: "assistant", content: turn.text });
     }
@@ -188,8 +387,9 @@ export function agentRequestBody(
   model: string,
   systemPrompt: string,
   tools: readonly object[],
+  images?: RequestImages,
 ): ChatBody {
-  const body = requestBody(conversation, model);
+  const body = requestBody(conversation, model, images);
   body.messages.unshift({ role: "system", content: systemPrompt });
   body.tools = tools;
   return body;

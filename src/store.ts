@@ -9,7 +9,7 @@
 import { randomBytes } from "node:crypto";
 import { promises as fs } from "node:fs";
 import * as path from "node:path";
-import type { Conversation } from "./conversation";
+import { IMAGE_NAME_PATTERN, type Conversation } from "./conversation";
 import {
   isConversationId,
   parseConversation,
@@ -28,13 +28,24 @@ const TEMPORARY = /^\..+\.[a-f0-9]{8}\.tmp$/;
 /** A temporary file older than this was left by a crash and is removed. */
 const STALE_TEMPORARY_MS = 60_000;
 
+/** An image file larger than this is not read back (the contract's largest image, 8 MiB). */
+export const MAX_IMAGE_FILE_BYTES = 8 * 1024 * 1024;
+
 export type LoadResult = Conversation | "missing" | "unreadable";
 
 export interface ConversationStore {
   list(): Promise<ConversationSummary[]>;
   load(id: string): Promise<LoadResult>;
   save(conversation: Conversation): Promise<void>;
+  /** Removes a conversation and its images. */
   remove(id: string): Promise<void>;
+  /**
+   * The images of a conversation (Lot P2a), one file each beside the conversation's file. A store
+   * without them keeps no image: a reopened conversation then says the image is not available.
+   */
+  saveImage?(id: string, name: string, bytes: Uint8Array): Promise<void>;
+  /** An image's bytes, or `undefined` when it is missing or cannot be read. */
+  loadImage?(id: string, name: string): Promise<Uint8Array | undefined>;
 }
 
 /** A failed disk operation. `detail` is a Node error code such as `ENOSPC`, never a path. */
@@ -82,6 +93,40 @@ export class FileStore implements ConversationStore {
       throw new StoreError(undefined);
     }
     return path.join(this.root, `${id}.json`);
+  }
+
+  /**
+   * The file of one image of a conversation (Lot P2a): `<id>.<n>.<ext>` beside `<id>.json`, built
+   * from a checked id and a checked name only.
+   */
+  imageFileOf(id: string, name: string): string {
+    if (!isConversationId(id) || !IMAGE_NAME_PATTERN.test(name)) {
+      throw new StoreError(undefined);
+    }
+    return path.join(this.root, `${id}.${name}`);
+  }
+
+  async saveImage(id: string, name: string, bytes: Uint8Array): Promise<void> {
+    const file = path.basename(this.imageFileOf(id, name));
+    const data = Uint8Array.from(bytes);
+    try {
+      await this.enqueue(file, () => this.writeAtomic(file, data));
+    } catch (error) {
+      throw storeError(error);
+    }
+  }
+
+  async loadImage(id: string, name: string): Promise<Uint8Array | undefined> {
+    const file = this.imageFileOf(id, name);
+    try {
+      const info = await fs.stat(file);
+      if (!info.isFile() || info.size > MAX_IMAGE_FILE_BYTES) {
+        return undefined;
+      }
+      return await fs.readFile(file);
+    } catch {
+      return undefined;
+    }
   }
 
   async list(): Promise<ConversationSummary[]> {
@@ -165,6 +210,7 @@ export class FileStore implements ConversationStore {
           throw error;
         }
       }
+      await this.removeImages(id);
     });
     const indexed = this.enqueue(INDEX_FILE, async () => {
       await removed;
@@ -175,6 +221,26 @@ export class FileStore implements ConversationStore {
       await indexed;
     } catch (error) {
       throw storeError(error);
+    }
+  }
+
+  /** Removes every image file of a conversation, each after the writes queued on it. */
+  private async removeImages(id: string): Promise<void> {
+    const prefix = `${id}.`;
+    const names = (await fs.readdir(this.root)).filter(
+      (name) => name.startsWith(prefix) && IMAGE_NAME_PATTERN.test(name.slice(prefix.length)),
+    );
+    for (const name of names) {
+      await this.enqueue(name, async () => {
+        const file = this.imageFileOf(id, name.slice(prefix.length));
+        try {
+          await fs.unlink(file);
+        } catch (error) {
+          if (nodeCode(error) !== "ENOENT") {
+            throw error;
+          }
+        }
+      });
     }
   }
 
@@ -214,13 +280,17 @@ export class FileStore implements ConversationStore {
     return next;
   }
 
-  private async writeAtomic(name: string, text: string): Promise<void> {
+  private async writeAtomic(name: string, content: string | Uint8Array): Promise<void> {
     await fs.mkdir(this.root, { recursive: true, mode: 0o700 });
     const temporary = path.join(this.root, `.${name}.${randomBytes(4).toString("hex")}.tmp`);
     try {
       const handle = await fs.open(temporary, "w", 0o600);
       try {
-        await handle.writeFile(text, "utf8");
+        if (typeof content === "string") {
+          await handle.writeFile(content, "utf8");
+        } else {
+          await handle.writeFile(content);
+        }
         await handle.sync();
       } finally {
         await handle.close();

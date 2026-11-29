@@ -3,7 +3,7 @@
  * elements with children, text, classes, a few properties and listeners. It has no HTML parser at
  * all, so a test can prove that the script never asks for one.
  */
-import { CODE_ICONS, ICONS, TOOL_ICONS } from "../../src/page";
+import { CODE_ICONS, ICONS, IMAGE_ICONS, TOOL_ICONS } from "../../src/page";
 
 export class FakeText {
   readonly nodeType = 3;
@@ -182,6 +182,15 @@ export function fakeWindow(): FakeWindow {
     svg.setAttribute("data-icon", name);
     codeIcons.append(svg);
   }
+  // The images' icons of Lot P2a, in a fourth hidden element.
+  const imageIcons = new FakeElement("div");
+  imageIcons.id = "image-icons";
+  imageIcons.hidden = true;
+  for (const name of Object.keys(IMAGE_ICONS)) {
+    const svg = new FakeElement("svg");
+    svg.setAttribute("data-icon", name);
+    imageIcons.append(svg);
+  }
   const posted: unknown[] = [];
   const created: string[] = [];
   const windowListeners: ((event: unknown) => void)[] = [];
@@ -195,7 +204,9 @@ export function fakeWindow(): FakeWindow {
             ? toolIcons
             : id === "code-icons"
               ? codeIcons
-              : null,
+              : id === "image-icons"
+                ? imageIcons
+                : null,
     createElement: (tag: string) => {
       created.push(tag);
       return new FakeElement(tag);

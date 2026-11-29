@@ -16,14 +16,15 @@ export const CALL_NAMES = [
 export type CallName = (typeof CALL_NAMES)[number];
 
 /**
- * The names a log line may carry for a tool of the panel (Lot P0b): the extension's own four, and
- * `other` for any name a model invents (that name is never written).
+ * The names a log line may carry for a tool of the panel (Lot P0b): the extension's own four, the
+ * image tool of Lot P2a, and `other` for any name a model invents (that name is never written).
  */
 export const LOG_TOOL_NAMES = [
   "read_file",
   "list_files",
   "search_text",
   "propose_edit",
+  "view_image",
   "other",
 ] as const;
 export type LogToolName = (typeof LOG_TOOL_NAMES)[number];
@@ -42,6 +43,7 @@ export const LOG_TOOL_REASONS = [
   "too_large",
   "binary",
   "unreadable",
+  "not_an_image",
   "text_not_found",
   "text_not_unique",
   "file_missing",
@@ -52,7 +54,7 @@ export const LOG_TOOL_REASONS = [
   "not_applied",
 ] as const;
 
-/** A tool name as the log may write it: one of the four, else `other`. */
+/** A tool name as the log may write it: one of the extension's tools, else `other`. */
 export function toolNamesForLog(names: readonly string[]): LogToolName[] {
   return names.map((name) =>
     (LOG_TOOL_NAMES as readonly string[]).includes(name) && name !== "other"
@@ -85,6 +87,9 @@ export interface CallRecord {
   tool?: string | undefined;
   outcome?: string | undefined;
   reason?: string | undefined;
+  /** For a chat request that carries images (Lot P2a): how many, and their decoded bytes. */
+  images?: number | undefined;
+  imageBytes?: number | undefined;
 }
 
 function oneOf(value: unknown, list: readonly string[]): string | undefined {
@@ -122,6 +127,8 @@ export function formatCallLine(record: CallRecord, now: Date): string {
     ["tool_calls", count(record.toolCalls)],
     ["first_ms", count(record.firstMs)],
     ["dropped", count(record.dropped)],
+    ["images", count(record.images)],
+    ["image_bytes", count(record.imageBytes)],
   ];
   for (const [name, value] of tokens) {
     if (value !== undefined) {

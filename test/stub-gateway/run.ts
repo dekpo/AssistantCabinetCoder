@@ -11,7 +11,13 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import { parseArgs } from "node:util";
 import { createAuthority, issueServerCertificate } from "../support/pki";
-import { STUB_MODES, startStub, type StubMode, type StubOptions } from "./stub";
+import {
+  STUB_IDE_MAX_BODY_BYTES,
+  STUB_MODES,
+  startStub,
+  type StubMode,
+  type StubOptions,
+} from "./stub";
 
 async function main(): Promise<void> {
   const { values } = parseArgs({
@@ -34,13 +40,18 @@ async function main(): Promise<void> {
     loopStepMs: 5000,
     // Lot P1: a stop before the first word needs a window of 20 to 30 seconds (AGENTS.md).
     slowFirstByteMs: 30000,
+    // Lot P2a: a request with real pictures is read whole, up to the contract's body ceiling.
+    maxBodyBytes: STUB_IDE_MAX_BODY_BYTES,
     onChat: (event) => {
       const time = new Date().toISOString().slice(11, 19);
       const what = `scenario=${event.scenario}${event.code !== undefined ? ` code=${event.code}` : ""}`;
       const end =
         event.phase === "end" ? ` ms=${event.ms ?? 0} complete=${String(event.complete)}` : "";
+      // Lot P2a: the count of image parts and their decoded bytes, never the bytes themselves.
+      const images =
+        event.images === undefined ? "" : ` images=${event.images} image_bytes=${event.imageBytes}`;
       console.log(
-        `${time} chat#${event.id} ${event.phase} ${what} model=${event.model ?? "-"} tools=${event.tools}${end}`,
+        `${time} chat#${event.id} ${event.phase} ${what} model=${event.model ?? "-"} tools=${event.tools}${images}${end}`,
       );
     },
   };

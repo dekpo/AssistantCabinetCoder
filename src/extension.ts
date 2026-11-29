@@ -20,15 +20,47 @@ import {
   describeNoServer,
   describeProposalTitle,
   formatReport,
+  PANEL,
   STATUS_LABELS,
   STATUS_TOOLTIP,
   UI,
 } from "./messages";
 import { registerChatView } from "./panel";
-import type { SessionResolution, SessionWorkspace } from "./session";
+import type { PickedImage, SessionResolution, SessionWorkspace } from "./session";
 import type { EditProposal } from "./tools";
 import { closeAgents, loadCaFile } from "./transport";
-import { nodeWorkspaceFs } from "./workspace";
+import { IMAGE_EXTENSIONS, MAX_IMAGE_BYTES, nodeWorkspaceFs } from "./workspace";
+
+/**
+ * The attach button of the panel (Lot P2a): the editor's file dialog, filtered to the four image
+ * types, and the chosen files read here, size first. Their type is checked on the bytes by the
+ * session; no file name or path goes anywhere.
+ */
+async function pickImages(): Promise<PickedImage[]> {
+  const extensions = [...new Set([...Object.values(IMAGE_EXTENSIONS), "jpeg"])];
+  const picked = await vscode.window.showOpenDialog({
+    canSelectMany: true,
+    canSelectFiles: true,
+    canSelectFolders: false,
+    title: PANEL.attachDialogTitle,
+    openLabel: PANEL.attachDialogButton,
+    filters: { [PANEL.image]: extensions },
+  });
+  const out: PickedImage[] = [];
+  for (const uri of picked ?? []) {
+    try {
+      const stat = await vscode.workspace.fs.stat(uri);
+      if (stat.size > MAX_IMAGE_BYTES) {
+        out.push({ refused: "too_large" });
+        continue;
+      }
+      out.push({ bytes: await vscode.workspace.fs.readFile(uri) });
+    } catch {
+      out.push({ refused: "unreadable" });
+    }
+  }
+  return out;
+}
 
 const PREFIX = "assistantCabinetCoder";
 const COMMANDS = {
@@ -214,6 +246,7 @@ export function activate(context: vscode.ExtensionContext): void {
     },
     log: (record) => log.record(record),
     workspace: tools.workspace,
+    pickImages,
   });
 
   function showState(state: ConnectionState): void {
