@@ -15,14 +15,19 @@ import {
   closeInterrupted,
   closeOpenCalls,
   finishAnswer,
+  imageCounts,
+  imagesOf,
   newConversation,
+  nextImageName,
   noteOf,
   pendingAnswer,
   recordCalls,
   requestBody,
   type AssistantTurn,
+  type ChatBody,
   type Conversation,
   type RawToolCall,
+  type RequestImages,
   type ToolStep,
   type Turn,
 } from "./conversation";
@@ -38,12 +43,15 @@ import {
   describeOverflow,
 } from "./messages";
 import {
+  MAX_ATTACHMENTS,
   MAX_MESSAGE_CHARS,
   parseWebviewMessage,
   type HostMessage,
+  type ImageData,
   type Phase,
   type ToolIcon,
   type ViewCall,
+  type ViewImage,
   type ViewState,
   type ViewTurn,
   type WebviewMessage,
@@ -51,17 +59,31 @@ import {
 import { renderBlocks } from "./render";
 import { StoreError, type ConversationStore } from "./store";
 import {
+  IMAGE_LEFT_OUT_TEXT,
   INTERRUPTED_RESULT,
   STOPPED_RESULT,
-  SYSTEM_PROMPT,
-  TOOL_DEFINITIONS,
+  TOOL_IMAGES_TEXT,
   runToolCall,
+  systemPromptFor,
   targetOf,
+  toolDefinitionsFor,
   type EditDecision,
   type EditProposal,
   type ToolOutcome,
 } from "./tools";
-import type { WorkspaceFs } from "./workspace";
+import { MAX_IMAGE_BYTES, imageTypeOf, type ImageMediaType, type WorkspaceFs } from "./workspace";
+
+/** A file the editor's dialog gave for the attach button (Lot P2a): its bytes, or why not. */
+export type PickedImage = { bytes: Uint8Array } | { refused: "too_large" | "unreadable" };
+
+/** An image waiting in the composer (Lot P2a), until the message is sent. */
+interface PendingImage {
+  key: string;
+  mediaType: ImageMediaType;
+  /** Base64. */
+  data: string;
+  bytes: number;
+}
 
 /** Whether the panel's tools may run: on, or why they are off. */
 export type ToolsAvailability = "on" | "untrusted" | "no_folder";
@@ -112,6 +134,11 @@ export interface SessionHost {
   workspace?: SessionWorkspace;
   /** Puts a text in the system clipboard (Lot P1, the copy icon of code blocks). */
   copyText?(text: string): Promise<void>;
+  /**
+   * Opens the editor's file dialog for images and reads the chosen files (Lot P2a, the attach
+   * button). The extension, never the webview, reads them; the session checks every byte again.
+   */
+  pickImages?(): Promise<PickedImage[]>;
 }
 
 export interface SessionOptions {
@@ -155,6 +182,17 @@ export class ChatSession {
   };
   /** The change waiting for the user's decision, if any. */
   private awaiting: Awaiting | undefined;
+  /** The models that report vision (Lot P2a: images, and the tool `view_image`). */
+  private visionModels = new Set<string>();
+  /** The images waiting in the composer, in order. */
+  private pending: PendingImage[] = [];
+  private pendingCount = 0;
+  /** The bytes (base64) of the open conversation's images, by name, as the store gave them. */
+  private imageData = new Map<string, string>();
+  /** The image keys whose bytes the webview shown now already has. */
+  private shownKeys = new Set<string>();
+  /** The conversations already told that images were left out of a request (said once). */
+  private leftOutSaid = new Set<string>();
 
   constructor(
     private readonly host: SessionHost,
@@ -258,6 +296,9 @@ export class ChatSession {
       this.toolModels = new Set(
         result.models.filter((model) => model.tools).map((model) => model.id),
       );
+      this.visionModels = new Set(
+        result.models.filter((model) => model.vision).map((model) => model.id),
+      );
       this.serverFacts = {
         maxWindows: new Map(
           result.models.map((model) => [model.id, model.maxContextWindow ?? null]),
@@ -279,12 +320,15 @@ export class ChatSession {
   private async handle(message: WebviewMessage): Promise<void> {
     switch (message.type) {
       case "ready":
+        // A new webview has no image yet: each one is sent again with the state.
+        this.shownKeys = new Set();
         await this.start();
         this.host.post({
           type: "labels",
           labels: labels(),
           maxChars: MAX_MESSAGE_CHARS,
           tooLong: PANEL.tooLong(MAX_MESSAGE_CHARS),
+          maxImageBytes: MAX_IMAGE_BYTES,
         });
         this.postState(this.draft);
         if (this.models.length === 0) {
@@ -337,7 +381,106 @@ export class ChatSession {
         }
         return;
       }
+      case "attachImage":
+        // The webview's type and size are checked again on the bytes themselves.
+        this.notice = this.visionNow()
+          ? this.addPending(Buffer.from(message.data, "base64"), message.mediaType)
+          : PANEL.attachNeedsVision;
+        this.postState();
+        return;
+      case "pickImage":
+        await this.pickImages();
+        return;
+      case "removeAttachment":
+        if (message.index < this.pending.length) {
+          this.pending.splice(message.index, 1);
+          this.notice = undefined;
+          this.postState();
+        }
+        return;
     }
+  }
+
+  /** Whether the chosen model reports vision. */
+  private visionNow(): boolean {
+    return this.model !== undefined && this.visionModels.has(this.model);
+  }
+
+  /** The attach button: the editor's dialog, then each chosen file checked like a paste. */
+  private async pickImages(): Promise<void> {
+    if (!this.visionNow()) {
+      this.notice = PANEL.attachNeedsVision;
+      this.postState();
+      return;
+    }
+    let picked: PickedImage[];
+    try {
+      picked = (await this.host.pickImages?.()) ?? [];
+    } catch {
+      picked = [{ refused: "unreadable" }];
+    }
+    let note: string | undefined;
+    for (const file of picked) {
+      const refusal =
+        "refused" in file
+          ? file.refused === "too_large"
+            ? PANEL.imageTooLarge
+            : PANEL.imageUnreadable
+          : this.addPending(file.bytes);
+      note ??= refusal;
+    }
+    this.notice = note;
+    this.postState();
+  }
+
+  /**
+   * Adds an image to the composer after checking its bytes: the size, and the type read from its
+   * first bytes (it must be the type the webview gave, when it gave one). Returns the sentence of
+   * a refusal, or `undefined`.
+   */
+  private addPending(bytes: Uint8Array, declared?: ImageMediaType): string | undefined {
+    if (this.pending.length >= MAX_ATTACHMENTS) {
+      return PANEL.tooManyImages;
+    }
+    if (bytes.length === 0 || bytes.length > MAX_IMAGE_BYTES) {
+      return bytes.length === 0 ? PANEL.imageUnreadable : PANEL.imageTooLarge;
+    }
+    const mediaType = imageTypeOf(bytes);
+    if (mediaType === undefined || (declared !== undefined && declared !== mediaType)) {
+      return PANEL.imageType;
+    }
+    this.pendingCount += 1;
+    this.pending.push({
+      key: `pending:${this.pendingCount}`,
+      mediaType,
+      data: Buffer.from(bytes).toString("base64"),
+      bytes: bytes.length,
+    });
+    return undefined;
+  }
+
+  /** Saves an image of the conversation in the background, before the conversation's file. */
+  private saveImage(conversation: Conversation, name: string, data: string): void {
+    const started = this.host.clock();
+    this.saving = this.saving
+      .then(() => this.host.store.saveImage?.(conversation.id, name, Buffer.from(data, "base64")))
+      .catch((error: unknown) => this.storeFailed(error, PANEL.saveFailed, started));
+  }
+
+  /** The images of a conversation read back from the store; one that is missing is left out. */
+  private async loadImages(conversation: Conversation): Promise<Map<string, string>> {
+    const out = new Map<string, string>();
+    const load = this.host.store.loadImage?.bind(this.host.store);
+    if (load === undefined) {
+      return out;
+    }
+    for (const image of imagesOf(conversation)) {
+      const bytes = await load(conversation.id, image.name).catch(() => undefined);
+      if (bytes !== undefined && imageTypeOf(bytes) === image.mediaType) {
+        out.set(image.name, Buffer.from(bytes).toString("base64"));
+      }
+    }
+    return out;
   }
 
   /** The user's click on Accept or Reject of the change waiting, if one is. */
@@ -434,6 +577,8 @@ export class ChatSession {
     );
     this.notice = undefined;
     this.draft = "";
+    this.pending = [];
+    this.imageData = new Map();
     this.postState("");
   }
 
@@ -466,6 +611,14 @@ export class ChatSession {
     closeOpenCalls(loaded, INTERRUPTED_RESULT, TOOL_NOTES.stopped);
     if (closeInterrupted(loaded)) {
       this.save(loaded);
+    }
+    const images = await this.loadImages(loaded);
+    if (this.busy) {
+      return;
+    }
+    this.imageData = images;
+    if (loaded.id !== this.current.id) {
+      this.pending = [];
     }
     this.current = loaded;
     this.notice = undefined;
@@ -527,13 +680,32 @@ export class ChatSession {
       this.postState(text);
       return;
     }
+    const pending = this.pending;
+    if (pending.length > 0 && !this.visionModels.has(model)) {
+      // Nothing is lost: the text goes back in the input and the images stay in the composer.
+      this.notice = PANEL.imagesNeedVision;
+      this.postState(text);
+      return;
+    }
     const now = this.host.clock();
-    if (!beginTurn(this.current, text, model, now)) {
+    const added = pending.map((image) => ({ mediaType: image.mediaType, bytes: image.bytes }));
+    if (!beginTurn(this.current, text, model, now, added)) {
       this.postState(text);
       return;
     }
     const conversation = this.current;
     const answer = pendingAnswer(conversation);
+    const userTurn = conversation.turns[conversation.turns.length - 2];
+    if (userTurn?.role === "user") {
+      (userTurn.images ?? []).forEach((image, index) => {
+        const data = pending[index]?.data;
+        if (data !== undefined) {
+          this.imageData.set(image.name, data);
+          this.saveImage(conversation, image.name, data);
+        }
+      });
+    }
+    this.pending = [];
     this.draft = "";
     this.phase = "reading";
     this.since = now;
@@ -620,6 +792,35 @@ export class ChatSession {
       : undefined;
   }
 
+  /**
+   * How a request carries the conversation's images (Lot P2a); `undefined` when the conversation
+   * has none, so its requests stay those of the earlier lots byte for byte.
+   */
+  private requestImages(conversation: Conversation, model: string): RequestImages | undefined {
+    if (imagesOf(conversation).length === 0) {
+      return undefined;
+    }
+    return {
+      vision: this.visionModels.has(model),
+      data: (name) => this.imageData.get(name),
+      leftOutText: IMAGE_LEFT_OUT_TEXT,
+      toolImagesText: TOOL_IMAGES_TEXT,
+    };
+  }
+
+  /** Says once per conversation that the limit left images out of a request. */
+  private noteLeftOut(conversation: Conversation, body: ChatBody, vision: boolean): void {
+    const available = imagesOf(conversation).filter((image) => this.imageData.has(image.name));
+    if (
+      vision &&
+      imageCounts(body).images < available.length &&
+      !this.leftOutSaid.has(conversation.id)
+    ) {
+      this.leftOutSaid.add(conversation.id);
+      this.notice = PANEL.imagesLeftOut;
+    }
+  }
+
   /** One request to the model, sent once, streaming its text into the open answer. */
   private sendStep(
     options: ClientOptions,
@@ -629,10 +830,25 @@ export class ChatSession {
     controller: AbortController,
     step?: number,
   ): Promise<ChatResult> {
+    const images = this.requestImages(conversation, model);
+    // The image tool goes only to a model that can see (and only with the tools).
+    const imageTool = this.visionModels.has(model);
     const body =
       step === undefined
-        ? requestBody(conversation, model)
-        : agentRequestBody(conversation, model, SYSTEM_PROMPT, TOOL_DEFINITIONS);
+        ? requestBody(conversation, model, images)
+        : agentRequestBody(
+            conversation,
+            model,
+            systemPromptFor(imageTool),
+            toolDefinitionsFor(imageTool),
+            images,
+          );
+    const counts = imageCounts(body);
+    this.noteLeftOut(conversation, body, images?.vision === true);
+    const extra = {
+      ...(step === undefined ? {} : { step }),
+      ...(counts.images === 0 ? {} : { images: counts.images, imageBytes: counts.bytes }),
+    };
     return this.send(
       options,
       body,
@@ -650,7 +866,7 @@ export class ChatSession {
         },
       },
       controller.signal,
-      (record) => this.host.log(step === undefined ? record : { ...record, step }),
+      (record) => this.host.log({ ...record, ...extra }),
       () => this.host.clock(),
     );
   }
@@ -690,6 +906,7 @@ export class ChatSession {
             fs: workspace.fs,
             roots: workspace.roots(),
             proposeEdit: (proposal) => this.waitForDecision(call.id, proposal, signal),
+            imageTool: this.visionModels.has(model),
           });
           this.host.log({
             call: "tool",
@@ -708,6 +925,18 @@ export class ChatSession {
             step.result = outcome.result;
             step.status = outcome.status;
             step.note = outcome.note;
+            if (outcome.image !== undefined) {
+              // The image goes to the model in a user message after this step's results.
+              const name = nextImageName(conversation, outcome.image.mediaType);
+              const data = Buffer.from(outcome.image.bytes).toString("base64");
+              step.image = {
+                name,
+                mediaType: outcome.image.mediaType,
+                bytes: outcome.image.bytes.length,
+              };
+              this.imageData.set(name, data);
+              this.saveImage(conversation, name, data);
+            }
           }
           this.phase = "tool";
           this.save(conversation);
@@ -785,7 +1014,10 @@ export class ChatSession {
   private viewContext(): ViewContext {
     const root = this.host.workspace?.roots()[0];
     const folder = root === undefined ? undefined : folderNameOf(root);
-    const context: ViewContext = { maxWindows: this.serverFacts.maxWindows };
+    const context: ViewContext = {
+      maxWindows: this.serverFacts.maxWindows,
+      conversationId: this.current.id,
+    };
     if (folder !== undefined) {
       context.folder = folder;
     }
@@ -813,7 +1045,58 @@ export class ChatSession {
     if (toolsNote !== undefined) {
       state.toolsNote = toolsNote;
     }
+    if (this.visionNow()) {
+      state.vision = true;
+    }
+    if (this.pending.length > 0) {
+      state.attachments = this.pending.map((image) => ({
+        key: image.key,
+        mediaType: image.mediaType,
+      }));
+    }
+    this.postImages(state);
     this.host.post({ type: "state", state });
+  }
+
+  /**
+   * Sends, before a state, the bytes of the images it shows that this webview does not have yet.
+   * The webview forgets the images a state no longer shows, and so does this list.
+   */
+  private postImages(state: ViewState): void {
+    const shown: ViewImage[] = [
+      ...state.turns.flatMap((turn) => (turn.role === "user" ? (turn.images ?? []) : [])),
+      ...(state.attachments ?? []),
+    ];
+    const wanted = new Set(shown.map((image) => image.key));
+    const images: ImageData[] = [];
+    for (const image of shown) {
+      if (this.shownKeys.has(image.key)) {
+        continue;
+      }
+      const data = this.imageDataOf(image.key);
+      if (data !== undefined) {
+        images.push({ key: image.key, mediaType: image.mediaType, data });
+        this.shownKeys.add(image.key);
+      }
+    }
+    for (const key of [...this.shownKeys]) {
+      if (!wanted.has(key)) {
+        this.shownKeys.delete(key);
+      }
+    }
+    if (images.length > 0) {
+      this.host.post({ type: "images", images });
+    }
+  }
+
+  /** The bytes of an image by its key: one waiting in the composer, or one of this conversation. */
+  private imageDataOf(key: string): string | undefined {
+    const waiting = this.pending.find((image) => image.key === key);
+    if (waiting !== undefined) {
+      return waiting.data;
+    }
+    const prefix = `${this.current.id}:`;
+    return key.startsWith(prefix) ? this.imageData.get(key.slice(prefix.length)) : undefined;
   }
 }
 
@@ -845,6 +1128,13 @@ export interface ViewContext {
   stopAtEveryStage?: boolean;
   /** Each model's own maximum window, as the server's list gave it. */
   maxWindows?: ReadonlyMap<string, number | null>;
+  /** The open conversation's id, which names its images' keys (Lot P2a). */
+  conversationId?: string;
+}
+
+/** The key of a conversation's image for the webview: never a file name the user chose. */
+export function imageKeyOf(conversationId: string | undefined, name: string): string {
+  return `${conversationId ?? ""}:${name}`;
 }
 
 /**
@@ -853,7 +1143,17 @@ export interface ViewContext {
  */
 export function viewTurn(turn: Turn, awaitingCallId?: string, context: ViewContext = {}): ViewTurn {
   if (turn.role === "user") {
-    return { role: "user", text: turn.text };
+    const user: { role: "user"; text: string; images?: ViewImage[] } = {
+      role: "user",
+      text: turn.text,
+    };
+    if (turn.images !== undefined && turn.images.length > 0) {
+      user.images = turn.images.map((image) => ({
+        key: imageKeyOf(context.conversationId, image.name),
+        mediaType: image.mediaType,
+      }));
+    }
+    return user;
   }
   const note = noteOf(turn);
   const maxContextWindow = context.maxWindows?.get(turn.model);
@@ -906,6 +1206,7 @@ const TOOL_VIEWS: Record<string, { icon: ToolIcon; label: string }> = {
   list_files: { icon: "list", label: AGENT_PANEL.toolList },
   search_text: { icon: "search", label: AGENT_PANEL.toolSearch },
   propose_edit: { icon: "edit", label: AGENT_PANEL.toolEdit },
+  view_image: { icon: "image", label: AGENT_PANEL.toolView },
 };
 
 /** The longest target shown on a tool line, in characters. */

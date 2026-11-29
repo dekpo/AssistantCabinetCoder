@@ -86,16 +86,30 @@ export type Scenario =
  *     then a closing text;
  *   `agent-loop`: `read_file` of the path at every step, never a final answer, each answer after
  *     `loopStepMs` (for the step limit and a stop in the middle of the loop);
- *   `agent-bad-args`: `read_file` with arguments that are not JSON, then a closing text.
+ *   `agent-bad-args`: `read_file` with arguments that are not JSON, then a closing text;
+ *   `agent-image` (Lot P2a): `view_image` of the path when the request offers that tool, then a
+ *     closing text (a closing text at once when it is not offered).
  */
-export type AgentScenario = "agent-steps" | "agent-edit" | "agent-loop" | "agent-bad-args";
+export type AgentScenario =
+  "agent-steps" | "agent-edit" | "agent-loop" | "agent-bad-args" | "agent-image";
 
 export const AGENT_SCENARIOS: readonly AgentScenario[] = [
   "agent-steps",
   "agent-edit",
   "agent-loop",
   "agent-bad-args",
+  "agent-image",
 ];
+
+/**
+ * The image limits the stub applies like the server (Lot P2a), at the contract's defaults:
+ * `IDE_MAX_IMAGES_PER_REQUEST` and `IDE_MAX_IMAGE_BYTES` (decoded), refused `payload_too_large`
+ * 413; an image part that is not a `data:` URL of one of the four types with valid base64 is
+ * `invalid_request` 422.
+ */
+export const STUB_MAX_IMAGES = 8;
+export const STUB_MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+const STUB_IMAGE_URL = /^data:image\/(png|jpeg|webp|gif);base64,([A-Za-z0-9+/]*={0,2})$/;
 
 /** The text `agent-edit` appends to the line it changes. */
 export const STUB_EDIT_SUFFIX = " [edited by the stub]";
@@ -150,6 +164,9 @@ export interface ChatEvent {
   /** On `end`: how long the answer took and whether it was sent to its end. */
   ms?: number;
   complete?: boolean;
+  /** Lot P2a: the image parts of the request and their decoded bytes, when there are any. */
+  images?: number;
+  imageBytes?: number;
 }
 
 export interface StubOptions {
@@ -166,7 +183,15 @@ export interface StubOptions {
   loopStepMs?: number;
   /** Told when a chat request starts and when its answer ends (used by `npm run stub`). */
   onChat?: (event: ChatEvent) => void;
+  /**
+   * Lot P2a: the longest chat request body read (default 1 000 000 bytes, the rest dropped);
+   * `npm run stub` raises it to the contract's body ceiling so that real pictures arrive whole.
+   */
+  maxBodyBytes?: number;
 }
+
+/** The contract's default `IDE_MAX_REQUEST_BODY_BYTES` (32 MiB), for `npm run stub`. */
+export const STUB_IDE_MAX_BODY_BYTES = 33_554_432;
 
 export interface RecordedRequest {
   method: string;
@@ -507,6 +532,10 @@ function agentCall(request: ChatRequest): { name: string; args: string } | undef
       return { name: "read_file", args: JSON.stringify({ path: target }) };
     case "agent-bad-args":
       return step === 0 ? { name: "read_file", args: "{not json" } : undefined;
+    case "agent-image":
+      return step === 0 && request.tools.some((tool) => tool.name === "view_image")
+        ? { name: "view_image", args: JSON.stringify({ path: target }) }
+        : undefined;
     default:
       return undefined;
   }
@@ -528,13 +557,19 @@ function sse(res: http.ServerResponse): void {
   });
 }
 
-async function readBody(req: http.IncomingMessage): Promise<string> {
+/** The longest chat request body the stub reads by default; the rest is dropped. */
+const DEFAULT_MAX_BODY_BYTES = 1_000_000;
+
+async function readBody(
+  req: http.IncomingMessage,
+  maxBytes: number = DEFAULT_MAX_BODY_BYTES,
+): Promise<string> {
   const parts: Buffer[] = [];
   let total = 0;
   for await (const part of req) {
     const buffer = part as Buffer;
     total += buffer.length;
-    if (total > 1_000_000) {
+    if (total > maxBytes) {
       break;
     }
     parts.push(buffer);
@@ -584,6 +619,32 @@ interface ChatRequest {
   lastToolResult: string;
   /** The path an agent scenario's marker names. */
   agentPath: string | undefined;
+  /** Lot P2a: the image parts, their decoded bytes, the largest one, and a malformed one. */
+  images: number;
+  imageBytes: number;
+  largestImage: number;
+  badImage: boolean;
+}
+
+/** Counts the image parts of one message's content, and notes a malformed one. */
+function countImages(request: ChatRequest, parts: unknown[]): void {
+  for (const part of parts) {
+    const record = asObject(part);
+    if (record?.["type"] !== "image_url") {
+      continue;
+    }
+    request.images += 1;
+    const url = asObject(record["image_url"])?.["url"];
+    const match = typeof url === "string" ? STUB_IMAGE_URL.exec(url) : null;
+    const data = match?.[2] ?? "";
+    if (match === null || data.length === 0 || data.length % 4 !== 0) {
+      request.badImage = true;
+      continue;
+    }
+    const bytes = (data.length / 4) * 3 - (data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0);
+    request.imageBytes += bytes;
+    request.largestImage = Math.max(request.largestImage, bytes);
+  }
 }
 
 type Loose = Record<string, unknown>;
@@ -625,6 +686,10 @@ function parseChatRequest(text: string): ChatRequest {
     toolMessages: 0,
     lastToolResult: "",
     agentPath: undefined,
+    images: 0,
+    imageBytes: 0,
+    largestImage: 0,
+    badImage: false,
   };
   let body: Loose | undefined;
   try {
@@ -663,6 +728,7 @@ function parseChatRequest(text: string): ChatRequest {
       request.hasImage ||= message["content"].some(
         (part) => asObject(part)?.["type"] === "image_url",
       );
+      countImages(request, message["content"]);
     }
     request.promptChars += textOf(message["content"]).length;
     if (Array.isArray(message["tool_calls"])) {
@@ -706,7 +772,7 @@ async function chat(
   res: http.ServerResponse,
   options: StubOptions,
 ): Promise<void> {
-  const request = parseChatRequest(await readBody(req));
+  const request = parseChatRequest(await readBody(req, options.maxBodyBytes));
   if (options.onChat !== undefined) {
     const notify = options.onChat;
     const started = Date.now();
@@ -718,6 +784,7 @@ async function chat(
       code: request.scenario === "refuse" ? request.wantedTool : undefined,
       model: request.model,
       tools: request.tools.length,
+      ...(request.images === 0 ? {} : { images: request.images, imageBytes: request.imageBytes }),
     };
     notify(event);
     res.on("close", () =>
@@ -732,6 +799,14 @@ async function chat(
     sendJson(res, 400, envelope("provider_capability_unsupported", { capability: "vision" }));
     return;
   }
+  if (request.badImage) {
+    sendJson(res, 422, envelope("invalid_request", { field: "messages" }));
+    return;
+  }
+  if (request.images > STUB_MAX_IMAGES || request.largestImage > STUB_MAX_IMAGE_BYTES) {
+    sendJson(res, 413, envelope("payload_too_large"));
+    return;
+  }
   const usage = (completionChars: number): Usage | undefined =>
     request.includeUsage
       ? {
@@ -744,7 +819,8 @@ async function chat(
     case "agent-steps":
     case "agent-edit":
     case "agent-loop":
-    case "agent-bad-args": {
+    case "agent-bad-args":
+    case "agent-image": {
       if (request.scenario === "agent-loop") {
         await sleep(options.loopStepMs ?? 1000);
         if (res.destroyed) {

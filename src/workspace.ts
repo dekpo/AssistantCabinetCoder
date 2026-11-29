@@ -85,7 +85,8 @@ export type WorkspaceReason =
   | "not_a_folder"
   | "too_large"
   | "binary"
-  | "unreadable";
+  | "unreadable"
+  | "not_an_image";
 
 /** A refusal. `message` is the reason: never a path, never content. */
 export class WorkspaceError extends Error {
@@ -228,6 +229,101 @@ export async function readWorkspaceText(
     throw new WorkspaceError("too_large");
   }
   return { text: decodeText(bytes), size: bytes.length };
+}
+
+/**
+ * The four image types the server accepts (docs/IDE-CONTRACT.md section 3), and the file name
+ * ending each one is saved with. An image's type is always read from its first bytes
+ * (`imageTypeOf`), never from a file name or from what the webview says.
+ */
+export const IMAGE_MEDIA_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"] as const;
+export type ImageMediaType = (typeof IMAGE_MEDIA_TYPES)[number];
+export const IMAGE_EXTENSIONS: Readonly<Record<ImageMediaType, string>> = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/webp": "webp",
+  "image/gif": "gif",
+};
+/** The largest image, decoded: the contract's default `IDE_MAX_IMAGE_BYTES` (8 MiB). */
+export const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+
+export function isImageMediaType(value: unknown): value is ImageMediaType {
+  return typeof value === "string" && (IMAGE_MEDIA_TYPES as readonly string[]).includes(value);
+}
+
+function startsWith(bytes: Uint8Array, at: number, expected: readonly number[]): boolean {
+  return expected.every((byte, offset) => bytes[at + offset] === byte);
+}
+
+const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+const JPEG_SIGNATURE = [0xff, 0xd8, 0xff];
+const GIF_SIGNATURE = [0x47, 0x49, 0x46, 0x38]; // "GIF8", then "7a" or "9a"
+const RIFF = [0x52, 0x49, 0x46, 0x46];
+const WEBP = [0x57, 0x45, 0x42, 0x50];
+
+/** The image type that a file's first bytes show, or `undefined` for anything else. */
+export function imageTypeOf(bytes: Uint8Array): ImageMediaType | undefined {
+  if (startsWith(bytes, 0, PNG_SIGNATURE)) {
+    return "image/png";
+  }
+  if (startsWith(bytes, 0, JPEG_SIGNATURE)) {
+    return "image/jpeg";
+  }
+  if (
+    startsWith(bytes, 0, GIF_SIGNATURE) &&
+    (bytes[4] === 0x37 || bytes[4] === 0x39) &&
+    bytes[5] === 0x61
+  ) {
+    return "image/gif";
+  }
+  if (startsWith(bytes, 0, RIFF) && startsWith(bytes, 8, WEBP)) {
+    return "image/webp";
+  }
+  return undefined;
+}
+
+export interface WorkspaceImage {
+  display: string;
+  mediaType: ImageMediaType;
+  bytes: Uint8Array;
+}
+
+/**
+ * An image file of the workspace (the tool `view_image`, Lot P2a): the path rules of every tool,
+ * the size checked before reading, the type read from the first bytes.
+ */
+export async function readWorkspaceImage(
+  fs: WorkspaceFs,
+  roots: readonly string[],
+  requested: string,
+): Promise<WorkspaceImage> {
+  const target = await resolvePath(fs, roots, requested);
+  let stat: FileStat;
+  try {
+    stat = await fs.stat(target.absolute);
+  } catch {
+    throw new WorkspaceError("not_found");
+  }
+  if (stat.kind !== "file") {
+    throw new WorkspaceError("not_a_file");
+  }
+  if (stat.size > MAX_IMAGE_BYTES) {
+    throw new WorkspaceError("too_large");
+  }
+  let bytes: Uint8Array;
+  try {
+    bytes = await fs.readFile(target.absolute);
+  } catch {
+    throw new WorkspaceError("unreadable");
+  }
+  if (bytes.length > MAX_IMAGE_BYTES) {
+    throw new WorkspaceError("too_large");
+  }
+  const mediaType = imageTypeOf(bytes);
+  if (mediaType === undefined) {
+    throw new WorkspaceError("not_an_image");
+  }
+  return { display: target.display, mediaType, bytes };
 }
 
 /** The lines of a text: a final line break does not make an empty last line. */

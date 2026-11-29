@@ -1,13 +1,19 @@
-/* global acquireVsCodeApi, document, window, setTimeout, clearTimeout, setInterval, clearInterval */
+/* global acquireVsCodeApi, document, window, setTimeout, clearTimeout, setInterval, clearInterval,
+   atob, btoa, Blob, createImageBitmap */
 /**
  * The chat panel's webview. Plain JavaScript, no framework, no build step, no network: it talks to
  * the extension with postMessage only. It holds no sentence of its own (the labels come from the
  * extension) and keeps nothing: the extension redraws it whenever it is shown again.
  * Every element is built with createElement and every text is set with textContent, so nothing
  * the model or the user writes can become markup. Icons are copied from the page's hidden
- * `#icons`, `#tool-icons` and `#code-icons` elements, drawn by `src/page.ts`.
+ * `#icons`, `#tool-icons`, `#code-icons` and `#image-icons` elements, drawn by `src/page.ts`.
  * Layout: a header (the conversation's title, then the New and History icons), the conversation,
- * and the composer (an input that grows with its text, then the model and the send or stop button).
+ * the images waiting to be sent, and the composer (an input that grows with its text, then the
+ * attach button, the model and the send or stop button).
+ * Images (Lot P2a): a pasted image is read here and posted as base64 text, which the extension
+ * checks again; the attach button asks the extension, which opens the editor's file dialog. An
+ * image is drawn on a canvas from its bytes (no address, so the page's policy stays closed); the
+ * bytes are kept in memory only while a state shows the image.
  */
 (function () {
   "use strict";
@@ -18,7 +24,13 @@
 
   let labels = {};
   let maxChars = 0;
+  let maxImageBytes = 0;
   let tooLongSentence = "";
+  // The bytes of the images a state shows, by key: { mediaType, data, bitmap, waiting }.
+  const imageCache = new Map();
+  const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
+  const TURN_THUMB_PX = 96;
+  const COMPOSER_THUMB_PX = 48;
   let state = undefined;
   let showingHistory = false;
   let ticker = undefined;
@@ -46,6 +58,7 @@
     document.getElementById("icons"),
     document.getElementById("tool-icons"),
     document.getElementById("code-icons"),
+    document.getElementById("image-icons"),
   ];
 
   function icon(name) {
@@ -88,12 +101,23 @@
   const input = el("textarea", "input");
   input.rows = 1;
   const toolbar = el("div", "toolbar");
+  const attachButton = el("button", "attach");
   const modelSelect = el("select", "model");
   const spacer = el("div", "spacer");
   const sendButton = el("button", "send");
-  toolbar.append(modelSelect, spacer, sendButton);
+  toolbar.append(attachButton, modelSelect, spacer, sendButton);
   composer.append(input, toolbar);
-  app.append(header, notice, historyView, turnsView, toolsNote, localError, composer);
+  const attachmentsView = el("div", "attachments");
+  app.append(
+    header,
+    notice,
+    historyView,
+    turnsView,
+    toolsNote,
+    localError,
+    attachmentsView,
+    composer,
+  );
 
   function busy() {
     return state !== undefined && state.phase !== "idle";
@@ -110,6 +134,201 @@
     }
     input.style.height = "auto";
     input.style.height = input.scrollHeight + "px";
+  }
+
+  // Images (Lot P2a).
+  function canDrawImages() {
+    return (
+      typeof createImageBitmap === "function" &&
+      typeof atob === "function" &&
+      typeof Blob === "function"
+    );
+  }
+
+  /** Draws a decoded image on a canvas, `size` pixels high, keeping its proportions. */
+  function drawBitmap(canvas, bitmap, size) {
+    const ratio = (window && window.devicePixelRatio) || 1;
+    const width = Math.max(
+      16,
+      Math.min(size * 3, Math.round((bitmap.width * size) / Math.max(1, bitmap.height))),
+    );
+    canvas.width = Math.round(width * ratio);
+    canvas.height = Math.round(size * ratio);
+    canvas.style.width = width + "px";
+    canvas.style.height = size + "px";
+    const context = canvas.getContext ? canvas.getContext("2d") : null;
+    if (context) {
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    }
+  }
+
+  /** Decodes an image once; every canvas waiting for it is drawn when it is ready. */
+  function paint(canvas, entry, size) {
+    if (entry.bitmap) {
+      drawBitmap(canvas, entry.bitmap, size);
+      return;
+    }
+    entry.waiting.push({ canvas: canvas, size: size });
+    if (entry.decoding) {
+      return;
+    }
+    entry.decoding = true;
+    const done = function (bitmap) {
+      entry.bitmap = bitmap;
+      for (const waiting of entry.waiting) {
+        drawBitmap(waiting.canvas, bitmap, waiting.size);
+      }
+      entry.waiting = [];
+    };
+    const failed = function () {
+      for (const waiting of entry.waiting) {
+        waiting.canvas.classList.toggle("failed", true);
+      }
+      entry.waiting = [];
+    };
+    try {
+      const binary = atob(entry.data);
+      const bytes = new Uint8Array(binary.length);
+      for (let index = 0; index < binary.length; index++) {
+        bytes[index] = binary.charCodeAt(index);
+      }
+      createImageBitmap(new Blob([bytes], { type: entry.mediaType })).then(done, failed);
+    } catch {
+      failed();
+    }
+  }
+
+  /** An image of a message or of the composer: drawn from its bytes, or an icon when it cannot be. */
+  function thumbnail(image, size) {
+    const entry = image && typeof image.key === "string" ? imageCache.get(image.key) : undefined;
+    if (entry === undefined || !canDrawImages()) {
+      const chip = el("span", "image-chip" + (entry === undefined ? " missing" : ""));
+      chip.append(icon("image"));
+      chip.title = label(entry === undefined ? "imageMissing" : "image");
+      chip.setAttribute("aria-label", chip.title);
+      return chip;
+    }
+    const canvas = el("canvas", "thumb");
+    canvas.title = label("image");
+    canvas.setAttribute("role", "img");
+    canvas.setAttribute("aria-label", label("image"));
+    paint(canvas, entry, size);
+    return canvas;
+  }
+
+  /** Keeps only the bytes of the images this state shows. */
+  function pruneImages() {
+    const shown = new Set();
+    for (const turn of state.turns) {
+      for (const image of (turn.role === "user" && turn.images) || []) {
+        shown.add(image.key);
+      }
+    }
+    for (const image of state.attachments || []) {
+      shown.add(image.key);
+    }
+    for (const key of Array.from(imageCache.keys())) {
+      if (!shown.has(key)) {
+        const entry = imageCache.get(key);
+        if (entry.bitmap && entry.bitmap.close) {
+          entry.bitmap.close();
+        }
+        imageCache.delete(key);
+      }
+    }
+  }
+
+  function onImages(images) {
+    for (const image of Array.isArray(images) ? images : []) {
+      if (
+        image &&
+        typeof image.key === "string" &&
+        typeof image.data === "string" &&
+        IMAGE_TYPES.indexOf(image.mediaType) >= 0
+      ) {
+        imageCache.set(image.key, {
+          mediaType: image.mediaType,
+          data: image.data,
+          bitmap: undefined,
+          decoding: false,
+          waiting: [],
+        });
+      }
+    }
+  }
+
+  /** The images waiting to be sent, each with its remove button, above the composer. */
+  function drawAttachments() {
+    attachmentsView.replaceChildren();
+    const attachments = state.attachments || [];
+    attachmentsView.hidden = attachments.length === 0;
+    attachments.forEach(function (image, index) {
+      const item = el("div", "attachment");
+      const remove = el("button", "icon-button attachment-remove");
+      setIcon(remove, "reject", "removeImage");
+      remove.addEventListener("click", function () {
+        post({ type: "removeAttachment", index: index });
+      });
+      item.append(thumbnail(image, COMPOSER_THUMB_PX), remove);
+      attachmentsView.append(item);
+    });
+  }
+
+  /** Base64 text of the bytes of a pasted file. */
+  function toBase64(buffer) {
+    const bytes = new Uint8Array(buffer);
+    const CHUNK = 0x8000;
+    let binary = "";
+    for (let at = 0; at < bytes.length; at += CHUNK) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(at, at + CHUNK));
+    }
+    return btoa(binary);
+  }
+
+  /** A paste that holds image files: each is checked, read and posted; nothing else is pasted. */
+  function onPaste(event) {
+    const items = event.clipboardData && event.clipboardData.items ? event.clipboardData.items : [];
+    const files = [];
+    for (let index = 0; index < items.length; index++) {
+      const item = items[index];
+      if (
+        item &&
+        item.kind === "file" &&
+        typeof item.type === "string" &&
+        item.type.indexOf("image/") === 0
+      ) {
+        const file = item.getAsFile();
+        if (file) {
+          files.push(file);
+        }
+      }
+    }
+    if (files.length === 0) {
+      return;
+    }
+    event.preventDefault();
+    if (state === undefined || !state.vision) {
+      showLocalError(label("attachNeedsVision"));
+      return;
+    }
+    for (const file of files) {
+      if (IMAGE_TYPES.indexOf(file.type) < 0) {
+        showLocalError(label("imageType"));
+        continue;
+      }
+      if (maxImageBytes > 0 && file.size > maxImageBytes) {
+        showLocalError(label("imageTooLarge"));
+        continue;
+      }
+      file.arrayBuffer().then(
+        function (buffer) {
+          post({ type: "attachImage", mediaType: file.type, data: toBase64(buffer) });
+        },
+        function () {
+          showLocalError(label("imageUnreadable"));
+        },
+      );
+    }
   }
 
   // Blocks of an answer, as the extension's renderer built them.
@@ -228,7 +447,7 @@
     stepLimit: "stepLimit",
   };
 
-  const TOOL_ICON_NAMES = ["read", "list", "search", "edit", "tool"];
+  const TOOL_ICON_NAMES = ["read", "list", "search", "edit", "image", "tool"];
   const CALL_STATUSES = [
     "running",
     "awaiting",
@@ -282,6 +501,13 @@
   function turnNode(turn, index) {
     if (turn.role === "user") {
       const node = el("div", "turn user");
+      if (Array.isArray(turn.images) && turn.images.length > 0) {
+        const images = el("div", "user-images");
+        for (const image of turn.images) {
+          images.append(thumbnail(image, TURN_THUMB_PX));
+        }
+        node.append(images);
+      }
       node.append(el("div", "user-text", turn.text));
       return node;
     }
@@ -442,6 +668,10 @@
 
   function drawControls() {
     drawSendButton();
+    setIcon(attachButton, "attach", state.vision ? "attach" : "attachNeedsVision");
+    // Greyed out and inactive, but not `disabled`: the editor shows no tooltip on a disabled
+    // button, and this one must say why it cannot be used (seen in the P2a run, lesson 34).
+    attachButton.setAttribute("aria-disabled", state.vision ? "false" : "true");
     setIcon(newButton, "new", "newConversation");
     newButton.disabled = busy();
     setIcon(
@@ -472,12 +702,14 @@
     drawModels();
     drawHistory();
     drawTurns();
+    drawAttachments();
     drawTitle();
     drawControls();
   }
 
   function onState(next) {
     state = next;
+    pruneImages();
     if (typeof next.draft === "string") {
       input.value = next.draft;
       fitInput();
@@ -555,6 +787,13 @@
     clearTimeout(draftTimer);
     draftTimer = setTimeout(sendDraft, DRAFT_DELAY_MS);
   });
+  input.addEventListener("paste", onPaste);
+  attachButton.addEventListener("click", function () {
+    if (state !== undefined && state.vision) {
+      showLocalError("");
+      post({ type: "pickImage" });
+    }
+  });
   composer.addEventListener("click", function (event) {
     if (event.target === composer || event.target === toolbar || event.target === spacer) {
       input.focus();
@@ -582,17 +821,21 @@
     if (message.type === "labels") {
       labels = message.labels || {};
       maxChars = Number(message.maxChars) || 0;
+      maxImageBytes = Number(message.maxImageBytes) || 0;
       tooLongSentence = String(message.tooLong || "");
       drawAll();
     } else if (message.type === "state") {
       onState(message.state);
     } else if (message.type === "answer") {
       onAnswer(message);
+    } else if (message.type === "images") {
+      onImages(message.images);
     }
   });
 
   showLocalError("");
   notice.hidden = true;
+  attachmentsView.hidden = true;
   toolsNote.hidden = true;
   historyView.hidden = true;
   post({ type: "ready" });

@@ -1,7 +1,8 @@
 /**
- * The chat panel's four workspace tools (Lot P0b): what the model is told about them, how a call's
- * arguments are checked, and how a call is run. Pure: the file system, the workspace folders and
- * the user's decision on an edit are passed in (`ToolDeps`).
+ * The chat panel's four workspace tools (Lot P0b) and the image tool `view_image` (Lot P2a, only
+ * for a model that reports vision): what the model is told about them, how a call's arguments are
+ * checked, and how a call is run. Pure: the file system, the workspace folders and the user's
+ * decision on an edit are passed in (`ToolDeps`).
  *
  * Every text here is read by the model only. It is neutral about who the user is (no profession,
  * no organisation): a guard test sits beside this file. Names are short and plain, chosen for
@@ -18,16 +19,21 @@ import {
   listFolder,
   planEdit,
   readFileExcerpt,
+  readWorkspaceImage,
   readWorkspaceText,
   resolvePath,
   searchText,
   type EditReason,
+  type ImageMediaType,
   type WorkspaceFs,
   type WorkspaceReason,
 } from "./workspace";
 
+/** The four tools offered to every model that reports tool calling. */
 export const TOOL_NAMES = ["read_file", "list_files", "search_text", "propose_edit"] as const;
-export type ToolName = (typeof TOOL_NAMES)[number];
+/** The image tool (Lot P2a), offered only to a model that reports vision. */
+export const VIEW_IMAGE = "view_image";
+export type ToolName = (typeof TOOL_NAMES)[number] | typeof VIEW_IMAGE;
 
 /** The longest `old_text` or `new_text` of one edit, in characters. */
 export const MAX_EDIT_CHARS = 200_000;
@@ -43,6 +49,19 @@ export const SYSTEM_PROMPT = [
   // Lot P1: a model once answered an English message in Polish; the rule stands alone, last.
   "Write every answer in the language of the user's last message.",
 ].join(" ");
+
+/** The sentence added to the system prompt when `view_image` is offered (Lot P2a). */
+export const VIEW_IMAGE_PROMPT = "To look at an image file of the project, call view_image.";
+
+/** The system prompt for one request: the image sentence only when the image tool is offered. */
+export function systemPromptFor(imageTool: boolean): string {
+  return imageTool ? `${SYSTEM_PROMPT} ${VIEW_IMAGE_PROMPT}` : SYSTEM_PROMPT;
+}
+
+/** The text before the images a step's `view_image` calls returned (a following user message). */
+export const TOOL_IMAGES_TEXT = "The images returned by view_image, in the order of the calls:";
+/** The text that stands for an image left out of a request (the limit, or a model that cannot see). */
+export const IMAGE_LEFT_OUT_TEXT = "[An image was here; it is not included in this request.]";
 
 export interface ToolDefinition {
   type: "function";
@@ -128,11 +147,32 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
   },
 ];
 
+/** The image tool (Lot P2a): read-only, offered only to a model that reports vision. */
+export const VIEW_IMAGE_DEFINITION: ToolDefinition = {
+  type: "function",
+  function: {
+    name: VIEW_IMAGE,
+    description:
+      "Look at an image file of the project (PNG, JPEG, WebP or GIF), such as a screenshot or a diagram. The image is shown to you in the message that follows the result.",
+    parameters: {
+      type: "object",
+      properties: { path: PATH_PARAMETER },
+      required: ["path"],
+    },
+  },
+};
+
+/** The tools of one request: the four, and the image tool when the model can see. */
+export function toolDefinitionsFor(imageTool: boolean): readonly ToolDefinition[] {
+  return imageTool ? [...TOOL_DEFINITIONS, VIEW_IMAGE_DEFINITION] : TOOL_DEFINITIONS;
+}
+
 export type ToolRequest =
   | { tool: "read_file"; path: string; startLine: number | undefined; endLine: number | undefined }
   | { tool: "list_files"; path: string }
   | { tool: "search_text"; query: string; path: string }
-  | { tool: "propose_edit"; path: string; oldText: string; newText: string };
+  | { tool: "propose_edit"; path: string; oldText: string; newText: string }
+  | { tool: "view_image"; path: string };
 
 /** Why a call was not run, or how it failed: a closed list, so it can be logged. */
 export type ToolReason =
@@ -148,8 +188,9 @@ export type ParsedCall =
   | { ok: true; request: ToolRequest }
   | { ok: false; reason: "unknown_tool" | "invalid_arguments"; result: string };
 
-export function isToolName(name: string): name is ToolName {
-  return (TOOL_NAMES as readonly string[]).includes(name);
+/** Whether a name is one of the tools offered: the four, and `view_image` when `imageTool`. */
+export function isToolName(name: string, imageTool = false): name is ToolName {
+  return (TOOL_NAMES as readonly string[]).includes(name) || (imageTool && name === VIEW_IMAGE);
 }
 
 function invalid(detail: string): ParsedCall {
@@ -189,13 +230,17 @@ export function parseArguments(text: string): Record<string, unknown> | undefine
     : undefined;
 }
 
-/** Checks a call's name and arguments (the JSON text the model sent). */
-export function parseToolCall(name: string, argumentsText: string): ParsedCall {
-  if (!isToolName(name)) {
+/**
+ * Checks a call's name and arguments (the JSON text the model sent). `imageTool` says whether
+ * `view_image` was offered; a call to it otherwise is an unknown tool.
+ */
+export function parseToolCall(name: string, argumentsText: string, imageTool = false): ParsedCall {
+  if (!isToolName(name, imageTool)) {
+    const offered = imageTool ? [...TOOL_NAMES, VIEW_IMAGE] : TOOL_NAMES;
     return {
       ok: false,
       reason: "unknown_tool",
-      result: `Error: there is no tool with that name. The tools are ${TOOL_NAMES.join(", ")}.`,
+      result: `Error: there is no tool with that name. The tools are ${offered.join(", ")}.`,
     };
   }
   const args = parseArguments(argumentsText);
@@ -247,12 +292,19 @@ export function parseToolCall(name: string, argumentsText: string): ParsedCall {
       }
       return { ok: true, request: { tool: name, path, oldText, newText } };
     }
+    case "view_image": {
+      const path = args["path"];
+      if (typeof path !== "string" || path.trim() === "") {
+        return invalid("path must be a non-empty string");
+      }
+      return { ok: true, request: { tool: name, path } };
+    }
   }
 }
 
 /** What the panel shows of a call: its target (a path or a query), never a file's content. */
 export function targetOf(name: string, argumentsText: string): string {
-  const parsed = parseToolCall(name, argumentsText);
+  const parsed = parseToolCall(name, argumentsText, true);
   if (!parsed.ok) {
     return "";
   }
@@ -288,6 +340,14 @@ export interface ToolDeps {
   roots: readonly string[];
   /** Shows the change and waits for the user; applies it on Accept (through the editor). */
   proposeEdit(proposal: EditProposal): Promise<EditDecision>;
+  /** Whether `view_image` was offered in this request (Lot P2a: a model that can see). */
+  imageTool?: boolean;
+}
+
+/** The image a `view_image` call read: the loop sends it in a following user message. */
+export interface ToolImage {
+  mediaType: ImageMediaType;
+  bytes: Uint8Array;
 }
 
 export type ToolStatus = "done" | "failed" | "accepted" | "rejected" | "stopped";
@@ -300,6 +360,8 @@ export interface ToolOutcome {
   note: string;
   /** Why it failed (logged as a code). */
   reason?: ToolReason | undefined;
+  /** The image a `view_image` call read (Lot P2a). */
+  image?: ToolImage | undefined;
 }
 
 /** The result the model reads for a refusal of the workspace rules. */
@@ -314,6 +376,7 @@ const REFUSALS: Record<WorkspaceReason | EditReason, string> = {
   too_large: "Error: the file is too large to be read here.",
   binary: "Error: the file is not a text file.",
   unreadable: "Error: the file cannot be read.",
+  not_an_image: "Error: the file is not a PNG, JPEG, WebP or GIF image.",
   text_not_found:
     "Error: old_text was not found in the file. Read the file again and copy old_text exactly.",
   text_not_unique:
@@ -349,7 +412,7 @@ export async function runToolCall(
   argumentsText: string,
   deps: ToolDeps,
 ): Promise<ToolOutcome> {
-  const parsed = parseToolCall(name, argumentsText);
+  const parsed = parseToolCall(name, argumentsText, deps.imageTool === true);
   if (!parsed.ok) {
     return failure(parsed.reason, parsed.result);
   }
@@ -420,6 +483,15 @@ async function run(request: ToolRequest, deps: ToolDeps): Promise<ToolOutcome> {
     }
     case "propose_edit":
       return proposeEdit(request, deps);
+    case "view_image": {
+      const image = await readWorkspaceImage(deps.fs, deps.roots, request.path);
+      return {
+        status: "done",
+        result: `Image ${image.display} (${image.mediaType}, ${image.bytes.length} bytes): it is shown in the next message.`,
+        note: TOOL_NOTES.imageShown,
+        image: { mediaType: image.mediaType, bytes: image.bytes },
+      };
+    }
   }
 }
 

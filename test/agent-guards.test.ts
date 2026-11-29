@@ -87,10 +87,10 @@ describe("the tools' icons", () => {
 });
 
 describe("the log's closed lists", () => {
-  it("name the four tools and every reason a tool gives", () => {
+  it("name the four tools, the image tool and every reason a tool gives", () => {
     assert.deepEqual(
       LOG_TOOL_NAMES.filter((name) => name !== "other"),
-      [...TOOL_NAMES],
+      [...TOOL_NAMES, "view_image"],
     );
     const tools = readText("src/tools.ts");
     const reasons = /export type ToolReason =([\s\S]*?);/.exec(tools)?.[1] ?? "";

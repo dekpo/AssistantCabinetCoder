@@ -193,3 +193,15 @@ One numbered entry per mistake already made, written the moment it is found: wha
 29 November 2026, Part 2 of `docs/human-tests/P1-panel-finish.md`. The session file said the stop before the first word "is played" on the Mac's 0.1.14 with `gpt-oss:20b`, and the owner's rule asks for 20 to 30 seconds of window for a stop. The agent's measure before the step (added to the script before the run) showed that `gpt-oss:20b` reads 60 000 characters, about the most its 32768-token window lets the server's guard accept, in 6.9 s cold and 4.8 s loaded: no text it accepts gives the owner 20 seconds. The step was replaced, on the owner's choice, by the agent's own check with `curl`.
 
 **Rule:** a stop step on a real model is written only after the model's reading time of the longest text its window accepts was measured (a `curl` with `max_tokens` 1 and `time_starttransfer`); below 25 seconds the step needs a model with a larger window or becomes the agent's own `curl` check, and the owner chooses before it is played. In zsh a loop over `set -- $spec` does not split words: run each command as written.
+
+## 33. The search for pinned values missed two tests that wrote the value another way
+
+29 November 2026, Lot P2a. Following lesson 30, the agent searched the tests for `HISTORY_FORMAT`, `format: 2` and `format: 1` before the first edit, and asked the owner for one exception on the format. The first full run failed on two more: `test/session-agent.test.ts` read the saved file and compared `saved.format` with `2`, and `test/conversation-agent.test.ts` checked that a file of format `3` (the next number) is refused. Neither line held the searched spellings. The lot file's own words (format 3 only for a file that holds images) kept both tests true, so no further exception was needed, but only by luck.
+
+**Rule:** to find the tests that pin a value, search for the field's name alone (`format`, `version`, `length`) and read every hit, not only the expected spellings; and search for the **next** value too (a test that pins "a newer one is refused" names it). Do it before asking the owner for the exceptions.
+
+## 34. A human test spent the owner's time on a tooltip
+
+29 November 2026, Part 1 step 2 of `docs/human-tests/P2a-images.md`, VS Code 1.148.0. The lot asked that the paper clip, greyed out for a model that cannot see, have a tooltip saying why, and the script asked the owner for a screenshot of it. No tooltip showed. The agent guessed that a disabled button never shows its tooltip, changed the button to `aria-disabled`, rebuilt, reinstalled and had the owner reload and look again: still no tooltip, so the guess was wrong, and the owner's time went to a detail. The owner's answer: tooltips are not a priority; the work and the tests are about what the extension does.
+
+**Rule:** a human test checks what the extension does, never a tooltip or another cosmetic detail; a cosmetic defect seen during a run is written in the run record and left for later, without a fix in the middle of the test. A guess about the editor's behaviour is not fixed before it is measured (lesson 17).

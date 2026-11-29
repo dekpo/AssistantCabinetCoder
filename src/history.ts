@@ -5,24 +5,40 @@
  * file of another shape or of a newer format is "unreadable" and is left on disk untouched.
  */
 import { isMachineCode, type OverflowNumbers } from "./codes";
-import type {
-  AnswerState,
-  AssistantTurn,
-  Conversation,
-  ToolRound,
-  ToolStep,
-  ToolStepStatus,
-  Turn,
+import {
+  IMAGE_NAME_PATTERN,
+  imagesOf,
+  type AnswerState,
+  type AssistantTurn,
+  type Conversation,
+  type ImageAttachment,
+  type ToolRound,
+  type ToolStep,
+  type ToolStepStatus,
+  type Turn,
+  type UserTurn,
 } from "./conversation";
 import { ALIAS_PATTERN, CONVERSATION_ID_PATTERN } from "./protocol";
+import { IMAGE_EXTENSIONS, MAX_IMAGE_BYTES, isImageMediaType } from "./workspace";
 
 /**
- * The format written by this version. A file with a higher number is not read. Format 2 (Lot P0b)
- * adds the steps an answer took with tools; a file of format 1 is still read (it has none).
+ * The format this version writes for a conversation without images. A file with a higher number
+ * is not read. Format 2 (Lot P0b) adds the steps an answer took with tools; a file of format 1 is
+ * still read (it has none).
  */
 export const HISTORY_FORMAT = 2;
+/**
+ * The format of a conversation that holds images (Lot P2a): the images of a user message and of a
+ * `view_image` call (their names; the bytes are files of their own, kept by the store). Only such
+ * a file is written in format 3, so a conversation without images stays readable by version 0.5.0,
+ * and an older version reports one with images unreadable instead of dropping them. Reading is
+ * strict both ways: a format 3 file without images, or an older one with images, is refused.
+ */
+export const HISTORY_FORMAT_WITH_IMAGES = 3;
 /** The formats this version reads. */
-export const READABLE_FORMATS: readonly number[] = [1, 2];
+export const READABLE_FORMATS: readonly number[] = [1, 2, 3];
+/** The most images one saved user message may name. */
+const MAX_SAVED_IMAGES_PER_TURN = 64;
 /** The format of the index, which did not change with the conversations' format 2. */
 export const INDEX_FORMAT = 1;
 /** The longest call id, tool name, arguments' text and note of a saved tool call. */
@@ -91,6 +107,25 @@ function readOverflow(value: unknown): OverflowNumbers | undefined {
   return undefined;
 }
 
+/** One saved image (format 3), strictly: its name's ending must match its type. */
+function readImage(value: unknown): ImageAttachment | undefined {
+  const record = asRecord(value);
+  const name = record?.["name"];
+  const mediaType = record?.["mediaType"];
+  const bytes = record?.["bytes"];
+  if (
+    typeof name !== "string" ||
+    !IMAGE_NAME_PATTERN.test(name) ||
+    !isImageMediaType(mediaType) ||
+    !name.endsWith(`.${IMAGE_EXTENSIONS[mediaType]}`) ||
+    !isCount(bytes) ||
+    bytes > MAX_IMAGE_BYTES
+  ) {
+    return undefined;
+  }
+  return { name, mediaType, bytes };
+}
+
 function readTurn(value: unknown): Turn | undefined {
   const record = asRecord(value);
   if (record === undefined || !isTime(record["at"]) || !isText(record["text"], MAX_TURN_CHARS)) {
@@ -99,7 +134,23 @@ function readTurn(value: unknown): Turn | undefined {
   const at = record["at"];
   const text = record["text"];
   if (record["role"] === "user") {
-    return { role: "user", text, at };
+    const turn: UserTurn = { role: "user", text, at };
+    if (record["images"] !== undefined) {
+      const list = record["images"];
+      if (!Array.isArray(list) || list.length === 0 || list.length > MAX_SAVED_IMAGES_PER_TURN) {
+        return undefined;
+      }
+      const images: ImageAttachment[] = [];
+      for (const item of list) {
+        const image = readImage(item);
+        if (image === undefined) {
+          return undefined;
+        }
+        images.push(image);
+      }
+      turn.images = images;
+    }
+    return turn;
   }
   if (record["role"] !== "assistant" || !isAlias(record["model"])) {
     return undefined;
@@ -194,6 +245,13 @@ function readCall(value: unknown): ToolStep | undefined {
   if (isText(record["note"], MAX_NOTE_CHARS)) {
     call.note = record["note"];
   }
+  if (record["image"] !== undefined) {
+    const image = readImage(record["image"]);
+    if (image === undefined) {
+      return undefined;
+    }
+    call.image = image;
+  }
   return call;
 }
 
@@ -229,7 +287,7 @@ export function parseConversation(text: string): Conversation | undefined {
     }
     turns.push(turn);
   }
-  return {
+  const conversation: Conversation = {
     id: record["id"],
     title: record["title"],
     createdAt: record["createdAt"],
@@ -237,12 +295,21 @@ export function parseConversation(text: string): Conversation | undefined {
     model: typeof model === "string" ? model : undefined,
     turns,
   };
+  return formatOf(conversation) === record["format"] ||
+    (record["format"] === 1 && imagesOf(conversation).length === 0)
+    ? conversation
+    : undefined;
+}
+
+/** The format a conversation is written in: 3 when it holds images, 2 otherwise. */
+function formatOf(conversation: Conversation): number {
+  return imagesOf(conversation).length > 0 ? HISTORY_FORMAT_WITH_IMAGES : HISTORY_FORMAT;
 }
 
 /** The text of a conversation's file. */
 export function serializeConversation(conversation: Conversation): string {
   return JSON.stringify({
-    format: HISTORY_FORMAT,
+    format: formatOf(conversation),
     id: conversation.id,
     title: conversation.title,
     createdAt: conversation.createdAt,

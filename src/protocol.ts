@@ -5,6 +5,7 @@
  * The messages to the webview are typed only: the extension builds them itself.
  */
 import type { Block } from "./render";
+import { MAX_IMAGE_BYTES, isImageMediaType, type ImageMediaType } from "./workspace";
 
 /** The longest message the panel accepts from the user, in characters. */
 export const MAX_MESSAGE_CHARS = 400_000;
@@ -28,10 +29,30 @@ export type WebviewMessage =
   | { type: "rejectEdit" }
   | { type: "showDiff" }
   /** Lot P1: copy a code block, named by its turn and its rank among that answer's code blocks. */
-  | { type: "copyCode"; turn: number; block: number };
+  | { type: "copyCode"; turn: number; block: number }
+  /** Lot P2a: an image pasted in the composer, as base64 text (checked again by the extension). */
+  | { type: "attachImage"; mediaType: ImageMediaType; data: string }
+  /** Lot P2a: the attach button; the extension opens the editor's file dialog. */
+  | { type: "pickImage" }
+  /** Lot P2a: remove an image waiting in the composer, by its place. */
+  | { type: "removeAttachment"; index: number };
 
 /** The largest turn index or code-block rank a `copyCode` message may name. */
 export const MAX_COPY_INDEX = 100_000;
+/** The longest base64 text of one image: the largest image the contract accepts, encoded. */
+export const MAX_IMAGE_DATA_CHARS = Math.ceil(MAX_IMAGE_BYTES / 3) * 4;
+/** The most images waiting in the composer, so the largest place a `removeAttachment` names. */
+export const MAX_ATTACHMENTS = 8;
+const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
+
+/** The decoded size of a base64 text, or `undefined` when it is not well-formed base64. */
+export function base64Bytes(data: string): number | undefined {
+  if (data.length === 0 || data.length % 4 !== 0 || !BASE64.test(data)) {
+    return undefined;
+  }
+  const padding = data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0;
+  return (data.length / 4) * 3 - padding;
+}
 
 function isIndex(value: unknown): value is number {
   return (
@@ -49,6 +70,7 @@ const NO_FIELDS = new Set([
   "acceptEdit",
   "rejectEdit",
   "showDiff",
+  "pickImage",
 ]);
 
 function exactKeys(record: Record<string, unknown>, keys: readonly string[]): boolean {
@@ -112,6 +134,32 @@ export function parseWebviewMessage(value: unknown): WebviewMessage | undefined 
         ? { type, turn, block }
         : undefined;
     }
+    case "attachImage": {
+      const mediaType = record["mediaType"];
+      const data = record["data"];
+      if (
+        !exactKeys(record, ["type", "mediaType", "data"]) ||
+        !isImageMediaType(mediaType) ||
+        typeof data !== "string" ||
+        data.length > MAX_IMAGE_DATA_CHARS
+      ) {
+        return undefined;
+      }
+      const bytes = base64Bytes(data);
+      return bytes !== undefined && bytes > 0 && bytes <= MAX_IMAGE_BYTES
+        ? { type, mediaType, data }
+        : undefined;
+    }
+    case "removeAttachment": {
+      const index = record["index"];
+      return exactKeys(record, ["type", "index"]) &&
+        typeof index === "number" &&
+        Number.isSafeInteger(index) &&
+        index >= 0 &&
+        index < MAX_ATTACHMENTS
+        ? { type, index }
+        : undefined;
+    }
     default:
       return undefined;
   }
@@ -128,7 +176,16 @@ export type AnswerNote =
   | "stepLimit";
 
 /** The icon of a tool line. */
-export type ToolIcon = "read" | "list" | "search" | "edit" | "tool";
+export type ToolIcon = "read" | "list" | "search" | "edit" | "image" | "tool";
+
+/**
+ * An image as the webview draws it (Lot P2a): a key that names its bytes, sent apart in an
+ * `images` message, and its type. A key is never a file name or a path.
+ */
+export interface ViewImage {
+  key: string;
+  mediaType: ImageMediaType;
+}
 
 /** One tool call as the panel draws it: a verb, a path or a searched text, never content. */
 export interface ViewCall {
@@ -150,7 +207,7 @@ export interface ViewRound {
 
 /** One turn as the webview draws it: the user's text as it was typed, an answer as blocks. */
 export type ViewTurn =
-  | { role: "user"; text: string }
+  | { role: "user"; text: string; images?: ViewImage[] }
   | {
       role: "assistant";
       model: string;
@@ -187,9 +244,29 @@ export interface ViewState {
   draft: string | undefined;
   /** Why the tools are off (an untrusted workspace, no folder); absent when they are on. */
   toolsNote?: string;
+  /** Lot P2a: present (true) when the chosen model reports vision; absent when it does not. */
+  vision?: true;
+  /** Lot P2a: the images waiting in the composer, in order; absent when there are none. */
+  attachments?: ViewImage[];
+}
+
+/** The bytes of images the webview draws, by key (Lot P2a), sent once per webview. */
+export interface ImageData {
+  key: string;
+  mediaType: ImageMediaType;
+  /** Base64. */
+  data: string;
 }
 
 export type HostMessage =
-  | { type: "labels"; labels: Record<string, string>; maxChars: number; tooLong: string }
+  | {
+      type: "labels";
+      labels: Record<string, string>;
+      maxChars: number;
+      tooLong: string;
+      /** Lot P2a: the largest image, so the webview refuses a larger paste before reading it. */
+      maxImageBytes?: number;
+    }
   | { type: "state"; state: ViewState }
-  | { type: "answer"; index: number; turn: ViewTurn; phase: Phase };
+  | { type: "answer"; index: number; turn: ViewTurn; phase: Phase }
+  | { type: "images"; images: ImageData[] };

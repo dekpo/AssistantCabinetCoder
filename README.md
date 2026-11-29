@@ -2,7 +2,7 @@
 
 A VS Code extension that brings the models of an **Assistant Cabinet server** running on your own network into VS Code, in a chat panel of its own with a coding agent. Nothing is sent anywhere else: no telemetry, no other host, no cloud account.
 
-**Status: version 0.5.0, the chat panel finished.** The panel **Assistant Cabinet Coder** (in the right side bar) chats with the server's models and, in a trusted folder, lets the model look at your project with four tools (read a file, list a folder, search text, propose an edit); **no change is written before you click Accept**. Each request is sent once, **Stop** closes it at once, and conversations are saved on this computer and come back after a reload (see **The chat panel**). Answers show tables, and every code block has a copy icon. Since 0.5.0 the extension no longer offers the server's models in VS Code's own chat: the panel replaces it (the older versions 0.2.x did; see **Known limits**).
+**Status: version 0.6.0, images in the panel.** The panel **Assistant Cabinet Coder** (in the right side bar) chats with the server's models and, in a trusted folder, lets the model look at your project with four tools (read a file, list a folder, search text, propose an edit); **no change is written before you click Accept**. Each request is sent once, **Stop** closes it at once, and conversations are saved on this computer and come back after a reload (see **The chat panel**). Answers show tables, and every code block has a copy icon. Since 0.6.0 a model that can see is shown pictures: one you paste or attach, and an image file of the project it asks to look at (see **Images**). Since 0.5.0 the extension no longer offers the server's models in VS Code's own chat: the panel replaces it (the older versions 0.2.x did; see **Known limits**).
 
 ## What it needs
 
@@ -43,7 +43,14 @@ What it does:
 - **Only inside the project.** A path is resolved on the disk, symbolic links included, and must lie inside one of the open workspace folders: anything outside, a file over 1 MB and a binary file are refused before being read, and the model reads why.
 - **Off** in a folder that is not trusted (VS Code's Restricted Mode), with no folder open, or with a model that does not report tool calling: the panel then says so and is a plain chat.
 
-What it does not do yet: no terminal and no picture or document (a later release adds documents and images).
+**Images** (0.6.0), with a model whose server entry reports **vision** (on the Mac's server of 29 November 2026, for example `gemma4:12b`, `ministral-3:3b`, `qwen3.8:27b`):
+
+- **Paste** a picture in the input (Cmd+V / Ctrl+V, for example a screen capture), or click the **paper clip** at the bottom left of the input frame and choose PNG, JPEG, WebP or GIF files in VS Code's file dialog. Each picture waits as a small thumbnail above the input, with a cross to remove it, and goes with your next message. Its type is checked on its first bytes, never on its name; a picture larger than 8 MB, another type, or a ninth picture for one message is refused with a short note.
+- **The images stay with the conversation**: saved on this computer beside the conversation (in the same private storage), shown again after a reload, deleted with the conversation. While the model can see, every image of the conversation goes again with each message, so you can ask about it later. One request carries at most **8 images** (the server's default limit): beyond that the oldest are left out, a short text stands in their place, and the panel says so once.
+- **The tool `view_image`**: in a trusted folder, a model that can see and calls tools also gets this fifth tool and one more sentence of instruction. It looks at a PNG, JPEG, WebP or GIF file of the project (the same rules as the other tools: inside the workspace folders only, at most 8 MB, the type checked on the bytes); its line in the answer reads **View** and the path. The image goes to the model in the message that follows the tool's result.
+- **With a model that cannot see** the paper clip is greyed out (its tooltip says why), a pasted picture is not attached, `view_image` is not offered, and a message with pictures still waiting is not sent (the panel says so; your text and pictures stay). The images of an earlier message are replaced by a short text for such a model.
+
+What it does not do yet: no terminal and no document such as a PDF (a later release adds documents, and a description of a picture for a model that cannot see). Dragging a file into the panel is not supported: paste it or use the paper clip.
 
 ## Install
 
@@ -54,7 +61,7 @@ npm ci
 npm run package
 ```
 
-In VS Code open the Extensions view, choose the `...` menu, then **Install from VSIX...** and pick `assistant-cabinet-coder-0.5.0.vsix`. Then open the panel **Assistant Cabinet Coder** in the right side bar (see **The chat panel**).
+In VS Code open the Extensions view, choose the `...` menu, then **Install from VSIX...** and pick `assistant-cabinet-coder-0.6.0.vsix`. Then open the panel **Assistant Cabinet Coder** in the right side bar (see **The chat panel**).
 
 On the computer that runs the server nothing needs to be typed except the key, when the server demands one: the extension reads the server's settings file and uses `http://127.0.0.1:<port>`, which the server always opens in plain HTTP, even when HTTPS is on for the network and even when the network address changes or the cable is unplugged. Only a server set to listen on all addresses (`0.0.0.0`) with HTTPS on is reached over HTTPS, on the first name of its certificate, with its own `ca.pem`. From another computer, set `assistantCabinetCoder.serverUrl`.
 
@@ -85,10 +92,11 @@ All settings are **machine-scoped**: a repository's `.vscode/settings.json` cann
 ## Privacy and security
 
 - No telemetry. The only network calls go to the server you configured.
-- **The chat panel saves its conversations** (your messages, the model's answers, and what its tools read, which the model needs again for the next message) on this computer, in VS Code's private storage for the workspace, readable by your user account only, so that they survive a reload. That is the only thing the extension writes by itself. Delete a conversation from the list of saved conversations (the clock icon, then the bin icon).
+- **The chat panel saves its conversations** (your messages and their pictures, the model's answers, and what its tools read or looked at, which the model needs again for the next message) on this computer, in VS Code's private storage for the workspace, readable by your user account only, so that they survive a reload. That is the only thing the extension writes by itself. Delete a conversation from the list of saved conversations (the clock icon, then the bin icon); its pictures are deleted with it.
+- **Pictures** go to your server only, inside the request, and only for a model that reports vision. The picture you attach with the paper clip is read by the extension from the file you chose in VS Code's dialog; a pasted one comes from the clipboard. Their names and paths are never sent or logged.
 - **A change to your files is written only after your click on Accept**, by VS Code's own edit mechanism (so Undo works). The tools read only inside the open workspace folders, and only in a trusted folder.
 - **The copy icon** writes the code block's text to the system clipboard, and only when you click it.
-- Nothing else is written anywhere: no code, message, file, image, file name, tool argument or tool result reaches the log or an error message. The log holds codes, durations and counts only (for the tools: their names, among the extension's four, and what became of each call).
+- Nothing else is written anywhere: no code, message, file, image, file name, tool argument or tool result reaches the log or an error message. The log holds codes, durations and counts only (for the tools: their names, among the extension's five, and what became of each call; for a request with pictures: how many and their size in bytes).
 - What the tools read is sent to your server with the next request, like your messages.
 - The API key lives only in VS Code's secret storage and is never printed.
 - The extension changes only its own settings and never disables another extension.
@@ -103,6 +111,7 @@ All settings are **machine-scoped**: a repository's `.vscode/settings.json` cann
 - **The chat panel's placement is measured on VS Code 1.147.0 only**; older versions may not know the right side bar for extensions and are untested.
 - **Remote windows are untested.** The extension runs on the machine where VS Code's window is (`extensionKind` is `ui`), so the key and the local network stay there. SSH and WSL windows have not been tried.
 - **macOS: the panel is measured there** (VS Code 1.147.0, November 2026); Windows is untested for the panel. Discovery uses the folder the server's macOS layout names; on Linux there is no discovery and the extension is untested, set `assistantCabinetCoder.serverUrl`.
+- **Pictures in the panel are untested on Windows** (0.6.0). A conversation saved with pictures by 0.6.0 cannot be read by 0.5.0, which says so and leaves it untouched; one without pictures still can.
 - The declared minimum is VS Code 1.140.0.
 
 ## Development

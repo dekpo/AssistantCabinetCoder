@@ -8,7 +8,12 @@ import * as vscode from "vscode";
 import type { CallRecord } from "./log";
 import { PANEL } from "./messages";
 import { newNonce, panelHtml } from "./page";
-import { ChatSession, type SessionResolution, type SessionWorkspace } from "./session";
+import {
+  ChatSession,
+  type PickedImage,
+  type SessionResolution,
+  type SessionWorkspace,
+} from "./session";
 import { FileStore, newConversationId } from "./store";
 
 export const VIEW_ID = "assistantCabinetCoder.chat";
@@ -19,6 +24,8 @@ export interface PanelDeps {
   log(record: CallRecord): void;
   /** The workspace side of the panel's tools (Lot P0b), built by `extension`. */
   workspace?: SessionWorkspace;
+  /** The attach button's file dialog and the reading of the chosen files (Lot P2a), in `extension`. */
+  pickImages?(): Promise<PickedImage[]>;
 }
 
 /** Where the conversations of this window are saved: the workspace's private storage. */
@@ -54,6 +61,7 @@ export function registerChatView(
       await vscode.env.clipboard.writeText(text);
     },
     ...(deps.workspace === undefined ? {} : { workspace: deps.workspace }),
+    ...(deps.pickImages === undefined ? {} : { pickImages: deps.pickImages }),
   });
   const media = vscode.Uri.joinPath(context.extensionUri, "media");
 
