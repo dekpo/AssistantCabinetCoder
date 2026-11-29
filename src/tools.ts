@@ -182,7 +182,8 @@ export type ToolReason =
   | EditReason
   | "file_changed"
   | "unsaved_changes"
-  | "not_applied";
+  | "not_applied"
+  | "repeated_call";
 
 export type ParsedCall =
   | { ok: true; request: ToolRequest }
@@ -342,6 +343,45 @@ export interface ToolDeps {
   proposeEdit(proposal: EditProposal): Promise<EditDecision>;
   /** Whether `view_image` was offered in this request (Lot P2a: a model that can see). */
   imageTool?: boolean;
+  /**
+   * The longest result text, in characters (Lot P2b): a share of the chosen model's window.
+   * `read_file` stops at a whole line below it; any other result is cut with a note. Absent: the
+   * tools' own bounds only.
+   */
+  maxResultChars?: number;
+}
+
+/** The fewest characters a result may be bounded to, so that a tiny window still reads a line. */
+export const MIN_RESULT_CHARS = 2000;
+
+/** A result longer than `max` characters, cut at a line break before it, with a note. */
+export function boundResult(text: string, max: number | undefined): string {
+  if (max === undefined || text.length <= max) {
+    return text;
+  }
+  const limit = Math.max(MIN_RESULT_CHARS, Math.floor(max));
+  if (text.length <= limit) {
+    return text;
+  }
+  const cut = text.lastIndexOf("\n", limit);
+  const kept = text.slice(0, cut > 0 ? cut : limit);
+  return `${kept}\n[The result was cut at ${kept.length} of ${text.length} characters: ask for less, for example a smaller folder or a longer search text.]`;
+}
+
+/**
+ * The result of a call the model repeats identically a third time in one message (Lot P2b): it is
+ * not run again, and the model reads why.
+ */
+export const REPEATED_RESULT =
+  "Not run: this exact call was already made twice for this message and its result has not changed. Use the result you already have, or make a different call.";
+
+/**
+ * What stands for an old tool result left out of a request to save room in the model's window
+ * (Lot P2b): the call itself stays, so the model knows what it asked.
+ */
+export function maskedResult(name: string): string {
+  const tool = isToolName(name, true) ? name : "the tool";
+  return `[Earlier result of ${tool} removed to save room. Call it again if you still need it.]`;
 }
 
 /** The image a `view_image` call read: the loop sends it in a following user message. */
@@ -377,6 +417,8 @@ const REFUSALS: Record<WorkspaceReason | EditReason, string> = {
   binary: "Error: the file is not a text file.",
   unreadable: "Error: the file cannot be read.",
   not_an_image: "Error: the file is not a PNG, JPEG, WebP or GIF image.",
+  desktop_document:
+    "Error: this is a PDF, word-processing, spreadsheet or presentation document, which the coding tools do not read. The desktop application of this assistant reads such documents: the user can open it there and paste what matters here.",
   text_not_found:
     "Error: old_text was not found in the file. Read the file again and copy old_text exactly.",
   text_not_unique:
@@ -417,7 +459,8 @@ export async function runToolCall(
     return failure(parsed.reason, parsed.result);
   }
   try {
-    return await run(parsed.request, deps);
+    const outcome = await run(parsed.request, deps);
+    return { ...outcome, result: boundResult(outcome.result, deps.maxResultChars) };
   } catch (error) {
     const reason = error instanceof WorkspaceError ? error.reason : "unreadable";
     return failure(reason, REFUSALS[reason]);
@@ -433,6 +476,10 @@ async function run(request: ToolRequest, deps: ToolDeps): Promise<ToolOutcome> {
         request.path,
         request.startLine,
         request.endLine,
+        // Room for the header and the note that says how to read on.
+        deps.maxResultChars === undefined
+          ? undefined
+          : Math.max(MIN_RESULT_CHARS, deps.maxResultChars - 300),
       );
       const range =
         excerpt.numbered.length === 0

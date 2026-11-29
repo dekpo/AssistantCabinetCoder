@@ -104,6 +104,9 @@
   const attachButton = el("button", "attach");
   const modelSelect = el("select", "model");
   const spacer = el("div", "spacer");
+  // Lot P2b: the share of the model's window the last request used, inside the spacer.
+  const fillView = el("span", "context-fill");
+  spacer.append(fillView);
   const sendButton = el("button", "send");
   toolbar.append(attachButton, modelSelect, spacer, sendButton);
   composer.append(input, toolbar);
@@ -686,6 +689,13 @@
     notice.hidden = !state.notice;
     toolsNote.textContent = state.toolsNote || "";
     toolsNote.hidden = !state.toolsNote;
+    const fill = Number.isFinite(state.contextFill)
+      ? Math.max(0, Math.round(state.contextFill))
+      : undefined;
+    fillView.textContent = fill === undefined ? "" : fill + " %";
+    fillView.hidden = fill === undefined;
+    fillView.title = label("contextFill");
+    fillView.classList.toggle("high", fill !== undefined && fill >= 80);
     if (busy() && ticker === undefined) {
       ticker = setInterval(drawPhase, 1000);
     } else if (!busy() && ticker !== undefined) {

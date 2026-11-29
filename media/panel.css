@@ -532,6 +532,22 @@ svg {
 
 .spacer {
   flex: 1;
+  display: flex;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+/* Lot P2b: the share of the model's window the last request used. */
+.context-fill {
+  padding: 0 6px;
+  font-size: 0.85em;
+  opacity: 0.7;
+  white-space: nowrap;
+}
+
+.context-fill.high {
+  color: var(--vscode-editorWarning-foreground);
+  opacity: 1;
 }
 
 .model {

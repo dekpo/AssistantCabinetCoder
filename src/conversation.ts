@@ -302,6 +302,22 @@ interface ImagePlan {
 }
 
 /**
+ * Which old tool results a request leaves out (Lot P2b): the results of the first `before` rounds
+ * of the conversation (every answer's steps, in order) are replaced by `text(name)`. The calls
+ * themselves stay, so the model knows what it asked; the saved conversation keeps everything.
+ */
+export interface ResultMask {
+  before: number;
+  text(name: string): string;
+}
+
+/** Counts the rounds a request has gone through, across the turns, for the mask. */
+interface RoundCounter {
+  seen: number;
+  masked: number;
+}
+
+/**
  * The messages of the steps that ended with tool calls: each step's calls, then their results,
  * then (Lot P2a) one user message with the images that step's `view_image` calls returned, as the
  * contract asks of a tool's image.
@@ -309,9 +325,15 @@ interface ImagePlan {
 function roundMessages(
   rounds: readonly ToolRound[],
   plan: ImagePlan | undefined,
+  mask?: ResultMask,
+  counter?: RoundCounter,
 ): RequestMessage[] {
   const messages: RequestMessage[] = [];
   for (const round of rounds) {
+    const hidden = mask !== undefined && counter !== undefined && counter.seen < mask.before;
+    if (counter !== undefined) {
+      counter.seen += 1;
+    }
     messages.push({
       role: "assistant",
       content: round.text === "" ? null : round.text,
@@ -322,7 +344,14 @@ function roundMessages(
       })),
     });
     for (const call of round.calls) {
-      messages.push({ role: "tool", tool_call_id: call.id, content: call.result ?? "" });
+      const content =
+        hidden && mask !== undefined && call.result !== undefined
+          ? mask.text(call.name)
+          : (call.result ?? "");
+      if (content !== (call.result ?? "") && counter !== undefined) {
+        counter.masked += 1;
+      }
+      messages.push({ role: "tool", tool_call_id: call.id, content });
     }
     const returned = round.calls.flatMap((call) => (call.image === undefined ? [] : [call.image]));
     if (plan !== undefined && returned.length > 0) {
@@ -364,6 +393,8 @@ export function requestBody(
   conversation: Conversation,
   model: string,
   images?: RequestImages,
+  mask?: ResultMask,
+  counter?: { seen: number; masked: number },
 ): ChatBody {
   const plan =
     images === undefined ? undefined : { images, chosen: selectImages(conversation, images) };
@@ -373,7 +404,7 @@ export function requestBody(
       messages.push(userMessage(turn, plan));
       continue;
     }
-    messages.push(...roundMessages(turn.steps ?? [], plan));
+    messages.push(...roundMessages(turn.steps ?? [], plan, mask, counter));
     if (turn.state !== "pending" && turn.text !== "") {
       messages.push({ role: "assistant", content: turn.text });
     }
@@ -389,10 +420,90 @@ export function agentRequestBody(
   tools: readonly object[],
   images?: RequestImages,
 ): ChatBody {
-  const body = requestBody(conversation, model, images);
+  return maskedAgentRequest(conversation, model, systemPrompt, tools, images).body;
+}
+
+/** The agent loop's body with the first `mask.before` rounds' results left out, and their count. */
+export function maskedAgentRequest(
+  conversation: Conversation,
+  model: string,
+  systemPrompt: string,
+  tools: readonly object[],
+  images?: RequestImages,
+  mask?: ResultMask,
+): { body: ChatBody; masked: number } {
+  const counter = { seen: 0, masked: 0 };
+  const body = requestBody(conversation, model, images, mask, counter);
   body.messages.unshift({ role: "system", content: systemPrompt });
   body.tools = tools;
-  return body;
+  return { body, masked: counter.masked };
+}
+
+/** How many rounds (steps that ended with tool calls) the conversation holds, every answer's. */
+export function roundCount(conversation: Conversation): number {
+  let rounds = 0;
+  for (const turn of conversation.turns) {
+    if (turn.role === "assistant") {
+      rounds += turn.steps?.length ?? 0;
+    }
+  }
+  return rounds;
+}
+
+/**
+ * The characters of a request as the server's guard counts them (docs/IDE-CONTRACT.md section 3:
+ * every text content and the JSON of `tools`); the calls' arguments are counted too, to be safe.
+ * An image's bytes are not text.
+ */
+export function requestChars(body: ChatBody): number {
+  let chars = body.tools === undefined ? 0 : JSON.stringify(body.tools).length;
+  for (const message of body.messages) {
+    if (typeof message.content === "string") {
+      chars += message.content.length;
+    } else if (Array.isArray(message.content)) {
+      for (const part of message.content) {
+        chars += part.type === "text" ? part.text.length : 0;
+      }
+    }
+    if ("tool_calls" in message) {
+      for (const call of message.tool_calls) {
+        chars += call.function.name.length + call.function.arguments.length;
+      }
+    }
+  }
+  return chars;
+}
+
+/** The newest rounds always sent whole, and the size of the batches in which masking moves. */
+export const KEEP_ROUNDS = 3;
+export const MASK_BATCH = 4;
+
+/**
+ * The fewest old rounds to mask so that the request fits `limitChars` (Lot P2b). Masking moves in
+ * batches of `MASK_BATCH` rounds, so the start of the request stays the same for several steps
+ * and the engine can reuse what it already read; the newest `KEEP_ROUNDS` rounds stay whole while
+ * possible, and the newest round always does. `build(before)` builds the body for a mask.
+ * Returns 0 when nothing needs masking.
+ */
+export function maskToFit(
+  rounds: number,
+  limitChars: number,
+  build: (before: number) => ChatBody,
+): number {
+  if (rounds <= 1 || requestChars(build(0)) <= limitChars) {
+    return 0;
+  }
+  const most = Math.max(0, rounds - KEEP_ROUNDS);
+  for (let before = MASK_BATCH; before <= most; before += MASK_BATCH) {
+    if (requestChars(build(before)) <= limitChars) {
+      return before;
+    }
+  }
+  if (most > 0 && requestChars(build(most)) <= limitChars) {
+    return most;
+  }
+  // Nothing smaller fits: every round but the newest is masked; the server judges the rest.
+  return rounds - 1;
 }
 
 /** A tool call as the stream delivered it: its id, its name and its arguments' text. */

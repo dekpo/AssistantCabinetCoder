@@ -248,6 +248,11 @@ export interface ViewState {
   vision?: true;
   /** Lot P2a: the images waiting in the composer, in order; absent when there are none. */
   attachments?: ViewImage[];
+  /**
+   * Lot P2b: the share of the model's window the conversation's last request used, in percent
+   * (the server's own token count); absent when it is not known.
+   */
+  contextFill?: number;
 }
 
 /** The bytes of images the webview draws, by key (Lot P2a), sent once per webview. */

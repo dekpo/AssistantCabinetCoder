@@ -269,6 +269,8 @@ export const PANEL = {
   imagesNeedVision:
     "The chosen model cannot see images. Remove the images or choose a model that can see them; your message was not sent.",
   imagesLeftOut: `The oldest images of this conversation were left out of the request: one request carries at most ${MAX_IMAGES_PER_REQUEST} images.`,
+  // Lot P2b: the share of the model's window the last request used, shown beside the model.
+  contextFill: "Share of the model's window used by the last request",
 } as const;
 
 export type PanelLabels = Omit<typeof PANEL, "tooLong" | "deleteConfirm">;
@@ -320,6 +322,8 @@ const TOOL_REASON_NOTES: Record<ToolReason, string> = {
   binary: "not a text file",
   unreadable: "cannot be read",
   not_an_image: "not a PNG, JPEG, WebP or GIF image",
+  desktop_document: "PDF or office document: open it in the desktop application",
+  repeated_call: "same call repeated, not run again",
   text_not_found: "text to replace not found",
   text_not_unique: "text to replace found more than once",
   file_missing: "file does not exist",
