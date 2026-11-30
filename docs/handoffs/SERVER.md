@@ -107,3 +107,47 @@ Read: `docs/PRODUCT-VISION.md`, `docs/STUDY-LARGE-CODEBASES.md` and `docs/DECISI
 - **The gateway's own lines for question 1** (the owner ran `sudo grep -h -E "provider_error|analysis_failed|ollama" /Library/Logs/AssistantCabinetServer/AssistantCabinetGateway.err.log | tail -20` after the human test of 29 November 2026; metadata only, the older lines of the desktop's surface left out here): three `ide_request` lines with `outcome` `provider_error`, model `gpt-oss:20b`, `tool_count` 4, at 19:46:28, 19:50:12 and 19:53:21 (Paris). Each failed **fast and after the model began to think**: `duration_ms` 1275, 1183 and 525; `thinking_chars` 86, 110 and 57; `completion_chars` 0; `tool_call_count` 0; `prompt_tokens` null; `prompt_chars` 12 560, 12 421 and 2 764 (`message_count` 4, 8 and 2). The line holds no error detail from the engine. This looks like the engine stopping the stream while the model was about to write a tool call (its harmony parsing?), not size nor time. **Asked:** can the gateway log the engine's error code or message class (no text) on `provider_error`, so the cause can be told apart; and is a retry of the same request by the gateway, or by the extension, advisable for this case?
 - **The owner's real run of 0.7.0 in VS Code** (`docs/human-tests/P2b-context.md`, run record): no `provider_error` in its 30 requests; one answer in Italian to an English question (question 2 above).
 - **The desktop application (extension D-042):** the owner asked that the extension use the desktop's work on documents (its index, a channel on the desktop side, its Markdown copy) rather than `/files/analyze`; the request is `docs/handoffs/DESKTOP.md`. Nothing new is asked of the server for it: the document text would reach the server only as part of a chat request, which the server keeps no copy of, over HTTPS when it is on.
+
+## 8. Lot P2c: finding one's way in a large project, what the bench saw on Mac 0.1.14 (30 November 2026)
+
+Read: `docs/DECISIONS.md` D-043 on the extension's branch `feat/p2c-navigation`. Nothing is asked of the server: no setting, no restart, no contract change.
+
+- **What changed in the requests (0.8.0):** seven tools instead of four (`find_files`, `outline`, `find_symbol` added; `search_text` gained optional `regex`, `files_only`, `context`, `file_pattern`, `page`) and a system prompt of 665 characters instead of 528. Every request of the agent loop is about **380 prompt tokens larger** (`gpt-oss:20b`, first step of a task: 993 instead of 609). The tool list and the system prompt stay the same from one step to the next, so the engine's prefix cache is kept.
+- **The bench** (`test/bench/context-bench.ts`, the panel's logic without the editor, `gpt-oss:20b`, window 32768; requests sent on 30 November 2026; in the gateway's lines, those of 0.8.0 carry `tool_count` 7 and those of 0.7.0 `tool_count` 4). Tasks 6 to 11 on a read-only copy of the desktop application's project (about 11 500 files with its `node_modules`, Rust and TypeScript, files up to 7 845 lines); tasks 1 to 5 of P2b on a copy of this project's `src`, `docs` and `tests`.
+
+  | Task                                                   | 0.7.0                                                          | 0.8.0                                                                            |
+  | ------------------------------------------------------ | -------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+  | 6. a function in a 7 845-line Rust file                | right three times (9, 6 and 6 steps), one `provider_error`     | right twice (6 and 5 steps)                                                      |
+  | 7. a command from the TypeScript call to the Rust code | right twice (5, 12 steps)                                      | right twice (6, 11 steps)                                                        |
+  | 8. test files by name                                  | right twice (4, 2 steps)                                       | right twice (2 steps)                                                            |
+  | 9. a struct and its `Drop`                             | right twice (one answer in German)                             | right twice                                                                      |
+  | 10. the public types of a 3 250-line file              | right twice in 7 and 15 steps                                  | right twice in 4 and 5 steps                                                     |
+  | 11. every caller of a function (9 files)               | `provider_error` after 13 calls; then 3 files of 9 (in German) | 9 files in 3 of 5 runs; 6 and 3 files in the others (that one in German)         |
+  | 1. where a setting is read (P2b)                       | right 4 of 4 (two answers in French)                           | right 4 of 5; once the call written as text after a tool name of its own         |
+  | 2. to 5. (P2b, one run each)                           | see section 7                                                  | 2 and 4 right (4 in German); 3 `empty_answer`; 5 `provider_error` after 13 calls |
+
+- **Two observations for the server project** (the extension works around neither):
+  1. **The engine's failures continue at the same rate:** `provider_error` or `empty_answer` in 2 of 24 tasks with 0.8.0 and 2 of 18 with 0.7.0, at any step (first request included). Section 7's question stands: can the gateway log the engine's error class (no text), and is a retry advisable?
+  2. **A tool call written as text** once in 24 tasks: the model first called a tool name not in the list (logged `other`), then answered with the JSON arguments of `search_text` as its text. The gateway converts no call written as text (server D-120); the extension does not either. Recorded in case the server's coding recipe (its Lot 46) addresses it.
+- **The language of the answers** (section 7, question 2): 6 answers of 42 in another language than the English question (French twice, German four times), with 0.7.0 and 0.8.0 alike.
+
+## 9. A request from the owner: more than two models loaded at once on the Mac (30 November 2026)
+
+The owner asked whether the Mac could keep three or four models in memory instead of two. The extension's agent answered that the limit is memory, not computing power, and that the setting belongs to the server. The owner asked for this request. **Nothing is changed from the extension's side.** The server project decides, measures and changes its own setting.
+
+**What the extension read (read only, 30 November 2026):**
+
+- The Mac has 128 GB of unified memory; by default macOS gives the graphics about 96 GB of it (server `docs/CODE-MODELS.md` section 2, profile D).
+- The server's settings are `OLLAMA_NUM_PARALLEL=1`, `OLLAMA_KEEP_ALIVE=30m` and `OLLAMA_MAX_LOADED_MODELS=2` (server `docs/PERFORMANCE-INVESTIGATION.md`, its table of settings).
+- The server's Lot 46 added code models chosen after a search of new releases and a check of their licences (server D-120, D-121, `docs/MODEL-LICENCE-EVIDENCE.md`, `docs/CODE-MODELS.md`). Their sizes loaded with a 32K window, as that file reports them, range from 2.5 GB (`granite4:3b-h`) to 13.8 GB (`gpt-oss:20b`), 52.7 GB (`qwen3-coder-next`) and 65.4 GB (`gpt-oss:120b`).
+
+**Why it matters for the ecosystem:** the two families never mix (server D-120): the desktop application uses a `cabinet-*` model and the editor uses a code model. With two models at most, one person in the editor and one in the desktop application already fill both places. A third model then pushes one of them out. This third model can be another code model, a second person's choice, or possibly the embedding model, if the engine counts it, which the extension did not check. The next request to the model pushed out waits for it to load again: about 13 GB for `gpt-oss:20b`, as in every human test of the extension, where the test warns the owner that the desktop application's next answer may be slow.
+
+**What the owner asks the server project to look at:**
+
+1. **Measure** the memory taken by the usual sets on the Mac: the desktop's default model, its embedding model and one small or medium code model of the range (for example `gpt-oss:20b`), with the windows each is served with; then the same set with a second code model.
+2. **Say whether the embedding model counts** toward `OLLAMA_MAX_LOADED_MODELS` on the pinned engine.
+3. **Propose a value:** 3 if the measured sets stay well under the graphics share, with room for a longer window; 4 only for small models. Say what happens when a large model (`gpt-oss:120b`, 65 GB) is asked while three are loaded: does the engine push out the others, or wait?
+4. Change nothing on the shared Mac without the owner's go. The setting is the server's, and so is the restart.
+
+The extension needs no answer to continue its lots. It will read the outcome here or in the server's decisions, and will stop warning that a test pushes the desktop's model out if it no longer does.

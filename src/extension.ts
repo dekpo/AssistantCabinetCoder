@@ -25,6 +25,7 @@ import {
   STATUS_TOOLTIP,
   UI,
 } from "./messages";
+import type { LanguageService, ServiceLocation, ServiceSymbol } from "./navigation";
 import { registerChatView } from "./panel";
 import type { PickedImage, SessionResolution, SessionWorkspace } from "./session";
 import type { EditProposal } from "./tools";
@@ -89,6 +90,75 @@ function toSignal(token: vscode.CancellationToken): AbortSignal {
 const PROPOSAL_SCHEME = "assistant-cabinet-coder-proposal";
 
 /**
+ * The editor's language services for the panel's `outline` and `find_symbol` (Lot P2c): the stable
+ * commands of the symbol and reference providers. Whatever extension serves a language answers
+ * (TypeScript, JavaScript and Markdown are built in); when none does, the answer is empty and the
+ * tools use their plain text rules. Paths are checked against the workspace by `navigation`.
+ */
+function editorLanguage(): LanguageService {
+  type Item = vscode.DocumentSymbol | vscode.SymbolInformation;
+  const toSymbol = (item: Item): ServiceSymbol =>
+    "location" in item
+      ? {
+          name: item.name,
+          kind: item.kind,
+          startLine: item.location.range.start.line,
+          endLine: item.location.range.end.line,
+          children: [],
+        }
+      : {
+          name: item.name,
+          kind: item.kind,
+          startLine: item.range.start.line,
+          endLine: item.range.end.line,
+          children: (item.children ?? []).map(toSymbol),
+        };
+  const toPlace = (uri: vscode.Uri, range: vscode.Range): ServiceLocation => ({
+    absolute: uri.fsPath,
+    line: range.start.line,
+    character: range.start.character,
+    endLine: range.end.line,
+  });
+  return {
+    documentSymbols: async (absolute) => {
+      const found = await vscode.commands.executeCommand<Item[] | undefined>(
+        "vscode.executeDocumentSymbolProvider",
+        vscode.Uri.file(absolute),
+      );
+      return Array.isArray(found) ? found.map(toSymbol) : undefined;
+    },
+    workspaceSymbols: async (query) => {
+      const found = await vscode.commands.executeCommand<vscode.SymbolInformation[] | undefined>(
+        "vscode.executeWorkspaceSymbolProvider",
+        query,
+      );
+      return Array.isArray(found)
+        ? found
+            .filter((symbol) => symbol.location?.uri?.scheme === "file")
+            .map((symbol) => ({
+              ...toPlace(symbol.location.uri, symbol.location.range),
+              name: symbol.name,
+              kind: symbol.kind,
+              container: symbol.containerName,
+            }))
+        : undefined;
+    },
+    references: async (absolute, line, character) => {
+      const found = await vscode.commands.executeCommand<vscode.Location[] | undefined>(
+        "vscode.executeReferenceProvider",
+        vscode.Uri.file(absolute),
+        new vscode.Position(line, character),
+      );
+      return Array.isArray(found)
+        ? found
+            .filter((place) => place.uri?.scheme === "file")
+            .map((place) => toPlace(place.uri, place.range))
+        : undefined;
+    },
+  };
+}
+
+/**
  * The editor side of the panel's tools (Lot P0b): whether they may run, the workspace folders, the
  * read-only file system, the diff view of a proposed change (a read-only virtual document on the
  * right) and the edit itself, applied with `WorkspaceEdit` only after the user's click, so that the
@@ -136,6 +206,7 @@ function editorWorkspace(): { workspace: SessionWorkspace; registration: vscode.
         .filter((folder) => folder.uri.scheme === "file")
         .map((folder) => folder.uri.fsPath),
     fs: nodeWorkspaceFs,
+    language: editorLanguage(),
     showProposal: async (proposal) => {
       const { left, right } = viewOf(proposal);
       await vscode.commands.executeCommand(

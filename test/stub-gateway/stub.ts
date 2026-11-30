@@ -88,10 +88,13 @@ export type Scenario =
  *     `loopStepMs` (for the step limit and a stop in the middle of the loop);
  *   `agent-bad-args`: `read_file` with arguments that are not JSON, then a closing text;
  *   `agent-image` (Lot P2a): `view_image` of the path when the request offers that tool, then a
- *     closing text (a closing text at once when it is not offered).
+ *     closing text (a closing text at once when it is not offered);
+ *   `agent-navigate` (Lot P2c): `find_files` of `*.py`, `outline` of the path, `find_symbol` of
+ *     `add` with its references, `search_text` of the regular expression `ad+\(` in files-only
+ *     mode, then a closing text.
  */
 export type AgentScenario =
-  "agent-steps" | "agent-edit" | "agent-loop" | "agent-bad-args" | "agent-image";
+  "agent-steps" | "agent-edit" | "agent-loop" | "agent-bad-args" | "agent-image" | "agent-navigate";
 
 export const AGENT_SCENARIOS: readonly AgentScenario[] = [
   "agent-steps",
@@ -99,6 +102,7 @@ export const AGENT_SCENARIOS: readonly AgentScenario[] = [
   "agent-loop",
   "agent-bad-args",
   "agent-image",
+  "agent-navigate",
 ];
 
 /**
@@ -536,6 +540,16 @@ function agentCall(request: ChatRequest): { name: string; args: string } | undef
       return step === 0 && request.tools.some((tool) => tool.name === "view_image")
         ? { name: "view_image", args: JSON.stringify({ path: target }) }
         : undefined;
+    case "agent-navigate":
+      return [
+        { name: "find_files", args: JSON.stringify({ pattern: "*.py" }) },
+        { name: "outline", args: JSON.stringify({ path: target }) },
+        { name: "find_symbol", args: JSON.stringify({ name: "add", references: true }) },
+        {
+          name: "search_text",
+          args: JSON.stringify({ query: "ad+\\(", regex: true, files_only: true }),
+        },
+      ][step];
     default:
       return undefined;
   }
@@ -820,7 +834,8 @@ async function chat(
     case "agent-edit":
     case "agent-loop":
     case "agent-bad-args":
-    case "agent-image": {
+    case "agent-image":
+    case "agent-navigate": {
       if (request.scenario === "agent-loop") {
         await sleep(options.loopStepMs ?? 1000);
         if (res.destroyed) {

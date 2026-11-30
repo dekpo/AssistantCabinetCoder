@@ -6,6 +6,13 @@
 
 Branch: `feat/p2e-desktop-bridge`, from `develop` once `feat/p2d-memory` is merged into it. Version **0.10.0** (to confirm at alignment). Estimate: 6 hours of agent work, then the owner's test (about 20 minutes), on a Mac where the desktop application is installed and has analysed a few test documents (a text PDF, a scan, a workbook), never the owner's real documents.
 
+## What Lot P2c changed that this lot relies on (30 November 2026, D-043)
+
+- **The tool list** is now seven (`read_file`, `list_files`, `search_text`, `propose_edit`, `find_files`, `outline`, `find_symbol`; `view_image` eighth), about 380 prompt tokens more than 0.7.0 at every step. A ninth tool costs again: prefer extending `read_file` and `outline` to a new tool (open question 3).
+- **The outline's shape**, which a long document's sections can reuse: `navigation.OutlineEntry` (`name`, `kind`, `start`, `end`, `depth`), written by `tools.outlineResult` as one line per entry, `start-end kind name`, indented by depth, with a header that says where the answer came from and a footer that says to read a part with `read_file`, `start_line` and `end_line`. A document's sections could be `kind` `heading` with page ranges in place of lines, and a source of their own beside `language` and `text` (`navigation.Source`, logged `via=`).
+- **PDF and office files** are still refused by `read_file` and `outline` (`desktop_document`) and skipped by `find_files`, `search_text` and `find_symbol`; `workspace.isDesktopDocument` names the test for modules whose every line the neutrality guard reads.
+- **The walk** (`workspace.walkFiles`) honours `.gitignore`: a document under an ignored folder is not found by `find_files`; a path given by the user still is.
+
 ## Goal
 
 When the user's request is about a PDF, office document or workbook, the agent uses what the desktop application already did, exactly and without disturbing it: it tells an indexed document from a file from outside, reads a long document by its sections and page ranges, gets workbook facts from the desktop's deterministic engine when the desktop offers it, and names the desktop application (or LibreOffice with the Assistant Cabinet extension) for the tasks they do well.
