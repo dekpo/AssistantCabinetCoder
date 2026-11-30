@@ -59,6 +59,7 @@ import {
   type ViewTurn,
   type WebviewMessage,
 } from "./protocol";
+import type { LanguageService } from "./navigation";
 import { renderBlocks } from "./render";
 import { StoreError, type ConversationStore } from "./store";
 import {
@@ -109,6 +110,11 @@ export interface SessionWorkspace {
   closeProposal(proposal: EditProposal): Promise<void>;
   /** Applies the change through the editor (so Undo reverts it). */
   applyProposal(proposal: EditProposal): Promise<EditDecision>;
+  /**
+   * The editor's language services, for `outline` and `find_symbol` (Lot P2c). Absent: the plain
+   * text rules answer.
+   */
+  language?: LanguageService;
 }
 
 /** A change waiting for the user's decision. */
@@ -1031,6 +1037,7 @@ export class ChatSession {
                   proposeEdit: (proposal) => this.waitForDecision(call.id, proposal, signal),
                   imageTool: this.visionModels.has(model),
                   maxResultChars: this.resultLimitChars(model),
+                  ...(workspace.language === undefined ? {} : { language: workspace.language }),
                 });
           this.host.log({
             call: "tool",
@@ -1038,6 +1045,7 @@ export class ChatSession {
             tool: toolNamesForLog([call.name])[0],
             outcome: outcome.status,
             reason: outcome.reason,
+            via: outcome.source,
           });
           return outcome;
         },
@@ -1369,6 +1377,10 @@ const TOOL_VIEWS: Record<string, { icon: ToolIcon; label: string }> = {
   search_text: { icon: "search", label: AGENT_PANEL.toolSearch },
   propose_edit: { icon: "edit", label: AGENT_PANEL.toolEdit },
   view_image: { icon: "image", label: AGENT_PANEL.toolView },
+  // Lot P2c: the existing icons, so the pinned icon sets do not change.
+  find_files: { icon: "search", label: AGENT_PANEL.toolFind },
+  outline: { icon: "list", label: AGENT_PANEL.toolOutline },
+  find_symbol: { icon: "search", label: AGENT_PANEL.toolSymbol },
 };
 
 /** The longest target shown on a tool line, in characters. */

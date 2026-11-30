@@ -12,10 +12,23 @@
  * Malformed arguments are never thrown: they become a result the model reads
  * ("invalid arguments: ...") so that it can correct itself.
  */
+import { MAX_GLOB_CHARS } from "./globs";
 import { TOOL_NOTES } from "./messages";
 import {
+  MAX_SYMBOL_CHARS,
+  findSymbol,
+  outlineFile,
+  symbolName,
+  type LanguageService,
+  type Outline,
+  type SymbolReport,
+  type Source,
+} from "./navigation";
+import {
+  MAX_CONTEXT_LINES,
   MAX_QUERY_CHARS,
   WorkspaceError,
+  findFiles,
   listFolder,
   planEdit,
   readFileExcerpt,
@@ -25,12 +38,25 @@ import {
   searchText,
   type EditReason,
   type ImageMediaType,
+  type SearchOptions,
+  type SearchOutcome,
   type WorkspaceFs,
   type WorkspaceReason,
 } from "./workspace";
 
-/** The four tools offered to every model that reports tool calling. */
-export const TOOL_NAMES = ["read_file", "list_files", "search_text", "propose_edit"] as const;
+/**
+ * The tools offered to every model that reports tool calling: the four of Lot P0b, then the three
+ * that find one's way in a large project (Lot P2c, D-043).
+ */
+export const TOOL_NAMES = [
+  "read_file",
+  "list_files",
+  "search_text",
+  "propose_edit",
+  "find_files",
+  "outline",
+  "find_symbol",
+] as const;
 /** The image tool (Lot P2a), offered only to a model that reports vision. */
 export const VIEW_IMAGE = "view_image";
 export type ToolName = (typeof TOOL_NAMES)[number] | typeof VIEW_IMAGE;
@@ -41,7 +67,9 @@ export const MAX_EDIT_CHARS = 200_000;
 /** Sent first in every request that offers the tools. Short on purpose: small windows. */
 export const SYSTEM_PROMPT = [
   "You are a coding assistant working in the project open in the editor.",
-  "Use the tools to look at the project before you answer: list_files and search_text to find code, read_file to read it.",
+  // Lot P2c: find before reading; a long file is read by its outline, then by range.
+  "Look at the project before you answer: find_files finds files by name, search_text finds text, find_symbol finds where a name is defined and used, list_files lists a folder.",
+  "For a long file, call outline first, then read_file with start_line and end_line.",
   "To change a file, call propose_edit; read the file first and copy old_text exactly from it.",
   "Paths are relative to the project folder.",
   "Each edit is shown to the user, who accepts or rejects it: say a change was made only when the result says it was applied.",
@@ -114,15 +142,36 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
     function: {
       name: "search_text",
       description:
-        "Search the text files of the project for a plain text (not a regular expression). Returns each matching line with its file and line number. Case is ignored unless the text holds a capital letter.",
+        "Search the text files of the project. Returns each matching line with its file and line number, 50 per page. Case is ignored unless the query holds a capital letter. Files ignored by .gitignore are skipped.",
       parameters: {
         type: "object",
         properties: {
-          query: { type: "string", description: "The text to find." },
+          query: {
+            type: "string",
+            description: "The text to find: plain text unless regex is true.",
+          },
           path: {
             type: "string",
             description: "A folder or file to search in; empty for the whole project.",
           },
+          regex: {
+            type: "boolean",
+            description:
+              "Treat query as a regular expression (no look-around, no back-references).",
+          },
+          files_only: {
+            type: "boolean",
+            description: "List only the matching files, each with its number of matching lines.",
+          },
+          context: {
+            type: "integer",
+            description: "Lines to show before and after each match, up to 5.",
+          },
+          file_pattern: {
+            type: "string",
+            description: "Search only the files whose path matches this glob, for example *.py.",
+          },
+          page: { type: "integer", description: "The page of results, from 1." },
         },
         required: ["query"],
       },
@@ -142,6 +191,57 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
           new_text: { type: "string", description: "The text that replaces it." },
         },
         required: ["path", "old_text", "new_text"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "find_files",
+      description:
+        "Find the files whose path matches a glob pattern, such as *.py, src/**/*.ts or test_*. A pattern without a slash matches file names in every folder. Files ignored by .gitignore are skipped. Returns at most 100 paths.",
+      parameters: {
+        type: "object",
+        properties: {
+          pattern: { type: "string", description: "The glob pattern." },
+          path: {
+            type: "string",
+            description: "A folder to search in; empty for the whole project.",
+          },
+        },
+        required: ["pattern"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "outline",
+      description:
+        "List the functions, classes and other definitions of a file with their line ranges, without reading the file. Use it before reading a long file, then read only the part you need with read_file.",
+      parameters: {
+        type: "object",
+        properties: { path: PATH_PARAMETER },
+        required: ["path"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "find_symbol",
+      description:
+        "Find where a function, class, type or other name is defined, with its file and line range; with references true, also the lines that use it.",
+      parameters: {
+        type: "object",
+        properties: {
+          name: {
+            type: "string",
+            description: "The name, for example parse_config or UserService.",
+          },
+          references: { type: "boolean", description: "Also list the lines that use the name." },
+        },
+        required: ["name"],
       },
     },
   },
@@ -170,8 +270,11 @@ export function toolDefinitionsFor(imageTool: boolean): readonly ToolDefinition[
 export type ToolRequest =
   | { tool: "read_file"; path: string; startLine: number | undefined; endLine: number | undefined }
   | { tool: "list_files"; path: string }
-  | { tool: "search_text"; query: string; path: string }
+  | { tool: "search_text"; query: string; path: string; options?: SearchOptions }
   | { tool: "propose_edit"; path: string; oldText: string; newText: string }
+  | { tool: "find_files"; pattern: string; path: string }
+  | { tool: "outline"; path: string }
+  | { tool: "find_symbol"; name: string; references: boolean }
   | { tool: "view_image"; path: string };
 
 /** Why a call was not run, or how it failed: a closed list, so it can be logged. */
@@ -211,6 +314,20 @@ function lineNumber(value: unknown): number | undefined | null {
 function optionalPath(value: unknown): string | null {
   return value === undefined || value === null ? "" : typeof value === "string" ? value : null;
 }
+
+/** An optional yes-or-no, also when a small model sends it as text; `null` when it is neither. */
+function optionalFlag(value: unknown): boolean | undefined | null {
+  if (value === undefined || value === null || value === "") {
+    return undefined;
+  }
+  if (typeof value === "boolean") {
+    return value;
+  }
+  return value === "true" ? true : value === "false" ? false : null;
+}
+
+/** The highest page of `search_text` a call may ask for. */
+export const MAX_SEARCH_PAGE = 100;
 
 /**
  * The arguments of a call: a JSON object, or empty text (meaning no arguments); `undefined` for
@@ -276,7 +393,78 @@ export function parseToolCall(name: string, argumentsText: string, imageTool = f
       if (path === null) {
         return invalid("path must be a string");
       }
-      return { ok: true, request: { tool: name, query, path } };
+      const regex = optionalFlag(args["regex"]);
+      const filesOnly = optionalFlag(args["files_only"]);
+      if (regex === null || filesOnly === null) {
+        return invalid("regex and files_only must be true or false");
+      }
+      const context =
+        args["context"] === 0 || args["context"] === "0" ? 0 : lineNumber(args["context"]);
+      if (context === null || (context !== undefined && context > MAX_CONTEXT_LINES)) {
+        return invalid(`context must be a whole number from 0 to ${MAX_CONTEXT_LINES}`);
+      }
+      const page = lineNumber(args["page"]);
+      if (page === null || (page !== undefined && page > MAX_SEARCH_PAGE)) {
+        return invalid(`page must be a whole number from 1 to ${MAX_SEARCH_PAGE}`);
+      }
+      const filePattern = optionalPath(args["file_pattern"]);
+      if (filePattern === null || filePattern.length > MAX_GLOB_CHARS) {
+        return invalid(`file_pattern must be a string of at most ${MAX_GLOB_CHARS} characters`);
+      }
+      const options: SearchOptions = {};
+      if (regex !== undefined) {
+        options.regex = regex;
+      }
+      if (filesOnly !== undefined) {
+        options.filesOnly = filesOnly;
+      }
+      if (context !== undefined) {
+        options.context = context;
+      }
+      if (filePattern.trim() !== "") {
+        options.filePattern = filePattern;
+      }
+      if (page !== undefined) {
+        options.page = page;
+      }
+      return Object.keys(options).length === 0
+        ? { ok: true, request: { tool: name, query, path } }
+        : { ok: true, request: { tool: name, query, path, options } };
+    }
+    case "find_files": {
+      const pattern = args["pattern"];
+      const path = optionalPath(args["path"]);
+      if (typeof pattern !== "string" || pattern.trim() === "" || pattern.length > MAX_GLOB_CHARS) {
+        return invalid(
+          `pattern must be a non-empty string of at most ${MAX_GLOB_CHARS} characters`,
+        );
+      }
+      if (path === null) {
+        return invalid("path must be a string");
+      }
+      return { ok: true, request: { tool: name, pattern, path } };
+    }
+    case "outline": {
+      const path = args["path"];
+      if (typeof path !== "string" || path.trim() === "") {
+        return invalid("path must be a non-empty string");
+      }
+      return { ok: true, request: { tool: name, path } };
+    }
+    case "find_symbol": {
+      const symbol = args["name"];
+      const references = optionalFlag(args["references"]);
+      if (
+        typeof symbol !== "string" ||
+        symbolName(symbol) === "" ||
+        symbol.length > MAX_SYMBOL_CHARS
+      ) {
+        return invalid(`name must be a non-empty string of at most ${MAX_SYMBOL_CHARS} characters`);
+      }
+      if (references === null) {
+        return invalid("references must be true or false");
+      }
+      return { ok: true, request: { tool: name, name: symbol, references: references === true } };
     }
     case "propose_edit": {
       const path = args["path"];
@@ -310,11 +498,16 @@ export function targetOf(name: string, argumentsText: string): string {
     return "";
   }
   const request = parsed.request;
-  return request.tool === "search_text"
-    ? request.query
-    : request.path.trim() === ""
-      ? "."
-      : request.path.trim();
+  switch (request.tool) {
+    case "search_text":
+      return request.query;
+    case "find_files":
+      return request.pattern;
+    case "find_symbol":
+      return request.name;
+    default:
+      return request.path.trim() === "" ? "." : request.path.trim();
+  }
 }
 
 /** A change waiting for the user's decision. */
@@ -349,6 +542,11 @@ export interface ToolDeps {
    * tools' own bounds only.
    */
   maxResultChars?: number;
+  /**
+   * The editor's language services (Lot P2c), for `outline` and `find_symbol`. Absent (the bench,
+   * the tests): the plain text rules answer.
+   */
+  language?: LanguageService;
 }
 
 /** The fewest characters a result may be bounded to, so that a tiny window still reads a line. */
@@ -402,6 +600,8 @@ export interface ToolOutcome {
   reason?: ToolReason | undefined;
   /** The image a `view_image` call read (Lot P2a). */
   image?: ToolImage | undefined;
+  /** Where `outline` and `find_symbol` found their answer (Lot P2c, logged as a code). */
+  source?: Source | undefined;
 }
 
 /** The result the model reads for a refusal of the workspace rules. */
@@ -419,6 +619,8 @@ const REFUSALS: Record<WorkspaceReason | EditReason, string> = {
   not_an_image: "Error: the file is not a PNG, JPEG, WebP or GIF image.",
   desktop_document:
     "Error: this is a PDF, word-processing, spreadsheet or presentation document, which the coding tools do not read. The desktop application of this assistant reads such documents: the user can open it there and paste what matters here.",
+  invalid_pattern:
+    "Error: the pattern is not valid, or uses something not supported here (look-around, back-references). Use a simpler pattern or plain text.",
   text_not_found:
     "Error: old_text was not found in the file. Read the file again and copy old_text exactly.",
   text_not_unique:
@@ -443,6 +645,147 @@ const DECISIONS: Record<Exclude<EditDecision, "applied" | "rejected">, string> =
 export const STOPPED_RESULT = "Not run: the user stopped the request.";
 /** The result given for a call left without one by an editor window that closed. */
 export const INTERRUPTED_RESULT = "Not run: the editor window closed before it ran.";
+
+/** The text of a search: matching lines (with their context lines), or files and their counts. */
+function searchResult(outcome: SearchOutcome): string {
+  // A first page must not read as the whole answer (a model once listed 3 files of 9 from it).
+  const page =
+    (outcome.page > 1 ? ` (page ${outcome.page})` : "") +
+    (outcome.more ? ", not all of them: more follow" : "");
+  const lines: string[] = [];
+  if (outcome.files !== undefined) {
+    lines.push(
+      outcome.files.length === 0
+        ? `No match in ${outcome.filesSearched} files${page}.`
+        : `${outcome.files.length} files match${page}:`,
+      ...outcome.files.map((file) => `${file.display} (${file.count})`),
+    );
+  } else if (outcome.matches.length === 0) {
+    lines.push(`No match in ${outcome.filesSearched} files${page}.`);
+  } else {
+    lines.push(`${outcome.matches.length} matching lines${page}:`);
+    // Context lines are written once, `file-12- text`, and blocks apart are separated by `--`.
+    let lastFile = "";
+    let lastLine = 0;
+    for (const match of outcome.matches) {
+      const block = [
+        ...(match.before ?? []).map((line) => ({ ...line, hit: false })),
+        { line: match.line, text: match.text, hit: true },
+        ...(match.after ?? []).map((line) => ({ ...line, hit: false })),
+      ];
+      const withContext = match.before !== undefined;
+      for (const entry of block) {
+        if (match.display === lastFile && entry.line <= lastLine) {
+          continue;
+        }
+        if (
+          withContext &&
+          lastFile !== "" &&
+          (match.display !== lastFile || entry.line > lastLine + 1)
+        ) {
+          lines.push("--");
+        }
+        lines.push(
+          entry.hit
+            ? `${match.display}:${entry.line}: ${entry.text}`
+            : `${match.display}-${entry.line}- ${entry.text}`,
+        );
+        lastFile = match.display;
+        lastLine = entry.line;
+      }
+    }
+  }
+  if (outcome.more) {
+    lines.push(
+      outcome.files === undefined
+        ? `[More results: call search_text again with page ${outcome.page + 1}, or with files_only true to list every matching file.]`
+        : `[More files: call search_text again with page ${outcome.page + 1}.]`,
+    );
+  }
+  if (outcome.stoppedEarly) {
+    lines.push("[The search stopped at its limit: search a smaller folder or a longer text.]");
+  }
+  return lines.join("\n");
+}
+
+/** The most definitions an outline lists; deeper ones are left out first. */
+export const MAX_OUTLINE_ENTRIES = 300;
+
+function sourceText(source: Source, timedOut: boolean): string {
+  return source === "language"
+    ? "from the language service"
+    : timedOut
+      ? "found by plain text rules, which may miss some; the language service did not answer in time"
+      : "found by plain text rules, which may miss some";
+}
+
+/** The text of an outline: one line per definition, `start-end kind name`, indented by depth. */
+function outlineResult(outline: Outline): string {
+  const source = sourceText(outline.source, outline.timedOut);
+  if (outline.entries.length === 0) {
+    return `No definition was found in ${outline.display} (${outline.totalLines} lines, ${source}). Read it with read_file, start_line and end_line.`;
+  }
+  let shownEntries = outline.entries;
+  for (let depth = 8; shownEntries.length > MAX_OUTLINE_ENTRIES && depth >= 0; depth -= 1) {
+    shownEntries = outline.entries.filter((entry) => entry.depth <= depth);
+  }
+  shownEntries = shownEntries.slice(0, MAX_OUTLINE_ENTRIES);
+  const lines = [
+    `Outline of ${outline.display} (${outline.totalLines} lines, ${outline.entries.length} definitions, ${source}):`,
+    ...shownEntries.map(
+      (entry) =>
+        `${"  ".repeat(entry.depth)}${entry.start}-${entry.end} ${entry.kind} ${entry.name}`,
+    ),
+  ];
+  if (shownEntries.length < outline.entries.length) {
+    lines.push(
+      `[${outline.entries.length - shownEntries.length} more definitions, nested or later, are not listed: read a part with read_file to see them.]`,
+    );
+  }
+  lines.push("[Read a part with read_file, start_line and end_line.]");
+  return lines.join("\n");
+}
+
+/** The text of `find_symbol`: the definitions, then the uses when they were asked for. */
+function symbolResult(report: SymbolReport): string {
+  const lines: string[] = [];
+  const source = sourceText(report.definitionsSource, report.timedOut);
+  if (report.definitions.length === 0) {
+    lines.push(`No definition of ${report.name} was found (${source}). Try search_text.`);
+  } else {
+    lines.push(`Definitions of ${report.name} (${source}):`);
+    for (const definition of report.definitions) {
+      const container = definition.container === undefined ? "" : ` in ${definition.container}`;
+      lines.push(
+        `${definition.display}:${definition.start}-${definition.end} ${definition.kind} ${definition.name}${container}`,
+      );
+    }
+    if (report.moreDefinitions) {
+      lines.push("[More definitions exist: give a more precise name, or use search_text.]");
+    }
+  }
+  if (report.references !== undefined) {
+    const how =
+      report.referencesSource === "language"
+        ? "from the language service"
+        : "whole-word text matches, which may include other things of the same name";
+    lines.push(
+      report.references.length === 0
+        ? `No use of ${report.name} was found (${how}).`
+        : `Uses of ${report.name} (${report.references.length}${report.moreReferences === true ? " shown, more exist" : ""}; ${how}):`,
+      ...report.references.map((use) => `${use.display}:${use.line}: ${use.text}`),
+    );
+    if (report.moreReferences === true) {
+      lines.push(
+        "[More uses exist: search_text with files_only lists every file that holds the name.]",
+      );
+    }
+  }
+  if (report.definitions.length > 0) {
+    lines.push("[Read a definition with read_file, start_line and end_line.]");
+  }
+  return lines.join("\n");
+}
 
 function failure(reason: ToolReason, result: string): ToolOutcome {
   return { status: "failed", result, note: TOOL_NOTES.reason(reason), reason };
@@ -511,25 +854,69 @@ async function run(request: ToolRequest, deps: ToolDeps): Promise<ToolOutcome> {
       };
     }
     case "search_text": {
-      const outcome = await searchText(deps.fs, deps.roots, request.query, request.path);
-      const lines =
-        outcome.matches.length === 0
-          ? [`No match in ${outcome.filesSearched} files.`]
-          : [
-              `${outcome.matches.length} matching lines:`,
-              ...outcome.matches.map((match) => `${match.display}:${match.line}: ${match.text}`),
-            ];
-      if (outcome.truncated) {
-        lines.push("[The search stopped at its limit: search a smaller folder or a longer text.]");
-      }
+      const outcome = await searchText(
+        deps.fs,
+        deps.roots,
+        request.query,
+        request.path,
+        request.options,
+      );
       return {
         status: "done",
-        result: lines.join("\n"),
-        note: TOOL_NOTES.matches(outcome.matches.length),
+        result: searchResult(outcome),
+        note:
+          outcome.files === undefined
+            ? TOOL_NOTES.matches(outcome.matches.length)
+            : TOOL_NOTES.files(outcome.files.length),
       };
     }
     case "propose_edit":
       return proposeEdit(request, deps);
+    case "find_files": {
+      const found = await findFiles(deps.fs, deps.roots, request.pattern, request.path);
+      const where = found.display === "." ? "the project" : found.display;
+      const lines =
+        found.total === 0
+          ? [
+              `No file matches ${request.pattern.trim()} in ${where} (files ignored by .gitignore are skipped).`,
+            ]
+          : [`${found.total} files match ${request.pattern.trim()} in ${where}:`, ...found.paths];
+      if (found.total > found.paths.length) {
+        lines.push(
+          `[Only the first ${found.paths.length} are listed: use a narrower pattern or a folder.]`,
+        );
+      }
+      if (!found.complete) {
+        lines.push(
+          "[The project is very large: the search stopped before its end. Give a folder.]",
+        );
+      }
+      return { status: "done", result: lines.join("\n"), note: TOOL_NOTES.files(found.total) };
+    }
+    case "outline": {
+      const outline = await outlineFile(deps.fs, deps.roots, request.path, deps.language);
+      return {
+        status: "done",
+        result: outlineResult(outline),
+        note: TOOL_NOTES.definitions(outline.entries.length),
+        source: outline.source,
+      };
+    }
+    case "find_symbol": {
+      const report = await findSymbol(
+        deps.fs,
+        deps.roots,
+        request.name,
+        request.references,
+        deps.language,
+      );
+      return {
+        status: "done",
+        result: symbolResult(report),
+        note: TOOL_NOTES.definitions(report.definitions.length),
+        source: report.definitionsSource,
+      };
+    }
     case "view_image": {
       const image = await readWorkspaceImage(deps.fs, deps.roots, request.path);
       return {

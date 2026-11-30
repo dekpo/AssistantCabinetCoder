@@ -17,16 +17,22 @@ export type CallName = (typeof CALL_NAMES)[number];
 
 /**
  * The names a log line may carry for a tool of the panel (Lot P0b): the extension's own four, the
- * image tool of Lot P2a, and `other` for any name a model invents (that name is never written).
+ * three of Lot P2c, the image tool of Lot P2a, and `other` for any name a model invents (that
+ * name is never written).
  */
 export const LOG_TOOL_NAMES = [
   "read_file",
   "list_files",
   "search_text",
   "propose_edit",
+  "find_files",
+  "outline",
+  "find_symbol",
   "view_image",
   "other",
 ] as const;
+/** Where `outline` and `find_symbol` found their answer (Lot P2c): `via=language` or `via=text`. */
+export const LOG_TOOL_SOURCES = ["language", "text"] as const;
 export type LogToolName = (typeof LOG_TOOL_NAMES)[number];
 /** What became of one tool call. */
 export const LOG_TOOL_OUTCOMES = ["done", "failed", "accepted", "rejected", "stopped"] as const;
@@ -45,6 +51,7 @@ export const LOG_TOOL_REASONS = [
   "unreadable",
   "not_an_image",
   "desktop_document",
+  "invalid_pattern",
   "repeated_call",
   "text_not_found",
   "text_not_unique",
@@ -89,6 +96,8 @@ export interface CallRecord {
   tool?: string | undefined;
   outcome?: string | undefined;
   reason?: string | undefined;
+  /** For `call=tool` of `outline` and `find_symbol` (Lot P2c): `language` or `text`. */
+  via?: string | undefined;
   /** For a chat request that carries images (Lot P2a): how many, and their decoded bytes. */
   images?: number | undefined;
   imageBytes?: number | undefined;
@@ -158,6 +167,7 @@ export function formatCallLine(record: CallRecord, now: Date): string {
     ["tool", oneOf(record.tool, LOG_TOOL_NAMES)],
     ["outcome", oneOf(record.outcome, LOG_TOOL_OUTCOMES)],
     ["reason", oneOf(record.reason, LOG_TOOL_REASONS)],
+    ["via", oneOf(record.via, LOG_TOOL_SOURCES)],
   ];
   for (const [name, value] of named) {
     if (value !== undefined) {

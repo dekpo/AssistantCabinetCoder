@@ -92,7 +92,10 @@ describe("a call to view_image", () => {
     assert.equal(refused.result.includes(VIEW_IMAGE), false);
     const other = parseToolCall("run_command", "{}", true);
     assert.ok(!other.ok);
-    assert.match(other.result, /read_file, list_files, search_text, propose_edit, view_image/);
+    assert.match(
+      other.result,
+      /read_file, list_files, search_text, propose_edit, find_files, outline, find_symbol, view_image/,
+    );
     assert.deepEqual(parseToolCall(VIEW_IMAGE, '{"path":"a.png"}', true), {
       ok: true,
       request: { tool: "view_image", path: "a.png" },

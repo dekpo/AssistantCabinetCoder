@@ -217,3 +217,9 @@ One numbered entry per mistake already made, written the moment it is found: wha
 29 November 2026, Part 3 of `docs/human-tests/P2b-context.md`. After a long message about the desktop application's database, the agent asked the owner to "paste the result of the `sudo grep` command above" without writing the command in that message. The owner had to search the thread for it while the agent went on writing. The protocol already said "every command in full, where it is asked", but the agent read it as a rule for the test file, not for the chat.
 
 **Rule:** every message that asks the owner to run a command or paste a text contains that command or text in full, in its own code block, ready to copy, even when it was given before in the thread or is in a document; never "the command above", "as before" or a pointer to a file. Repeating a command is always right. Written into `AGENTS.md`, `docs/SESSION/COMMON-RULES.md` and `docs/HUMAN-TESTS-PROTOCOL.md` (owner, 29 November 2026: "always, as a global rule").
+
+## 37. Lesson 27 happened again in Lot P2c
+
+30 November 2026, Lot P2c. Three code substitutions in the new `src/navigation.ts` (two calls that kept every file of a walk in memory, and a reason code) were made with one `sed -i` command, which lessons 27, 29 and 31 forbid for a source file (a shell command may carry only a one-line substitution of a version number). The lines came out right (printed with `sed -n` at once, then compiled and covered by the new tests), but only by luck; the agent told the owner in its next message. The tool's general advice that small shell edits are fine was again read before this repository's rule.
+
+**Rule:** lessons 27, 29 and 31 again, with no exception for "a file I just wrote" or "three identical lines": every change to a tracked file, source or document, goes through the editing tool, one call per place.

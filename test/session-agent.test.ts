@@ -202,8 +202,8 @@ describe("the panel's agent loop", () => {
     const started = chatEventsSince(mark);
     assert.equal(started.length, 4, "three tool steps and the final answer");
     assert.ok(
-      started.every((event) => event.tools === 4),
-      "the four tools in every request",
+      started.every((event) => event.tools === 7),
+      "the seven tools in every request",
     );
     assert.deepEqual(
       calls(state).map((call) => [call.icon, call.label, call.target, call.status]),

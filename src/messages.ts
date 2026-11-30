@@ -286,6 +286,10 @@ export const AGENT_PANEL = {
   toolSearch: "Search",
   toolEdit: "Edit",
   toolView: "View",
+  // Lot P2c: files found by pattern, a file's outline, a name's definitions and uses.
+  toolFind: "Find",
+  toolOutline: "Outline",
+  toolSymbol: "Symbol",
   toolOther: "Tool",
   // The target of a List line for the workspace folder itself, when its name is not known.
   projectFolder: "the project folder",
@@ -323,6 +327,7 @@ const TOOL_REASON_NOTES: Record<ToolReason, string> = {
   unreadable: "cannot be read",
   not_an_image: "not a PNG, JPEG, WebP or GIF image",
   desktop_document: "PDF or office document: open it in the desktop application",
+  invalid_pattern: "pattern not valid or not supported",
   repeated_call: "same call repeated, not run again",
   text_not_found: "text to replace not found",
   text_not_unique: "text to replace found more than once",
@@ -341,6 +346,10 @@ export const TOOL_NOTES = {
   entries: (count: number): string => (count === 1 ? "1 entry" : `${count} entries`),
   matches: (count: number): string =>
     count === 0 ? "no match" : count === 1 ? "1 match" : `${count} matches`,
+  files: (count: number): string =>
+    count === 0 ? "no file" : count === 1 ? "1 file" : `${count} files`,
+  definitions: (count: number): string =>
+    count === 0 ? "none found" : count === 1 ? "1 definition" : `${count} definitions`,
   accepted: "accepted",
   rejected: "rejected",
   stopped: "stopped",
