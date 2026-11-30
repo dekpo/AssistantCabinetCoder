@@ -4,7 +4,7 @@
 >
 > **Read first:** `docs/PRODUCT-VISION.md`, `docs/STUDY-LARGE-CODEBASES.md` (sections 2, 3 and 6, ranks 9 and 10), `docs/VIBE-CODING-PRACTICES.md`, `docs/SESSION/COMMON-RULES.md`, `AGENTS.md`, `docs/DECISIONS.md` (D-030, D-039 to D-043 at least), `docs/LESSONS.md` (all, lessons 35 to 37 above all: every change to a tracked file goes through the editing tool, and every command asked of the owner is written in full in that very message), `docs/ARCHITECTURE.md` (sections "The window budget of the agent loop" and "Finding one's way in a large project"), the run record of `docs/human-tests/P2c-navigation.md`.
 
-Branch: `feat/p2d-memory`, from `develop` once `feat/p2c-navigation` is merged into it (check `git log --oneline -3 develop`; if the merge is missing, stop and tell the owner). Base of every `git diff --stat`: `develop`. Version **0.9.0** (from 0.8.0). Baseline: the final count of P2c (521 tests after its build; read the run record for the count after its human test). Estimate: 6 hours of agent work, then the owner's test (about 20 minutes).
+Branch: `feat/p2d-memory`, from `develop` once `feat/p2c-navigation` is merged into it (check `git log --oneline -3 develop`; if the merge is missing, stop and tell the owner). Base of every `git diff --stat`: `develop`. Version **0.9.0** (from 0.8.0). Baseline: **522 tests** (521 after P2c's build, one added by the fix made during its human test, D-043 (9)). Estimate: 6 hours of agent work, then the owner's test (about 20 minutes).
 
 ## Goal
 

@@ -130,3 +130,24 @@ Read: `docs/DECISIONS.md` D-043 on the extension's branch `feat/p2c-navigation`.
   1. **The engine's failures continue at the same rate:** `provider_error` or `empty_answer` in 2 of 24 tasks with 0.8.0 and 2 of 18 with 0.7.0, at any step (first request included). Section 7's question stands: can the gateway log the engine's error class (no text), and is a retry advisable?
   2. **A tool call written as text** once in 24 tasks: the model first called a tool name not in the list (logged `other`), then answered with the JSON arguments of `search_text` as its text. The gateway converts no call written as text (server D-120); the extension does not either. Recorded in case the server's coding recipe (its Lot 46) addresses it.
 - **The language of the answers** (section 7, question 2): 6 answers of 42 in another language than the English question (French twice, German four times), with 0.7.0 and 0.8.0 alike.
+
+## 9. A request from the owner: more than two models loaded at once on the Mac (30 November 2026)
+
+The owner asked whether the Mac could keep three or four models in memory instead of two. The extension's agent answered that the limit is memory, not computing power, and that the setting belongs to the server. The owner asked for this request. **Nothing is changed from the extension's side.** The server project decides, measures and changes its own setting.
+
+**What the extension read (read only, 30 November 2026):**
+
+- The Mac has 128 GB of unified memory; by default macOS gives the graphics about 96 GB of it (server `docs/CODE-MODELS.md` section 2, profile D).
+- The server's settings are `OLLAMA_NUM_PARALLEL=1`, `OLLAMA_KEEP_ALIVE=30m` and `OLLAMA_MAX_LOADED_MODELS=2` (server `docs/PERFORMANCE-INVESTIGATION.md`, its table of settings).
+- The server's Lot 46 added code models chosen after a search of new releases and a check of their licences (server D-120, D-121, `docs/MODEL-LICENCE-EVIDENCE.md`, `docs/CODE-MODELS.md`). Their sizes loaded with a 32K window, as that file reports them, range from 2.5 GB (`granite4:3b-h`) to 13.8 GB (`gpt-oss:20b`), 52.7 GB (`qwen3-coder-next`) and 65.4 GB (`gpt-oss:120b`).
+
+**Why it matters for the ecosystem:** the two families never mix (server D-120): the desktop application uses a `cabinet-*` model and the editor uses a code model. With two models at most, one person in the editor and one in the desktop application already fill both places. A third model then pushes one of them out. This third model can be another code model, a second person's choice, or possibly the embedding model, if the engine counts it, which the extension did not check. The next request to the model pushed out waits for it to load again: about 13 GB for `gpt-oss:20b`, as in every human test of the extension, where the test warns the owner that the desktop application's next answer may be slow.
+
+**What the owner asks the server project to look at:**
+
+1. **Measure** the memory taken by the usual sets on the Mac: the desktop's default model, its embedding model and one small or medium code model of the range (for example `gpt-oss:20b`), with the windows each is served with; then the same set with a second code model.
+2. **Say whether the embedding model counts** toward `OLLAMA_MAX_LOADED_MODELS` on the pinned engine.
+3. **Propose a value:** 3 if the measured sets stay well under the graphics share, with room for a longer window; 4 only for small models. Say what happens when a large model (`gpt-oss:120b`, 65 GB) is asked while three are loaded: does the engine push out the others, or wait?
+4. Change nothing on the shared Mac without the owner's go. The setting is the server's, and so is the restart.
+
+The extension needs no answer to continue its lots. It will read the outcome here or in the server's decisions, and will stop warning that a test pushes the desktop's model out if it no longer does.
