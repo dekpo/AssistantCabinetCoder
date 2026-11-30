@@ -11,6 +11,7 @@ import * as path from "node:path";
 import { after, before, describe, it } from "node:test";
 import {
   MAX_DEFINITIONS,
+  bareSymbolName,
   definitionOn,
   findSymbol,
   flattenSymbols,
@@ -586,6 +587,35 @@ describe("where a name is defined and used", () => {
     assert.deepEqual(report.references, [
       { display: "src/calls.rs", line: 2, text: "let index = open_index(&app);" },
     ]);
+  });
+
+  it("matches a function the service names with parentheses, as VS Code's TypeScript does", async () => {
+    const guard = path.join(root, "src", "guard.rs");
+    const asked: [string, number, number][] = [];
+    const report = await findSymbol(
+      nodeWorkspaceFs,
+      [root],
+      "open_index",
+      true,
+      service({
+        workspaceSymbols: () =>
+          Promise.resolve([
+            { name: "open_index()", kind: 11, absolute: guard, line: 9, character: 0, endLine: 11 },
+          ]),
+        references: (absolute, line, character) => {
+          asked.push([absolute, line, character]);
+          return Promise.resolve([]);
+        },
+      }),
+    );
+    assert.equal(report.definitionsSource, "language");
+    assert.deepEqual(
+      report.definitions.map((definition) => [definition.display, definition.name]),
+      [["src/guard.rs", "open_index"]],
+    );
+    assert.deepEqual(asked, [[guard, 9, 14]], "asked at the name itself");
+    assert.equal(bareSymbolName("open_index()"), "open_index");
+    assert.equal(bareSymbolName("Store"), "Store");
   });
 
   it("falls back on the text rules when the service finds nothing or is too slow", async () => {

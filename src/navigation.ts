@@ -592,6 +592,15 @@ class Texts {
   }
 }
 
+/**
+ * A workspace symbol's name without the `()` some services add to a function or method
+ * (VS Code's TypeScript service names `mergeEntities` as `mergeEntities()`, seen in P2c's
+ * human test), so that it matches the name asked for and is found as a word in its line.
+ */
+export function bareSymbolName(name: string): string {
+  return name.endsWith("()") ? name.slice(0, -2) : name;
+}
+
 /** A path from a language service, when it is inside the workspace: its real path and display. */
 async function insideWorkspace(
   fs: WorkspaceFs,
@@ -640,11 +649,15 @@ export async function findSymbol(
   if (language !== undefined) {
     const answer = await within(() => language.workspaceSymbols(name), timeoutMs);
     report.timedOut = answer.timedOut;
-    const exact = (answer.value ?? []).filter((symbol) => symbol.name === name);
+    const named = (answer.value ?? []).map((symbol) => ({
+      ...symbol,
+      name: bareSymbolName(symbol.name),
+    }));
+    const exact = named.filter((symbol) => symbol.name === name);
     const matches =
       exact.length > 0
         ? exact
-        : (answer.value ?? []).filter((symbol) => symbol.name.toLowerCase() === name.toLowerCase());
+        : named.filter((symbol) => symbol.name.toLowerCase() === name.toLowerCase());
     for (const symbol of matches) {
       const place = await insideWorkspace(fs, roots, symbol.absolute);
       if (place === undefined) {
