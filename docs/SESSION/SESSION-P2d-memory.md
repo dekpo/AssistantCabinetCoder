@@ -4,7 +4,7 @@
 >
 > **Read first:** `docs/PRODUCT-VISION.md`, `docs/STUDY-LARGE-CODEBASES.md` (sections 2, 3 and 6, ranks 9 and 10), `docs/VIBE-CODING-PRACTICES.md`, `docs/SESSION/COMMON-RULES.md`, `AGENTS.md`, `docs/DECISIONS.md` (D-030, D-039 to D-043 at least), `docs/LESSONS.md` (all, lessons 35 to 37 above all: every change to a tracked file goes through the editing tool, and every command asked of the owner is written in full in that very message), `docs/ARCHITECTURE.md` (sections "The window budget of the agent loop" and "Finding one's way in a large project"), the run record of `docs/human-tests/P2c-navigation.md`.
 
-Branch: `feat/p2d-memory`, from `develop` once `feat/p2c-navigation` is merged into it (check `git log --oneline -3 develop`; if the merge is missing, stop and tell the owner). Base of every `git diff --stat`: `develop`. Version **0.9.0** (from 0.8.0). Baseline: **522 tests** (521 after P2c's build, one added by the fix made during its human test, D-043 (9)). Estimate: 6 hours of agent work, then the owner's test (about 20 minutes).
+Branch: `feat/p2d-memory`, from `develop` once `feat/p2m-model-trials` is merged into it (Lot P2m, the trials of the server's code models, D-044, comes first; check `git log --oneline -3 develop`; if the merge is missing, stop and tell the owner). **The model of this lot's measures is `gpt-oss:20b`** (D-045 (3), the owner's choice at the end of P2m: the 16 GB machine, the most common, and numbers comparable with P2b and P2c), with **`qwen3.6:27b-coding`** as a check on the key tasks (the best of the range for its size, about twice as slow). Base of every `git diff --stat`: `develop`. Version **0.9.0** (from 0.8.0). Baseline: **549 tests** (522 after P2c; 27 added by P2m for the bench's check, `test/answer-check.test.ts`). Estimate: 6 hours of agent work, then the owner's test (about 20 minutes).
 
 ## Goal
 
@@ -14,7 +14,8 @@ A long piece of work on a large project keeps its thread with a small local mode
 
 - Seven tools (eight with `view_image`); every request is about 380 prompt tokens larger than in 0.7.0. `gpt-oss:20b` reaches for `search_text` first and rarely chooses `outline` or `find_symbol` by itself (D-043 (8)). **Every new tool or prompt sentence of this lot is measured against that cost**, and a feature that needs no new tool is preferred.
 - Masking old results (P2b) keeps each request within the window, but a long conversation still loses its early results; there is no summary yet.
-- The engine's own failures (`provider_error`, `empty_answer`) occur in about one task in ten on `gpt-oss:20b`, at any step (`docs/handoffs/SERVER.md` sections 7 and 8); answers sometimes come in another language than the question (6 of 42).
+- The engine's own failures (`provider_error`, `empty_answer`) occur in about one task in ten on `gpt-oss:20b`, at any step (`docs/handoffs/SERVER.md` sections 7, 8 and 10; none on `qwen3.6:27b-coding` in P2m's 22 tasks); answers sometimes come in another language than the question (one in 22 on `gpt-oss:20b` in P2m).
+- **P2m's bench is the tool of this lot's measures** (D-045 (4)): `--runs`, `--warmup`, `--server-copy` and `--desktop-copy`, `--answers-file`, the automatic check `test/bench/answer-check.ts` (right, partial, wrong; calls as text; names not in the list; language) and `test/bench/rescore.ts`. Its throw-away copies are rebuilt at the commits of `docs/handoffs/SERVER.md` section 10 (the server's `f6cf1ed`, the desktop's `b77d0aa`) so that the numbers compare. Lesson 39: a check is calibrated on real answers before its numbers are reported.
 
 ## Tasks (to confirm with the owner)
 
@@ -37,7 +38,7 @@ The panel's modules in `src/` (except the untouchables), `media/panel.js`, `medi
 
 ## Server
 
-Nothing new is needed from the server: no setting, no restart. The bench and the human test load `gpt-oss:20b` on the shared Mac server: warn the owner first (COMMON-RULES section 7). The owner asked on 30 November 2026 whether the Mac could keep more than two models loaded (`OLLAMA_MAX_LOADED_MODELS=2`); the agent answered that memory, not power, is the limit, and offered to write the request to the server project: check `docs/handoffs/SERVER.md` for whether it was written.
+Nothing new is needed from the server: no setting, no restart. The bench and the human test load `gpt-oss:20b` (12.9 GB) and `qwen3.6:27b-coding` (27 GB) on the shared Mac server: warn the owner first (COMMON-RULES section 7). The owner's request about more than two models loaded at once (`OLLAMA_MAX_LOADED_MODELS=2`) is `docs/handoffs/SERVER.md` section 9: read the server's answer, if any, before warning about the desktop's model. The three editor only models dropped by D-045 (2) may be gone from the Mac by then: read `GET /ide/v1/models` first.
 
 ---
 
