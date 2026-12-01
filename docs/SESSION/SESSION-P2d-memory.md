@@ -38,7 +38,7 @@ The panel's modules in `src/` (except the untouchables), `media/panel.js`, `medi
 
 ## Server
 
-Nothing new is needed from the server: no setting, no restart. The bench and the human test load `gpt-oss:20b` (12.9 GB) and `qwen3.6:27b-coding` (27 GB) on the shared Mac server: warn the owner first (COMMON-RULES section 7). The owner's request about more than two models loaded at once (`OLLAMA_MAX_LOADED_MODELS=2`) is `docs/handoffs/SERVER.md` section 9: read the server's answer, if any, before warning about the desktop's model. The three editor only models dropped by D-045 (2) may be gone from the Mac by then: read `GET /ide/v1/models` first.
+Nothing new is needed from the server: no setting, no restart. The bench and the human test load `gpt-oss:20b` (12.9 GB) and `qwen3.6:27b-coding` (27 GB) on the shared Mac server: warn the owner first (COMMON-RULES section 7). The owner's request about more than two models loaded at once (`docs/handoffs/SERVER.md` section 9) was answered the same day: the Mac keeps three (`OLLAMA_MAX_LOADED_MODELS=3`, the embedding model counted, server D-122 (7), extension D-047 (3)), so one code model no longer pushes out the desktop's model; switching between `gpt-oss:20b` and `qwen3.6:27b-coding` still may. The three editor only models dropped by D-045 (2) may be gone from the Mac by then: read `GET /ide/v1/models` first.
 
 ---
 

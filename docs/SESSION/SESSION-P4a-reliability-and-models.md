@@ -4,6 +4,17 @@
 >
 > **Read first:** `docs/VIBE-CODING-PRACTICES.md`, `docs/SESSION/COMMON-RULES.md`, `AGENTS.md`, `docs/DECISIONS.md`, `docs/LESSONS.md`, `docs/ARCHITECTURE.md`, `docs/HUMAN-TESTS-PROTOCOL.md`, every run record of `docs/human-tests/P*.md`, `docs/handoffs/SERVER.md`, and read-only `git -C ../AssistantCabinetServer show develop:docs/handoffs/CODER-EXTENSION.md` (no fetch, no checkout).
 
+## Note of 30 November 2026 (Lot P2d, extension D-047): the server has answered
+
+The server's lot 46 answered (its `docs/handoffs/CODER-EXTENSION.md` section 7 and its decision D-122, on branch `feat/core-code-models-two-families`; read them again where they are merged when this lot starts). What it changes here, to fold into the tasks below at alignment:
+
+- **Tasks 1 and 2 are done** (the window budget by P2b, D-040 and D-041; Continue after 25 steps by P2d, D-046): drop them, keep only what P2d's measures leave (a masked result that keeps its first line; the language effect of a memory file).
+- **Task 5, the menu:** read `data[].coding_range` of `GET /ide/v1/models` (`{"profile_gb": 8 | 16 | 32 | 128, "rank": 1 | 2}`, `null` otherwise, additive, `ide_api` 1): the range first, sorted by `profile_gb` then `rank`; **hide a `cabinet-*` alias only when its field is `null`** (not every `cabinet-*`: `cabinet-small` and `cabinet-xxl` are qualified for coding); every other code model after the range. The names: `coder-compact`, `coder-mini`, `coder-medium`, `cabinet-small`, `coder-large`, `cabinet-xxl`. The field is set only when the alias's window is at least 32 768 tokens on that server. Mac package 0.1.15 carries it; before it, the list has the library names and no field. The start model of a new profile: one of the range (D-045 (6)), to put to the owner.
+- **Reliability, new measures to put to the owner:** one retry by the panel of a request that failed before any tool call ran (the server finds it harmless; the panel never retries today, D-026), and the editor's reasoning off for `coder-mini` and `coder-compact` (`IDE_MODEL_THINK` on the server, the owner's go): `gpt-oss:20b` failed in about one message of three in P2d's long work.
+- **The Mac keeps three models loaded** (`OLLAMA_MAX_LOADED_MODELS=3`, the embedding model counts): a test with one code model no longer pushes the desktop's model out; a test that switches models still may, and keeps the warning.
+- **Server D-123** (extension D-049; merged into the server's `develop`, built by its lot 46b, Mac package 0.1.15): `GET /ide/v1/models` itself leaves out every `cabinet-*` alias that is not qualified (hidden, not forbidden), so the panel's own hiding rule only matters for an older server; a chat model installed from now on is kept for the editor when it is not a desktop `cabinet-*` model (an installed server keeps its state); the editor door counts the `arguments` of earlier tool calls in its size estimate, ratio still 2 (the extension's `conversation.requestChars` already counts them).
+- **The engine's failures** are answered since P2d (D-050): the panel resends a request failed by `provider_error` or `empty_answer` up to three times and offers **Continue** after. The retry of the list above is done; what is left is to measure it against the server's range.
+
 Branch: `feat/p4a-reliability-and-models`, from `develop` once `feat/p3-agents` is merged into it. Estimate: 6 hours of agent work, then the owner's test (about 30 minutes, mostly waiting for models). Version **0.9.0**.
 
 ## Goal

@@ -202,3 +202,86 @@ Answer to the server's `docs/handoffs/CODER-PROMPT-code-model-trials.md` (branch
 2. **`devstral-2` writes its calls as text** in the form `name[ARGS]{json}` (Mistral's format without its leading `[TOOL_CALLS]` token, as it reached the panel): the engine's template or parser for that model misses it. Recorded for the server's lot 46; the extension parses nothing a model writes (D-035 (2)).
 3. **The language of the answers:** 2 answers of 231 on the bench in another language than the English question (German, French), and one of six in the human test (Chinese, `gpt-oss:120b`); far fewer than `gpt-oss:20b` alone with 0.7.0 (6 of 42). Nothing more is asked of the server: the extension keeps measuring it.
 4. **The window budget:** no request came near the window; the guard's ratio 2 stood in the way of none.
+
+## 11. Lot P2d: memory and long work, what the bench saw on Mac 0.1.14 (30 November 2026)
+
+Extension decision D-046, version 0.9.0. **Nothing was changed on the server**: no setting, no restart, no model pulled or removed. Every sitting read `GET /health` before and after (extension lesson 40).
+
+**What the extension built:** the project's own instructions file (`AGENTS.md`, then `CLAUDE.md`, at most an eighth of the window) in the system message after the system prompt; a summary of the earlier messages, asked from the chosen model in one extra request with no tools when the earlier messages fill three quarters of what a request may hold (in the gateway's register: one chat request with no `tools` between two requests of the panel, `tool_count` 0); a **Continue** button after the 25-step limit; and at most 8 tool calls run per step, sharing two results' worth of the window.
+
+**How.** The bench `test/bench/context-bench.ts` drove the panel without the editor against the Mac's server 0.1.14 on its loopback, on the copies of section 10 (the server's `src`, `docs`, `tests` at `f6cf1ed`; the desktop's project at `b77d0aa`), plus a third copy: the server's copy with a small `AGENTS.md` written by the bench (four rules, one a test command with flags nobody can guess). New tasks: **12**, one conversation of six messages (tasks 1 to 5, then "going back to my first question" whose answer is the first message's); **13**, the line counts of the 32 Python files of `core` and `analysis` (a task of more than 25 steps for a model that makes one call per step; after the limit the bench lets it go on, with "Continue." before 0.9.0 and the button's message after); **14**, the test command, written only in the memory file. Answers scored by the automatic check, every saved answer scored again by the final check. Times are Paris time.
+
+**Void sitting:** the first "before" sitting (15:22 to 15:24) was spoiled when the engine became unreachable for about twenty seconds at 15:24 and the model list went from 27 to 24 (the owner's server tab removing models, extension D-045 (2)); it was run again from 17:20.
+
+| Sitting (Paris time) | Model                | Code                              | Tasks            | Right / partial / wrong | Engine failures                           | Notes                                                                                      |
+| -------------------- | -------------------- | --------------------------------- | ---------------- | ----------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------ |
+| 17:20 to 17:23       | `gpt-oss:20b`        | `develop` (0.8.0)                 | 12, 13, 14 x2    | 6 / 0 / 11              | 10 (`provider_error` 5, `empty_answer` 5) | 13 stopped at 25 steps; 14 never found (8 to 12 searches)                                  |
+| 17:24 to 17:25       | `gpt-oss:20b`        | `develop`                         | 1, 2, 3, 6, 9 x2 | 10 / 0 / 0              | none                                      | the same hour, single tasks: the engine was well                                           |
+| 17:25 to 17:30       | `gpt-oss:20b`        | 0.9.0 (summary at half the limit) | 12, 13, 14 x2    | 9 / 0 / 8               | 6                                         | 14 right in 1 step both runs; a summary at every message from the third                    |
+| 17:32 to 17:35       | `qwen3.6:27b-coding` | `develop`                         | 12, 13, 14 x1    | 7 / 0 / 1               | `context_too_large` on 13                 | 13: 32 reads asked in one step, the next request overflowed; 12 took 131 s                 |
+| 17:35 to 17:40       | `qwen3.6:27b-coding` | 0.9.0 (summary at half)           | 12, 13, 14 x1    | 7 / 0 / 1               | `context_too_large` on 13                 | 12 right 6 of 6 but 291 s (a summary at every message from the third)                      |
+| 17:40 to 17:45       | `gpt-oss:20b`        | 0.9.0 (8 calls per step, memory)  | 1 to 11 x2       | 14 / 2 / 6              | 5 (3 of them at the first request)        | section 10 gave 19 / 0 / 3 without memory; see the memory's cost below                     |
+| 17:45 to 17:53       | `qwen3.6:27b-coding` | 0.9.0 (8 calls per step)          | 13 x2            | 0 / 1 / 1               | 1 `empty_answer`                          | no overflow any more; right counts for the files read last, invented ones for those masked |
+| 17:54 to 17:58       | `gpt-oss:20b`        | 0.9.0 (summary at three quarters) | 12 x2            | 8 / 1 / 3               | 3 `empty_answer`                          | the follow-up right 2 of 2 (before: 1 of 2); 140 s for the two runs (half: 165 s)          |
+| 17:58 to 18:00       | `qwen3.6:27b-coding` | 0.9.0 (summary at three quarters) | 12 x1            | 5 / 1 / 0               | none                                      | one summary only, 147 s                                                                    |
+
+**The memory file's cost**, tasks 6 to 11 on the desktop's copy (its `AGENTS.md` of 36 000 characters cut to 8 192), `gpt-oss:20b`, with and without the memory in alternation (17:58 to 18:01): 10 right of 12 either way; the first request 2 850 prompt tokens instead of 1 000; 125 s instead of 83 s; 3 answers of 12 in French with the memory, none without (that file speaks of French users). Repeating the language rule after the memory (5 of 12 in French) or putting the memory first (none in French, 5 engine failures) did not settle it.
+
+**The plan the agent keeps:** measured as a tool `update_plan` and as a checklist in the answer's text (a bench-only prototype) on task 13: `gpt-oss:20b` called the tool at most once and still failed; `qwen3.6:27b-coding` never used either. Neither ships.
+
+**What this tells the server project:**
+
+1. **Engine failures grow with long work on `gpt-oss:20b`.** On single tasks at the same hour, none in 10; in conversations of six messages and in tasks of 9 to 25 steps, `provider_error` and `empty_answer` in more than one message of two before 0.9.0 (10 of 17) and about one of three or four after it (6 of 17, then 3 of 12 with the final threshold); the summary keeps the late messages' first requests mostly between 6 000 and 12 000 prompt tokens instead of 9 000 to 15 000. Several `provider_error` came at the **first** request of a task (no prompt tokens reported). The server's section 7.3 (its D-122, read the same evening) already says that such failures leave no error line in the engine and that the gateway's line will carry an error class after lot 46 Part B: **nothing more is asked now**; the windows above (17:20 to 17:23, 17:40 to 17:45, 17:58 to 18:01) are given for the day that class exists. The extension notes the server's remark that one retry by the panel of a request that failed before any tool call ran is harmless: a measure for its Lot P4a (extension D-047). `qwen3.6:27b-coding` had one `empty_answer` in 13 tasks.
+   **Added the same evening (extension D-050): the engine's failures stop long work, and the panel cannot fix them.** The owner's two long tasks in a row ended at step 20 of 25 (`empty_answer`, then `provider_error`). The extension now resends such a request up to three times with `temperature` 0.2 (visible to the user) and offers **Continue**. Measured: 347 requests of long tasks, 17 failed; nine failing requests replayed passed 32 of 45 times as they were and 43 of 45 at temperature 0.2; but **end to end 7 of 25 messages still failed after three resends** (20:11 to 20:22, Paris time; engine process and model count unchanged), so failures come in bursts that a resend does not clear. **Asked, with priority:** what the engine writes in its own log for the windows 19:37 to 19:50 and 20:11 to 20:22 (a tool-call parser error, a runner crash, memory?), and whether anything on the server side (engine version, the model's template or parser, a reasoning setting such as `IDE_MODEL_THINK`) can reduce `gpt-oss:20b`'s `provider_error` and `empty_answer`. The extension's agent cannot read the server's log folder.
+
+2. **The summary's request** is an ordinary chat request of the editor door with no tools: nothing is asked of the server for it. It doubles a conversation's time when it comes at every message, which is why it waits for three quarters of the limit.
+3. **Many calls in one step**: `qwen3.6:27b-coding` asks for up to 32 tool calls in one answer; the extension now runs 8 per step. Nothing to change on the server; noted for the tested range (section 10).
+
+## 12. Priority: `gpt-oss:20b` fails in long tool work. Everything the extension knows (30 November 2026, extension D-050)
+
+**The owner's decision:** this is to be solved on the server side; **the extension builds nothing more on it until the server has answered.** The extension now resends a failed request up to three times (`temperature` 0.2) and offers **Continue**; it does not solve it. Nothing was changed on the server by the extension. Times below are Paris time (UTC+1), 30 November 2026.
+
+### 12.1 The two failures, as the server sees them
+
+| Extension code   | Engine (`AssistantCabinetOllama.out.log`)          | Gateway register (`ide_request`)                                |
+| ---------------- | -------------------------------------------------- | --------------------------------------------------------------- |
+| `provider_error` | `POST /api/chat` answers **500** after 0.7 to 12 s | `completion_chars` 0, `completion_tokens` null                  |
+| `empty_answer`   | `POST /api/chat` answers 200                       | `completion_chars` 0, **`completion_tokens` 11 or 12**, no call |
+
+- **No error line in the engine's logs** at those seconds (`level=ERROR|WARN`, panic, parser): the engine returns its error text to the gateway only, and the gateway's line keeps no error class (your section 7.3 (3)).
+- The engine's warnings of the day are all `harmony parser: no reverse mapping found for function name` (`open_file` many times, `repo_browser.search_text`, `lines?`, `...`): names the model invents; not these failures.
+- `empty_answer` can be instant and repeat: 20:37:39, one `provider_error` (0.68 s) then three `empty_answer` of **12 tokens in 0.165 to 0.17 s** each, the three being the extension's resends at temperature 0.2 of the same request.
+- `provider_error` comes in bursts: 20:39:30 to 20:39:54 (six 500 in 25 s), 20:42:36 to 20:42:40 (four 500 in 4 s, the same request resent).
+
+### 12.2 Exact times, for the logs
+
+From the owner's human test (panel 0.9.0 in VS Code, `gpt-oss:20b`, a copy of this server's `src`, `docs`, `tests` at `f6cf1ed`): `empty_answer` 19:32:52; `provider_error` 19:35:36; resends in the long task 20:37:39 (`provider_error`, then three `empty_answer`), 20:39:30, 20:39:33, 20:39:46, 20:39:48, 20:39:52, 20:39:54 (`provider_error`), 20:40:53 (`empty_answer`), 20:42:36, 20:42:37, 20:42:39, 20:42:40 (`provider_error`), 20:43:40, 20:43:46 (`empty_answer`), 20:44:11, 20:44:23 (`provider_error`). The whole test: 210 chat requests, 21 failed attempts; of 16 resends 5 succeeded. The engine was restarted at 20:01 (during an extension measure).
+
+### 12.3 What the bench measured
+
+| Measure                                                                               | Result                                                                                                                                      |
+| ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| Long tasks, 19:37 to 19:50: 347 requests, each failure resent unchanged up to 3 times | 17 requests failed (about 1 in 20); 7 passed at the 1st resend, 13 within three, 4 never                                                    |
+| Nine failing requests replayed 5 times per variant, 20:05 to 20:10 (engine unchanged) | passed of 45: unchanged 32; temperature 1.0 38; old tool results replaced by one line 41; temperature 0.2 43; a short user message added 44 |
+| The built resend (3 times, temperature 0.2), end to end, 20:11 to 20:22               | 7 of 25 messages still failed; 34 resends of 316 requests                                                                                   |
+| The same nine requests at 20:53, 3 times each                                         | eight passed every time or nearly; `9-provider_error.json` failed 2 of 3                                                                    |
+| The same long work with `qwen3.6:27b-coding`                                          | none in 22 tasks (section 10), one `empty_answer` in 13 (section 11)                                                                        |
+
+So the failures depend on the request **and** on the engine's state at that moment (the same request fails then passes), grow with long tool conversations (a single task: none in 10), and a resend only partly helps.
+
+### 12.4 The requests themselves
+
+Nine request bodies that failed when captured (19:50 to 20:00), kept outside every repository, readable by you: `/Users/ydekpo/Documents/CURSOR/p2d-engine-failures/` (`1-provider_error.json` to `9-provider_error.json`; their content is this server's own sources at `f6cf1ed` and the extension's prompt, no personal data; the owner deletes the folder when you are done). Each is the exact body sent to `POST /ide/v1/chat/completions`: `model`, `messages` (a system message of 665 characters, user messages, assistant messages with `content: null` and `tool_calls`, `tool` messages), the seven tools, `stream: true`, `stream_options.include_usage: true`, no `temperature`, no reasoning setting.
+
+### 12.5 A hypothesis, not proven: the model's reasoning is lost between tool calls
+
+OpenAI's guides for `gpt-oss` say the chain of thought must be given back to the model while it is in a series of tool calls, until its final answer (https://developers.openai.com/cookbook/articles/gpt-oss/handle-raw-cot, https://developers.openai.com/cookbook/articles/openai-harmony, https://developers.openai.com/cookbook/articles/gpt-oss/verifying-implementations). The editor door never returns the model's reasoning (`docs/IDE-CONTRACT.md` section 7), so **the extension cannot give it back**: from the second step of every tool task, the model reads its own tool calls without the reasoning that led to them. This fits what is seen (failures grow with the number of tool steps; malformed output; instant empty answers) but no measure proves it.
+
+### 12.6 What is asked of the server, in order
+
+1. **Read the engine's own error:** replay the bodies of 12.4 against the engine directly (`/api/chat`, with the gateway's options), and record the error text behind a 500 and the raw tokens of a 12-token empty answer (what the harmony parser drops). Say the engine's version and whether a newer one changes the harmony parser.
+2. **Test the hypothesis of 12.5:** the same long tool conversation with and without the assistant's `thinking` kept between tool calls (Ollama accepts it on assistant messages). If it is the cause, design how the editor door carries it (for example an additive `reasoning` returned with the calls and accepted back, or kept by the server without storing content) and what the extension must send.
+3. **Other levers to measure:** the editor's reasoning setting for `gpt-oss` (`IDE_MODEL_THINK`), the engine's default temperature for it, the engine upgrade.
+4. **Log the engine's error class** in the gateway's line (your lot 46 Part B), so that the next failure says its cause.
+
+Nothing on the shared Mac should be changed without the owner's go. Meanwhile `qwen3.6:27b-coding` is the model of the range that hardly fails.

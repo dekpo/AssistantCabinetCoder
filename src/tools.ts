@@ -86,6 +86,13 @@ export function systemPromptFor(imageTool: boolean): string {
   return imageTool ? `${SYSTEM_PROMPT} ${VIEW_IMAGE_PROMPT}` : SYSTEM_PROMPT;
 }
 
+/**
+ * The message the Continue button sends after an answer stopped at the step limit (Lot P2d): the
+ * conversation already holds the calls made, so the model carries on from there.
+ */
+export const CONTINUE_TEXT =
+  "Continue the task from where you stopped, without repeating the calls already made.";
+
 /** The text before the images a step's `view_image` calls returned (a following user message). */
 export const TOOL_IMAGES_TEXT = "The images returned by view_image, in the order of the calls:";
 /** The text that stands for an image left out of a request (the limit, or a model that cannot see). */
@@ -286,7 +293,8 @@ export type ToolReason =
   | "file_changed"
   | "unsaved_changes"
   | "not_applied"
-  | "repeated_call";
+  | "repeated_call"
+  | "too_many_calls";
 
 export type ParsedCall =
   | { ok: true; request: ToolRequest }
@@ -572,6 +580,14 @@ export function boundResult(text: string, max: number | undefined): string {
  */
 export const REPEATED_RESULT =
   "Not run: this exact call was already made twice for this message and its result has not changed. Use the result you already have, or make a different call.";
+
+/**
+ * The result of a call beyond the most that one step runs (Lot P2d): the model makes it again in
+ * its next step, where it gets its full share of the window.
+ */
+export function tooManyCallsResult(max: number): string {
+  return `Not run: at most ${max} calls are run in one step, so that their results fit the window. Make this call again in your next step.`;
+}
 
 /**
  * What stands for an old tool result left out of a request to save room in the model's window

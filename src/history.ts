@@ -183,6 +183,24 @@ function readTurn(value: unknown): Turn | undefined {
   if (record["stepLimit"] === true) {
     turn.stepLimit = true;
   }
+  // Lot P2d: how many requests were sent again.
+  const resends = record["resends"];
+  if (isCount(resends) && resends > 0) {
+    turn.resends = resends;
+  }
+  // Lot P2d: the summary written during this answer; a value of another shape is dropped (the
+  // requests then send the turns it covered, as version 0.8.0 does).
+  const summary = asRecord(record["summary"]);
+  if (
+    summary !== undefined &&
+    isText(summary["text"], MAX_TURN_CHARS) &&
+    summary["text"] !== "" &&
+    isCount(summary["turns"]) &&
+    summary["turns"] >= 2 &&
+    summary["turns"] % 2 === 0
+  ) {
+    turn.summary = { text: summary["text"], turns: summary["turns"] };
+  }
   if (record["steps"] !== undefined) {
     const steps = readSteps(record["steps"]);
     if (steps === undefined) {
@@ -287,6 +305,12 @@ export function parseConversation(text: string): Conversation | undefined {
     }
     turns.push(turn);
   }
+  // A summary covers only turns before its own answer.
+  turns.forEach((turn, index) => {
+    if (turn.role === "assistant" && turn.summary !== undefined && turn.summary.turns >= index) {
+      delete turn.summary;
+    }
+  });
   const conversation: Conversation = {
     id: record["id"],
     title: record["title"],

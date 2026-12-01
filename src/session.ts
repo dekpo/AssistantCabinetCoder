@@ -42,9 +42,21 @@ import {
   PANEL,
   TOOL_NOTES,
   describeCode,
+  describeMemory,
   describeNoServer,
   describeOverflow,
+  describeResends,
+  describeSummary,
 } from "./messages";
+import { memoryLimitChars, readProjectMemory, withMemory, type ProjectMemory } from "./memory";
+import {
+  KEEP_EXCHANGES,
+  MAX_SUMMARY_CHARS,
+  SUMMARY_SHARE,
+  latestSummary,
+  summaryCut,
+  summaryRequestBody,
+} from "./summary";
 import {
   MAX_ATTACHMENTS,
   MAX_MESSAGE_CHARS,
@@ -63,6 +75,7 @@ import type { LanguageService } from "./navigation";
 import { renderBlocks } from "./render";
 import { StoreError, type ConversationStore } from "./store";
 import {
+  CONTINUE_TEXT,
   IMAGE_LEFT_OUT_TEXT,
   INTERRUPTED_RESULT,
   REPEATED_RESULT,
@@ -73,6 +86,7 @@ import {
   runToolCall,
   systemPromptFor,
   targetOf,
+  tooManyCallsResult,
   toolDefinitionsFor,
   type EditDecision,
   type EditProposal,
@@ -226,6 +240,8 @@ export class ChatSession {
   private ratios = new Map<string, number>();
   /** The share of the window the open conversation's last request used, in percent. */
   private fill: { conversationId: string; percent: number } | undefined;
+  /** The project memory file read last (Lot P2d), for the line that names it. */
+  private memory: ProjectMemory | undefined;
 
   constructor(
     private readonly host: SessionHost,
@@ -372,6 +388,11 @@ export class ChatSession {
         if (this.models.length === 0) {
           await (this.refreshing ?? this.refreshModels());
         }
+        // Lot P2d: the line that names the project's instructions shows before the first message.
+        if (this.model !== undefined && this.toolsFor(this.model)) {
+          await this.readMemory(this.model);
+          this.postState();
+        }
         return;
       case "draft":
         this.draft = message.text;
@@ -434,6 +455,12 @@ export class ChatSession {
           this.pending.splice(message.index, 1);
           this.notice = undefined;
           this.postState();
+        }
+        return;
+      case "continue":
+        // Lot P2d: only the last answer, stopped at the step limit or by the engine, goes on.
+        if (!this.busy && canGoOn(this.current.turns[this.current.turns.length - 1])) {
+          await this.sendMessage(CONTINUE_TEXT);
         }
         return;
     }
@@ -859,8 +886,28 @@ export class ChatSession {
     }
   }
 
+  /**
+   * The project memory file of the first workspace folder (Lot P2d), bounded to its share of the
+   * model's window; read again at every request, so a change to the file is seen at the next one.
+   */
+  async readMemory(model: string): Promise<ProjectMemory | undefined> {
+    const workspace = this.host.workspace;
+    if (workspace === undefined || workspace.availability() !== "on") {
+      return undefined;
+    }
+    const limit = memoryLimitChars(this.windowOf(model), GUARD_CHARS_PER_TOKEN);
+    let memory: ProjectMemory | undefined;
+    try {
+      memory = await readProjectMemory(workspace.fs, workspace.roots(), limit);
+    } catch {
+      memory = undefined;
+    }
+    this.memory = memory;
+    return memory;
+  }
+
   /** One request to the model, sent once, streaming its text into the open answer. */
-  private sendStep(
+  private async sendStep(
     options: ClientOptions,
     conversation: Conversation,
     answer: AssistantTurn | undefined,
@@ -873,25 +920,33 @@ export class ChatSession {
     const imageTool = this.visionModels.has(model);
     let body: ChatBody;
     let masked = 0;
+    let memory: ProjectMemory | undefined;
     if (step === undefined) {
       body = requestBody(conversation, model, images);
     } else {
+      // Lot P2d: the project's own instructions follow the system prompt, in the same message.
+      memory = await this.readMemory(model);
+      const system = withMemory(systemPromptFor(imageTool), memory);
+      const tools = toolDefinitionsFor(imageTool);
       // Lot P2b: old tool results are left out when the request would fill too much of the window.
       const build = (before: number): ReturnType<typeof maskedAgentRequest> =>
-        maskedAgentRequest(
-          conversation,
-          model,
-          systemPromptFor(imageTool),
-          toolDefinitionsFor(imageTool),
-          images,
-          { before, text: maskedResult },
-        );
-      const before = maskToFit(
-        roundCount(conversation),
-        this.requestLimitChars(model),
-        (count) => build(count).body,
-      );
-      const built = build(before);
+        maskedAgentRequest(conversation, model, system, tools, images, {
+          before,
+          text: maskedResult,
+        });
+      const limit = this.requestLimitChars(model);
+      const fit = (): ReturnType<typeof maskedAgentRequest> =>
+        build(maskToFit(roundCount(conversation), limit, (count) => build(count).body));
+      let built = fit();
+      // Lot P2d: when the earlier messages fill too much of the window, a summary replaces them.
+      const cut = this.summaryWanted(conversation, answer, step, requestChars(built.body), limit);
+      if (cut !== undefined) {
+        const stopped = await this.summarise(options, conversation, answer, model, controller, cut);
+        if (stopped !== undefined) {
+          return stopped;
+        }
+        built = fit();
+      }
       body = built.body;
       masked = built.masked;
     }
@@ -902,31 +957,116 @@ export class ChatSession {
       ...(step === undefined ? {} : { step }),
       ...(counts.images === 0 ? {} : { images: counts.images, imageBytes: counts.bytes }),
       ...(masked === 0 ? {} : { masked }),
+      ...(memory === undefined ? {} : { memory: memory.text.length }),
+      ...(step === undefined || latestSummary(conversation) === undefined
+        ? {}
+        : { summarised: latestSummary(conversation)?.turns }),
     };
-    const sent = this.send(
-      options,
-      body,
-      {
-        onFirstEvent: () => {
-          this.phase = "answering";
-          this.postAnswer(conversation);
+    // Lot P2d (D-050): a request the engine failed is sent again, with a lower temperature, and
+    // the user is told. No tool of a failed answer ever runs, so only the answer changes.
+    const written = answer?.text ?? "";
+    for (let resend = 0; ; resend += 1) {
+      const result = await this.send(
+        options,
+        resend === 0 ? body : { ...body, temperature: RESEND_TEMPERATURE },
+        {
+          onFirstEvent: () => {
+            this.phase = "answering";
+            this.postAnswer(conversation);
+          },
+          onText: (delta) => {
+            if (answer !== undefined) {
+              answer.text += delta;
+            }
+            this.scheduleAnswer(conversation);
+            this.scheduleSave(conversation);
+          },
         },
+        controller.signal,
+        (record) => this.host.log({ ...record, ...extra, ...(resend === 0 ? {} : { resend }) }),
+        () => this.host.clock(),
+      );
+      if (resend >= MAX_RESENDS || controller.signal.aborted || !engineFailed(result)) {
+        this.noteUsage(conversation, model, chars, result.promptTokens);
+        return result;
+      }
+      // The words of the failed attempt are removed; the panel says the request goes again.
+      this.clearTimers();
+      if (answer !== undefined) {
+        answer.text = written;
+        answer.resends = (answer.resends ?? 0) + 1;
+      }
+      this.phase = "reading";
+      this.since = this.host.clock();
+      this.save(conversation);
+      this.postState();
+    }
+  }
+
+  /**
+   * The turns a summary should cover before this step's request (Lot P2d), or `undefined` for
+   * none: at the first step of a message when the request would hold more than `SUMMARY_SHARE` of
+   * the limit, later only when masking could not keep it under the limit; never twice for one
+   * answer, and only when the turns before the newest `KEEP_EXCHANGES` exchanges hold something
+   * the newest summary does not cover.
+   */
+  private summaryWanted(
+    conversation: Conversation,
+    answer: AssistantTurn | undefined,
+    step: number,
+    chars: number,
+    limit: number,
+  ): number | undefined {
+    if (answer === undefined || answer.summary !== undefined) {
+      return undefined;
+    }
+    if (chars <= (step === 1 ? SUMMARY_SHARE * limit : limit)) {
+      return undefined;
+    }
+    return summaryCut(conversation, conversation.turns.length - 2, KEEP_EXCHANGES);
+  }
+
+  /**
+   * Asks the chosen model for a summary of the turns before `cut` (Lot P2d), one request sent once,
+   * and keeps it on the open answer. Returns the request's result when Stop ended it (the loop
+   * ends there); a failure or an empty answer leaves the conversation as it was.
+   */
+  private async summarise(
+    options: ClientOptions,
+    conversation: Conversation,
+    answer: AssistantTurn | undefined,
+    model: string,
+    controller: AbortController,
+    cut: number,
+  ): Promise<ChatResult | undefined> {
+    this.phase = "summary";
+    this.since = this.host.clock();
+    this.postState();
+    let text = "";
+    const result = await this.send(
+      options,
+      summaryRequestBody(conversation, model, cut, this.requestLimitChars(model)),
+      {
+        onFirstEvent: () => undefined,
         onText: (delta) => {
-          if (answer !== undefined) {
-            answer.text += delta;
-          }
-          this.scheduleAnswer(conversation);
-          this.scheduleSave(conversation);
+          text += delta;
         },
       },
       controller.signal,
-      (record) => this.host.log({ ...record, ...extra }),
+      (record) => this.host.log({ ...record, summary: cut }),
       () => this.host.clock(),
     );
-    return sent.then((result) => {
-      this.noteUsage(conversation, model, chars, result.promptTokens);
+    this.phase = "reading";
+    this.postState();
+    if (result.outcome === "stopped") {
       return result;
-    });
+    }
+    const summary = text.trim().slice(0, MAX_SUMMARY_CHARS);
+    if (result.outcome === "complete" && summary !== "" && answer !== undefined) {
+      answer.summary = { text: summary, turns: cut };
+      this.save(conversation);
+    }
+    return undefined;
   }
 
   /**
@@ -969,6 +1109,18 @@ export class ChatSession {
   /** The longest tool result for the chosen model (Lot P2b): a quarter of its window. */
   private resultLimitChars(model: string): number {
     return Math.floor((this.windowOf(model) * GUARD_CHARS_PER_TOKEN) / 4);
+  }
+
+  /**
+   * The longest result of one call of a step of `calls` calls (Lot P2d): a step's results share
+   * `STEP_RESULT_SHARE` results' worth of the window (each never more than one result's share),
+   * so that a step of many calls cannot fill the window by itself, which masking cannot help
+   * because the newest step is always sent whole.
+   */
+  private stepResultLimitChars(model: string, calls: number): number {
+    const one = this.resultLimitChars(model);
+    const sharing = Math.min(Math.max(1, calls), MAX_CALLS_PER_STEP);
+    return Math.min(one, Math.floor((STEP_RESULT_SHARE * one) / sharing));
   }
 
   /** What a step's usage teaches: the characters per token, and the window's fill to show. */
@@ -1023,22 +1175,32 @@ export class ChatSession {
           this.phase = "tool";
           this.postState();
           const started = this.host.clock();
+          // Lot P2d: the calls of one step share a part of the window, and at most
+          // `MAX_CALLS_PER_STEP` of them run; the model makes the others in its next step.
+          const position = current.filter((step) => step.status !== undefined).length;
           const outcome: ToolOutcome =
-            timesCalled(answer, call) >= REPEAT_LIMIT
+            position >= MAX_CALLS_PER_STEP
               ? {
                   status: "failed",
-                  result: REPEATED_RESULT,
-                  note: TOOL_NOTES.reason("repeated_call"),
-                  reason: "repeated_call",
+                  result: tooManyCallsResult(MAX_CALLS_PER_STEP),
+                  note: TOOL_NOTES.reason("too_many_calls"),
+                  reason: "too_many_calls",
                 }
-              : await runToolCall(call.name, call.arguments, {
-                  fs: workspace.fs,
-                  roots: workspace.roots(),
-                  proposeEdit: (proposal) => this.waitForDecision(call.id, proposal, signal),
-                  imageTool: this.visionModels.has(model),
-                  maxResultChars: this.resultLimitChars(model),
-                  ...(workspace.language === undefined ? {} : { language: workspace.language }),
-                });
+              : timesCalled(answer, call) >= REPEAT_LIMIT
+                ? {
+                    status: "failed",
+                    result: REPEATED_RESULT,
+                    note: TOOL_NOTES.reason("repeated_call"),
+                    reason: "repeated_call",
+                  }
+                : await runToolCall(call.name, call.arguments, {
+                    fs: workspace.fs,
+                    roots: workspace.roots(),
+                    proposeEdit: (proposal) => this.waitForDecision(call.id, proposal, signal),
+                    imageTool: this.visionModels.has(model),
+                    maxResultChars: this.stepResultLimitChars(model, current.length),
+                    ...(workspace.language === undefined ? {} : { language: workspace.language }),
+                  });
           this.host.log({
             call: "tool",
             durationMs: this.host.clock() - started,
@@ -1162,9 +1324,20 @@ export class ChatSession {
   private postState(draft?: string): void {
     const awaitingCallId = this.awaiting?.callId;
     const context = this.viewContext();
+    const turns = this.current.turns.map((turn) => viewTurn(turn, awaitingCallId, context));
+    // Lot P2d: the last answer, stopped at the step limit or by the engine, offers Continue while
+    // nothing runs.
+    const last = turns[turns.length - 1];
+    if (
+      last?.role === "assistant" &&
+      !this.busy &&
+      canGoOn(this.current.turns[this.current.turns.length - 1])
+    ) {
+      last.canContinue = true;
+    }
     const state: ViewState = {
       conversationId: this.current.turns.length > 0 ? this.current.id : undefined,
-      turns: this.current.turns.map((turn) => viewTurn(turn, awaitingCallId, context)),
+      turns,
       phase: this.phase,
       since: this.since,
       models: [...this.models],
@@ -1189,6 +1362,10 @@ export class ChatSession {
     const fill = this.fillOf(this.current);
     if (fill !== undefined) {
       state.contextFill = fill;
+    }
+    // Lot P2d: the memory file the agent reads, while the tools are on for the chosen model.
+    if (this.memory !== undefined && this.model !== undefined && this.toolsFor(this.model)) {
+      state.memoryNote = describeMemory(this.memory.file, this.memory.cut, this.memory.text.length);
     }
     this.postImages(state);
     this.host.post({ type: "state", state });
@@ -1238,6 +1415,39 @@ export class ChatSession {
 
 /** A call made this many times already in one message is not run again (Lot P2b). */
 export const REPEAT_LIMIT = 2;
+
+/**
+ * The most calls one step runs (Lot P2d): `qwen3.6:27b-coding` once asked for 32 files in one
+ * step, and the next request overflowed the window (the bench's task 13).
+ */
+export const MAX_CALLS_PER_STEP = 8;
+
+/** How many results' worth of the window the calls of one step share (Lot P2d). */
+export const STEP_RESULT_SHARE = 2;
+
+/**
+ * The engine's own failures (Lot P2d, D-050): a request they ended is sent again, at most
+ * `MAX_RESENDS` times, and the answer they ended can go on with Continue. Measured with
+ * `gpt-oss:20b`: about one request in twenty failed so, and some failed again and again when sent
+ * as they were (9 failing requests, 5 resends each: 32 of 45 passed as they were, 43 of 45 with a
+ * temperature of 0.2), so a resend lowers the temperature.
+ */
+export const RESENT_CODES: ReadonlySet<string> = new Set(["provider_error", "empty_answer"]);
+export const MAX_RESENDS = 3;
+export const RESEND_TEMPERATURE = 0.2;
+
+function engineFailed(result: ChatResult): boolean {
+  return result.outcome === "failed" && result.code !== undefined && RESENT_CODES.has(result.code);
+}
+
+/** Whether Continue applies to a turn: an answer stopped at the step limit or by the engine. */
+export function canGoOn(turn: Turn | undefined): boolean {
+  return (
+    turn?.role === "assistant" &&
+    (turn.stepLimit === true ||
+      (turn.state === "failed" && turn.code !== undefined && RESENT_CODES.has(turn.code)))
+  );
+}
 
 /** The same call: the same tool and the same arguments, whatever their order or spacing. */
 function callKey(name: string, argumentsText: string): string {
@@ -1346,6 +1556,15 @@ export function viewTurn(turn: Turn, awaitingCallId?: string, context: ViewConte
             )
           : describeCode(turn.code ?? "unexpected_response"),
   };
+  if (turn.resends !== undefined) {
+    view.resendNote = describeResends(turn.resends);
+  }
+  if (turn.summary !== undefined) {
+    view.summary = {
+      title: describeSummary(turn.summary.turns),
+      blocks: renderBlocks(turn.summary.text),
+    };
+  }
   if (turn.steps !== undefined && turn.steps.length > 0) {
     view.steps = turn.steps.map((round) => ({
       blocks: renderBlocks(round.text),

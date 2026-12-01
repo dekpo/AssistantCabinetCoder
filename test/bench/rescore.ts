@@ -8,7 +8,9 @@
  * Each `<base>` names the two files the bench wrote for one model: `<base>.jsonl` (its standard
  * output: the warm-up, one line per task, the summary) and `<base>.answers.jsonl` (the whole
  * answers, `--answers-file`). It prints each model's summary as one JSON line, then a Markdown
- * table of the models.
+ * table of the models. Lot P2d: a message of a conversation task is matched by its `message`, and
+ * scored with the `check` its saved answer names (over the conversation's answers so far when
+ * `whole`).
  */
 import { readFileSync } from "node:fs";
 import { toolDefinitionsFor } from "../../src/tools";
@@ -25,6 +27,10 @@ interface SavedAnswer {
   run: number;
   task: number;
   answer: string;
+  /** Lot P2d: a message of a conversation task, the check it is scored with, and `whole`. */
+  message?: number;
+  check?: number;
+  whole?: boolean;
 }
 
 function jsonLines(file: string): Record<string, unknown>[] {
@@ -43,11 +49,20 @@ function rescore(base: string): ModelSummary {
   // The superset of the tools: a call written as text is one whether or not it was offered.
   const tools = toolDefinitionsFor(true);
   const results = tasks.map((task) => {
-    const answer =
-      answers.find((item) => item.run === task.run && item.task === task.task)?.answer ?? "";
+    const same = (item: SavedAnswer): boolean => item.run === task.run && item.task === task.task;
+    const saved = answers.find((item) => same(item) && item.message === task.message);
+    const answer = saved?.answer ?? "";
+    // Lot P2d: a list split by the step limit is scored over the conversation's answers so far.
+    const scored =
+      saved?.whole === true
+        ? answers
+            .filter((item) => same(item) && (item.message ?? 0) <= (task.message ?? 0))
+            .map((item) => item.answer)
+            .join("\n")
+        : answer;
     return {
       ...task,
-      ...checkAnswer(task.task, answer),
+      ...checkAnswer(saved?.check ?? task.task, scored),
       language: answerLanguage(answer),
       textCalls: callsWrittenAsText(answer, tools),
     };

@@ -2,8 +2,9 @@
  * The chat panel's agent loop (Lot P0b, decision D-026). Pure: the sender, the tools and what the
  * conversation records are passed in, so the loop is tested without the network or the editor.
  *
- * One step is one request to the model, sent once (never a retry). When the answer holds tool
- * calls, each call is run in order and its result appended, then the conversation is sent again.
+ * One step is one request to the model (the session sends a request the engine itself failed
+ * again, Lot P2d, D-050; the loop does not). When the answer holds tool calls, each call is run in
+ * order and its result appended, then the conversation is sent again.
  * The loop ends at a final answer (no tool call), at a failure, at Stop (the signal), or after
  * `MAX_STEPS` steps. A call the model makes with malformed arguments is not an error of the loop:
  * the tool turns it into a result the model reads (`tools.runToolCall`).

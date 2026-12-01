@@ -300,13 +300,45 @@ export const AGENT_PANEL = {
   // The phases that follow a step of the model.
   runningTool: "Using a tool",
   awaitingDecision: "Waiting for your decision",
-  stepLimit: `The model used the ${MAX_STEPS} steps allowed for one message and was stopped. Send another message to let it continue.`,
+  stepLimit: `The model used the ${MAX_STEPS} steps allowed for one message and was stopped. Click Continue, or send another message, to let it go on.`,
+  // Lot P2d: the button under an answer stopped at the step limit.
+  continueTask: "Continue",
+  // Lot P2d: the phase while the model writes the summary of the earlier messages.
+  summarising: "Summarising the earlier messages",
   toolsUntrusted:
     "Tools are off: this workspace is not trusted, so the model can only chat. Trust the workspace to let it read and change files.",
   toolsNoFolder: "Tools are off: open a folder to let the model read and change its files.",
   toolsModel:
     "This model does not report tool calling, so it can only chat. Choose another model to let it read and change files.",
 } as const;
+
+/**
+ * The line that says which project memory file the agent reads (Lot P2d), and, when the file is
+ * longer than its share of the window, how much of it.
+ */
+export function describeMemory(file: string, cut: boolean, chars: number): string {
+  return cut
+    ? `Project instructions: ${file} (its first ${chars.toLocaleString("en-US")} characters).`
+    : `Project instructions: ${file}.`;
+}
+
+/**
+ * The title of a summary shown above the answer it was written for (Lot P2d): how many earlier
+ * messages of the user it stands for in the requests.
+ */
+export function describeSummary(turns: number): string {
+  const messages = Math.floor(turns / 2);
+  return messages === 1
+    ? "The first message of this conversation is summarised to fit the model's window (the conversation keeps it)."
+    : `The first ${messages} messages of this conversation are summarised to fit the model's window (the conversation keeps them all).`;
+}
+
+/** Said under an answer whose requests the engine failed and the panel sent again (Lot P2d). */
+export function describeResends(count: number): string {
+  return count === 1
+    ? "The model engine failed once while writing this answer; the request was sent again."
+    : `The model engine failed ${count} times while writing this answer; each time the request was sent again.`;
+}
 
 /** The title of the editor's diff view of a proposed change. */
 export function describeProposalTitle(display: string): string {
@@ -329,6 +361,7 @@ const TOOL_REASON_NOTES: Record<ToolReason, string> = {
   desktop_document: "PDF or office document: open it in the desktop application",
   invalid_pattern: "pattern not valid or not supported",
   repeated_call: "same call repeated, not run again",
+  too_many_calls: "too many calls in one step, not run",
   text_not_found: "text to replace not found",
   text_not_unique: "text to replace found more than once",
   file_missing: "file does not exist",
