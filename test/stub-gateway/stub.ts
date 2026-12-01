@@ -35,6 +35,14 @@
  * adds to the model list: `features.stop_at_every_stage` true and each model's
  * `max_context_window`: 131072 for `cabinet-chat`, its own window for `cabinet-code`, `null` for
  * `cabinet-plain`).
+ * Lot P2r adds the mode `reasoning-server` (like `newer-server`, plus `features.reasoning_round_trip`
+ * true, server D-126); the agent scenario `agent-reason` (reasoning chunks before each call and
+ * before its closing text, and a check that the request gives the previous step's reasoning back);
+ * the scenario `fail` (`[stub:fail:<reason>]`: the error envelope of `provider_error` or
+ * `empty_answer` with that `data.reason`, server D-127; `runtime_error` when none); `fail-stream`
+ * (the same failure as an error event in the stream, after a reasoning chunk); and
+ * `engine-overflow` (`context_too_large` 413 with `data.context_window` alone, the engine's own
+ * refusal, server D-128).
  */
 import * as http from "node:http";
 import * as https from "node:https";
@@ -47,7 +55,8 @@ export type StubMode =
   | "oversize"
   | "redirect"
   | "small-model"
-  | "newer-server";
+  | "newer-server"
+  | "reasoning-server";
 
 export const STUB_MODES: readonly StubMode[] = [
   "ok",
@@ -58,6 +67,7 @@ export const STUB_MODES: readonly StubMode[] = [
   "redirect",
   "small-model",
   "newer-server",
+  "reasoning-server",
 ];
 
 export type Scenario =
@@ -73,6 +83,9 @@ export type Scenario =
   | "refuse"
   | "markup"
   | "table"
+  | "fail"
+  | "fail-stream"
+  | "engine-overflow"
   | AgentScenario;
 
 /**
@@ -94,8 +107,20 @@ export type Scenario =
  *     mode, then a closing text.
  */
 export type AgentScenario =
-  "agent-steps" | "agent-edit" | "agent-loop" | "agent-bad-args" | "agent-image" | "agent-navigate";
+  | "agent-steps"
+  | "agent-edit"
+  | "agent-loop"
+  | "agent-bad-args"
+  | "agent-image"
+  | "agent-navigate"
+  | "agent-reason";
 
+/**
+ * `agent-reason` (Lot P2r): two `read_file` calls of the path, then a closing text; each answer
+ * starts with two reasoning chunks (`stubReasoning`). From the second step on, the stub reads the
+ * last assistant message: when its `reasoning` is not the previous step's, it closes at once with
+ * `STUB_REASONING_MISSING`, as a model that lost its thread.
+ */
 export const AGENT_SCENARIOS: readonly AgentScenario[] = [
   "agent-steps",
   "agent-edit",
@@ -103,6 +128,7 @@ export const AGENT_SCENARIOS: readonly AgentScenario[] = [
   "agent-bad-args",
   "agent-image",
   "agent-navigate",
+  "agent-reason",
 ];
 
 /**
@@ -133,8 +159,22 @@ export const SCENARIOS: readonly Scenario[] = [
   "refuse",
   "markup",
   "table",
+  "fail",
+  "fail-stream",
+  "engine-overflow",
   ...AGENT_SCENARIOS,
 ];
+
+/** Lot P2r: the reasoning the scenario `agent-reason` writes before step `step` (from 0). */
+export function stubReasoning(step: number): string {
+  return `Reasoning of step ${step}: the next file is worth reading.`;
+}
+
+/** Lot P2r: the closing text of `agent-reason` when a step's reasoning did not come back. */
+export const STUB_REASONING_MISSING = "My earlier reasoning did not come back.";
+
+/** Lot P2r: the window the scenario `engine-overflow` names, as the engine's own refusal. */
+export const STUB_ENGINE_WINDOW = 32768;
 
 /**
  * The status of each contract error code, as `docs/IDE-CONTRACT.md` section 3 lists it, for the
@@ -534,6 +574,10 @@ function agentCall(request: ChatRequest): { name: string; args: string } | undef
     }
     case "agent-loop":
       return { name: "read_file", args: JSON.stringify({ path: target }) };
+    case "agent-reason":
+      return step < 2 && (step === 0 || request.lastReasoning === stubReasoning(step - 1))
+        ? { name: "read_file", args: JSON.stringify({ path: target, start_line: step + 1 }) }
+        : undefined;
     case "agent-bad-args":
       return step === 0 ? { name: "read_file", args: "{not json" } : undefined;
     case "agent-image":
@@ -638,6 +682,8 @@ interface ChatRequest {
   imageBytes: number;
   largestImage: number;
   badImage: boolean;
+  /** Lot P2r: the `reasoning` of the last assistant message after the last real user message. */
+  lastReasoning: string | undefined;
 }
 
 /** Counts the image parts of one message's content, and notes a malformed one. */
@@ -704,6 +750,7 @@ function parseChatRequest(text: string): ChatRequest {
     imageBytes: 0,
     largestImage: 0,
     badImage: false,
+    lastReasoning: undefined,
   };
   let body: Loose | undefined;
   try {
@@ -771,7 +818,31 @@ function parseChatRequest(text: string): ChatRequest {
   const after = messages.slice(lastRealUser + 1).filter((message) => message["role"] === "tool");
   request.toolMessages = after.length;
   request.lastToolResult = textOf(after[after.length - 1]?.["content"]);
+  const assistants = messages
+    .slice(lastRealUser + 1)
+    .filter((message) => message["role"] === "assistant");
+  const reasoning = assistants[assistants.length - 1]?.["reasoning"];
+  request.lastReasoning = typeof reasoning === "string" ? reasoning : undefined;
   return request;
+}
+
+/** Lot P2r: the error envelope's code for a failure kind of the contract. */
+function failureCode(reason: string): string {
+  return ["no_output", "reasoning_only", "cut_reasoning"].includes(reason)
+    ? "empty_answer"
+    : "provider_error";
+}
+
+/** Lot P2r: an answer of `agent-reason`: its reasoning in two chunks, then a call or a text. */
+function reasoningStream(step: number, rest: readonly string[]): string[] {
+  const reasoning = stubReasoning(step);
+  const half = Math.floor(reasoning.length / 2);
+  return [
+    chunk({ role: "assistant", content: "" }),
+    chunk({ reasoning: reasoning.slice(0, half) }),
+    chunk({ reasoning: reasoning.slice(half) }),
+    ...rest.slice(1),
+  ];
 }
 
 /** Chat requests seen by this process, for the numbers of `onChat`. */
@@ -835,7 +906,25 @@ async function chat(
     case "agent-loop":
     case "agent-bad-args":
     case "agent-image":
-    case "agent-navigate": {
+    case "agent-navigate":
+    case "agent-reason": {
+      if (request.scenario === "agent-reason") {
+        const call = agentCall(request);
+        const step = request.toolMessages;
+        const lost = step > 0 && request.lastReasoning !== stubReasoning(step - 1);
+        const rest =
+          call !== undefined
+            ? rawToolStream(call.name, call.args)
+            : [
+                chunk({ role: "assistant", content: "" }),
+                chunk({ content: lost ? STUB_REASONING_MISSING : CLOSING_TEXT }),
+                chunk({}, "stop"),
+                "data: [DONE]\n\n",
+              ];
+        sse(res);
+        res.end(withUsage(reasoningStream(step, rest), usage(CLOSING_TEXT.length)).join(""));
+        return;
+      }
       if (request.scenario === "agent-loop") {
         await sleep(options.loopStepMs ?? 1000);
         if (res.destroyed) {
@@ -858,6 +947,26 @@ async function chat(
       sendJson(res, REFUSAL_STATUS[code] ?? 400, envelope(code, data));
       return;
     }
+    case "fail": {
+      const reason = request.wantedTool ?? "runtime_error";
+      sendJson(res, 502, envelope(failureCode(reason), { reason, upstream_status: 500 }));
+      return;
+    }
+    case "fail-stream": {
+      const reason = request.wantedTool ?? "runtime_error";
+      sse(res);
+      res.end(
+        [
+          chunk({ role: "assistant", content: "" }),
+          chunk({ reasoning: "Half a thought" }),
+          `data: ${envelope(failureCode(reason), { reason })}\n\n`,
+        ].join(""),
+      );
+      return;
+    }
+    case "engine-overflow":
+      sendJson(res, 413, envelope("context_too_large", { context_window: STUB_ENGINE_WINDOW }));
+      return;
     case "error-http":
       sendJson(res, 503, envelope("provider_unreachable"));
       return;
@@ -957,7 +1066,7 @@ export const STUB_MAX_CONTEXT_WINDOWS: Readonly<Record<string, number | null>> =
 };
 
 function modelsBody(mode: StubMode): string {
-  if (mode === "newer-server") {
+  if (mode === "newer-server" || mode === "reasoning-server") {
     return JSON.stringify({
       object: "list",
       ide_api: 1,
@@ -966,6 +1075,7 @@ function modelsBody(mode: StubMode): string {
         document_analysis: false,
         image_description: false,
         stop_at_every_stage: true,
+        ...(mode === "reasoning-server" ? { reasoning_round_trip: true } : {}),
       },
       data: STUB_MODELS.map((model) => ({
         ...model,

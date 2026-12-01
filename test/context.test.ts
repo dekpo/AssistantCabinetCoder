@@ -493,9 +493,9 @@ describe("the agent loop within a 32768-token window", () => {
     await session.flush();
   });
 
-  it("allows 25 steps for one message", () => {
-    assert.equal(MAX_STEPS, 25);
-    assert.match(AGENT_PANEL.stepLimit, /25 steps/);
+  it("allows 100 steps for one message (Lot P2r, D-053)", () => {
+    assert.equal(MAX_STEPS, 100);
+    assert.match(AGENT_PANEL.stepLimit, /100 steps/);
   });
 });
 

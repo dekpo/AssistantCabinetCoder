@@ -37,6 +37,7 @@ import {
   PANEL,
   describeMemory,
   describeResends,
+  describeRetries,
   describeSummary,
 } from "../src/messages";
 import {
@@ -50,6 +51,8 @@ import {
   ChatSession,
   MAX_CALLS_PER_STEP,
   MAX_RESENDS,
+  MAX_RETRIES,
+  PAUSES,
   RESEND_TEMPERATURE,
   RESENT_CODES,
   STEP_RESULT_SHARE,
@@ -685,11 +688,12 @@ describe("the panel's summary of a long conversation", () => {
   });
 });
 
-describe("Continue after the step limit", () => {
-  it("is offered under the last answer stopped at the limit, and sends the Continue text", async () => {
+describe("Continue after the ceiling of steps (Lot P2r)", () => {
+  it("is offered only at the ceiling: the loop went on by itself past 25 steps", async () => {
     const host = new Host(bare);
+    // Every call is a new one (a missing file each time), so the loop never goes in circles.
     const loop: Reply[] = Array.from({ length: MAX_STEPS }, (_, index) =>
-      read(`big${(index % 6) + 1}.txt`),
+      read(`missing${index}.txt`),
     );
     const run = script([...loop, { text: "finished" }]);
     const session = new ChatSession(host, scripted(run));
@@ -698,6 +702,14 @@ describe("Continue after the step limit", () => {
     await session.receive({ type: "continue" });
     assert.equal(run.bodies.length, 0);
     await session.receive({ type: "send", text: "a long task" });
+    assert.equal(run.bodies.length, MAX_STEPS, "no stop for the user after 25 steps");
+    for (const body of run.bodies) {
+      assert.equal(
+        body.messages.filter((message) => message.role === "user").length,
+        1,
+        "no user message is added while the loop goes on",
+      );
+    }
     const limited = host.lastState().turns[1];
     assert.ok(limited?.role === "assistant");
     assert.equal(limited.note, "stepLimit");
@@ -842,24 +854,44 @@ describe("a request the engine failed", () => {
     );
   });
 
-  it("is sent at most four times in all; Continue then carries on with the steps kept", async () => {
+  it("is sent four times, then tried twice more after pauses; Continue then carries on (Lot P2r)", async () => {
     const host = new Host(bare);
     const bodies: ChatBody[] = [];
+    const slept: number[] = [];
     const failure: Attempt = { fail: "empty_answer" };
-    const session = new ChatSession(
-      host,
-      flaky([read("big1.txt"), failure, failure, failure, failure, { text: "carried on" }], bodies),
-    );
+    const failures = Array.from({ length: 1 + MAX_RESENDS + MAX_RETRIES }, () => failure);
+    const session = new ChatSession(host, {
+      ...flaky([read("big1.txt"), ...failures, { text: "carried on" }], bodies),
+      sleep: (ms) => {
+        slept.push(ms);
+        return Promise.resolve();
+      },
+    });
     await session.refreshModels();
     await session.receive({ type: "send", text: "go" });
     assert.equal(MAX_RESENDS, 3);
-    assert.equal(bodies.length, 5, "one step, then the request and three resends");
+    assert.equal(MAX_RETRIES, 2);
+    assert.equal(bodies.length, 7, "one step, the request, three resends and two new tries");
+    assert.deepEqual(
+      slept,
+      [...PAUSES.retryMs],
+      "a pause before each new try, none before a resend",
+    );
+    assert.deepEqual(PAUSES.retryMs, [10_000, 30_000]);
+    assert.deepEqual(
+      host.logs.filter((record) => record.call === "chat").map((record) => record.retry),
+      [undefined, undefined, undefined, undefined, undefined, 1, 2],
+    );
     const failed = session.conversation.turns[1] as AssistantTurn;
-    assert.deepEqual([failed.state, failed.code, failed.resends], ["failed", "empty_answer", 3]);
+    assert.deepEqual(
+      [failed.state, failed.code, failed.resends, failed.retries],
+      ["failed", "empty_answer", 3, 2],
+    );
     const view = host.lastState().turns[1];
     assert.ok(view?.role === "assistant" && view.canContinue === true);
+    assert.equal(view.resendNote, `${describeResends(3)} ${describeRetries(2)}`);
     await session.receive({ type: "continue" });
-    const next = bodies[5] as ChatBody;
+    const next = bodies[7] as ChatBody;
     assert.ok(
       next.messages.some((message) => message.role === "tool"),
       "the step is sent",

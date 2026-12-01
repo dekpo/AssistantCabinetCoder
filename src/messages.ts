@@ -4,7 +4,7 @@
  * documentation links.
  */
 import type { ConnectionReport, ConnectionState } from "./client";
-import type { MachineCode } from "./codes";
+import type { FailureReason, MachineCode } from "./codes";
 import type { OverflowNumbers } from "./codes";
 import { MAX_STEPS } from "./agent";
 import type { NoServerReason } from "./discovery";
@@ -200,6 +200,13 @@ export function describeOverflow(
   model?: { alias: string; maxContextWindow: number | null },
 ): string {
   const maximum = model?.maxContextWindow ?? null;
+  if (numbers.kind === "window") {
+    // Lot P2r (server D-128): the engine itself refused a conversation longer than its window.
+    const start = `The conversation is too long for this model's window of ${numbers.contextWindow} tokens: the model engine refused it. Start a new chat or attach less.`;
+    return model !== undefined && maximum !== null && maximum > numbers.contextWindow
+      ? `${start} An administrator can raise this model's window, up to its maximum of ${maximum} tokens, with: cabinet models context ${model.alias} <tokens> (with sudo on macOS).`
+      : start;
+  }
   if (numbers.kind === "tokens" && model !== undefined && maximum !== null) {
     const start = `The conversation is too long for this model: the server estimates about ${numbers.estimatedTokens} tokens for a window of ${numbers.contextWindow} tokens. Start a new chat or attach less.`;
     return maximum > numbers.contextWindow
@@ -231,6 +238,8 @@ export const PANEL = {
   noModel: "No model",
   placeholder: "Ask the model",
   reading: "Reading the request",
+  // Lot P2r: the model's reasoning arrives, no text yet.
+  thinking: "Thinking",
   answering: "Answering",
   seconds: "s",
   historyEmpty: "No saved conversation yet.",
@@ -300,7 +309,13 @@ export const AGENT_PANEL = {
   // The phases that follow a step of the model.
   runningTool: "Using a tool",
   awaitingDecision: "Waiting for your decision",
-  stepLimit: `The model used the ${MAX_STEPS} steps allowed for one message and was stopped. Click Continue, or send another message, to let it go on.`,
+  // Lot P2r: the loop goes on by itself until this ceiling, which spares the shared server.
+  stepLimit: `The model used the ${MAX_STEPS} steps allowed for one message and was stopped, to spare the shared server. Click Continue, or send another message, to let it go on.`,
+  // Lot P2r: the loop ended by itself because its last steps only repeated calls already made.
+  circles:
+    "The model went round in circles: its last steps only repeated calls it had already made, so the task was ended. Send another message to guide it.",
+  // Lot P2r: the phase while the panel waits before sending a failed request again.
+  pausing: "Waiting for the model engine before trying again",
   // Lot P2d: the button under an answer stopped at the step limit.
   continueTask: "Continue",
   // Lot P2d: the phase while the model writes the summary of the earlier messages.
@@ -338,6 +353,40 @@ export function describeResends(count: number): string {
   return count === 1
     ? "The model engine failed once while writing this answer; the request was sent again."
     : `The model engine failed ${count} times while writing this answer; each time the request was sent again.`;
+}
+
+/**
+ * Said under an answer one of whose steps the panel tried again, after a pause, once its resends
+ * had failed (Lot P2r).
+ */
+export function describeRetries(count: number): string {
+  return count === 1
+    ? "The engine kept failing on one step, so the panel waited and tried that step again."
+    : `The engine kept failing, so the panel waited and tried a step again ${count} times.`;
+}
+
+/** The sentence of an engine's failure whose kind the server named (Lot P2r, server D-127). */
+export const FAILURE_MESSAGES: Record<FailureReason, string> = {
+  tool_call_parse:
+    "The model wrote a tool call the engine could not read, again after the request was sent again.",
+  runner_stopped:
+    "The model engine stopped while answering, again after the panel waited and sent the request again. Ask the administrator to check the server.",
+  out_of_memory:
+    "The model does not fit in the server's memory now, even after the panel waited. Try again later or choose a smaller model.",
+  runtime_error: "The model engine reported an error while answering.",
+  timeout: "The model engine did not answer in time.",
+  malformed_stream: "The model engine's answer was damaged.",
+  model_not_installed:
+    "This model is not installed in the server's engine. Choose another model, or ask the administrator to install it.",
+  no_output: "The model returned nothing the engine could read, again after it was sent again.",
+  reasoning_only: "The model ended while still reasoning, with no answer.",
+  cut_reasoning:
+    "The model's reasoning reached its output ceiling before any answer. Ask for a smaller piece of the task, or choose a model with a larger output ceiling.",
+};
+
+/** The sentence of a failure: the kind's own when the server named one, else the code's. */
+export function describeFailure(code: MachineCode, reason?: FailureReason): string {
+  return reason === undefined ? describeCode(code) : FAILURE_MESSAGES[reason];
 }
 
 /** The title of the editor's diff view of a proposed change. */

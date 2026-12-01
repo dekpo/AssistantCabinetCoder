@@ -13,6 +13,14 @@
  * goes on after the step limit (the panel's Continue, or the text a user typed before it); 14, a
  * question answered only by the project memory file that the bench writes into `--memory-copy`.
  *
+ * Lot P2r adds `--no-reasoning` (the bench takes the reasoning out of every request, as for a
+ * server without `features.reasoning_round_trip`, so the same build is measured with and without
+ * it) and `--steps-summary-place first_step` (the bench moves the summary of an answer's own first
+ * steps into the first step kept, to compare it with the panel's place); each line then counts the
+ * requests the engine failed (`engineFailures`, with their kinds), the steps tried again
+ * (`retries`), the reasoning given back (`reasoningSent`, characters) and the summaries of the
+ * answer's own steps (`stepsSummaries`); and whether the message ended without the user.
+ *
  * It drives the panel's own `ChatSession` without the editor: the real file system (read only),
  * an in-memory store, a proposed edit always rejected; the system prompt and the tools are the
  * panel's as it ships. Tasks 1 to 5 run in `--server-copy`, 6 to 11 in `--desktop-copy`
@@ -27,8 +35,10 @@
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import { parseArgs } from "node:util";
+import { streamChat } from "../../src/chat";
 import { getModels } from "../../src/client";
-import type { Conversation } from "../../src/conversation";
+import type { ChatBody, Conversation, RequestMessage } from "../../src/conversation";
+import { STEPS_SUMMARY_LEAD } from "../../src/summary";
 import type { CallRecord } from "../../src/log";
 import { parseWebviewMessage, type HostMessage, type ViewState } from "../../src/protocol";
 import { ChatSession, type SessionHost } from "../../src/session";
@@ -163,6 +173,47 @@ function isSummary(record: CallRecord): boolean {
   return (record as { summary?: unknown }).summary !== undefined;
 }
 
+/** Lot P2r: a request without any reasoning given back (`--no-reasoning`). */
+function withoutReasoning(body: ChatBody): ChatBody {
+  return {
+    ...body,
+    messages: body.messages.map((message): RequestMessage => {
+      if ("tool_calls" in message && message.reasoning !== undefined) {
+        const copy = { ...message };
+        delete copy.reasoning;
+        return copy;
+      }
+      return message;
+    }),
+  };
+}
+
+/**
+ * Lot P2r: the summary of an answer's own first steps moved from its own assistant message into
+ * the content of the first step kept (`--steps-summary-place first_step`).
+ */
+function summaryInFirstStep(body: ChatBody): ChatBody {
+  const messages = [...body.messages];
+  const at = messages.findIndex(
+    (message) =>
+      message.role === "assistant" &&
+      !("tool_calls" in message) &&
+      typeof message.content === "string" &&
+      message.content.startsWith(STEPS_SUMMARY_LEAD),
+  );
+  const next = messages[at + 1];
+  const summary = messages[at];
+  if (at < 0 || summary === undefined || next === undefined || !("tool_calls" in next)) {
+    return body;
+  }
+  const lead = String(summary.content);
+  messages.splice(at, 2, {
+    ...next,
+    content: next.content === null ? lead : `${lead}\n\n${next.content}`,
+  });
+  return { ...body, messages };
+}
+
 /** The panel's Continue after the step limit, or the text a user typed before it existed. */
 function continueMessage(): unknown {
   const message = { type: "continue" };
@@ -185,8 +236,12 @@ async function main(): Promise<void> {
       answers: { type: "boolean", default: false },
       "answers-file": { type: "string" },
       "memory-copy": { type: "string" },
+      "no-reasoning": { type: "boolean", default: false },
+      "steps-summary-place": { type: "string", default: "after_user" },
     },
   });
+  const noReasoning = values["no-reasoning"];
+  const firstStep = values["steps-summary-place"] === "first_step";
   const serverCopy = values["server-copy"] ?? values.project;
   const desktopCopy = values["desktop-copy"] ?? values.project;
   if (
@@ -245,7 +300,13 @@ async function main(): Promise<void> {
       applyProposal: () => Promise.resolve("not_applied"),
     },
   };
-  const session = new ChatSession(host);
+  const session = new ChatSession(host, {
+    send: (options, body, handlers, signal, log, clock) => {
+      let sent = noReasoning ? withoutReasoning(body) : body;
+      sent = firstStep ? summaryInFirstStep(sent) : sent;
+      return streamChat(options, sent, handlers, signal, log, clock);
+    },
+  });
   holder.session = session;
   await session.refreshModels();
   await session.receive({ type: "selectModel", model });
@@ -347,6 +408,31 @@ async function main(): Promise<void> {
     if (resends > 0) {
       line.resends = resends;
     }
+    // Lot P2r: the engine's failures and their kinds, the new tries, the reasoning given back.
+    const failed = chats.filter(
+      (record) => record.code === "provider_error" || record.code === "empty_answer",
+    );
+    const extra = line as BenchLine & Record<string, unknown>;
+    extra["requests"] = chats.length;
+    if (failed.length > 0) {
+      extra["engineFailures"] = failed.length;
+      extra["failureKinds"] = failed.map((record) => record.failure ?? record.code);
+    }
+    const retries = chats.filter((record) => record.retry !== undefined).length;
+    if (retries > 0) {
+      extra["retries"] = retries;
+    }
+    const given = steps.reduce((sum, record) => sum + (record.reasoningSent ?? 0), 0);
+    if (given > 0) {
+      extra["reasoningSent"] = given;
+    }
+    const stepsSummaries = chats.filter((record) => record.stepsSummary !== undefined).length;
+    if (stepsSummaries > 0) {
+      extra["stepsSummaries"] = stepsSummaries;
+    }
+    extra["withoutUser"] =
+      note !== "stepLimit" && !(final?.role === "assistant" && final.code !== undefined);
+    extra["reasoningBack"] = !noReasoning;
     if (final?.role === "assistant" && final.code !== undefined) {
       line.code = final.code;
       line.failedStep = steps.length;

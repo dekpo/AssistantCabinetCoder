@@ -15,7 +15,7 @@ The surface grows lot by lot. Each section says which lot delivers it; a server 
 
 ## 2. `GET /ide/v1/models` (Lot 15)
 
-Every **chat alias** the gateway serves (`MODEL_ALIASES` minus the embedding alias; `:cloud` models refused as everywhere), including the aliases of `IDE_ONLY_ALIASES`. Aliases only: no runtime weight name, digest or size ever appears.
+Every **chat alias** the gateway serves (`MODEL_ALIASES` minus the embedding alias; `:cloud` models refused as everywhere), including the aliases of `IDE_ONLY_ALIASES`, **except an alias of the desktop catalogue (`cabinet-...`) whose `coding_range` is `null`** (D-123). Such an alias is hidden here, not forbidden: a request that names it on `/ide/v1/chat/completions` is served. Aliases only: no runtime weight name, digest or size ever appears.
 
 ```json
 {
@@ -25,18 +25,20 @@ Every **chat alias** the gateway serves (`MODEL_ALIASES` minus the embedding ali
     "agents": false,
     "document_analysis": false,
     "image_description": false,
-    "stop_at_every_stage": true
+    "stop_at_every_stage": true,
+    "reasoning_round_trip": true
   },
   "data": [
     {
-      "id": "cabinet-code",
+      "id": "coder-medium",
       "object": "model",
       "created": 1761500000,
       "owned_by": "assistant-cabinet",
       "context_window": 131072,
       "max_output_tokens": 16384,
       "max_context_window": 262144,
-      "capabilities": { "tools": true, "vision": false }
+      "capabilities": { "tools": true, "vision": false },
+      "coding_range": { "profile_gb": 16, "rank": 1 }
     }
   ]
 }
@@ -48,6 +50,7 @@ Every **chat alias** the gateway serves (`MODEL_ALIASES` minus the embedding ali
 | `features.agents` | `true` from Lot 16 when `GET /ide/v1/agents` is available. |
 | `features.document_analysis` | `true` from Lot 17 when `IDE_DOCUMENT_ANALYSIS=on` and `POST /ide/v1/files/analyze` is mounted. |
 | `features.image_description` | `true` from Lot 17 when `IDE_VISION_ALIAS` names a vision-capable alias (so the analysis route can describe images and scanned pages) **and `features.document_analysis` is also `true`**: the flag says what the route can do, so it is `false` while the route is not mounted. Asked again at each call of this route: the runtime must report `vision` for the weight now. |
+| `features.reasoning_round_trip` | Always `true` from lot 46c (D-126): answers carry the model's reasoning (`reasoning`, section 3) and an assistant message may give it back. A server without the flag neither sends nor reads it. |
 | `features.stop_at_every_stage` | Always `true` from Lot 45 (D-101): the server stops a request whose client closes the connection, at every stage (waiting for a slot, prompt evaluation, answer, streamed or not; section 3, **Stop**, D-100). A server without the flag may keep a request it no longer needs until its first token. |
 | `data[].id` | The alias, sorted ascending. |
 | `data[].context_window` | Tokens one request may hold (prompt + answer): `min(configured window, the model's own maximum)` (`effective_context_window`). The gateway sends exactly this value to the runtime as `num_ctx` on every request and **never varies it for an alias**, because a runtime reloads a model whose context size changes between requests. |
@@ -55,8 +58,9 @@ Every **chat alias** the gateway serves (`MODEL_ALIASES` minus the embedding ali
 | `data[].max_context_window` | From Lot 45 (D-101): the model's own maximum, in tokens, as the runtime reports it from the weight's metadata (cached per model), or `null` when the runtime cannot say (down, or no such metadata). Information only: the gateway never sends more than `context_window`; a larger window is the administrator's choice (`cabinet models context`). Asked in the same parallel round as the capabilities. |
 | `data[].capabilities.tools` | `true` when the runtime reports the `tools` capability for the weight behind the alias (model metadata, cached per model); `false` when it does not, or cannot say. Never an error. |
 | `data[].capabilities.vision` | `true` when the runtime reports the `vision` capability for the weight; `false` otherwise. |
+| `data[].coding_range` | `{"profile_gb": 8 \| 16 \| 32 \| 128, "rank": 1 \| 2}` for an alias of the tested range of code models (D-122), `null` for every other alias. `profile_gb` is the machine the model is meant for, `rank` 1 the first choice of a profile: a client lists the marked aliases first, by profile then rank. An alias is marked only while the runtime serves exactly the tested files for it and its `context_window` is at least 32 768; so also `null` while the runtime is down (and an unmarked `cabinet-...` alias is then absent). Additive: `ide_api` stays 1. |
 
-Errors: the usual envelope (`unauthorized` 401, `rate_limited` 429). If the runtime is down the list is still returned (aliases come from configuration) with `tools: false`, `vision: false`, the configured window and `max_context_window: null`.
+Errors: the usual envelope (`unauthorized` 401, `rate_limited` 429). If the runtime is down the list is still returned (aliases come from configuration) with `tools: false`, `vision: false`, the configured window and `max_context_window: null` and `coding_range: null`.
 
 A client reads only the fields it knows: Lot 45 added `max_context_window` and `features.stop_at_every_stage`, and an older extension ignores them.
 
@@ -72,6 +76,7 @@ OpenAI Chat Completions shape, with tool calling and images. **No system prompt 
 | `messages` | non-empty list | Roles `system`, `user`, `assistant`, `tool`. |
 | `messages[].content` | string, `null`, or list of parts | `null` is allowed for an assistant message that only carries `tool_calls`. Parts: `{"type":"text","text":...}` and `{"type":"image_url","image_url":{"url":"data:image/png;base64,..."}}`. Any other part type is `invalid_request` 422 (field name only). |
 | image parts | `user` messages only | Only `data:` URLs with media type `image/png`, `image/jpeg`, `image/webp` or `image/gif` and valid base64. **An `http(s)` URL is refused** (`invalid_request` 422): the server fetches nothing. Limits: `IDE_MAX_IMAGES_PER_REQUEST`, `IDE_MAX_IMAGE_BYTES` per image (`payload_too_large` 413). An image sent to a model whose `capabilities.vision` is false is `provider_capability_unsupported` 400 (with `data.capability: "vision"`). A client that has an image to return from a tool puts it in a following `user` message, as OpenAI requires. |
+| `messages[].reasoning` | assistant messages, string | From lot 46c (D-126): the `reasoning` this server returned with that answer, given back **unchanged, with its tool calls**, for as long as the task's tool calls go on. The runtime renders it before the message's calls, as the model's maker asks for tool work; the models' templates leave out the reasoning of messages before the last user message, so a client may drop it there. Counted with the other characters of the request (limits below). Ignored on the other roles. Never stored nor logged. |
 | `messages[].tool_calls` | assistant messages | `[{"id","type":"function","function":{"name","arguments":"<JSON string>"}}]`. |
 | `messages[].tool_call_id` | `tool` messages | The id of the call this message answers. |
 | `tools` | list | `[{"type":"function","function":{"name","description"?,"parameters"?}}]`. An empty list means no tools. A missing `parameters` is read as `{"type":"object","properties":{}}`. Tool names: `^[A-Za-z0-9_.:/-]{1,128}$`. |
@@ -83,7 +88,7 @@ OpenAI Chat Completions shape, with tool calling and images. **No system prompt 
 | `n` | `1` or absent | Other values: `invalid_request` 422 with field `n`. |
 | anything else | ignored | `parallel_tool_calls`, `response_format`, penalties, `user`, ... |
 
-Limits (on top of the existing ones, only for `/ide/`): body at most `IDE_MAX_REQUEST_BODY_BYTES`; the characters of all text contents plus the JSON of `tools` at most `IDE_MAX_CONTEXT_CHARS` (`context_too_large` 413 with `chars` and `limit`); a request whose characters (the same count: every text content **and the JSON of `tools`**) divided by `IDE_OVERFLOW_CHARS_PER_TOKEN` (default `2`, from Lot 45, D-101) already exceed the alias's `context_window` is refused `context_too_large` 413 with `estimated_tokens` (those characters divided by the ratio, rounded up) and `context_window` (a certain overflow only: the runtime would silently cut the oldest messages otherwise). The ratio 2 is cautious for every language; English, JSON and code measured about 3.5 characters per token, so an administrator whose editors send those may raise it. Passing the guard does not guarantee fit: the client budgets with the `context_window` it was given and reads `usage.prompt_tokens` back.
+Limits (on top of the existing ones, only for `/ide/`): body at most `IDE_MAX_REQUEST_BODY_BYTES`; the characters of all text contents, of the `reasoning` given back on assistant messages, of the `arguments` of the tool calls of earlier messages and of the JSON of `tools` at most `IDE_MAX_CONTEXT_CHARS` (`context_too_large` 413 with `chars` and `limit`); a request whose characters (the same count: every text content, **the arguments of earlier tool calls, as compact JSON,** and the JSON of `tools`) divided by `IDE_OVERFLOW_CHARS_PER_TOKEN` (default `2`, from Lot 45, D-101) already exceed the alias's `context_window` is refused `context_too_large` 413 with `estimated_tokens` (those characters divided by the ratio, rounded up) and `context_window` (a certain overflow only: the runtime would silently cut the oldest messages otherwise). The ratio 2 is cautious for every language; English, JSON and code measured about 3.5 characters per token, so an administrator whose editors send those may raise it. Passing the guard does not guarantee fit: the client budgets with the `context_window` it was given and reads `usage.prompt_tokens` back.
 
 Concurrency: a gate separate from the desktop's (`IDE_MAX_CONCURRENT_GENERATIONS`, default 1), with the existing queue size and wait (`MAX_QUEUED_GENERATIONS`, `QUEUE_WAIT_SECONDS`); beyond that `server_busy` 503. IDE traffic can never take a desktop slot, and the reverse. The time the runtime may take (prompt evaluation of a very long context included) is `IDE_REQUEST_TIMEOUT_SECONDS` (default 900), not the desktop's `LLM_REQUEST_TIMEOUT_SECONDS`.
 
@@ -110,6 +115,7 @@ Concurrency: a gate separate from the desktop's (`IDE_MAX_CONCURRENT_GENERATIONS
 ```
 
 - `content` is the text, or `null` when there is only `tool_calls`. `tool_calls` is absent when there are none.
+- `reasoning` (from lot 46c, D-126): the reasoning the model wrote before this answer, a string, absent when it wrote none. The name is the one Ollama's own OpenAI door uses. **Keep it with the message and give it back** on that assistant message in the next requests of the same task: measured on `gpt-oss:20b`, long tool work fails in 12.5 % of requests without it and 0.4 % with it, and every reasoning model of the tested range answers better (`docs/CODE-MODELS.md` section 9). Show it if you wish; the server keeps only its length.
 - `finish_reason`: `"tool_calls"` when at least one call was returned; `"length"` when the runtime stopped on the output ceiling; otherwise `"stop"`.
 - `arguments` is always a JSON **string** (the runtime's object, serialised, non-ASCII kept). `id` is `call_` + 24 hex digits, generated by the gateway when the runtime gives none.
 - No text **and** no tool call is `empty_answer` 502 (existing code). Only tool calls is a success. The weight name never appears: `model` is the alias.
@@ -119,7 +125,7 @@ Concurrency: a gate separate from the desktop's (`IDE_MAX_CONCURRENT_GENERATIONS
 `data: {json}\n\n` lines ending with `data: [DONE]\n\n`, in this order:
 
 1. `{"object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}]}`
-2. zero or more text chunks `delta: {"content": "..."}`;
+2. zero or more text chunks `delta: {"content": "..."}`, and before them, as the model writes it, zero or more reasoning chunks `delta: {"reasoning": "..."}` (from lot 46c, D-126; a client joins them in order to get the message's `reasoning`);
 3. for each tool call, **one** chunk carrying the whole call: `delta: {"tool_calls":[{"index":0,"id":"call_...","type":"function","function":{"name":"...","arguments":"{...}"}}]}` (`index` increments per call; the runtime delivers calls complete, so they are never split; a client must still accept split calls, accumulating by `index`);
 4. one chunk with an empty `delta` and the `finish_reason`;
 5. only if `stream_options.include_usage` is true: one chunk with `"choices": []` and `"usage": {...}`;
@@ -131,7 +137,13 @@ The status code and headers are sent after the first chunk of the runtime is rec
 
 ### Errors
 
-The usual envelope `{"error":{"code","message","data"}}`. Codes used: `invalid_request` (422, field names only), `model_alias_not_allowed` 400, `model_not_permitted` 400, `context_too_large` 413, `payload_too_large` 413, `provider_capability_unsupported` 400, `provider_unreachable` 503, `provider_error` 502/504, `empty_answer` 502, `server_busy` 503, `rate_limited` 429, `unauthorized` 401. **No new error code is added anywhere in this contract.** No error, log line or register entry contains message text, tool names with arguments, tool results, tool definitions, image bytes or file content.
+The usual envelope `{"error":{"code","message","data"}}`. Codes used: `invalid_request` (422, field names only), `model_alias_not_allowed` 400, `model_not_permitted` 400, `context_too_large` 413, `payload_too_large` 413, `provider_capability_unsupported` 400, `provider_unreachable` 503, `provider_error` 502/504, `empty_answer` 502, `server_busy` 503, `rate_limited` 429, `unauthorized` 401. **No new error code is added anywhere in this contract.**
+
+What `data` says of a failure of the runtime (from lot 46c, D-127 and D-128), machine words only, never a text of the runtime or of the model:
+
+- `provider_error`: `data.reason` names the kind its error text gave: `tool_call_parse` (the model wrote a tool call the runtime could not read; on `gpt-oss`, a call begun with no reasoning before it, section 3 `reasoning`), `runner_stopped`, `out_of_memory`, `runtime_error` (any other failure inside the stream), `timeout`, `malformed_stream`, `model_not_installed`; `data.upstream_status` when the runtime answered with an HTTP error. A resend of a request that failed with `tool_call_parse` before any byte reached the client is harmless (no tool ran).
+- `empty_answer`: `data.reason` is `cut_reasoning` (the output ceiling cut the reasoning), `reasoning_only` (the model ended inside its reasoning) or `no_output` (nothing the runtime could read, such as a call header it never finished).
+- `context_too_large` 413 also comes **from the runtime**, with `data.context_window`: the gateway sends `truncate: false`, so a conversation longer than the window is refused instead of having its first messages, the user's question included, dropped without a word. Passing the guard above does not prevent it; the client then shortens the conversation (a summary) as for the guard. No error, log line or register entry contains message text, tool names with arguments, tool results, tool definitions, image bytes or file content.
 
 ## 4. `GET /ide/v1/agents` (Lot 16)
 
@@ -211,7 +223,7 @@ These fix what the text above leaves open. Nothing here adds an error code.
 
 ## 6. What the surface deliberately does not do
 
-Fetch URLs; store anything; expose the runtime's own hidden reasoning; the Ollama native API (`/api/*`); embeddings (the desktop `/v1/embeddings` stays the only route); inline (fill-in-the-middle) completion; force a tool call; read, create or write files on a client machine (that is done by the editor and the extension, with the user's approval). Adding any of these later is a new, additive version of this file.
+Fetch URLs; store anything; the Ollama native API (`/api/*`); embeddings (the desktop `/v1/embeddings` stays the only route); inline (fill-in-the-middle) completion; force a tool call; read, create or write files on a client machine (that is done by the editor and the extension, with the user's approval). Adding any of these later is a new, additive version of this file. (Lot 46c removed "expose the runtime's own hidden reasoning" from this list: the reasoning is now returned and taken back, never stored, D-126.)
 
 ## 7. Settings
 

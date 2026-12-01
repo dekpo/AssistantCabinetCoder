@@ -259,3 +259,9 @@ One numbered entry per mistake already made, written the moment it is found: wha
 30 November 2026, Lot P2d. A replay of failing requests was started without reading the server's state first (lesson 40 asks it before and after every sitting). The engine restarted at 20:01, during the replay: from the third request on, every variant failed, 0 of 25, and read as if some requests could never pass. The agent doubted the shape of the result (everything after one point failing), found the engine process only fifty seconds old, and ran the replay again after the owner's word, with the state written before and after (same engine process, same model count).
 
 **Rule:** lesson 40 binds every sitting that sends requests to the shared server, a replay or a probe included: the sitting's script writes the server's version, model count and engine process before and after, and a result that changes shape at one point in time is suspected of the server before it is believed.
+
+## 44. The questions of the start of a lot were put to the owner in English
+
+1 December 2026, start of Lot P2r. The agent's message was French, but the four open questions went through the question dialog with their questions, choices and descriptions written in English, as if the dialog were a file. The owner protested at once: every exchange with the owner is French.
+
+**Rule:** anything the owner reads in the chat is French, the question dialog included (its questions, its choices and their descriptions); only files, code and the texts written for another chat are English.

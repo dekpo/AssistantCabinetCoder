@@ -57,7 +57,7 @@ It serves D-051 (3) as well: an agent that works on by itself (P2r) must show, a
 
 ## Server
 
-Nothing new. The human test runs a long task on `gpt-oss:20b` on the shared Mac server (0.1.15 from P2r on), in **Edit automatically** on a throw-away copy of a project (P2t), so that it runs without the owner's clicks: warn the owner first (COMMON-RULES section 7).
+Nothing new. The human test runs a long task on `coder-medium` (the catalogue's name for `gpt-oss:20b`: the owner asked in P2r that the catalogue's names be used, D-053 (10)) on the shared Mac server (0.1.15 from P2r on), in **Edit automatically** on a throw-away copy of a project (P2t), so that it runs without the owner's clicks: warn the owner first (COMMON-RULES section 7).
 
 ---
 
