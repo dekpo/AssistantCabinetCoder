@@ -1,5 +1,5 @@
 /* global acquireVsCodeApi, document, window, setTimeout, clearTimeout, setInterval, clearInterval,
-   atob, btoa, Blob, createImageBitmap */
+   atob, btoa, Blob, createImageBitmap, ResizeObserver */
 /**
  * The chat panel's webview. Plain JavaScript, no framework, no build step, no network: it talks to
  * the extension with postMessage only. It holds no sentence of its own (the labels come from the
@@ -96,6 +96,8 @@
   const historyView = el("div", "history");
   const turnsView = el("div", "turns");
   const toolsNote = el("div", "tools-note");
+  // Lot P2d: which project memory file the agent reads.
+  const memoryNote = el("div", "memory-note");
   const localError = el("div", "local-error");
   const composer = el("div", "composer");
   const input = el("textarea", "input");
@@ -117,6 +119,7 @@
     historyView,
     turnsView,
     toolsNote,
+    memoryNote,
     localError,
     attachmentsView,
     composer,
@@ -516,6 +519,16 @@
     }
     const node = el("div", "turn assistant" + (turn.pending ? " pending" : ""));
     node.title = turn.model;
+    // Lot P2d: the summary of the earlier messages, folded, above the answer it was written for.
+    if (turn.summary && typeof turn.summary.title === "string") {
+      const fold = el("details", "summary");
+      fold.append(el("summary", "summary-title", turn.summary.title));
+      const text = el("div", "summary-text");
+      // No place: a code block of the summary has no copy icon (it is not counted by the extension).
+      appendBlocks(text, turn.summary.blocks, undefined);
+      fold.append(text);
+      node.append(fold);
+    }
     const body = el("div", "answer");
     // The steps' code blocks come first, in the order the extension counts them.
     const place = { turn: index, code: 0 };
@@ -535,11 +548,25 @@
       node.append(phase);
       phaseNode = phase;
     }
+    // Lot P2d: requests the engine failed were sent again.
+    if (turn.resendNote) {
+      node.append(el("div", "note resend-note", turn.resendNote));
+    }
     if (NOTES[turn.note]) {
       node.append(el("div", "note", label(NOTES[turn.note])));
     }
     if (turn.failure) {
       node.append(el("div", "failure", turn.failure));
+    }
+    // Lot P2d: an answer stopped at the step limit or by the engine can go on, under what says so.
+    if (turn.canContinue === true) {
+      const button = el("button", "continue", label("continueTask"));
+      button.addEventListener("click", function () {
+        if (!busy()) {
+          post({ type: "continue" });
+        }
+      });
+      node.append(button);
     }
     return node;
   }
@@ -550,6 +577,21 @@
 
   function scrollToEnd() {
     turnsView.scrollTop = turnsView.scrollHeight;
+  }
+
+  // The conversation is never cut at the bottom: whatever grows under it (a line, images waiting,
+  // a taller input) or narrows the panel shrinks its space, so a reader who was at the end is
+  // scrolled there again. A reader who scrolled up is left there.
+  let atEnd = true;
+  turnsView.addEventListener("scroll", function () {
+    atEnd = nearBottom();
+  });
+  if (typeof ResizeObserver === "function") {
+    new ResizeObserver(function () {
+      if (atEnd) {
+        scrollToEnd();
+      }
+    }).observe(turnsView);
   }
 
   function drawTurns() {
@@ -651,6 +693,7 @@
       answering: "answering",
       tool: "runningTool",
       approval: "awaitingDecision",
+      summary: "summarising",
     };
     const phase = PHASE_LABELS[state.phase] ? state.phase : "answering";
     phaseNode.hidden = false;
@@ -689,6 +732,8 @@
     notice.hidden = !state.notice;
     toolsNote.textContent = state.toolsNote || "";
     toolsNote.hidden = !state.toolsNote;
+    memoryNote.textContent = state.memoryNote || "";
+    memoryNote.hidden = !state.memoryNote;
     const fill = Number.isFinite(state.contextFill)
       ? Math.max(0, Math.round(state.contextFill))
       : undefined;
@@ -709,12 +754,17 @@
     if (state === undefined) {
       return;
     }
+    const follow = nearBottom() || busy();
     drawModels();
     drawHistory();
     drawTurns();
     drawAttachments();
     drawTitle();
     drawControls();
+    // Again, once everything under the conversation has its final size.
+    if (follow) {
+      scrollToEnd();
+    }
   }
 
   function onState(next) {
@@ -742,10 +792,11 @@
     } else {
       drawTurns();
     }
+    drawControls();
+    // After the controls: the phase line gets its text there, and the lines below their size.
     if (follow) {
       scrollToEnd();
     }
-    drawControls();
   }
 
   function showLocalError(text) {
@@ -847,6 +898,7 @@
   notice.hidden = true;
   attachmentsView.hidden = true;
   toolsNote.hidden = true;
+  memoryNote.hidden = true;
   historyView.hidden = true;
   post({ type: "ready" });
 })();

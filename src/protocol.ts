@@ -35,7 +35,9 @@ export type WebviewMessage =
   /** Lot P2a: the attach button; the extension opens the editor's file dialog. */
   | { type: "pickImage" }
   /** Lot P2a: remove an image waiting in the composer, by its place. */
-  | { type: "removeAttachment"; index: number };
+  | { type: "removeAttachment"; index: number }
+  /** Lot P2d: let the last answer, stopped at the step limit, go on. */
+  | { type: "continue" };
 
 /** The largest turn index or code-block rank a `copyCode` message may name. */
 export const MAX_COPY_INDEX = 100_000;
@@ -71,6 +73,7 @@ const NO_FIELDS = new Set([
   "rejectEdit",
   "showDiff",
   "pickImage",
+  "continue",
 ]);
 
 function exactKeys(record: Record<string, unknown>, keys: readonly string[]): boolean {
@@ -218,6 +221,18 @@ export type ViewTurn =
       failure: string | undefined;
       /** The steps taken with tools before `blocks` (Lot P0b); absent for a plain answer. */
       steps?: ViewRound[];
+      /**
+       * Lot P2d: the summary of the earlier messages written while this answer came (a sentence
+       * from `messages.ts`, then the summary as blocks); absent when none was.
+       */
+      summary?: { title: string; blocks: Block[] };
+      /** Lot P2d: the sentence about requests the engine failed and that were sent again. */
+      resendNote?: string;
+      /**
+       * Lot P2d: the last answer, stopped at the step limit or by the engine, can go on (the
+       * Continue button).
+       */
+      canContinue?: true;
     };
 
 export interface ViewConversationSummary {
@@ -226,8 +241,11 @@ export interface ViewConversationSummary {
   updatedAt: number;
 }
 
-/** `tool` while a tool runs, `approval` while a change waits for the user (Lot P0b). */
-export type Phase = "idle" | "reading" | "answering" | "tool" | "approval";
+/**
+ * `tool` while a tool runs, `approval` while a change waits for the user (Lot P0b), `summary` while
+ * the model writes the summary of the earlier messages (Lot P2d).
+ */
+export type Phase = "idle" | "reading" | "answering" | "tool" | "approval" | "summary";
 
 export interface ViewState {
   conversationId: string | undefined;
@@ -253,6 +271,11 @@ export interface ViewState {
    * (the server's own token count); absent when it is not known.
    */
   contextFill?: number;
+  /**
+   * Lot P2d: which project memory file the agent reads (and whether it is cut), as a sentence from
+   * `messages.ts`; absent when there is none or the tools are off.
+   */
+  memoryNote?: string;
 }
 
 /** The bytes of images the webview draws, by key (Lot P2a), sent once per webview. */

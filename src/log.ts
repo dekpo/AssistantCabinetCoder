@@ -53,6 +53,7 @@ export const LOG_TOOL_REASONS = [
   "desktop_document",
   "invalid_pattern",
   "repeated_call",
+  "too_many_calls",
   "text_not_found",
   "text_not_unique",
   "file_missing",
@@ -103,6 +104,14 @@ export interface CallRecord {
   imageBytes?: number | undefined;
   /** For a chat request of the agent loop (Lot P2b): how many old tool results it left out. */
   masked?: number | undefined;
+  /** For a chat request of the agent loop (Lot P2d): the characters of the project memory sent. */
+  memory?: number | undefined;
+  /** For the request that wrote a summary of the conversation (Lot P2d): the turns it covers. */
+  summary?: number | undefined;
+  /** For a request of the agent loop after a summary (Lot P2d): the turns the summary replaced. */
+  summarised?: number | undefined;
+  /** For a request sent again after the engine failed it (Lot P2d): which resend, from 1. */
+  resend?: number | undefined;
 }
 
 function oneOf(value: unknown, list: readonly string[]): string | undefined {
@@ -143,6 +152,10 @@ export function formatCallLine(record: CallRecord, now: Date): string {
     ["images", count(record.images)],
     ["image_bytes", count(record.imageBytes)],
     ["masked", count(record.masked)],
+    ["memory", count(record.memory)],
+    ["summary", count(record.summary)],
+    ["summarised", count(record.summarised)],
+    ["resend", count(record.resend)],
   ];
   for (const [name, value] of tokens) {
     if (value !== undefined) {

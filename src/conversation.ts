@@ -6,6 +6,7 @@
  */
 import { isMachineCode, type MachineCode, type OverflowNumbers } from "./codes";
 import type { AnswerNote } from "./protocol";
+import { SUMMARY_LEAD, latestSummary, type SummaryRecord } from "./summary";
 import { IMAGE_EXTENSIONS, type ImageMediaType } from "./workspace";
 
 /** The phase of one request to the model: before or after the first event of its answer. */
@@ -70,6 +71,13 @@ export interface AssistantTurn {
   steps?: ToolRound[];
   /** The loop reached its step limit before a final answer. */
   stepLimit?: true;
+  /** Lot P2d: how many requests of this answer the engine failed and were sent again. */
+  resends?: number;
+  /**
+   * Lot P2d: the summary written while this answer was coming, which replaces the conversation's
+   * first `turns` turns in this request and the next ones (the turns themselves are kept).
+   */
+  summary?: SummaryRecord;
 }
 
 /** One tool call of the model and what became of it. */
@@ -293,6 +301,8 @@ export interface ChatBody {
   stream_options: { include_usage: true };
   /** The tool definitions, when the panel's tools are on (Lot P0b). */
   tools?: readonly object[];
+  /** Lot P2d: set only on a request sent again after the engine failed it. */
+  temperature?: number;
 }
 
 /** Which images a request sends, and how it says the others were left out. */
@@ -399,7 +409,12 @@ export function requestBody(
   const plan =
     images === undefined ? undefined : { images, chosen: selectImages(conversation, images) };
   const messages: RequestMessage[] = [];
-  for (const turn of conversation.turns) {
+  // Lot P2d: the newest summary stands for the turns it covers, which are not sent.
+  const summary = latestSummary(conversation);
+  if (summary !== undefined) {
+    messages.push({ role: "user", content: `${SUMMARY_LEAD}\n${summary.text}` });
+  }
+  for (const turn of conversation.turns.slice(summary?.turns ?? 0)) {
     if (turn.role === "user") {
       messages.push(userMessage(turn, plan));
       continue;
@@ -439,10 +454,13 @@ export function maskedAgentRequest(
   return { body, masked: counter.masked };
 }
 
-/** How many rounds (steps that ended with tool calls) the conversation holds, every answer's. */
+/**
+ * How many rounds (steps that ended with tool calls) a request of the conversation sends: every
+ * answer's, after the turns its newest summary covers (Lot P2d).
+ */
 export function roundCount(conversation: Conversation): number {
   let rounds = 0;
-  for (const turn of conversation.turns) {
+  for (const turn of conversation.turns.slice(latestSummary(conversation)?.turns ?? 0)) {
     if (turn.role === "assistant") {
       rounds += turn.steps?.length ?? 0;
     }
