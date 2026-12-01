@@ -1,10 +1,10 @@
 # Lot P2s: the living answer
 
-> **Status: a plan, written on 1 December 2026 by the planning chat from the owner's words (D-051 (1) and (2)); aligned at the end of Lot P2r** (COMMON-RULES section 9). This lot starts in a **new chat tab** and stands on its own. Talk to the owner in French; every file stays English. Open with the task list, ask the open questions at once (with the search for pinned values of lessons 30 and 33 done first), measure before building (lesson 17).
+> **Status: a plan, written on 1 December 2026 by the planning chat from the owner's words (D-051 (1) and (2)); comes after Lot P2t, the agent's modes (D-052), and is aligned at its end** (COMMON-RULES section 9). This lot starts in a **new chat tab** and stands on its own. Talk to the owner in French; every file stays English. Open with the task list, ask the open questions at once (with the search for pinned values of lessons 30 and 33 done first), measure before building (lesson 17).
 >
-> **Read first:** `docs/PRODUCT-VISION.md`, `docs/VIBE-CODING-PRACTICES.md`, `docs/SESSION/COMMON-RULES.md`, `AGENTS.md`, `docs/DECISIONS.md` (D-026, D-046, **D-048**, D-050, **D-051**, and P2r's decisions), `docs/LESSONS.md` (all; lessons 34, 35 to 37, 38 and **42** above all), `docs/ARCHITECTURE.md` (the panel, the webview, the agent loop), the run records of `docs/human-tests/P2d-memory.md` and `docs/human-tests/P2r-reasoning.md`.
+> **Read first:** `docs/PRODUCT-VISION.md`, `docs/VIBE-CODING-PRACTICES.md`, `docs/SESSION/COMMON-RULES.md`, `AGENTS.md`, `docs/DECISIONS.md` (D-026, D-046, **D-048**, D-050, **D-051, D-052**, and the decisions of P2r and P2t), `docs/LESSONS.md` (all; lessons 34, 35 to 37, 38 and **42** above all), `docs/ARCHITECTURE.md` (the panel, the webview, the agent loop, the modes), the run records of `docs/human-tests/P2d-memory.md`, `docs/human-tests/P2r-reasoning.md` and `docs/human-tests/P2t-modes.md`.
 
-Branch: `feat/p2s-living-answer`, from `develop` once `feat/p2r-reasoning` is merged into it (check `git log --oneline -3 develop`; if the merge is missing, stop and tell the owner). Base of every `git diff --stat`: `develop`. Version **0.11.0** (from 0.10.0). Baseline: P2r's final test count (read its run record). Estimate: 5 to 6 hours of agent work, then the owner's test (about 25 minutes).
+Branch: `feat/p2s-living-answer`, from `develop` once `feat/p2t-modes` is merged into it (check `git log --oneline -3 develop`; if the merge is missing, stop and tell the owner). Base of every `git diff --stat`: `develop`. Version **0.12.0** (from 0.11.0). Baseline: P2t's final test count (read its run record). Estimate: 5 to 6 hours of agent work, then the owner's test (about 25 minutes).
 
 ## Goal (the owner's words, 1 December 2026, D-051)
 
@@ -29,7 +29,7 @@ It serves D-051 (3) as well: an agent that works on by itself (P2r) must show, a
 
 1. **See the reference first.** The agent cannot see the owner's screen: ask the owner for two or three screenshots of the reference during a long answer (the phase word, the thread while working, the thread once finished), sent as they are (never renamed). Write in the lot's decision what is taken from them (ideas only) and what is not.
 2. **The phase word:** one short word per phase, from `src/messages.ts`, with dots that progress (CSS only: no timer per frame) and the elapsed seconds after a few seconds. The phases the panel knows by itself: waiting for the server (before the first byte; split later by 46d), thinking (reasoning arrives), writing (text arrives), the running tool named by what it does (reading, searching, listing, finding files, outlining, finding a symbol, viewing an image), waiting for the user's decision on an edit, summarising, sending again after an engine failure (with P2r's pause countdown), going on past the old step limit. Announced politely to screen readers when the phase changes (never at every dot).
-3. **The thread:** a vertical line along the open answer with one node per stage (each step: its reasoning, folded, then its calls with their targets and marks; a summary; a resend; a pause). The current node is alive (it pulses, its reasoning appears as it comes, a few lines, faded, in the `full` display); a finished node keeps its mark (done, failed, refused, stopped) and, if recorded, its time. Many calls of the same kind in a row are grouped into one node that opens on a click (for example "Read 12 files"), so that a 60-step task stays readable.
+3. **The thread:** a vertical line along the open answer with one node per stage (each step: its reasoning, folded, then its calls with their targets and marks; an edit applied by itself with its **Undo**, or paused for the user with the reason of P2t's safety check; a summary; a resend; a pause). The current node is alive (it pulses, its reasoning appears as it comes, a few lines, faded, in the `full` display); a finished node keeps its mark (done, failed, refused, stopped) and, if recorded, its time. Many calls of the same kind in a row are grouped into one node that opens on a click (for example "Read 12 files"), so that a 60-step task stays readable.
 4. **When the answer ends**, the thread folds into one line above the final text (for example "Worked 2 min 14 s · 18 steps · 1 summary"), which opens it again on a click; the final text stays in full view. A reloaded conversation shows the same folded line (drawn from what was saved).
 5. **The setting `assistantCabinetCoder.progressDisplay`** (`"scope": "machine"`, like every setting of the extension), applied at once when changed, without a reload:
    - `full` (default): the phase word with its dots, the thread live with the reasoning shown as it comes;
@@ -37,7 +37,7 @@ It serves D-051 (3) as well: an agent that works on by itself (P2r) must show, a
    - `off`: one plain phase word, no motion and no thread while working; the answer ends with the folded line, which still opens.
    VS Code's own "reduce motion" choice is honoured in every mode: check first what VS Code 1.148 gives a webview for it (lessons 17 and 38: measured on the real editor, never assumed), and the `prefers-reduced-motion` media query at least.
 6. **Nothing of the display reaches the model or weighs on the panel:** a test checks that the request body is byte-identical whatever the setting and whatever is folded or open; the webview redraws only the open answer's newest node while it streams (not the whole conversation); a conversation of 100 steps stays smooth (a test of the drawn nodes' count; the human test's screenshot).
-7. Tests (the webview's layout and scroll tests extended, D-048; the language and privacy guards on every new text: no file content in a log), version 0.11.0, `README.md` (the setting), `AGENTS.md` and `docs/SESSION/COMMON-RULES.md` identifier tables (the setting), `docs/ARCHITECTURE.md`, decisions, lessons, `docs/human-tests/P2s-living-answer.md`, then align `SESSION-P2e-desktop-bridge.md` (COMMON-RULES section 9).
+7. Tests (the webview's layout and scroll tests extended, D-048; the language and privacy guards on every new text: no file content in a log), version 0.12.0, `README.md` (the setting), `AGENTS.md` and `docs/SESSION/COMMON-RULES.md` identifier tables (the setting), `docs/ARCHITECTURE.md`, decisions, lessons, `docs/human-tests/P2s-living-answer.md`, then align `SESSION-P2e-desktop-bridge.md` (COMMON-RULES section 9).
 
 ## Open questions (ask at the start, recommended option first)
 
@@ -57,7 +57,7 @@ It serves D-051 (3) as well: an agent that works on by itself (P2r) must show, a
 
 ## Server
 
-Nothing new. The human test runs a long task on `gpt-oss:20b` on the shared Mac server (0.1.15 from P2r on): warn the owner first (COMMON-RULES section 7).
+Nothing new. The human test runs a long task on `gpt-oss:20b` on the shared Mac server (0.1.15 from P2r on), in **Edit automatically** on a throw-away copy of a project (P2t), so that it runs without the owner's clicks: warn the owner first (COMMON-RULES section 7).
 
 ---
 
