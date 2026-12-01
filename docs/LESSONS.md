@@ -235,3 +235,27 @@ One numbered entry per mistake already made, written the moment it is found: wha
 30 November 2026, Lot P2m. The bench's check (`test/bench/answer-check.ts`) passed its own tests, written from answers the agent imagined. Reading the first real answers of each model found six defects: a wrong answer scored partial because it used the word "window"; "migration" taken for "ratio"; a right line missed because the model wrote it a sentence before the function's name; routes whose file stood on the line below; paths and titles written with Unicode hyphens and narrow no-break spaces; and a list that gave every name its neighbour's line scored nearly right. One fix in the middle (a range read from its end) broke an earlier test and was caught by it. Because the bench saved every whole answer, every model was scored again by the final check, and no number of the report rests on an early version.
 
 **Rule:** a check of model answers is calibrated on real answers before its numbers are reported: the bench saves every whole answer, the agent reads the answers of the first models (every score that is not right, and a sample of the right ones), each defect found becomes a test made from the real answer's shape, and the final numbers come from scoring every saved answer again with the final check.
+
+## 40. A bench sitting ran while the shared server was being changed
+
+30 November 2026, Lot P2d, the first "before" sitting. At 15:24, in the middle of the sitting, every request failed with `provider_unreachable` for about twenty seconds, and `GET /health` then listed 24 models instead of 27: the owner's server tab was removing models (D-045 (2)) and the engine restarted. Half of the sitting's lines were failures that said nothing about the extension. The agent saw it only in the results, then asked the owner, who confirmed the work was done; the sitting was run again.
+
+**Rule:** a bench sitting on the shared server reads `GET /health` (its version, `provider.model_count` and the aliases) just before it starts and again just after it ends; when the two differ, or a line fails with `provider_unreachable`, the sitting is void, the owner is asked whether someone is working on the server, and the sitting is run again once they say it is done. The run record keeps the void sitting's file apart and says why.
+
+## 41. Lesson 37 happened again in Lot P2d, as a substitution meant to change nothing
+
+30 November 2026, Lot P2d. To check a line of the header of `test/bench/rescore.ts` before editing it, the agent ran a `sed -i ''` command whose substitution put each matched line back as it was (`&`). Nothing changed (checked at once with `git diff develop -- test/bench/rescore.ts`: only the editing tool's changes were there), but a shell command that writes a tracked file is exactly what lessons 27, 29, 31 and 37 forbid, whatever its intent; the agent told the owner in the same message.
+
+**Rule:** lessons 27 and 37 again: a tracked file is read with `grep` or `sed -n` (which print) and changed with the editing tool only; `sed -i`, even with an empty or identity substitution, is never run on it.
+
+## 42. The conversation's end was hidden by what appeared under it
+
+30 November 2026, Part 2 of `docs/human-tests/P2d-memory.md`, seen by the owner on a screenshot: the last line of the answer was cut under the new **Project instructions** line. `media/panel.js` scrolled to the end right after drawing the turns, and only then showed the lines under the conversation (the notes, the waiting images) and gave the phase line its text; each took room from the conversation, which stayed scrolled to its old position. A taller input did the same since Lot P0a. No test saw it: the fake document has no layout.
+
+**Rule:** the conversation is never cut at the bottom (D-048). Scrolling to the end comes after every change that can resize or move the conversation, and a `ResizeObserver` on it follows the changes that come without a redraw (typing, a narrower panel). Any new line or control placed under the conversation is covered by `test/webview-scroll.test.ts`, which plays the layout's heights.
+
+## 43. Lesson 40's check was skipped for a replay, and the engine restarted in the middle of it
+
+30 November 2026, Lot P2d. A replay of failing requests was started without reading the server's state first (lesson 40 asks it before and after every sitting). The engine restarted at 20:01, during the replay: from the third request on, every variant failed, 0 of 25, and read as if some requests could never pass. The agent doubted the shape of the result (everything after one point failing), found the engine process only fifty seconds old, and ran the replay again after the owner's word, with the state written before and after (same engine process, same model count).
+
+**Rule:** lesson 40 binds every sitting that sends requests to the shared server, a replay or a probe included: the sitting's script writes the server's version, model count and engine process before and after, and a result that changes shape at one point in time is suspected of the server before it is believed.
