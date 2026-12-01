@@ -2,6 +2,7 @@
  * `npm run stub`: starts the stub gateway for a demonstration.
  *
  *   npm run stub -- --mode ok|version-mismatch|off|key-needed|oversize|redirect|small-model|newer-server
+ *                   (or, since Lot P2r, reasoning-server)
  *                   [--port 8099] [--key SECRET] [--https FOLDER]
  *
  * With `--https FOLDER` the stub speaks HTTPS with a throw-away authority and writes the public

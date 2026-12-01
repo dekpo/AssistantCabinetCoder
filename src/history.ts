@@ -4,9 +4,10 @@
  * it is rebuilt from the conversation files whenever it disagrees with them. Reading is strict: a
  * file of another shape or of a newer format is "unreadable" and is left on disk untouched.
  */
-import { isMachineCode, type OverflowNumbers } from "./codes";
+import { isFailureReason, isMachineCode, type OverflowNumbers } from "./codes";
 import {
   IMAGE_NAME_PATTERN,
+  MAX_REASONING_CHARS,
   imagesOf,
   type AnswerState,
   type AssistantTurn,
@@ -103,6 +104,10 @@ function readOverflow(value: unknown): OverflowNumbers | undefined {
     const chars = record["chars"];
     const limit = record["limit"];
     return isCount(chars) && isCount(limit) ? { kind: "chars", chars, limit } : undefined;
+  }
+  if (record?.["kind"] === "window") {
+    const contextWindow = record["contextWindow"];
+    return isCount(contextWindow) ? { kind: "window", contextWindow } : undefined;
   }
   return undefined;
 }
@@ -208,7 +213,42 @@ function readTurn(value: unknown): Turn | undefined {
     }
     turn.steps = steps;
   }
+  // Lot P2r: the reasoning, the failure's kind, the steps tried again, the end in circles and the
+  // summary of the answer's own first steps. Each is optional and read strictly: a value of
+  // another shape is dropped and the file is still read, so 0.9.0 reads a 0.10.0 file and the
+  // format stays 2.
+  const reasoning = readReasoning(record["reasoning"]);
+  if (reasoning !== undefined) {
+    turn.reasoning = reasoning;
+  }
+  if (state === "failed" && isFailureReason(record["failure"])) {
+    turn.failure = record["failure"];
+  }
+  const retries = record["retries"];
+  if (isCount(retries) && retries > 0) {
+    turn.retries = retries;
+  }
+  if (record["circles"] === true) {
+    turn.circles = true;
+  }
+  const stepsSummary = asRecord(record["stepsSummary"]);
+  const rounds = stepsSummary?.["rounds"];
+  if (
+    stepsSummary !== undefined &&
+    isText(stepsSummary["text"], MAX_TURN_CHARS) &&
+    stepsSummary["text"] !== "" &&
+    isCount(rounds) &&
+    rounds >= 1 &&
+    rounds <= (turn.steps?.length ?? 0)
+  ) {
+    turn.stepsSummary = { text: stepsSummary["text"], rounds };
+  }
   return turn;
+}
+
+/** A saved reasoning (Lot P2r): a non-empty text no longer than the panel keeps, else nothing. */
+function readReasoning(value: unknown): string | undefined {
+  return isText(value, MAX_REASONING_CHARS) && value !== "" ? value : undefined;
 }
 
 /** The steps an answer took with tools (format 2), strictly: one wrong field refuses the file. */
@@ -233,7 +273,12 @@ function readSteps(value: unknown): ToolRound[] | undefined {
       }
       calls.push(call);
     }
-    rounds.push({ text: record["text"], calls });
+    const round: ToolRound = { text: record["text"], calls };
+    const reasoning = readReasoning(record["reasoning"]);
+    if (reasoning !== undefined) {
+      round.reasoning = reasoning;
+    }
+    rounds.push(round);
   }
   return rounds;
 }

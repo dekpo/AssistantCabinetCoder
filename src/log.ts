@@ -2,7 +2,7 @@
  * The content-free log: one line per call, built from a closed list of fields. A value that does
  * not have the expected shape is dropped, so no text can reach the output channel through here.
  */
-import { isMachineCode, type MachineCode } from "./codes";
+import { isFailureReason, isMachineCode, type MachineCode } from "./codes";
 
 export const CALL_NAMES = [
   "health",
@@ -112,6 +112,16 @@ export interface CallRecord {
   summarised?: number | undefined;
   /** For a request sent again after the engine failed it (Lot P2d): which resend, from 1. */
   resend?: number | undefined;
+  /** Lot P2r: the length in characters of the reasoning the model wrote, never its text. */
+  reasoning?: number | undefined;
+  /** Lot P2r: the kind of an engine's failure (`codes.FAILURE_REASONS`). */
+  failure?: string | undefined;
+  /** Lot P2r: a step tried again after its resends failed (1 or 2). */
+  retry?: number | undefined;
+  /** Lot P2r: the characters of a reasoning given back in the request. */
+  reasoningSent?: number | undefined;
+  /** Lot P2r: for the request that summarised the open answer's first steps, how many. */
+  stepsSummary?: number | undefined;
 }
 
 function oneOf(value: unknown, list: readonly string[]): string | undefined {
@@ -156,6 +166,10 @@ export function formatCallLine(record: CallRecord, now: Date): string {
     ["summary", count(record.summary)],
     ["summarised", count(record.summarised)],
     ["resend", count(record.resend)],
+    ["retry", count(record.retry)],
+    ["reasoning", count(record.reasoning)],
+    ["reasoning_sent", count(record.reasoningSent)],
+    ["steps_summary", count(record.stepsSummary)],
   ];
   for (const [name, value] of tokens) {
     if (value !== undefined) {
@@ -164,6 +178,9 @@ export function formatCallLine(record: CallRecord, now: Date): string {
   }
   if (isMachineCode(record.code)) {
     parts.push(`code=${record.code}`);
+  }
+  if (isFailureReason(record.failure)) {
+    parts.push(`failure=${record.failure}`);
   }
   if (typeof record.detail === "string" && DETAIL_PATTERN.test(record.detail)) {
     parts.push(`detail=${record.detail}`);

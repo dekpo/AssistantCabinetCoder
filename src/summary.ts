@@ -12,7 +12,7 @@
  * Every text here is read by the model: it is neutral about who the user is (a guard test reads
  * this file).
  */
-import type { ChatBody, Conversation, Turn } from "./conversation";
+import type { AssistantTurn, ChatBody, Conversation, ToolRound, Turn } from "./conversation";
 
 /** The text before a summary where the requests that follow send it. */
 export const SUMMARY_LEAD =
@@ -69,6 +69,26 @@ export function latestSummary(conversation: Conversation): SummaryRecord | undef
   return undefined;
 }
 
+/** The lines of one step of an answer; `results` keeps the start of each tool result. */
+function roundLines(round: ToolRound, results: boolean): string[] {
+  const lines: string[] = [];
+  if (round.text.trim() !== "") {
+    lines.push(`Assistant: ${round.text.trim()}`);
+  }
+  for (const call of round.calls) {
+    lines.push(`Assistant called ${call.name} ${call.arguments}`);
+    if (call.result !== undefined) {
+      const result = !results
+        ? RESULT_LEFT_OUT
+        : call.result.length > TRANSCRIPT_RESULT_CHARS
+          ? `${call.result.slice(0, TRANSCRIPT_RESULT_CHARS)} [...]`
+          : call.result;
+      lines.push(`Result: ${result}`);
+    }
+  }
+  return lines;
+}
+
 /** The lines of one turn in the transcript; `results` keeps the start of each tool result. */
 function turnLines(turn: Turn, results: boolean): string {
   if (turn.role === "user") {
@@ -76,20 +96,7 @@ function turnLines(turn: Turn, results: boolean): string {
   }
   const lines: string[] = [];
   for (const round of turn.steps ?? []) {
-    if (round.text.trim() !== "") {
-      lines.push(`Assistant: ${round.text.trim()}`);
-    }
-    for (const call of round.calls) {
-      lines.push(`Assistant called ${call.name} ${call.arguments}`);
-      if (call.result !== undefined) {
-        const result = !results
-          ? RESULT_LEFT_OUT
-          : call.result.length > TRANSCRIPT_RESULT_CHARS
-            ? `${call.result.slice(0, TRANSCRIPT_RESULT_CHARS)} [...]`
-            : call.result;
-        lines.push(`Result: ${result}`);
-      }
-    }
+    lines.push(...roundLines(round, results));
   }
   if (turn.text.trim() !== "") {
     lines.push(`Assistant: ${turn.text.trim()}`);
@@ -166,4 +173,88 @@ export function summaryCut(
     return undefined;
   }
   return cut;
+}
+
+/**
+ * Lot P2r: the text before the summary of an answer's own first steps, where the requests send it
+ * (an assistant message, never a user message: the model would then start a new turn and no
+ * longer read its reasoning).
+ */
+export const STEPS_SUMMARY_LEAD =
+  "[Summary of my earlier steps on this task, written to replace them:]";
+
+/** The instructions after the transcript of the steps to summarise. */
+export const STEPS_SUMMARY_INSTRUCTIONS = [
+  "Write the summary of the assistant's steps above in at most 300 words, so that it can go on with the task without them.",
+  "Keep every file path, line number, name and value that was found; every change that was proposed and whether it was accepted; and what is still to do.",
+  "Write it in the language of the user's message.",
+].join(" ");
+
+/** The newest steps of an answer that its own summary leaves whole. */
+export const KEEP_STEPS = 3;
+
+/**
+ * How many of the open answer's first steps a new summary of its own steps would cover (Lot
+ * P2r): every step but the newest `KEEP_STEPS`, when that covers at least `KEEP_STEPS` steps its
+ * previous summary does not; `undefined` otherwise.
+ */
+export function stepsSummaryCut(answer: AssistantTurn): number | undefined {
+  const steps = answer.steps?.length ?? 0;
+  const cut = steps - KEEP_STEPS;
+  const covered = answer.stepsSummary?.rounds ?? 0;
+  return cut - covered >= KEEP_STEPS ? cut : undefined;
+}
+
+/**
+ * The body of the request that summarises the open answer's first `to` steps (Lot P2r): no tools;
+ * the user's message, the previous summary of these steps, then the steps not yet covered, each
+ * tool result's start when that fits, bounded to `maxChars`; then the instructions.
+ */
+export function stepsSummaryRequestBody(
+  question: string,
+  answer: AssistantTurn,
+  model: string,
+  to: number,
+  maxChars: number,
+): ChatBody {
+  const room = Math.max(
+    0,
+    maxChars - SUMMARY_SYSTEM.length - STEPS_SUMMARY_INSTRUCTIONS.length - 4,
+  );
+  const from = answer.stepsSummary?.rounds ?? 0;
+  const head = [`User: ${question}`];
+  if (answer.stepsSummary !== undefined) {
+    head.push(`${STEPS_SUMMARY_LEAD}\n${answer.stepsSummary.text}`);
+  }
+  const rounds = (answer.steps ?? []).slice(from, to);
+  let text = "";
+  for (const results of [true, false]) {
+    text = [...head, ...rounds.map((round) => roundLines(round, results).join("\n"))].join("\n\n");
+    if (text.length <= room) {
+      break;
+    }
+  }
+  if (text.length > room) {
+    // The newest steps that fit, after the question and the previous summary.
+    const kept: string[] = [];
+    let size = head.join("\n\n").length + LEFT_OUT.length + 4;
+    for (let index = rounds.length - 1; index >= 0; index -= 1) {
+      const lines = roundLines(rounds[index] as ToolRound, false).join("\n");
+      if (size + lines.length + 2 > room) {
+        break;
+      }
+      kept.unshift(lines);
+      size += lines.length + 2;
+    }
+    text = [...head, LEFT_OUT, ...kept].join("\n\n").slice(0, room);
+  }
+  return {
+    model,
+    messages: [
+      { role: "system", content: SUMMARY_SYSTEM },
+      { role: "user", content: `${text}\n\n${STEPS_SUMMARY_INSTRUCTIONS}` },
+    ],
+    stream: true,
+    stream_options: { include_usage: true },
+  };
 }

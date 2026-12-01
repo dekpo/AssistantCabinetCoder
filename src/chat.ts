@@ -8,8 +8,14 @@
  * One log line per call: codes, status, durations and counts only.
  */
 import { failureFromResponse, type ClientOptions } from "./client";
-import { CabinetError, codeOf, type MachineCode, type OverflowNumbers } from "./codes";
-import type { ChatBody, RawToolCall } from "./conversation";
+import {
+  CabinetError,
+  codeOf,
+  type FailureReason,
+  type MachineCode,
+  type OverflowNumbers,
+} from "./codes";
+import { MAX_REASONING_CHARS, type ChatBody, type RawToolCall } from "./conversation";
 import { toolNamesForLog, type CallRecord } from "./log";
 import { parseSse } from "./sse";
 import { open } from "./transport";
@@ -21,6 +27,8 @@ export interface ChatHandlers {
   onFirstEvent(): void;
   /** A piece of the answer's text, in order. */
   onText(delta: string): void;
+  /** Lot P2r: a piece of the model's reasoning, in order (before the text and the calls). */
+  onReasoning?(delta: string): void;
 }
 
 export interface ChatResult {
@@ -37,6 +45,14 @@ export interface ChatResult {
   firstMs?: number | undefined;
   /** The tool calls of the answer, complete, in the order of their index (Lot P0b). */
   toolCalls?: RawToolCall[] | undefined;
+  /**
+   * Lot P2r: the model's reasoning, its pieces joined in order; absent when it wrote none, or
+   * when it was longer than `MAX_REASONING_CHARS` (it is then dropped whole, never cut, since it is
+   * given back unchanged).
+   */
+  reasoning?: string | undefined;
+  /** Lot P2r: the kind of an engine's failure, as the server named it. */
+  reason?: FailureReason | undefined;
 }
 
 type Loose = Record<string, unknown>;
@@ -138,6 +154,17 @@ export function readChunk(value: unknown): {
   };
 }
 
+/**
+ * The piece of reasoning one stream chunk carries (Lot P2r, `delta.reasoning`), or `""`. Read
+ * apart from `readChunk`, whose shape is pinned.
+ */
+export function readReasoning(value: unknown): string {
+  const record = asRecord(value);
+  const choice = Array.isArray(record?.["choices"]) ? asRecord(record["choices"][0]) : undefined;
+  const reasoning = asRecord(choice?.["delta"])?.["reasoning"];
+  return typeof reasoning === "string" ? reasoning : "";
+}
+
 /** Sends the body once and streams the answer. Never throws: the outcome says what happened. */
 export async function streamChat(
   options: ClientOptions,
@@ -151,6 +178,7 @@ export async function streamChat(
   const record: CallRecord = { call: "chat", alias: body.model, durationMs: 0 };
   const result: ChatResult = { outcome: "complete", phase: "reading", durationMs: 0 };
   const collector = new ToolCallCollector();
+  let reasoning = "";
   try {
     const reply = await open(options, {
       method: "POST",
@@ -171,10 +199,18 @@ export async function streamChat(
           handlers.onFirstEvent();
         }
         if (event.kind === "error") {
-          throw new CabinetError(event.code);
+          throw new CabinetError(event.code, {
+            ...(event.reason === undefined ? {} : { reason: event.reason }),
+            ...(event.overflow === undefined ? {} : { overflow: event.overflow }),
+          });
         }
         if (event.kind === "done") {
           break;
+        }
+        const thought = readReasoning(event.value);
+        if (thought !== "") {
+          reasoning += thought;
+          handlers.onReasoning?.(thought);
         }
         const piece = readChunk(event.value);
         if (piece.text !== "") {
@@ -207,6 +243,16 @@ export async function streamChat(
     result.code = code;
     if (error instanceof CabinetError && error.overflow !== undefined && code !== "cancelled") {
       result.overflow = error.overflow;
+    }
+    if (error instanceof CabinetError && error.reason !== undefined && code !== "cancelled") {
+      result.reason = error.reason;
+      record.failure = error.reason;
+    }
+  }
+  if (reasoning !== "") {
+    record.reasoning = reasoning.length;
+    if (reasoning.length <= MAX_REASONING_CHARS) {
+      result.reasoning = reasoning;
     }
   }
   const calls = collector.done();

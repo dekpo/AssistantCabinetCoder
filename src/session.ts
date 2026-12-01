@@ -8,7 +8,7 @@
 import { runAgent, type AgentEnd } from "./agent";
 import { streamChat, type ChatResult } from "./chat";
 import { getModels, type ClientOptions, type ModelsResult } from "./client";
-import { codeOf } from "./codes";
+import { codeOf, type FailureReason } from "./codes";
 import {
   beginTurn,
   closeInterrupted,
@@ -42,10 +42,12 @@ import {
   PANEL,
   TOOL_NOTES,
   describeCode,
+  describeFailure,
   describeMemory,
   describeNoServer,
   describeOverflow,
   describeResends,
+  describeRetries,
   describeSummary,
 } from "./messages";
 import { memoryLimitChars, readProjectMemory, withMemory, type ProjectMemory } from "./memory";
@@ -54,6 +56,8 @@ import {
   MAX_SUMMARY_CHARS,
   SUMMARY_SHARE,
   latestSummary,
+  stepsSummaryCut,
+  stepsSummaryRequestBody,
   summaryCut,
   summaryRequestBody,
 } from "./summary";
@@ -174,6 +178,37 @@ export interface SessionOptions {
   answerUpdateMs?: number;
   /** How often an answer still coming is saved. */
   saveEveryMs?: number;
+  /** Lot P2r: the pauses before a request goes again (`PAUSES` by default). */
+  pauses?: Pauses;
+  /** Lot P2r: waits a number of milliseconds, or less when the signal aborts (tests pass a fake). */
+  sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
+}
+
+/** The pauses before a request the engine failed goes again (Lot P2r, D-053). */
+export interface Pauses {
+  /** Before each resend after the engine's runner stopped or ran out of memory. */
+  resendMs: number;
+  /** Before each new try of a step whose resends all failed, in order. */
+  retryMs: readonly number[];
+}
+
+export const PAUSES: Pauses = { resendMs: 10_000, retryMs: [10_000, 30_000] };
+
+/** Waits `ms`, or less when the signal aborts. */
+function sleepFor(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted) {
+      resolve();
+      return;
+    }
+    const done = (): void => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal.addEventListener("abort", done);
+  });
 }
 
 const ANSWER_UPDATE_MS = 50;
@@ -198,6 +233,10 @@ export class ChatSession {
   private readonly send: typeof streamChat;
   private readonly answerUpdateMs: number;
   private readonly saveEveryMs: number;
+  private readonly pauses: Pauses;
+  private readonly sleep: (ms: number, signal: AbortSignal) => Promise<void>;
+  /** Lot P2r: when the pause shown now ends, for the countdown. */
+  private until: number | undefined;
   private current: Conversation;
   private history: ConversationSummary[] = [];
   private models: string[] = [];
@@ -218,7 +257,12 @@ export class ChatSession {
   /** The models that report tool calling (only they are offered the tools). */
   private toolModels = new Set<string>();
   /** What the server's model list says beyond the names (server D-101, Lot P1). */
-  private serverFacts: { stopAtEveryStage?: boolean; maxWindows: Map<string, number | null> } = {
+  private serverFacts: {
+    stopAtEveryStage?: boolean;
+    /** Lot P2r: the server returns the reasoning and takes it back. */
+    reasoningRoundTrip?: boolean;
+    maxWindows: Map<string, number | null>;
+  } = {
     maxWindows: new Map(),
   };
   /** The change waiting for the user's decision, if any. */
@@ -250,6 +294,8 @@ export class ChatSession {
     this.send = options.send ?? streamChat;
     this.answerUpdateMs = options.answerUpdateMs ?? ANSWER_UPDATE_MS;
     this.saveEveryMs = options.saveEveryMs ?? SAVE_EVERY_MS;
+    this.pauses = options.pauses ?? PAUSES;
+    this.sleep = options.sleep ?? sleepFor;
     this.model = host.preferredModel();
     this.current = newConversation(host.newId(host.clock()), host.clock(), this.model);
   }
@@ -360,6 +406,9 @@ export class ChatSession {
       };
       if (result.features.stopAtEveryStage !== undefined) {
         this.serverFacts.stopAtEveryStage = result.features.stopAtEveryStage;
+      }
+      if (result.features.reasoningRoundTrip !== undefined) {
+        this.serverFacts.reasoningRoundTrip = result.features.reasoningRoundTrip;
       }
       this.connectionNotice = undefined;
       this.chooseModel(this.model);
@@ -784,6 +833,7 @@ export class ChatSession {
     let outcome: ChatResult["outcome"];
     let phase: ChatResult["phase"];
     let stepLimit = false;
+    let circles = false;
     if (!this.toolsFor(model)) {
       result = await this.sendStep(resolved.options, conversation, answer, model, controller);
       outcome = result.outcome;
@@ -801,6 +851,7 @@ export class ChatSession {
       // A stop between two requests (a tool running, a change waiting) came after the first word.
       phase = result.outcome === "stopped" ? result.phase : "answering";
       stepLimit = end.stepLimit;
+      circles = end.circles === true;
       closeOpenCalls(conversation, STOPPED_RESULT, TOOL_NOTES.stopped);
     }
 
@@ -818,11 +869,16 @@ export class ChatSession {
         durationMs: result.durationMs,
         firstMs: result.firstMs,
         stepLimit,
+        circles,
+        reason: result.reason,
+        // The reasoning before the final text; an answer that ended on tool calls has none.
+        reasoning: stepLimit || circles ? undefined : result.reasoning,
       },
       this.host.clock(),
     );
     this.phase = "idle";
     this.since = undefined;
+    this.until = undefined;
     this.controller = undefined;
     this.upsertSummary(conversation);
     this.save(conversation);
@@ -918,54 +974,168 @@ export class ChatSession {
     const images = this.requestImages(conversation, model);
     // The image tool goes only to a model that can see (and only with the tools).
     const imageTool = this.visionModels.has(model);
-    let body: ChatBody;
-    let masked = 0;
     let memory: ProjectMemory | undefined;
-    if (step === undefined) {
-      body = requestBody(conversation, model, images);
-    } else {
+    let build: (() => { body: ChatBody; masked: number }) | undefined;
+    if (step !== undefined) {
       // Lot P2d: the project's own instructions follow the system prompt, in the same message.
       memory = await this.readMemory(model);
       const system = withMemory(systemPromptFor(imageTool), memory);
       const tools = toolDefinitionsFor(imageTool);
+      // Lot P2r: the open answer's steps give their reasoning back when the server takes it.
+      const shape = { reasoning: this.serverFacts.reasoningRoundTrip === true };
       // Lot P2b: old tool results are left out when the request would fill too much of the window.
-      const build = (before: number): ReturnType<typeof maskedAgentRequest> =>
-        maskedAgentRequest(conversation, model, system, tools, images, {
-          before,
-          text: maskedResult,
-        });
-      const limit = this.requestLimitChars(model);
-      const fit = (): ReturnType<typeof maskedAgentRequest> =>
-        build(maskToFit(roundCount(conversation), limit, (count) => build(count).body));
-      let built = fit();
-      // Lot P2d: when the earlier messages fill too much of the window, a summary replaces them.
-      const cut = this.summaryWanted(conversation, answer, step, requestChars(built.body), limit);
-      if (cut !== undefined) {
-        const stopped = await this.summarise(options, conversation, answer, model, controller, cut);
-        if (stopped !== undefined) {
-          return stopped;
-        }
-        built = fit();
-      }
-      body = built.body;
-      masked = built.masked;
+      const masking = (before: number): ReturnType<typeof maskedAgentRequest> =>
+        maskedAgentRequest(
+          conversation,
+          model,
+          system,
+          tools,
+          images,
+          { before, text: maskedResult },
+          shape,
+        );
+      build = () => {
+        const limit = this.requestLimitChars(model);
+        return masking(maskToFit(roundCount(conversation), limit, (count) => masking(count).body));
+      };
     }
+    let built = build?.() ?? { body: requestBody(conversation, model, images), masked: 0 };
+    if (step !== undefined && build !== undefined) {
+      const limit = this.requestLimitChars(model);
+      const chars = requestChars(built.body);
+      // Lot P2d: when the earlier messages fill too much of the window, a summary replaces them;
+      // Lot P2r: when that is not enough, the open answer's own first steps are summarised.
+      const stopped = await this.keepWithinWindow(
+        options,
+        conversation,
+        answer,
+        model,
+        controller,
+        this.summaryWanted(conversation, answer, step, chars, limit),
+        step > 1 && chars > limit,
+      );
+      if (stopped !== undefined) {
+        return stopped;
+      }
+      built = build();
+    }
+    let overflowRetried = false;
+    for (;;) {
+      const result = await this.sendWithResends(
+        options,
+        conversation,
+        answer,
+        model,
+        controller,
+        built,
+        step,
+        memory,
+        images?.vision === true,
+      );
+      // Lot P2r (server D-128): the engine refused a conversation longer than its window. Inside
+      // the loop, one summary (even if one was written already for this answer) and the request
+      // once more; outside it, the sentence as before.
+      if (
+        build === undefined ||
+        overflowRetried ||
+        result.outcome !== "failed" ||
+        result.code !== "context_too_large" ||
+        result.overflow?.kind !== "window"
+      ) {
+        return result;
+      }
+      overflowRetried = true;
+      const chars = requestChars(built.body);
+      // The engine counted more tokens than the measured ratio said: the limit follows it.
+      this.ratios.set(
+        conversation.id,
+        Math.max(MIN_CHARS_PER_TOKEN, (chars / result.overflow.contextWindow) * OVERFLOW_MARGIN),
+      );
+      const stopped = await this.keepWithinWindow(
+        options,
+        conversation,
+        answer,
+        model,
+        controller,
+        answer === undefined
+          ? undefined
+          : summaryCut(conversation, conversation.turns.length - 2, 0),
+        true,
+      );
+      if (stopped !== undefined) {
+        return stopped;
+      }
+      built = build();
+    }
+  }
+
+  /**
+   * Lot P2r: the summaries that keep a request of the loop within the window: the earlier
+   * messages' (`cut`, Lot P2d), then, when `steps` asks for it, the open answer's own first steps.
+   * Returns the result of a request Stop ended.
+   */
+  private async keepWithinWindow(
+    options: ClientOptions,
+    conversation: Conversation,
+    answer: AssistantTurn | undefined,
+    model: string,
+    controller: AbortController,
+    cut: number | undefined,
+    steps: boolean,
+  ): Promise<ChatResult | undefined> {
+    if (cut !== undefined) {
+      const stopped = await this.summarise(options, conversation, answer, model, controller, cut);
+      if (stopped !== undefined) {
+        return stopped;
+      }
+    }
+    const rounds = answer === undefined ? undefined : stepsSummaryCut(answer);
+    if (!steps || answer === undefined || rounds === undefined) {
+      return undefined;
+    }
+    return this.summariseSteps(options, conversation, answer, model, controller, rounds);
+  }
+
+  /**
+   * One request of a step, sent again when the engine failed it (Lot P2d, D-050; by the kind of
+   * the failure since Lot P2r): at once, or after a pause when the engine's runner stopped or ran
+   * out of memory; never for a failure that cannot pass by sending the same request again. When
+   * the resends all failed, the step is tried again after a pause, at most `MAX_RETRIES` times.
+   * No tool of a failed answer ever runs, so only the answer changes.
+   */
+  private async sendWithResends(
+    options: ClientOptions,
+    conversation: Conversation,
+    answer: AssistantTurn | undefined,
+    model: string,
+    controller: AbortController,
+    built: { body: ChatBody; masked: number },
+    step: number | undefined,
+    memory: ProjectMemory | undefined,
+    vision: boolean,
+  ): Promise<ChatResult> {
+    const body = built.body;
     const counts = imageCounts(body);
-    this.noteLeftOut(conversation, body, images?.vision === true);
+    this.noteLeftOut(conversation, body, vision);
     const chars = requestChars(body);
+    const given = reasoningChars(body);
     const extra = {
       ...(step === undefined ? {} : { step }),
       ...(counts.images === 0 ? {} : { images: counts.images, imageBytes: counts.bytes }),
-      ...(masked === 0 ? {} : { masked }),
+      ...(built.masked === 0 ? {} : { masked: built.masked }),
       ...(memory === undefined ? {} : { memory: memory.text.length }),
       ...(step === undefined || latestSummary(conversation) === undefined
         ? {}
         : { summarised: latestSummary(conversation)?.turns }),
+      ...(given === 0 ? {} : { reasoningSent: given }),
     };
-    // Lot P2d (D-050): a request the engine failed is sent again, with a lower temperature, and
-    // the user is told. No tool of a failed answer ever runs, so only the answer changes.
     const written = answer?.text ?? "";
-    for (let resend = 0; ; resend += 1) {
+    let resend = 0;
+    let retry = 0;
+    for (;;) {
+      let thinking = false;
+      let texted = false;
+      const label = retry > 0 ? { retry } : resend > 0 ? { resend } : {};
       const result = await this.send(
         options,
         resend === 0 ? body : { ...body, temperature: RESEND_TEMPERATURE },
@@ -978,29 +1148,127 @@ export class ChatSession {
             if (answer !== undefined) {
               answer.text += delta;
             }
+            if (!texted && thinking) {
+              this.phase = "answering";
+            }
+            texted = true;
             this.scheduleAnswer(conversation);
             this.scheduleSave(conversation);
           },
+          // Lot P2r: the model reasons before it writes: the phase says so.
+          onReasoning: () => {
+            if (!texted && !thinking) {
+              thinking = true;
+              this.phase = "thinking";
+              this.postAnswer(conversation);
+            }
+          },
         },
         controller.signal,
-        (record) => this.host.log({ ...record, ...extra, ...(resend === 0 ? {} : { resend }) }),
+        (record) => this.host.log({ ...record, ...extra, ...label }),
         () => this.host.clock(),
       );
-      if (resend >= MAX_RESENDS || controller.signal.aborted || !engineFailed(result)) {
+      const kind = resendKind(result);
+      const exhausted = resend >= MAX_RESENDS;
+      if (controller.signal.aborted || kind === "never" || (exhausted && retry >= MAX_RETRIES)) {
         this.noteUsage(conversation, model, chars, result.promptTokens);
         return result;
       }
-      // The words of the failed attempt are removed; the panel says the request goes again.
+      // The words of the failed attempt are removed (its reasoning went with its result); the
+      // panel says the request goes again.
       this.clearTimers();
       if (answer !== undefined) {
         answer.text = written;
-        answer.resends = (answer.resends ?? 0) + 1;
+        if (exhausted) {
+          answer.retries = (answer.retries ?? 0) + 1;
+        } else {
+          answer.resends = (answer.resends ?? 0) + 1;
+        }
+      }
+      this.save(conversation);
+      const wait = exhausted
+        ? (this.pauses.retryMs[retry] ?? 0)
+        : kind === "after_pause"
+          ? this.pauses.resendMs
+          : 0;
+      // A new try of the step is one request: a failure of it is again past the resends.
+      if (exhausted) {
+        retry += 1;
+      } else {
+        resend += 1;
+      }
+      if (wait > 0 && !(await this.pause(wait, controller))) {
+        this.noteUsage(conversation, model, chars, result.promptTokens);
+        return { ...result, outcome: "stopped", code: "cancelled", phase: "answering" };
       }
       this.phase = "reading";
       this.since = this.host.clock();
-      this.save(conversation);
       this.postState();
     }
+  }
+
+  /**
+   * Waits `ms` before a request goes again (Lot P2r), shown as the phase `pause` with the time
+   * left; Stop cuts it short. Returns whether the wait ran to its end.
+   */
+  private async pause(ms: number, controller: AbortController): Promise<boolean> {
+    this.phase = "pause";
+    this.since = this.host.clock();
+    this.until = Date.now() + ms;
+    this.postState();
+    await this.sleep(ms, controller.signal);
+    this.until = undefined;
+    return !controller.signal.aborted;
+  }
+
+  /**
+   * Asks the chosen model for a summary of the open answer's first `rounds` steps (Lot P2r), one
+   * request sent once, and keeps it on the answer. Returns the request's result when Stop ended
+   * it; a failure or an empty answer leaves the answer as it was.
+   */
+  private async summariseSteps(
+    options: ClientOptions,
+    conversation: Conversation,
+    answer: AssistantTurn,
+    model: string,
+    controller: AbortController,
+    rounds: number,
+  ): Promise<ChatResult | undefined> {
+    this.phase = "summary";
+    this.since = this.host.clock();
+    this.postState();
+    const question = conversation.turns[conversation.turns.length - 2];
+    let text = "";
+    const result = await this.send(
+      options,
+      stepsSummaryRequestBody(
+        question?.role === "user" ? question.text : "",
+        answer,
+        model,
+        rounds,
+        this.requestLimitChars(model),
+      ),
+      {
+        onFirstEvent: () => undefined,
+        onText: (delta) => {
+          text += delta;
+        },
+      },
+      controller.signal,
+      (record) => this.host.log({ ...record, stepsSummary: rounds }),
+      () => this.host.clock(),
+    );
+    this.phase = "reading";
+    this.postState();
+    if (result.outcome === "stopped") {
+      return result;
+    }
+    const summary = text.trim().slice(0, MAX_SUMMARY_CHARS);
+    if (result.outcome === "complete" && summary !== "") {
+      answer.stepsSummary = { text: summary, rounds };
+      this.save(conversation);
+    }
+    return undefined;
   }
 
   /**
@@ -1166,9 +1434,9 @@ export class ChatSession {
           }
           return this.sendStep(options, conversation, answer, model, controller, step);
         },
-        recordCalls: (calls) => {
+        recordCalls: (calls, reasoning) => {
           this.clearTimers();
-          current = recordCalls(conversation, calls);
+          current = recordCalls(conversation, calls, reasoning);
           this.save(conversation);
         },
         runCall: async (call: RawToolCall): Promise<ToolOutcome> => {
@@ -1340,6 +1608,7 @@ export class ChatSession {
       turns,
       phase: this.phase,
       since: this.since,
+      ...(this.phase === "pause" && this.until !== undefined ? { until: this.until } : {}),
       models: [...this.models],
       model: this.model,
       history: this.history.map((entry) => ({ ...entry })),
@@ -1436,16 +1705,69 @@ export const RESENT_CODES: ReadonlySet<string> = new Set(["provider_error", "emp
 export const MAX_RESENDS = 3;
 export const RESEND_TEMPERATURE = 0.2;
 
-function engineFailed(result: ChatResult): boolean {
-  return result.outcome === "failed" && result.code !== undefined && RESENT_CODES.has(result.code);
+/**
+ * Lot P2r (D-051 (3), D-053): a step whose resends all failed is tried again after a pause
+ * (`Pauses.retryMs`), at most this many times, before Continue is offered.
+ */
+export const MAX_RETRIES = 2;
+
+/**
+ * Lot P2r (server D-127): the kinds of an engine's failure that sending the same request again
+ * cannot help (`cut_reasoning`: the reasoning would reach the ceiling again; the engine's own
+ * time-out; a model the engine does not have), and those worth a pause first (the engine's runner
+ * stopped, or the model did not fit in memory).
+ */
+export const NOT_RESENT_REASONS: ReadonlySet<FailureReason> = new Set([
+  "cut_reasoning",
+  "timeout",
+  "model_not_installed",
+]);
+export const PAUSED_REASONS: ReadonlySet<FailureReason> = new Set([
+  "runner_stopped",
+  "out_of_memory",
+]);
+
+/**
+ * When the engine refused a request longer than its window (Lot P2r), the characters per token
+ * are taken below what that refusal proves, by this factor.
+ */
+const OVERFLOW_MARGIN = 0.9;
+
+/** Whether a request's result is sent again: never, at once, or after a pause. */
+function resendKind(result: ChatResult): "never" | "now" | "after_pause" {
+  if (result.outcome !== "failed" || result.code === undefined || !RESENT_CODES.has(result.code)) {
+    return "never";
+  }
+  if (result.reason !== undefined && NOT_RESENT_REASONS.has(result.reason)) {
+    return "never";
+  }
+  return result.reason !== undefined && PAUSED_REASONS.has(result.reason) ? "after_pause" : "now";
 }
 
-/** Whether Continue applies to a turn: an answer stopped at the step limit or by the engine. */
+/** The characters of reasoning a request gives back (Lot P2r), for the log. */
+function reasoningChars(body: ChatBody): number {
+  let chars = 0;
+  for (const message of body.messages) {
+    if ("tool_calls" in message) {
+      chars += message.reasoning?.length ?? 0;
+    }
+  }
+  return chars;
+}
+
+/**
+ * Whether Continue applies to a turn: the last resort (Lot P2r), for an answer stopped at the
+ * ceiling of steps, or ended by the engine after its resends and new tries, unless the model is
+ * not installed (going on cannot help then).
+ */
 export function canGoOn(turn: Turn | undefined): boolean {
   return (
     turn?.role === "assistant" &&
     (turn.stepLimit === true ||
-      (turn.state === "failed" && turn.code !== undefined && RESENT_CODES.has(turn.code)))
+      (turn.state === "failed" &&
+        turn.code !== undefined &&
+        RESENT_CODES.has(turn.code) &&
+        turn.failure !== "model_not_installed"))
   );
 }
 
@@ -1554,10 +1876,15 @@ export function viewTurn(turn: Turn, awaitingCallId?: string, context: ViewConte
               turn.overflow,
               maxContextWindow === undefined ? undefined : { alias: turn.model, maxContextWindow },
             )
-          : describeCode(turn.code ?? "unexpected_response"),
+          : describeFailure(turn.code ?? "unexpected_response", turn.failure),
   };
-  if (turn.resends !== undefined) {
-    view.resendNote = describeResends(turn.resends);
+  // Lot P2d: the resends; Lot P2r: the step tried again after a pause.
+  const resent = [
+    ...(turn.resends === undefined ? [] : [describeResends(turn.resends)]),
+    ...(turn.retries === undefined ? [] : [describeRetries(turn.retries)]),
+  ];
+  if (resent.length > 0) {
+    view.resendNote = resent.join(" ");
   }
   if (turn.summary !== undefined) {
     view.summary = {

@@ -8,8 +8,9 @@ import {
   CabinetError,
   codeFromEnvelope,
   codeOf,
+  overflowFrom,
+  reasonFrom,
   type MachineCode,
-  type OverflowNumbers,
 } from "./codes";
 import { open, type RequestSpec, type TransportOptions } from "./transport";
 
@@ -52,6 +53,12 @@ export interface ServerFeatures {
    * `features.stop_at_every_stage`). Absent when the server does not say: not known.
    */
   stopAtEveryStage?: boolean;
+  /**
+   * Whether the server returns the model's reasoning and takes it back on assistant messages (Lot
+   * P2r, server D-126, `features.reasoning_round_trip`). Absent when the server does not say: then
+   * nothing new is sent.
+   */
+  reasoningRoundTrip?: boolean;
 }
 
 export interface ModelsResult {
@@ -75,7 +82,8 @@ export interface ConnectionReport {
 /**
  * The failure for a response that is not a success. A `404` on the editor surface is "off", a
  * `401` is "key needed" whatever the body says; otherwise the envelope's code decides, then the
- * status. The envelope's message and data are read by nobody.
+ * status. The envelope's message is read by nobody; of its data, only the numbers of a window
+ * overflow and (Lot P2r) the kind of an engine's failure, both checked against closed shapes.
  */
 export function failureFromResponse(
   status: number,
@@ -95,7 +103,12 @@ export function failureFromResponse(
   const fromBody = codeFromEnvelope(envelope.code);
   if (fromBody !== undefined) {
     const overflow = fromBody === "context_too_large" ? overflowFrom(envelope.data) : undefined;
-    return new CabinetError(fromBody, overflow === undefined ? { status } : { status, overflow });
+    const reason = reasonFrom(fromBody, envelope.data);
+    return new CabinetError(fromBody, {
+      status,
+      ...(overflow === undefined ? {} : { overflow }),
+      ...(reason === undefined ? {} : { reason }),
+    });
   }
   if (status === 429) {
     return new CabinetError("rate_limited", { status });
@@ -120,32 +133,8 @@ function readEnvelope(bodyText: string): { code: unknown; data: unknown } {
   }
 }
 
-function positiveCount(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : undefined;
-}
-
-/**
- * The numbers of a `context_too_large` envelope: `estimated_tokens` and `context_window` (the
- * guard), else `chars` and `limit` (the character ceiling); each pair only when both are positive
- * integers. Nothing else of `data` is kept.
- */
-export function overflowFrom(data: unknown): OverflowNumbers | undefined {
-  if (typeof data !== "object" || data === null || Array.isArray(data)) {
-    return undefined;
-  }
-  const fields = data as Record<string, unknown>;
-  const estimatedTokens = positiveCount(fields["estimated_tokens"]);
-  const contextWindow = positiveCount(fields["context_window"]);
-  if (estimatedTokens !== undefined && contextWindow !== undefined) {
-    return { kind: "tokens", estimatedTokens, contextWindow };
-  }
-  const chars = positiveCount(fields["chars"]);
-  const limit = positiveCount(fields["limit"]);
-  if (chars !== undefined && limit !== undefined) {
-    return { kind: "chars", chars, limit };
-  }
-  return undefined;
-}
+/** Lot P2r: read in `codes`, so that the stream's parser shares them; kept here for callers. */
+export { overflowFrom, reasonFrom };
 
 async function getJson(
   options: ClientOptions,
@@ -234,6 +223,10 @@ export function parseModels(body: unknown): ModelsResult {
   const stop = features["stop_at_every_stage"];
   if (typeof stop === "boolean") {
     serverFeatures.stopAtEveryStage = stop;
+  }
+  const reasoning = features["reasoning_round_trip"];
+  if (typeof reasoning === "boolean") {
+    serverFeatures.reasoningRoundTrip = reasoning;
   }
   return { ideApi: SUPPORTED_IDE_API, features: serverFeatures, models };
 }

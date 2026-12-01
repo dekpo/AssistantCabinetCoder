@@ -451,6 +451,8 @@
     interrupted: "interrupted",
     lengthReached: "lengthReached",
     stepLimit: "stepLimit",
+    // Lot P2r: the loop ended by itself, going round in circles.
+    circles: "circles",
   };
 
   const TOOL_ICON_NAMES = ["read", "list", "search", "edit", "image", "tool"];
@@ -690,15 +692,23 @@
         : 0;
     const PHASE_LABELS = {
       reading: "reading",
+      // Lot P2r: the model's reasoning arrives and no text has yet.
+      thinking: "thinking",
       answering: "answering",
       tool: "runningTool",
       approval: "awaitingDecision",
       summary: "summarising",
+      // Lot P2r: a pause before the request goes again, with the seconds left.
+      pause: "pausing",
     };
     const phase = PHASE_LABELS[state.phase] ? state.phase : "answering";
     phaseNode.hidden = false;
     phaseNode.className = "phase " + phase;
-    text.textContent = label(PHASE_LABELS[phase]) + " (" + elapsed + " " + label("seconds") + ")";
+    const seconds =
+      phase === "pause" && typeof state.until === "number"
+        ? Math.max(0, Math.ceil((state.until - Date.now()) / 1000))
+        : elapsed;
+    text.textContent = label(PHASE_LABELS[phase]) + " (" + seconds + " " + label("seconds") + ")";
   }
 
   function drawSendButton() {

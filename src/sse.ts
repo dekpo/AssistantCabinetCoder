@@ -4,10 +4,24 @@
  * a `{"error":...}` event and invalid JSON are typed errors that never carry the payload.
  */
 import { StringDecoder } from "node:string_decoder";
-import { codeFromEnvelope, type MachineCode } from "./codes";
+import {
+  codeFromEnvelope,
+  overflowFrom,
+  reasonFrom,
+  type FailureReason,
+  type MachineCode,
+  type OverflowNumbers,
+} from "./codes";
 
+/**
+ * An error event keeps its code and, from its envelope's `data` (Lot P2r), only the kind of an
+ * engine's failure and the numbers of a window overflow, each present only when the server sent
+ * one of the contract's shapes.
+ */
 export type SseEvent =
-  { kind: "data"; value: unknown } | { kind: "done" } | { kind: "error"; code: MachineCode };
+  | { kind: "data"; value: unknown }
+  | { kind: "done" }
+  | { kind: "error"; code: MachineCode; reason?: FailureReason; overflow?: OverflowNumbers };
 
 export class SseParser {
   private buffer = "";
@@ -102,11 +116,19 @@ export class SseParser {
     if (typeof value === "object" && value !== null && "error" in value) {
       this.finished = true;
       const envelope = (value as { error: unknown }).error;
-      const code =
+      const fields =
         typeof envelope === "object" && envelope !== null
-          ? codeFromEnvelope((envelope as { code?: unknown }).code)
+          ? (envelope as { code?: unknown; data?: unknown })
           : undefined;
-      return { kind: "error", code: code ?? "stream_error" };
+      const code = codeFromEnvelope(fields?.code) ?? "stream_error";
+      const reason = reasonFrom(code, fields?.data);
+      const overflow = code === "context_too_large" ? overflowFrom(fields?.data) : undefined;
+      return {
+        kind: "error",
+        code,
+        ...(reason === undefined ? {} : { reason }),
+        ...(overflow === undefined ? {} : { overflow }),
+      };
     }
     return { kind: "data", value };
   }

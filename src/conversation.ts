@@ -4,9 +4,9 @@
  * A plain chat sends the user's and the model's turns only; the agent loop (Lot P0b) adds a short
  * system prompt, the tool definitions and the steps taken with tools (`agentRequestBody`).
  */
-import { isMachineCode, type MachineCode, type OverflowNumbers } from "./codes";
+import { isMachineCode, type FailureReason, type MachineCode, type OverflowNumbers } from "./codes";
 import type { AnswerNote } from "./protocol";
-import { SUMMARY_LEAD, latestSummary, type SummaryRecord } from "./summary";
+import { STEPS_SUMMARY_LEAD, SUMMARY_LEAD, latestSummary, type SummaryRecord } from "./summary";
 import { IMAGE_EXTENSIONS, type ImageMediaType } from "./workspace";
 
 /** The phase of one request to the model: before or after the first event of its answer. */
@@ -78,7 +78,36 @@ export interface AssistantTurn {
    * first `turns` turns in this request and the next ones (the turns themselves are kept).
    */
   summary?: SummaryRecord;
+  /** Lot P2r: the model's reasoning before `text` (the steps keep their own). */
+  reasoning?: string;
+  /** Lot P2r: for a failed answer, the kind of the engine's failure, as the server named it. */
+  failure?: FailureReason;
+  /** Lot P2r: how many times a step was tried again after its resends failed. */
+  retries?: number;
+  /** Lot P2r: the loop ended by itself because it went round in circles. */
+  circles?: true;
+  /**
+   * Lot P2r: the summary of this answer's own first `rounds` steps, written while it came so that
+   * a long answer stays within the window; the requests send it in their place, never as a user
+   * message (a user message would start a new turn, and the model would no longer read its
+   * reasoning). The steps themselves are kept.
+   */
+  stepsSummary?: StepsSummaryRecord;
 }
+
+/** The summary of an answer's own first steps (Lot P2r). */
+export interface StepsSummaryRecord {
+  text: string;
+  /** How many of the answer's steps, from the first, it stands for. */
+  rounds: number;
+}
+
+/**
+ * The longest reasoning kept for one step (Lot P2r), in characters: far above what an output
+ * ceiling of 16 384 tokens lets a model write. A longer one is dropped whole, never cut, because
+ * it is given back unchanged.
+ */
+export const MAX_REASONING_CHARS = 262_144;
 
 /** One tool call of the model and what became of it. */
 export interface ToolStep {
@@ -102,6 +131,8 @@ export type ToolStepStatus = "done" | "failed" | "accepted" | "rejected" | "stop
 export interface ToolRound {
   text: string;
   calls: ToolStep[];
+  /** Lot P2r: the model's reasoning before this step's text and calls, absent when none. */
+  reasoning?: string;
 }
 
 export type Turn = UserTurn | AssistantTurn;
@@ -219,7 +250,13 @@ export type RequestMessage =
   | { role: "user" | "assistant"; content: string }
   | { role: "user"; content: ContentPart[] }
   | { role: "system"; content: string }
-  | { role: "assistant"; content: string | null; tool_calls: RequestToolCall[] }
+  | {
+      role: "assistant";
+      content: string | null;
+      tool_calls: RequestToolCall[];
+      /** Lot P2r: the step's reasoning, given back unchanged (contract section 3). */
+      reasoning?: string;
+    }
   | { role: "tool"; tool_call_id: string; content: string };
 
 /**
@@ -337,6 +374,7 @@ function roundMessages(
   plan: ImagePlan | undefined,
   mask?: ResultMask,
   counter?: RoundCounter,
+  reasoning = false,
 ): RequestMessage[] {
   const messages: RequestMessage[] = [];
   for (const round of rounds) {
@@ -344,15 +382,18 @@ function roundMessages(
     if (counter !== undefined) {
       counter.seen += 1;
     }
-    messages.push({
-      role: "assistant",
-      content: round.text === "" ? null : round.text,
-      tool_calls: round.calls.map((call) => ({
-        id: call.id,
-        type: "function",
-        function: { name: call.name, arguments: call.arguments },
-      })),
-    });
+    const tool_calls: RequestToolCall[] = round.calls.map((call) => ({
+      id: call.id,
+      type: "function",
+      function: { name: call.name, arguments: call.arguments },
+    }));
+    const content = round.text === "" ? null : round.text;
+    // Lot P2r: the reasoning goes back with its calls, unchanged, only when asked for.
+    messages.push(
+      reasoning && round.reasoning !== undefined && round.reasoning !== ""
+        ? { role: "assistant", content, tool_calls, reasoning: round.reasoning }
+        : { role: "assistant", content, tool_calls },
+    );
     for (const call of round.calls) {
       const content =
         hidden && mask !== undefined && call.result !== undefined
@@ -405,6 +446,7 @@ export function requestBody(
   images?: RequestImages,
   mask?: ResultMask,
   counter?: { seen: number; masked: number },
+  shape: RequestShape = {},
 ): ChatBody {
   const plan =
     images === undefined ? undefined : { images, chosen: selectImages(conversation, images) };
@@ -419,12 +461,54 @@ export function requestBody(
       messages.push(userMessage(turn, plan));
       continue;
     }
-    messages.push(...roundMessages(turn.steps ?? [], plan, mask, counter));
+    // Lot P2r: only the open answer gives its reasoning back; the models' templates do not read
+    // the reasoning of an answer before the last user message.
+    const reasoning = shape.reasoning === true && turn.state === "pending";
+    messages.push(...answerSteps(turn, plan, mask, counter, reasoning, shape.stepsSummaryPlace));
     if (turn.state !== "pending" && turn.text !== "") {
       messages.push({ role: "assistant", content: turn.text });
     }
   }
   return { model, messages, stream: true, stream_options: { include_usage: true } };
+}
+
+/**
+ * Where the summary of an answer's own first steps stands in a request (Lot P2r): an assistant
+ * text right after the user's message, or the text of the first step kept. Never a user message.
+ */
+export type StepsSummaryPlace = "after_user" | "first_step";
+export const STEPS_SUMMARY_PLACE: StepsSummaryPlace = "after_user";
+
+/** How a request is shaped beyond its turns (Lot P2r). */
+export interface RequestShape {
+  /** Give back the reasoning of the open answer's steps (the server's `reasoning_round_trip`). */
+  reasoning?: boolean;
+  /** Where the summary of an answer's first steps stands (`STEPS_SUMMARY_PLACE` by default). */
+  stepsSummaryPlace?: StepsSummaryPlace;
+}
+
+/** The messages of an answer's steps, its own summary of its first steps in their place. */
+function answerSteps(
+  turn: AssistantTurn,
+  plan: ImagePlan | undefined,
+  mask: ResultMask | undefined,
+  counter: RoundCounter | undefined,
+  reasoning: boolean,
+  place: StepsSummaryPlace = STEPS_SUMMARY_PLACE,
+): RequestMessage[] {
+  const all = turn.steps ?? [];
+  const covered = Math.min(turn.stepsSummary?.rounds ?? 0, all.length);
+  const messages = roundMessages(all.slice(covered), plan, mask, counter, reasoning);
+  if (turn.stepsSummary === undefined || covered === 0) {
+    return messages;
+  }
+  const lead = `${STEPS_SUMMARY_LEAD}\n${turn.stepsSummary.text}`;
+  const first = messages[0];
+  if (place === "first_step" && first?.role === "assistant" && "tool_calls" in first) {
+    first.content = first.content === null ? lead : `${lead}\n\n${first.content}`;
+    return messages;
+  }
+  return [{ role: "assistant", content: lead }, ...messages];
 }
 
 /** The request body of the agent loop: the system prompt first, and the tools. */
@@ -446,9 +530,10 @@ export function maskedAgentRequest(
   tools: readonly object[],
   images?: RequestImages,
   mask?: ResultMask,
+  shape: RequestShape = {},
 ): { body: ChatBody; masked: number } {
   const counter = { seen: 0, masked: 0 };
-  const body = requestBody(conversation, model, images, mask, counter);
+  const body = requestBody(conversation, model, images, mask, counter, shape);
   body.messages.unshift({ role: "system", content: systemPrompt });
   body.tools = tools;
   return { body, masked: counter.masked };
@@ -462,7 +547,9 @@ export function roundCount(conversation: Conversation): number {
   let rounds = 0;
   for (const turn of conversation.turns.slice(latestSummary(conversation)?.turns ?? 0)) {
     if (turn.role === "assistant") {
-      rounds += turn.steps?.length ?? 0;
+      const steps = turn.steps?.length ?? 0;
+      // Lot P2r: the steps an answer's own summary stands for are not sent.
+      rounds += steps - Math.min(turn.stepsSummary?.rounds ?? 0, steps);
     }
   }
   return rounds;
@@ -470,8 +557,8 @@ export function roundCount(conversation: Conversation): number {
 
 /**
  * The characters of a request as the server's guard counts them (docs/IDE-CONTRACT.md section 3:
- * every text content and the JSON of `tools`); the calls' arguments are counted too, to be safe.
- * An image's bytes are not text.
+ * every text content, the reasoning given back (Lot P2r), the arguments of earlier calls and the
+ * JSON of `tools`). An image's bytes are not text.
  */
 export function requestChars(body: ChatBody): number {
   let chars = body.tools === undefined ? 0 : JSON.stringify(body.tools).length;
@@ -487,6 +574,7 @@ export function requestChars(body: ChatBody): number {
       for (const call of message.tool_calls) {
         chars += call.function.name.length + call.function.arguments.length;
       }
+      chars += message.reasoning?.length ?? 0;
     }
   }
   return chars;
@@ -535,13 +623,22 @@ export interface RawToolCall {
  * The open answer's step ended with tool calls: its text so far and the calls become a step, and
  * the text of the next step starts empty. Returns the new step's calls.
  */
-export function recordCalls(conversation: Conversation, calls: readonly RawToolCall[]): ToolStep[] {
+export function recordCalls(
+  conversation: Conversation,
+  calls: readonly RawToolCall[],
+  reasoning?: string,
+): ToolStep[] {
   const answer = pendingAnswer(conversation);
   if (answer === undefined) {
     return [];
   }
   const steps = calls.map((call) => ({ id: call.id, name: call.name, arguments: call.arguments }));
-  answer.steps = [...(answer.steps ?? []), { text: answer.text, calls: steps }];
+  const round: ToolRound = { text: answer.text, calls: steps };
+  // Lot P2r: the step keeps the reasoning that came before its calls.
+  if (reasoning !== undefined && reasoning !== "") {
+    round.reasoning = reasoning;
+  }
+  answer.steps = [...(answer.steps ?? []), round];
   answer.text = "";
   return steps;
 }
@@ -571,8 +668,14 @@ export interface AnswerEnd {
   completionTokens?: number | undefined;
   durationMs?: number | undefined;
   firstMs?: number | undefined;
-  /** The agent loop reached its step limit (Lot P0b). */
+  /** The agent loop reached its step limit (Lot P0b; the ceiling of one message since Lot P2r). */
   stepLimit?: boolean | undefined;
+  /** Lot P2r: the reasoning before the answer's final text. */
+  reasoning?: string | undefined;
+  /** Lot P2r: the kind of the engine's failure. */
+  reason?: FailureReason | undefined;
+  /** Lot P2r: the loop ended by itself, going round in circles. */
+  circles?: boolean | undefined;
 }
 
 /** Closes the open answer. The words already received stay, whatever the outcome. */
@@ -590,6 +693,15 @@ export function finishAnswer(conversation: Conversation, end: AnswerEnd, now: nu
     if (end.overflow !== undefined) {
       answer.overflow = end.overflow;
     }
+    if (end.reason !== undefined) {
+      answer.failure = end.reason;
+    }
+  }
+  if (end.outcome !== "failed" && end.reasoning !== undefined && end.reasoning !== "") {
+    answer.reasoning = end.reasoning;
+  }
+  if (end.circles === true) {
+    answer.circles = true;
   }
   if (end.finish === "length") {
     answer.finish = "length";
@@ -636,9 +748,11 @@ export function noteOf(turn: AssistantTurn): AnswerNote {
     default:
       return turn.stepLimit === true
         ? "stepLimit"
-        : turn.finish === "length"
-          ? "lengthReached"
-          : "none";
+        : turn.circles === true
+          ? "circles"
+          : turn.finish === "length"
+            ? "lengthReached"
+            : "none";
   }
 }
 

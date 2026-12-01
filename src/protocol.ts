@@ -176,7 +176,8 @@ export type AnswerNote =
   | "interrupted"
   | "lengthReached"
   | "failed"
-  | "stepLimit";
+  | "stepLimit"
+  | "circles";
 
 /** The icon of a tool line. */
 export type ToolIcon = "read" | "list" | "search" | "edit" | "image" | "tool";
@@ -243,9 +244,12 @@ export interface ViewConversationSummary {
 
 /**
  * `tool` while a tool runs, `approval` while a change waits for the user (Lot P0b), `summary` while
- * the model writes the summary of the earlier messages (Lot P2d).
+ * the model writes the summary of the earlier messages (Lot P2d), `thinking` while the model's
+ * reasoning arrives and no text has, `pause` while the panel waits before sending a request again
+ * after the engine failed it (Lot P2r).
  */
-export type Phase = "idle" | "reading" | "answering" | "tool" | "approval" | "summary";
+export type Phase =
+  "idle" | "reading" | "thinking" | "answering" | "tool" | "approval" | "summary" | "pause";
 
 export interface ViewState {
   conversationId: string | undefined;
@@ -253,6 +257,8 @@ export interface ViewState {
   phase: Phase;
   /** When the open request started (milliseconds since the epoch), for the elapsed time shown. */
   since: number | undefined;
+  /** Lot P2r: during a `pause`, when it ends (milliseconds since the epoch), for the countdown. */
+  until?: number;
   models: string[];
   model: string | undefined;
   history: ViewConversationSummary[];
