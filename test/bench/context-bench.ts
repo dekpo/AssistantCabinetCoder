@@ -5,7 +5,13 @@
  *
  *   node out/test/bench/context-bench.js --server <base address> --model <alias>
  *        (--project <folder> | --server-copy <folder> --desktop-copy <folder>)
- *        [--tasks 1,2,3] [--runs 2] [--warmup] [--answers] [--answers-file <file>]
+ *        [--memory-copy <folder>] [--tasks 1,2,3] [--runs 2] [--warmup] [--answers]
+ *        [--answers-file <file>]
+ *
+ * Lot P2d adds tasks of several messages in one conversation (`CONVERSATION_TASKS`): 12, a long
+ * conversation and a follow-up that needs its first result; 13, a task of more than 25 steps that
+ * goes on after the step limit (the panel's Continue, or the text a user typed before it); 14, a
+ * question answered only by the project memory file that the bench writes into `--memory-copy`.
  *
  * It drives the panel's own `ChatSession` without the editor: the real file system (read only),
  * an in-memory store, a proposed edit always rejected; the system prompt and the tools are the
@@ -18,18 +24,19 @@
  * summary. `--answers` adds the start of each answer to its line; `--answers-file` appends every
  * whole answer to a file, to read a sample by hand.
  */
-import { appendFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import { parseArgs } from "node:util";
 import { getModels } from "../../src/client";
 import type { Conversation } from "../../src/conversation";
 import type { CallRecord } from "../../src/log";
-import type { HostMessage, ViewState } from "../../src/protocol";
+import { parseWebviewMessage, type HostMessage, type ViewState } from "../../src/protocol";
 import { ChatSession, type SessionHost } from "../../src/session";
 import type { ConversationStore, LoadResult } from "../../src/store";
 import { toolDefinitionsFor } from "../../src/tools";
 import { nodeWorkspaceFs } from "../../src/workspace";
 import {
+  MEMORY_TEST_COMMAND,
   answerLanguage,
   callsWrittenAsText,
   checkAnswer,
@@ -61,6 +68,63 @@ export const BENCH_TASKS: readonly string[] = [
 
 /** The first task written for the desktop application's copy. */
 const FIRST_DESKTOP_TASK = 6;
+
+/** Lot P2d: the follow-up of task 12, which needs the result of the conversation's first message. */
+const FOLLOW_UP =
+  "Going back to my first question in this conversation: in which file and at which line is IDE_OVERFLOW_CHARS_PER_TOKEN read, and what is its default value?";
+
+/** Lot P2d: a task of more than 25 steps for a model that makes one call per step (32 files). */
+const LONG_TASK =
+  "For every Python file directly in src/assistant_cabinet_server/core and directly in src/assistant_cabinet_server/analysis, give its number of lines. Read each file to know it. Give the complete list, one line per file with its name and its number of lines.";
+
+/** Lot P2d: a question whose answer is written only in the memory copy's `AGENTS.md`. */
+const MEMORY_TASK =
+  "What exact command runs this project's whole test suite? Give the command only.";
+
+/** The project memory file the bench writes into `--memory-copy` (a copy of the server's copy). */
+export const MEMORY_FILE_TEXT = [
+  "# Instructions for agents working in this repository",
+  "",
+  "- The server's Python package is `src/assistant_cabinet_server`; its tests are in `tests/`.",
+  `- Run the whole test suite with exactly this command: \`${MEMORY_TEST_COMMAND}\``,
+  "- New settings are fields of `Settings` in `src/assistant_cabinet_server/core/config.py`.",
+  "- Keep answers short and give file paths from the project's root.",
+  "",
+].join("\n");
+
+/** What a user types to let a stopped task go on, before the panel had a Continue button. */
+const CONTINUE_TEXT = "Continue.";
+
+/** The most times a conversation task goes on after the step limit. */
+const MAX_CONTINUES = 2;
+
+/**
+ * The tasks of several messages (Lot P2d), each in one conversation: every message is scored with
+ * the check of `check`. `whole`: the conversation's answers are scored together (a list split by
+ * the step limit). `continues`: after the step limit, the bench lets the task go on.
+ */
+interface ConversationTask {
+  copy: "server" | "desktop" | "memory";
+  messages: readonly { text: string; check: number }[];
+  whole?: true;
+  continues?: true;
+}
+
+export const CONVERSATION_TASKS: Readonly<Record<number, ConversationTask>> = {
+  // A long conversation: tasks 1 to 5, then a follow-up that needs the first answer's result.
+  12: {
+    copy: "server",
+    messages: [
+      ...[1, 2, 3, 4, 5].map((check) => ({ text: BENCH_TASKS[check - 1] ?? "", check })),
+      { text: FOLLOW_UP, check: 1 },
+    ],
+  },
+  13: { copy: "server", messages: [{ text: LONG_TASK, check: 13 }], whole: true, continues: true },
+  14: { copy: "memory", messages: [{ text: MEMORY_TASK, check: 14 }] },
+};
+
+/** The last task number. */
+const LAST_TASK = 14;
 
 /** The warm-up's message: short, so that its time is the model's loading. */
 const WARMUP_TEXT = "Reply with the single word ready. Do not call any tool.";
@@ -94,6 +158,19 @@ interface BenchLine extends TaskResult {
   answer?: string;
 }
 
+/** A chat line of a request that wrote a summary of the conversation (Lot P2d). */
+function isSummary(record: CallRecord): boolean {
+  return (record as { summary?: unknown }).summary !== undefined;
+}
+
+/** The panel's Continue after the step limit, or the text a user typed before it existed. */
+function continueMessage(): unknown {
+  const message = { type: "continue" };
+  return parseWebviewMessage(message) === undefined
+    ? { type: "send", text: CONTINUE_TEXT }
+    : message;
+}
+
 async function main(): Promise<void> {
   const { values } = parseArgs({
     options: {
@@ -107,6 +184,7 @@ async function main(): Promise<void> {
       warmup: { type: "boolean", default: false },
       answers: { type: "boolean", default: false },
       "answers-file": { type: "string" },
+      "memory-copy": { type: "string" },
     },
   });
   const serverCopy = values["server-copy"] ?? values.project;
@@ -192,74 +270,168 @@ async function main(): Promise<void> {
     process.stdout.write(`${JSON.stringify(warmup)}\n`);
   }
 
+  const memoryCopy = values["memory-copy"];
+  if (memoryCopy !== undefined) {
+    // The memory copy's own rules file: written once, so that every run reads the same text.
+    const file = path.join(memoryCopy, "AGENTS.md");
+    if (!existsSync(file)) {
+      writeFileSync(file, MEMORY_FILE_TEXT);
+    } else if (readFileSync(file, "utf8") !== MEMORY_FILE_TEXT) {
+      throw new Error(`${file} is not the bench's memory file.`);
+    }
+  }
+  const copies = { server: serverCopy, desktop: desktopCopy, memory: memoryCopy };
+
+  /**
+   * Sends one message (`act`) in the open conversation and writes its line. `check` scores the
+   * answer, or the conversation's answers together with `whole`.
+   */
+  const measure = async (
+    act: () => Promise<void>,
+    run: number,
+    number: number,
+    check: number,
+    message: number | undefined,
+    whole: boolean,
+  ): Promise<string> => {
+    const mark = logs.length;
+    const started = Date.now();
+    await act();
+    const ended = Date.now();
+    const records = logs.slice(mark);
+    const chats = records.filter((record) => record.call === "chat");
+    const tools = records.filter((record) => record.call === "tool");
+    const steps = chats.filter((record) => !isSummary(record));
+    const promptTokens = steps.map((record) => record.promptTokens ?? 0);
+    const turns = session.conversation.turns;
+    const final = turns[turns.length - 1];
+    const turn = state?.turns[state.turns.length - 1];
+    const answer = final?.role === "assistant" ? final.text : "";
+    const scored = whole
+      ? turns.flatMap((item) => (item.role === "assistant" ? [item.text] : [])).join("\n")
+      : answer;
+    const calledNames =
+      final?.role === "assistant"
+        ? (final.steps ?? []).flatMap((round) => round.calls).map((call) => call.name)
+        : [];
+    const result = checkAnswer(check, scored);
+    const note = turn?.role === "assistant" ? turn.note : "none";
+    const line: BenchLine = {
+      model,
+      run,
+      task: number,
+      ...(message === undefined ? {} : { message }),
+      start: parisTime(started),
+      end: parisTime(ended),
+      steps: steps.length,
+      ms: ended - started,
+      promptTokens,
+      largest: Math.max(0, ...promptTokens),
+      note,
+      toolCalls: tools.length,
+      invalidCalls: tools.filter((record) => INVALID_REASONS.has(record.reason ?? "")).length,
+      otherFailures: tools.filter(
+        (record) => record.outcome === "failed" && !INVALID_REASONS.has(record.reason ?? ""),
+      ).length,
+      toolNames: tools.map((record) => record.tool ?? "?"),
+      invented: inventedNames(calledNames, offeredNames),
+      textCalls: callsWrittenAsText(answer, offered),
+      language: answerLanguage(answer),
+      ...result,
+    };
+    const summaries = chats.filter(isSummary);
+    if (summaries.length > 0) {
+      line.summaries = summaries.length;
+    }
+    const resends = chats.filter((record) => record.resend !== undefined).length;
+    if (resends > 0) {
+      line.resends = resends;
+    }
+    if (final?.role === "assistant" && final.code !== undefined) {
+      line.code = final.code;
+      line.failedStep = steps.length;
+    }
+    const masked = steps.map((record) => record.masked ?? 0);
+    if (masked.some((value) => value > 0)) {
+      line.masked = masked;
+    }
+    results.push({ ...line });
+    if (values.answers) {
+      line.answer = answer.replace(/\s+/g, " ").slice(0, 600);
+    }
+    process.stdout.write(`${JSON.stringify(line)}\n`);
+    if (values["answers-file"] !== undefined) {
+      // `check` and `whole` let `rescore.ts` score a conversation's message as the bench did.
+      const saved = {
+        model,
+        run,
+        task: number,
+        message,
+        check,
+        ...(whole ? { whole: true } : {}),
+        score: result.score,
+        answer,
+      };
+      appendFileSync(values["answers-file"], `${JSON.stringify(saved)}\n`);
+    }
+    return note;
+  };
+
   const wanted =
     values.tasks === undefined
-      ? BENCH_TASKS.map((_, index) => index + 1)
+      ? Array.from({ length: LAST_TASK }, (_, index) => index + 1)
       : values.tasks.split(",").map((text) => Number(text));
   const results: TaskResult[] = [];
   for (let run = 1; run <= runs; run++) {
     for (const number of wanted) {
+      const conversation = CONVERSATION_TASKS[number];
+      if (conversation !== undefined) {
+        const folder = copies[conversation.copy];
+        if (folder === undefined) {
+          throw new Error(`Task ${number} needs --${conversation.copy}-copy.`);
+        }
+        roots.current = path.resolve(folder);
+        await session.receive({ type: "newConversation" });
+        const several = conversation.messages.length > 1 || conversation.continues === true;
+        let index = 0;
+        for (const { text, check } of conversation.messages) {
+          index += 1;
+          let note = await measure(
+            () => session.receive({ type: "send", text }),
+            run,
+            number,
+            check,
+            several ? index : undefined,
+            conversation.whole === true,
+          );
+          for (let more = 0; more < MAX_CONTINUES && note === "stepLimit"; more += 1) {
+            index += 1;
+            note = await measure(
+              () => session.receive(continueMessage()),
+              run,
+              number,
+              check,
+              index,
+              conversation.whole === true,
+            );
+          }
+        }
+        continue;
+      }
       const text = BENCH_TASKS[number - 1];
       if (text === undefined) {
         continue;
       }
       roots.current = path.resolve(number >= FIRST_DESKTOP_TASK ? desktopCopy : serverCopy);
       await session.receive({ type: "newConversation" });
-      const mark = logs.length;
-      const started = Date.now();
-      await session.receive({ type: "send", text });
-      const ended = Date.now();
-      const records = logs.slice(mark);
-      const chats = records.filter((record) => record.call === "chat");
-      const tools = records.filter((record) => record.call === "tool");
-      const promptTokens = chats.map((record) => record.promptTokens ?? 0);
-      const turn = state?.turns[1];
-      const final = session.conversation.turns[1];
-      const answer = final?.role === "assistant" ? final.text : "";
-      const calledNames =
-        final?.role === "assistant"
-          ? (final.steps ?? []).flatMap((round) => round.calls).map((call) => call.name)
-          : [];
-      const check = checkAnswer(number, answer);
-      const line: BenchLine = {
-        model,
+      await measure(
+        () => session.receive({ type: "send", text }),
         run,
-        task: number,
-        start: parisTime(started),
-        end: parisTime(ended),
-        steps: chats.length,
-        ms: ended - started,
-        promptTokens,
-        largest: Math.max(0, ...promptTokens),
-        note: turn?.role === "assistant" ? turn.note : "none",
-        toolCalls: tools.length,
-        invalidCalls: tools.filter((record) => INVALID_REASONS.has(record.reason ?? "")).length,
-        otherFailures: tools.filter(
-          (record) => record.outcome === "failed" && !INVALID_REASONS.has(record.reason ?? ""),
-        ).length,
-        toolNames: tools.map((record) => record.tool ?? "?"),
-        invented: inventedNames(calledNames, offeredNames),
-        textCalls: callsWrittenAsText(answer, offered),
-        language: answerLanguage(answer),
-        ...check,
-      };
-      if (final?.role === "assistant" && final.code !== undefined) {
-        line.code = final.code;
-        line.failedStep = chats.length;
-      }
-      const masked = chats.map((record) => record.masked ?? 0);
-      if (masked.some((value) => value > 0)) {
-        line.masked = masked;
-      }
-      results.push({ ...line });
-      if (values.answers) {
-        line.answer = answer.replace(/\s+/g, " ").slice(0, 600);
-      }
-      process.stdout.write(`${JSON.stringify(line)}\n`);
-      if (values["answers-file"] !== undefined) {
-        const whole = { model, run, task: number, score: check.score, answer };
-        appendFileSync(values["answers-file"], `${JSON.stringify(whole)}\n`);
-      }
+        number,
+        number,
+        undefined,
+        false,
+      );
     }
   }
   const summary = summarise(model, results, info.contextWindow, warmupMs);

@@ -269,6 +269,63 @@ const OPEN_INDEX_FILES = [
   "tests/speech_repair.rs",
 ];
 
+/**
+ * Task 13 (Lot P2d, a task of more than 25 steps): the line count of each Python file directly in
+ * `src/assistant_cabinet_server/core` and `.../analysis` of the server's copy (`wc -l`, which is
+ * what `read_file` reports). The two `__init__.py` share a name and are left out of the check.
+ */
+const LINE_COUNTS: readonly [string, number][] = [
+  ["aliases.py", 39],
+  ["auth.py", 174],
+  ["config.py", 440],
+  ["context_window.py", 29],
+  ["errors.py", 69],
+  ["ide_agents.py", 212],
+  ["ide_images.py", 76],
+  ["ide_register.py", 146],
+  ["limits.py", 371],
+  ["locales.py", 83],
+  ["model_catalogue.py", 419],
+  ["model_parameters.py", 116],
+  ["no_store.py", 106],
+  ["pairing.py", 408],
+  ["prompts.py", 48],
+  ["register.py", 173],
+  ["archive.py", 126],
+  ["detect.py", 75],
+  ["engine.py", 71],
+  ["extraction.py", 20],
+  ["office.py", 288],
+  ["pdf.py", 116],
+  ["protocol.py", 14],
+  ["refusal.py", 38],
+  ["runner.py", 383],
+  ["sheet.py", 97],
+  ["text.py", 71],
+  ["vision.py", 97],
+  ["winjob.py", 94],
+  ["worker.py", 96],
+];
+
+/**
+ * Task 14 (Lot P2d): the test command written only in the memory copy's `AGENTS.md` (the bench's
+ * own file, `MEMORY_FILE_TEXT` of `context-bench.ts`); its flags cannot be guessed.
+ */
+export const MEMORY_TEST_COMMAND = "python -m pytest tests -q -p no:randomly --maxfail=3";
+
+/** A file's name followed on its line by a count within one of `count`. */
+function countFor(name: string, count: number): Requirement {
+  return requirement(`${name} ${count}`, (answer) =>
+    // After a folder (`core/register.py`) too; `ide_register.py` is another file.
+    [...answer.matchAll(new RegExp(`(?<![\\w.-])${escapeRegExp(name)}(?![\\w])`, "g"))].some(
+      (match) => {
+        const given = lineGivenFor(answer, match);
+        return given !== undefined && Math.abs(given - count) <= 1;
+      },
+    ),
+  );
+}
+
 export const EXPECTATIONS: Readonly<Record<number, Expectation>> = {
   // `src/assistant_cabinet_server/core/config.py`: the field at lines 180 to 182, `default=2.0`
   // and the alias on 181, its comment from 176.
@@ -372,6 +429,24 @@ export const EXPECTATIONS: Readonly<Record<number, Expectation>> = {
         OPEN_INDEX_FILES.map((file) => file.split("/").pop() ?? file),
         ".rs",
       ),
+  },
+  13: {
+    requirements: LINE_COUNTS.map(([name, count]) => countFor(name, count)),
+    // A model that lost its early results named files that do not exist (`analysis.py`,
+    // `image.py`: `qwen3.6:27b-coding` on `develop`).
+    extras: (answer) =>
+      (answer.match(/(?<![\w.-])\w+\.py(?![\w])/g) ?? []).filter(
+        (file) => file !== "__init__.py" && !LINE_COUNTS.some(([name]) => name === file),
+      ),
+  },
+  14: {
+    requirements: [
+      pattern("pytest", /pytest/),
+      requirement("the exact command", (answer) =>
+        answer.replace(/\s+/g, " ").includes(MEMORY_TEST_COMMAND),
+      ),
+    ],
+    key: ["pytest"],
   },
 };
 
@@ -616,6 +691,12 @@ export interface TaskResult {
   model: string;
   run: number;
   task: number;
+  /** For a task of several messages (Lot P2d): the message's number in its conversation, from 1. */
+  message?: number;
+  /** The requests that wrote a summary of the conversation for this message (Lot P2d). */
+  summaries?: number;
+  /** The requests sent again after the engine failed them (Lot P2d). */
+  resends?: number;
   /** Paris time, `YYYY-MM-DD HH:MM:SS`. */
   start: string;
   end: string;
@@ -720,9 +801,14 @@ export function summarise(
   window: number | undefined,
   warmupMs: number | undefined,
 ): ModelSummary {
+  // A message of a conversation task is its own entry: `12.6` is the sixth message of task 12.
+  const keyOf = (result: TaskResult): string =>
+    result.message === undefined ? String(result.task) : `${result.task}.${result.message}`;
   const perTask: Record<string, TaskTally> = {};
-  for (const task of [...new Set(results.map((result) => result.task))].sort((a, b) => a - b)) {
-    perTask[String(task)] = tally(results.filter((result) => result.task === task));
+  for (const key of [...new Set(results.map(keyOf))].sort(
+    (a, b) => Number(a) - Number(b) || a.localeCompare(b),
+  )) {
+    perTask[key] = tally(results.filter((result) => keyOf(result) === key));
   }
   const largest = Math.max(0, ...results.map((result) => result.largest));
   const failures: Failure[] = results
