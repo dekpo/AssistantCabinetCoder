@@ -66,6 +66,8 @@ async function pickImages(): Promise<PickedImage[]> {
 }
 
 const PREFIX = "assistantCabinetCoder";
+/** The settings `resolve` reads: a change of one of them asks the server's model list again. */
+const SERVER_SETTINGS = ["serverUrl", "caFile", "autoDiscover", "requestTimeoutSeconds"];
 const COMMANDS = {
   manage: `${PREFIX}.manage`,
   setKey: `${PREFIX}.setKey`,
@@ -530,7 +532,9 @@ export function activate(context: vscode.ExtensionContext): void {
       if (event.affectsConfiguration(`${PREFIX}.progressDisplay`)) {
         chatView.session.progressChanged();
       }
-      if (event.affectsConfiguration(PREFIX)) {
+      // Only the settings that name the server need its model list again; a display or mode
+      // setting does not.
+      if (SERVER_SETTINGS.some((name) => event.affectsConfiguration(`${PREFIX}.${name}`))) {
         void refreshStatus();
       }
     }),

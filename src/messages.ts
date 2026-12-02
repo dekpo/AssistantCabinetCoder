@@ -506,6 +506,8 @@ export const PROGRESS_PANEL = {
   groupOutline: "Outlined {n} files",
   groupSymbol: "Looked up {n} names",
   groupOther: "Used a tool {n} times",
+  // Added to a group's title when some of its calls failed, so a closed group never looks clean.
+  groupFailed: "{n} failed",
   // With the display off: the steps of the answer that is coming wait behind this title.
   workingSteps: "Working: {n} steps so far",
 } as const;

@@ -709,12 +709,18 @@
       }
       let end = start;
       let count = 0;
+      let failed = 0;
       while (end < steps.length && groupKey(steps[end]) === key) {
         count += steps[end].calls.length;
+        for (const call of steps[end].calls) {
+          if (call.status === "failed") {
+            failed += 1;
+          }
+        }
         end += 1;
       }
       if (count >= GROUP_MIN_CALLS) {
-        out.push({ from: start, to: end, key: key, count: count });
+        out.push({ from: start, to: end, key: key, count: count, failed: failed });
       } else {
         for (let round = start; round < end; round++) {
           out.push({ round: round });
@@ -732,8 +738,19 @@
         appendRound(into, steps[segment.round], segment.round, index, place);
         continue;
       }
-      const title = label(segment.key).replace("{n}", String(segment.count));
+      let title = label(segment.key).replace("{n}", String(segment.count));
+      // A closed group never looks clean when a call inside it failed: the node and the title say so.
+      if (segment.failed > 0 && label("groupFailed") !== "") {
+        title +=
+          " " +
+          String.fromCharCode(0xb7) +
+          " " +
+          label("groupFailed").replace("{n}", String(segment.failed));
+      }
       const group = foldNode("tool-group", index + ":g" + segment.from, title, false);
+      if (segment.failed > 0) {
+        group.className += " failed";
+      }
       const inner = el("div", "group-body");
       for (let round = segment.from; round < segment.to; round++) {
         appendRound(inner, steps[round], round, index, place);
@@ -805,14 +822,18 @@
       const work = foldNode("work", index + ":work", title, waiting);
       const inner = el("div", "work-body" + (threaded ? " threaded" : ""));
       appendSteps(inner, steps, index, place);
+      // The reasoning of the last step belongs to the work: it folds with the rest.
+      if (!turn.pending && typeof turn.reasoning === "string" && turn.reasoning !== "") {
+        inner.append(reasoningNode(turn.reasoning, index + ":final"));
+      }
       work.append(inner);
       node.append(work);
     } else {
       appendSteps(body, steps, index, place);
-    }
-    // Lot P2s: the reasoning that came before the final text, folded, above it.
-    if (!turn.pending && typeof turn.reasoning === "string" && turn.reasoning !== "") {
-      node.append(reasoningNode(turn.reasoning, index + ":final"));
+      // Lot P2s: the reasoning that came before the final text, folded, above it.
+      if (!turn.pending && typeof turn.reasoning === "string" && turn.reasoning !== "") {
+        node.append(reasoningNode(turn.reasoning, index + ":final"));
+      }
     }
     appendBlocks(body, turn.blocks, place);
     node.append(body);

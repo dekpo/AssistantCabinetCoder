@@ -1004,7 +1004,8 @@ svg {
 }
 
 .threaded .tool-call.failed::before,
-.threaded .tool-call.rejected::before {
+.threaded .tool-call.rejected::before,
+.threaded .tool-group.failed > .tool-group-title::before {
   background: var(--vscode-editorError-foreground, #f14c4c);
 }
 
