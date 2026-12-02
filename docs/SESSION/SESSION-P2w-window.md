@@ -10,6 +10,8 @@ Branch: `feat/p2w-window`, from `develop` once `feat/p2s-living-answer` is merge
 
 **The window never ends the user's work.** The owner's words (2 December 2026): the overflow "must never happen in production; the agent's work is incomplete and the session is blocked; unacceptable for a product of this type, and on a machine with 128 GB of unified memory". Whatever a model writes, whatever the conversation holds, the agent goes on and finishes, with a window of 32 768 tokens as well as with a larger one (the server's own command can raise `coder-medium` up to 131 072: that is the owner's lever on the server and never a substitute for this lot).
 
+**The owner's ambition for this lot (D-056 (4)):** small windows are the design case. Do everything software engineering allows to get the best results from a 32 768-token window (and smaller): compact the conversation regularly and before it is needed, not only at the edge; when a task is too large for one window, **propose a plan that splits it into parts**, each runnable in its own conversation tab with a hand-over; know each catalogue model's behaviour in our environment by measure (how much it writes into a call, how it reacts to a masked argument, to a summary, to a hand-over). Add these to the task list and ask the owner which go in this lot and which in a later one.
+
 ## What happened (measured on 2 December 2026, in the saved conversation and the log of the P2s test)
 
 - Conversation of four messages with `coder-medium` (window 32 768), the fourth in Edit automatically: "in the three shortest files add a one-line comment at the top". 16 steps, 9 min 52 s.
