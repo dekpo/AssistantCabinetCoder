@@ -8,6 +8,7 @@ import { isFailureReason, isMachineCode, type OverflowNumbers } from "./codes";
 import {
   IMAGE_NAME_PATTERN,
   MAX_REASONING_CHARS,
+  MAX_RECORDED_MS,
   imagesOf,
   type AnswerState,
   type AssistantTurn,
@@ -250,7 +251,17 @@ function readTurn(value: unknown): Turn | undefined {
   ) {
     turn.stepsSummary = { text: stepsSummary["text"], rounds };
   }
+  // Lot P2s: how long the answer worked, for the line that closes it; dropped when malformed.
+  const workedMs = readMs(record["workedMs"]);
+  if (workedMs !== undefined && turn.steps !== undefined && turn.steps.length > 0) {
+    turn.workedMs = workedMs;
+  }
   return turn;
+}
+
+/** A saved time (Lot P2s): a whole number of milliseconds within what the panel records. */
+function readMs(value: unknown): number | undefined {
+  return isCount(value) && value <= MAX_RECORDED_MS ? value : undefined;
 }
 
 /** A saved reasoning (Lot P2r): a non-empty text no longer than the panel keeps, else nothing. */
@@ -284,6 +295,11 @@ function readSteps(value: unknown): ToolRound[] | undefined {
     const reasoning = readReasoning(record["reasoning"]);
     if (reasoning !== undefined) {
       round.reasoning = reasoning;
+    }
+    // Lot P2s: the step's time, dropped when malformed (the file stays readable).
+    const ms = readMs(record["ms"]);
+    if (ms !== undefined) {
+      round.ms = ms;
     }
     rounds.push(round);
   }

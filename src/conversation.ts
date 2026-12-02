@@ -99,6 +99,11 @@ export interface AssistantTurn {
    * reasoning). The steps themselves are kept.
    */
   stepsSummary?: StepsSummaryRecord;
+  /**
+   * Lot P2s: how long the answer took from the send to its end, in milliseconds, kept only for an
+   * answer that took steps with tools, for the line that closes it. Only for the display.
+   */
+  workedMs?: number;
 }
 
 /** The summary of an answer's own first steps (Lot P2r). */
@@ -139,7 +144,15 @@ export interface ToolRound {
   calls: ToolStep[];
   /** Lot P2r: the model's reasoning before this step's text and calls, absent when none. */
   reasoning?: string;
+  /**
+   * Lot P2s: how long the step took, in milliseconds: the model's request, then its tools. Only
+   * for the display; never sent to the model.
+   */
+  ms?: number;
 }
+
+/** The longest time kept for a step or an answer (Lot P2s): about 11 days, far above any real one. */
+export const MAX_RECORDED_MS = 1_000_000_000;
 
 export type Turn = UserTurn | AssistantTurn;
 
@@ -637,6 +650,7 @@ export function recordCalls(
   conversation: Conversation,
   calls: readonly RawToolCall[],
   reasoning?: string,
+  ms?: number,
 ): ToolStep[] {
   const answer = pendingAnswer(conversation);
   if (answer === undefined) {
@@ -648,9 +662,27 @@ export function recordCalls(
   if (reasoning !== undefined && reasoning !== "") {
     round.reasoning = reasoning;
   }
+  // Lot P2s: and the time its request took; its tools add theirs (`addRoundTime`).
+  if (ms !== undefined) {
+    round.ms = boundedMs(ms);
+  }
   answer.steps = [...(answer.steps ?? []), round];
   answer.text = "";
   return steps;
+}
+
+/** A time kept for the display: a whole number of milliseconds, never negative, never absurd. */
+function boundedMs(ms: number): number {
+  return Math.min(MAX_RECORDED_MS, Math.max(0, Math.round(ms)));
+}
+
+/** Adds the time a tool took to the newest step of the open answer (Lot P2s). */
+export function addRoundTime(conversation: Conversation, ms: number): void {
+  const steps = pendingAnswer(conversation)?.steps;
+  const round = steps?.[steps.length - 1];
+  if (round !== undefined) {
+    round.ms = boundedMs((round.ms ?? 0) + ms);
+  }
 }
 
 /** A call that will never run (the request was stopped) gets the result that says so. */
@@ -686,6 +718,8 @@ export interface AnswerEnd {
   reason?: FailureReason | undefined;
   /** Lot P2r: the loop ended by itself, going round in circles. */
   circles?: boolean | undefined;
+  /** Lot P2s: how long the answer waited for the user's decisions, left out of its working time. */
+  waitedMs?: number | undefined;
 }
 
 /** Closes the open answer. The words already received stay, whatever the outcome. */
@@ -730,6 +764,10 @@ export function finishAnswer(conversation: Conversation, end: AnswerEnd, now: nu
   }
   if (end.stepLimit === true) {
     answer.stepLimit = true;
+  }
+  // Lot P2s: how long the answer worked, for the line that closes it (steps with tools only).
+  if (answer.steps !== undefined && answer.steps.length > 0) {
+    answer.workedMs = boundedMs(now - answer.at - (end.waitedMs ?? 0));
   }
   conversation.updatedAt = now;
 }

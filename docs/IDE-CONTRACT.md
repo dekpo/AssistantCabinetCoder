@@ -66,7 +66,7 @@ A client reads only the fields it knows: Lot 45 added `max_context_window` and `
 
 ## 3. `POST /ide/v1/chat/completions` (Lot 15)
 
-OpenAI Chat Completions shape, with tool calling and images. **No system prompt is added, no output-language directive, no `output_locale`**: the client's messages are the whole conversation. Unknown request fields are ignored.
+OpenAI Chat Completions shape, with tool calling and images. **No output-language directive, no `output_locale`, and no system prompt of the server's own, with one additive exception (D-132, lot 57): for an alias of ours (`coder-*`, `cabinet-small`, `cabinet-xxl`) the server puts one short system message in front of the conversation, saying the alias's name and the family it is based on (« coder-medium, based on gpt-oss »), so that the model answers truthfully when asked which model it is. The client's own messages, system messages included, follow it unchanged; an alias that is not ours (a model installed with `models pull`) gets nothing.** Beyond that message the client's messages are the whole conversation. Unknown request fields are ignored.
 
 ### Request
 

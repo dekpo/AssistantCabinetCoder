@@ -295,3 +295,21 @@ One numbered entry per mistake already made, written the moment it is found: wha
 2 December 2026, Lot P2t, while writing the run record. One line of `docs/human-tests/P2t-modes.md` (the test count "before the run") was changed with `sed -i`, which lessons 27, 31, 37 and 41 forbid on a tracked file. The line came out right (checked with `grep` at once), but only by luck; the agent told the owner in the same message.
 
 **Rule:** lessons 27, 37 and 41 again, at the end of a lot too, when the work feels done: a tracked file is changed with the editing tool only; the only shell substitution allowed is a version number in `package.json`.
+
+## 50. Lessons 8, 18, 21 and 46 happened again in Lot P2s, in the middle of the work
+
+2 December 2026, Lot P2s. (1) A whole new section of `media/panel.css` (a tracked file, 256 lines) was appended with a shell heredoc (`cat >> ... <<'EOF'`), and a block of tests was appended to the new `test/progress.test.ts` the same way, which lessons 8, 18, 21, 27 and 31 forbid for any file that goes in git: the text came out intact (`git diff --stat` showed only insertions, `prettier --check` passed, the new tests ran), but only by luck; a `sed -i` on the new test file did a small rename the editing tool should have done. (2) The script that made the visual check looped over `"full dark live"` with `set -- $spec`, which zsh does not split into words (lessons 32 and 46); every run failed on a missing file, and the first screenshots were of nothing. The agent told the owner at once.
+
+**Rule:** lessons 8, 18, 21 and 46 again, with no exception for "a long block of CSS" or "a test file I just created": text that goes into a file of the repository is written with the file-writing tool (the whole file) or the editing tool (an anchored edit), never through a shell command, however long; a zsh script that needs several words per item calls a function with explicit arguments.
+
+## 51. A budget that masks only what it knew about leaves a blind spot: count everything in the request
+
+2 December 2026, Lot P2s's human test (D-056). The window budget of Lots P2b, P2d and P2r masked old tool **results** and summarised old steps, and every test and bench sitting stayed inside it, because the models of those sittings wrote small calls. In the owner's test the model wrote a whole file into the arguments of two `propose_edit` calls (61 152 characters, above the request limit of 58 982), which no rung of the budget could shrink; the engine refused the request and the work stopped, one summary later, with nothing left to try. The tests had measured what the budget handled, not what a request is made of.
+
+**Rule:** a budget is designed from the list of everything a request holds (system prompt, tools, memory, summaries, every message, every **call's arguments**, every result, the reasoning given back), each part with a way to shrink it; a rung that cannot shrink is a reason to add one, and the last rung must always exist (go on in a fresh window with a hand-over), because a refusal of the engine is never an acceptable end of the user's work. A test must make a scripted model write the biggest thing it can into each part, and require the answer to finish.
+
+## 52. The editing tool turns an escape into the real character: guard the files that must stay ASCII
+
+2 December 2026, Lot P2s fixes. A `·` written in `media/panel.js` through the editing tool was stored as the real middle dot, which the language guard of `media/` refuses (the guard caught it at once). The messages file already builds the dot with `String.fromCharCode(0xb7)` for the same reason.
+
+**Rule:** in a file that must stay ASCII (`media/`, `src/messages.ts`) a non-ASCII character is written as `String.fromCharCode(0x...)`, never as an escape sequence in the text sent to the editing tool; the guards run in the full test pass before anything is reported done.
