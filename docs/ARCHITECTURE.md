@@ -154,6 +154,7 @@ Only what is drawn changes: nothing of this display is ever sent to the model (a
 6. **The three displays.** `full`: everything above. `reduced`: the word, the thread, one line per step, no live reasoning text (the folded reasoning of finished steps stays). `off`: one plain word, no thread, and the steps of the answer that is coming wait behind one line ("Working: N steps so far"), which is open while a change waits for the user, so its buttons are never hidden; the answer ends with the same closing line.
 7. **Reduced motion.** VS Code 1.148.0 puts the class `vscode-reduce-motion` on the webview's body when its reduce-motion choice is on (measured in the installed app's webview host page, lesson 17); the stylesheet stops every animation for that class and for `prefers-reduced-motion`.
 8. **The end is never cut** (D-048): the open answer's node is redrawn alone (`onAnswer`), after which the conversation is scrolled to its end if the reader was there; `test/progress.test.ts` plays the heights while the thread, the live reasoning and the phase line grow, and while an answer folds.
+9. **After the human test (D-055 (12)).** A group that holds a failed call is drawn `details.tool-group.failed` (node red) with its count in the title (`messages.PROGRESS_PANEL.groupFailed`); the last step's reasoning is drawn inside the closing line's fold when there is one; the status bar and the model list are asked again only for the settings in `extension.SERVER_SETTINGS`. `test/progress-fixes.test.ts` covers the three.
 
 ## Data flow of the saved conversations
 

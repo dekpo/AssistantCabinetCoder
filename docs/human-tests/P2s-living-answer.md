@@ -181,4 +181,45 @@ Nothing was changed on the server, so nothing is undone there.
 
 ## Run record
 
-Not played yet.
+Played on 2 December 2026 by the owner, part by part in the chat, on the Mac (VS Code 1.148.0, a separate profile, package 0.12.0 in that profile only, the server's package 0.1.15, the model `coder-medium`, the desktop application idle). The agent read the extension's log after each part (codes, durations and counts only; no content in it) and the saved conversation at the end.
+
+**Verdict: Lot P2s passed.** Every point the test set out to prove was seen on the owner's screen and agreed with the log. Four defects were found (the first three belong to this lot's display, the fourth to the window budget of Lots P2b, P2d and P2r); none stops the display from working. The owner asked for solutions to all four, the fourth above all (see "Defects found" and the decisions that follow this lot).
+
+### Part 0 (agent)
+
+Package 0.12.0 built (37 files, 166.85 KB), throw-away project `p2s-test-workspace` (28 files copied from `src`), test profile pointed at the Mac's server, package installed there. Before: settings hash `b73ff1fc809f0fa4cf427ad9dfcaddeef9af0bdbabb5525ff22ccd905aec11ab`, server version 0.1.15, 22 models, engine process 10949.
+
+### Part 1 (a): a long task in the `full` display. Passed.
+
+- Three screenshots: the live panel (a word with dots, the thread, nodes, a group **Read 7 files** and **Read 4 files**), the folded answer (**Worked 1 min 07 s · 40 steps**, final text complete, never cut at the bottom), and the folded line opened (the thread, the reasoning under **Thought**, a group **Searched 13 times**).
+- Log: 41 requests, 40 of them with a tool (the 41st wrote the answer): the line's 40 steps and 1 min 07 s match (first request to last: about 67 s; saved `workedMs` 67325). A step's time on the thread matches the log (List 2 s for 2191 ms, searches 4 s for 3840 ms and 2 s for 2474 ms). Four tool calls failed (`not_found`: three reads and one search), none the display's doing.
+- A group opened by the owner (screenshot 4, in the next message) showed its reasoning under **Thought** and its three failed reads in red.
+
+### Part 2 (b): the setting applied at once. Passed.
+
+- The owner used a longer task than the script's (read every file and count a word), because the script's search task could end in under 30 seconds and leave no unhurried window to change the setting twice (the script text is left as it was; this note is the trace).
+- `reduced` (screenshot): the word with its dots, the thread, the nodes and the step times stay; no grey reasoning lines. `off` (screenshot): **Working: 27 steps so far** behind one line, **Thinking (0 s)** with a still dot, no thread. Back to `full`: the answer's line is there (**Worked 1 min 41 s · 38 steps**; 39 requests, 38 with a tool).
+- Log: the two tasks' requests carry the same fields (the only difference: `reasoning`, absent from four requests of the second because the model gave none). Nothing of the display is in the log. Three `call=models` lines, one per change of the setting (see defect 3).
+
+### Part 3 (c): VS Code's reduced motion. Passed.
+
+`workbench.reduceMotion` on in the test profile; during a task of 34 steps the owner watched the panel for about ten seconds: the dots and the running node did not move (the line only lengthens as the seconds and the steps come). Put back to `off` afterwards (the profile's settings file read `"workbench.reduceMotion": "off"`).
+
+### Part 4 (d): edits in the thread, then a reload. Passed.
+
+- Edit automatically, a task of 16 steps in **9 min 52 s** (two summaries, two engine failures resent). Two edits were applied by themselves (`keys.ts` and `memory.ts`, each with its one-line comment at the top, read in the throw-away project afterwards; the real project untouched, `git status` clean). Each edit line is on its own, never folded into a **Read N files** node, with **applied automatically**, its Undo icon and **Undo all** under the answer. The three attempts on a third file failed (`text_not_found`, `invalid_arguments`, `text_not_found`).
+- After a **Developer: Reload Window**: the conversation came back with the same folded line (**Worked 9 min 52 s · 16 steps · 2 summaries**) and the same error text. The Undo icons and **Undo all** are gone, as decision D-054 says (the undo records live in memory only); this is the starting point of the owner's request for checkpoints that survive a reload (see below).
+- Saved file: format 2; 4 answers of 40, 38, 34 and 16 steps; **every step carries `ms`** (maximum 222173 ms) and every answer `workedMs` (67325, 101087, 219030, 592473), as the lines show.
+
+### Defects found (nothing fixed during the test, lesson 34)
+
+1. **A group hides a failure.** **Read 9 files** held three failed reads, yet its node was green; closed, the thread looks clean. The group's node must show the worst state of what it holds, and its title that some calls failed.
+2. **A stray "Thought" line** stays between the folded line and the final text (the last step's reasoning). It belongs inside the fold.
+3. **A display setting refreshes the model list.** Each change of `progressDisplay` made one `call=models` request; only the settings that name the server (address, certificate, discovery, timeout) need it.
+4. **The conversation overflowed the window and the answer stopped** (Part 4, step 17): the engine refused the request (`context_too_large`, 36357 tokens estimated for a window of 32768) and the work was left unfinished. Cause measured in the saved conversation: at the 15th and 16th steps the model wrote a whole file into the arguments of `propose_edit` (20371 and 40781 characters); the window budget masks old tool **results** but never a past call's **arguments**, so these 61152 characters alone exceeded the request limit (58982 characters) and the summary of the earlier steps could not lower them. Not a display problem and not new in 0.12.0; it comes from the budget of Lots P2b, P2d and P2r. The owner's note: the server's measurements of the models' reasoning levels were running at that time and may have slowed the engine (the very long steps, 106 s and 222 s, fit that), but the refusal itself comes from the size of the request.
+
+Looks left for later (lesson 34): a model-name tooltip floating over a screenshot.
+
+### Part 5 (agent): clean up. Done.
+
+The test window quit by the owner; no test process; the settings hash unchanged; the server unchanged (version 0.1.15, 22 models, the same engine process 10949, up 7 h 16 min, no restart); the three test folders removed. Nothing was changed on the server.
