@@ -242,12 +242,35 @@ export interface ViewCall {
   risk?: string;
   /** Lot P2t: present (true) when this applied edit can be undone now (the Undo button). */
   undo?: true;
+  /**
+   * Lot P2s: the key of the label that titles a group of calls of this kind in a row
+   * (`PROGRESS_PANEL.groupRead` and its kin); the panel groups only finished calls.
+   */
+  group?: string;
 }
 
 /** One step of the loop that ended with tool calls: the text before the calls, then the calls. */
 export interface ViewRound {
   blocks: Block[];
   calls: ViewCall[];
+  /**
+   * Lot P2s: the step's reasoning, bounded for the display (the saved conversation keeps all of
+   * it); absent when the step had none.
+   */
+  reasoning?: string;
+  /** Lot P2s: how long the step took, in milliseconds (the model, then its tools); absent when not recorded. */
+  ms?: number;
+}
+
+/**
+ * Lot P2s (D-055): how much of the living answer the panel draws. `full` is the default and is
+ * never sent (an absent `ViewState.progress` means `full`).
+ */
+export const PROGRESS_DISPLAYS = ["full", "reduced", "off"] as const;
+export type ProgressDisplay = (typeof PROGRESS_DISPLAYS)[number];
+
+export function isProgressDisplay(value: unknown): value is ProgressDisplay {
+  return typeof value === "string" && (PROGRESS_DISPLAYS as readonly string[]).includes(value);
 }
 
 /** One turn as the webview draws it: the user's text as it was typed, an answer as blocks. */
@@ -285,6 +308,16 @@ export type ViewTurn =
       canUndoAll?: true;
       /** Lot P2t: the last answer, a plan, offers to carry it out in a mode of the user's choice. */
       planChoices?: true;
+      /**
+       * Lot P2s: the reasoning that came before the final text, bounded for the display (the answer
+       * ended) or its newest lines (the answer is coming, display `full` only).
+       */
+      reasoning?: string;
+      /**
+       * Lot P2s: for an answer with at least `FOLD_MIN_STEPS` steps that is no longer coming, the
+       * line that closes it ("Worked 2 min 14 s, 18 steps"), which folds its steps.
+       */
+      worked?: string;
     };
 
 export interface ViewConversationSummary {
@@ -338,6 +371,16 @@ export interface ViewState {
    * offers no mode while `toolsNote` says the tools are off.
    */
   mode?: Exclude<Mode, "manual">;
+  /**
+   * Lot P2s: `reduced` or `off` when the user chose less of the living answer (the setting
+   * `progressDisplay`); absent: `full`. Nothing of the display is ever sent to the model.
+   */
+  progress?: Exclude<ProgressDisplay, "full">;
+  /**
+   * Lot P2s: while the phase is `tool`, the word for what the running tool does (a sentence from
+   * `messages.ts`); absent otherwise and for a tool the panel has no word for.
+   */
+  activity?: string;
 }
 
 /** The bytes of images the webview draws, by key (Lot P2a), sent once per webview. */

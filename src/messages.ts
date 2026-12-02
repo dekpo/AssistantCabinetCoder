@@ -479,6 +479,66 @@ export function describeUndoAll(undone: number, refused: number): string {
     : `${done}; ${refused} were left as they are because their files changed since. Use the editor's Undo or git.`;
 }
 
+/**
+ * The living answer (Lot P2s, D-055): the words of the phase line while a tool runs, the folded
+ * reasoning, the groups of finished calls and the line that closes a long answer. Sent to the
+ * webview with the other labels; a "{n}" is replaced there by a count.
+ */
+export const PROGRESS_PANEL = {
+  // The phase word while a tool runs: what it does (its target stands on its node of the thread).
+  doingRead: "Reading",
+  doingList: "Listing",
+  doingSearch: "Searching",
+  doingEdit: "Preparing an edit",
+  doingView: "Viewing an image",
+  doingFind: "Finding files",
+  doingOutline: "Outlining",
+  doingSymbol: "Finding a symbol",
+  // The title of a step's reasoning, folded.
+  thought: "Thought",
+  // Many finished calls of one kind in a row become one node with this title.
+  groupRead: "Read {n} files",
+  groupList: "Listed {n} folders",
+  groupSearch: "Searched {n} times",
+  groupEdit: "Edited {n} files",
+  groupView: "Viewed {n} images",
+  groupFind: "Searched for files {n} times",
+  groupOutline: "Outlined {n} files",
+  groupSymbol: "Looked up {n} names",
+  groupOther: "Used a tool {n} times",
+  // With the display off: the steps of the answer that is coming wait behind this title.
+  workingSteps: "Working: {n} steps so far",
+} as const;
+
+/** A duration the way the thread shows it: "14 s", "2 min 14 s", "1 h 05 min". */
+export function formatDuration(ms: number): string {
+  const seconds = Math.max(0, Math.round(ms / 1000));
+  if (seconds < 60) {
+    return `${seconds} s`;
+  }
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) {
+    return `${minutes} min ${String(seconds % 60).padStart(2, "0")} s`;
+  }
+  return `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, "0")} min`;
+}
+
+/**
+ * The line that closes a long answer, above its final text (Lot P2s): how long the agent worked,
+ * its steps and the summaries it wrote to keep within the window.
+ */
+export function describeWorked(ms: number | undefined, steps: number, summaries: number): string {
+  const parts = [
+    ms === undefined ? "Worked" : `Worked ${formatDuration(ms)}`,
+    steps === 1 ? "1 step" : `${steps} steps`,
+  ];
+  if (summaries > 0) {
+    parts.push(summaries === 1 ? "1 summary" : `${summaries} summaries`);
+  }
+  // A middle dot between the parts, built from its code so that the source stays plain ASCII.
+  return parts.join(` ${String.fromCharCode(0xb7)} `);
+}
+
 /** The short note beside a tool line in the panel. */
 export const TOOL_NOTES = {
   lines: (from: number, to: number, total: number): string =>

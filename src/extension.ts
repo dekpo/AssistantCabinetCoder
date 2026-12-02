@@ -26,6 +26,7 @@ import {
   UI,
 } from "./messages";
 import { isMode, planUndo } from "./modes";
+import { isProgressDisplay } from "./protocol";
 import type { LanguageService, ServiceLocation, ServiceSymbol } from "./navigation";
 import { registerChatView } from "./panel";
 import type { PickedImage, SessionResolution, SessionWorkspace } from "./session";
@@ -357,6 +358,13 @@ export function activate(context: vscode.ExtensionContext): void {
       const value = vscode.workspace.getConfiguration(PREFIX).get<string>("initialMode", "");
       return isMode(value) ? value : undefined;
     },
+    // Lot P2s: read again at every state, so a change of the setting applies at once.
+    progressDisplay: () => {
+      const value = vscode.workspace
+        .getConfiguration(PREFIX)
+        .get<string>("progressDisplay", "full");
+      return isProgressDisplay(value) ? value : "full";
+    },
   });
 
   function showState(state: ConnectionState): void {
@@ -519,6 +527,9 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand(COMMANDS.testConnection, testConnection),
     vscode.commands.registerCommand(COMMANDS.showOutput, () => output.show()),
     vscode.workspace.onDidChangeConfiguration((event) => {
+      if (event.affectsConfiguration(`${PREFIX}.progressDisplay`)) {
+        chatView.session.progressChanged();
+      }
       if (event.affectsConfiguration(PREFIX)) {
         void refreshStatus();
       }

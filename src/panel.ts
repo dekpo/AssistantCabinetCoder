@@ -9,6 +9,7 @@ import type { CallRecord } from "./log";
 import { PANEL } from "./messages";
 import type { Mode } from "./modes";
 import { newNonce, panelHtml } from "./page";
+import type { ProgressDisplay } from "./protocol";
 import {
   ChatSession,
   type PickedImage,
@@ -29,6 +30,8 @@ export interface PanelDeps {
   pickImages?(): Promise<PickedImage[]>;
   /** Lot P2t: the mode a new conversation starts in (the setting, read by `extension`). */
   initialMode?(): Mode | undefined;
+  /** Lot P2s: how much of the living answer to draw (the setting `progressDisplay`). */
+  progressDisplay?(): ProgressDisplay | undefined;
 }
 
 /** Where the conversations of this window are saved: the workspace's private storage. */
@@ -66,6 +69,7 @@ export function registerChatView(
     ...(deps.workspace === undefined ? {} : { workspace: deps.workspace }),
     ...(deps.pickImages === undefined ? {} : { pickImages: deps.pickImages }),
     ...(deps.initialMode === undefined ? {} : { initialMode: deps.initialMode }),
+    ...(deps.progressDisplay === undefined ? {} : { progressDisplay: deps.progressDisplay }),
   });
   const media = vscode.Uri.joinPath(context.extensionUri, "media");
 

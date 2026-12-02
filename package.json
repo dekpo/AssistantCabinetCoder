@@ -2,7 +2,7 @@
   "name": "assistant-cabinet-coder",
   "displayName": "Assistant Cabinet Coder",
   "description": "A chat panel with a coding agent for the models of an Assistant Cabinet server.",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "publisher": "assistantcabinet",
   "icon": "images/icon.png",
   "license": "MIT",
@@ -149,6 +149,22 @@
           "default": "",
           "scope": "machine",
           "markdownDescription": "The mode every new conversation of the chat panel starts in. Not set (the default): a new conversation starts in the last mode you chose (Manual, Edit automatically or Auto; a choice of Plan applies to its conversation only), and in Manual when VS Code starts. The mode can be changed for each message in the composer (or with Shift+Tab). Machine-scoped, so a project's own settings file can never choose it."
+        },
+        "assistantCabinetCoder.progressDisplay": {
+          "type": "string",
+          "enum": [
+            "full",
+            "reduced",
+            "off"
+          ],
+          "enumDescriptions": [
+            "Full: a word names what the agent is doing, with moving dots, and a thread shows the steps of the answer live, with the reasoning as it comes.",
+            "Reduced: the word with its dots and one line per step, with no reasoning text while the answer comes (it stays one click away once a step is done).",
+            "Off: one plain word and no motion while the agent works; the steps wait behind one line, and the answer ends with a line that opens them."
+          ],
+          "default": "full",
+          "scope": "machine",
+          "markdownDescription": "How much of the agent's progress the chat panel shows while an answer is being made. It only changes what is drawn: nothing of it is sent to the model. A change applies at once, with no reload. VS Code's own reduced-motion choice is honoured in every mode. Machine-scoped, like the other settings."
         }
       }
     }

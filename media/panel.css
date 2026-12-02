@@ -868,3 +868,259 @@ svg {
   flex-basis: 100%;
   color: var(--vscode-descriptionForeground);
 }
+
+/* The living answer (Lot P2s, D-055): a word with moving dots, and a thread along the steps. The
+   two brand colours are those of the extension's icon (a blue that turns green). Nothing here
+   moves when the user asks for less motion: VS Code's own choice (the class it gives the webview's
+   body) and the media query are both honoured, and the display `off` draws no motion at all. */
+
+:root {
+  --cabinet-blue: #2b6df2;
+  --cabinet-green: #12a67f;
+}
+
+.pulse {
+  background: linear-gradient(135deg, var(--cabinet-blue), var(--cabinet-green));
+}
+
+.dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 2px;
+}
+
+.dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.25;
+  animation: dot-rise 1.2s ease-in-out infinite;
+}
+
+.dot:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.dot:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+@keyframes dot-rise {
+  0%,
+  60%,
+  100% {
+    opacity: 0.25;
+    transform: translateY(0);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-2px);
+  }
+}
+
+.phase.plain .dots {
+  display: none;
+}
+
+.phase.plain .pulse {
+  animation: none;
+  opacity: 1;
+}
+
+.sr-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* The thread: a line along the steps, one node per call, each node keeping the mark of its end. */
+
+.answer.threaded,
+.work-body.threaded {
+  position: relative;
+  padding-left: 18px;
+}
+
+.answer.threaded::before,
+.work-body.threaded::before {
+  content: "";
+  position: absolute;
+  left: 5px;
+  top: 6px;
+  bottom: 6px;
+  width: 2px;
+  border-radius: 1px;
+  background: linear-gradient(to bottom, var(--cabinet-blue), var(--cabinet-green));
+  opacity: 0.45;
+}
+
+/* While the answer comes, the line reaches the live node: the phase line's pulse. */
+.answer.threaded.live::before {
+  bottom: -12px;
+}
+
+.turn:has(> .answer.live) > .phase {
+  padding-left: 2px;
+}
+
+.work-body.threaded {
+  margin: 4px 0 8px;
+}
+
+.tool-call,
+.tool-group {
+  position: relative;
+}
+
+.threaded .tool-call::before,
+.threaded .tool-group > .tool-group-title::before {
+  content: "";
+  position: absolute;
+  left: -16px;
+  top: 8px;
+  width: 8px;
+  height: 8px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  background: var(--cabinet-green);
+}
+
+.threaded .tool-group > .tool-group-title::before {
+  top: 6px;
+}
+
+.threaded .tool-call.running::before {
+  background: var(--cabinet-blue);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+.threaded .tool-call.awaiting::before {
+  background: var(--vscode-charts-yellow, var(--vscode-editorWarning-foreground));
+}
+
+.threaded .tool-call.failed::before,
+.threaded .tool-call.rejected::before {
+  background: var(--vscode-editorError-foreground, #f14c4c);
+}
+
+.threaded .tool-call.stopped::before {
+  background: var(--vscode-descriptionForeground);
+}
+
+/* Folds: the steps of a long answer, a group of calls of one kind, a step's reasoning. */
+
+.work,
+.tool-group,
+.step-reasoning {
+  margin: 4px 0;
+}
+
+.work-title,
+.tool-group-title,
+.step-reasoning-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--vscode-descriptionForeground);
+  cursor: pointer;
+  list-style: none;
+}
+
+.work-title::-webkit-details-marker,
+.tool-group-title::-webkit-details-marker,
+.step-reasoning-title::-webkit-details-marker {
+  display: none;
+}
+
+.work-title::before,
+.tool-group-title::after,
+.step-reasoning-title::before {
+  content: "\203a";
+  display: inline-block;
+  width: 10px;
+  transition: transform 0.12s ease-out;
+}
+
+.tool-group-title::after {
+  order: -1;
+  position: static;
+}
+
+.work[open] > .work-title::before,
+.tool-group[open] > .tool-group-title::after,
+.step-reasoning[open] > .step-reasoning-title::before {
+  transform: rotate(90deg);
+}
+
+.work-title {
+  font-weight: 600;
+}
+
+.work-title:hover,
+.tool-group-title:hover,
+.step-reasoning-title:hover {
+  color: var(--vscode-foreground);
+}
+
+.reasoning-text,
+.live-reasoning {
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.92em;
+  font-style: italic;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.reasoning-text {
+  margin: 2px 0 4px;
+  padding-left: 8px;
+  border-left: 2px solid var(--vscode-panel-border, var(--vscode-descriptionForeground));
+}
+
+/* The reasoning that is coming: the newest lines, faded, never more than three. */
+.live-reasoning {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  margin: 4px 0 2px 18px;
+  overflow: hidden;
+  opacity: 0.7;
+}
+
+.step-time {
+  margin-left: auto;
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.9em;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dot {
+    animation: none;
+    opacity: 0.6;
+  }
+  .threaded .tool-call.running::before {
+    animation: none;
+  }
+  .work-title::before,
+  .tool-group-title::after,
+  .step-reasoning-title::before {
+    transition: none;
+  }
+}
+
+body.vscode-reduce-motion .pulse,
+body.vscode-reduce-motion .tool-call.running .tool-icon,
+body.vscode-reduce-motion .threaded .tool-call.running::before {
+  animation: none;
+}
+
+body.vscode-reduce-motion .dot {
+  animation: none;
+  opacity: 0.6;
+}

@@ -10,6 +10,7 @@ import { streamChat, type ChatResult } from "./chat";
 import { getModels, type ClientOptions, type ModelsResult } from "./client";
 import { codeOf, type FailureReason } from "./codes";
 import {
+  addRoundTime,
   beginTurn,
   closeInterrupted,
   closeOpenCalls,
@@ -41,9 +42,11 @@ import {
   AGENT_PANEL,
   MODE_PANEL,
   PANEL,
+  PROGRESS_PANEL,
   RISK_NOTES,
   TOOL_NOTES,
   describeUndoAll,
+  describeWorked,
   describeCode,
   describeFailure,
   describeMemory,
@@ -81,9 +84,11 @@ import {
   type HostMessage,
   type ImageData,
   type Phase,
+  type ProgressDisplay,
   type ToolIcon,
   type ViewCall,
   type ViewImage,
+  type ViewRound,
   type ViewState,
   type ViewTurn,
   type WebviewMessage,
@@ -216,6 +221,12 @@ export interface SessionHost {
    * takes the last mode the user picked (D-054 (16)).
    */
   initialMode?(): Mode | undefined;
+  /**
+   * Lot P2s: how much of the living answer to draw (the machine-scoped setting
+   * `assistantCabinetCoder.progressDisplay`, read again at every state so a change applies at
+   * once); `undefined` or `full`: all of it.
+   */
+  progressDisplay?(): ProgressDisplay | undefined;
 }
 
 export interface SessionOptions {
@@ -290,6 +301,12 @@ export class ChatSession {
   private model: string | undefined;
   private phase: Phase = "idle";
   private since: number | undefined;
+  /** Lot P2s: when the step in progress began, and how long the open answer waited for the user. */
+  private stepStartedAt: number | undefined;
+  private stepWaitedBase = 0;
+  private waited = 0;
+  /** Lot P2s: the newest lines of the reasoning that is coming (display `full` only). */
+  private liveReasoning = "";
   private controller: AbortController | undefined;
   private connectionNotice: string | undefined;
   private notice: string | undefined;
@@ -390,6 +407,30 @@ export class ChatSession {
   /** The workspace's trust or folders changed: the line about the tools is drawn again. */
   toolsChanged(): void {
     this.postState();
+  }
+
+  /** Lot P2s: the setting `progressDisplay` changed: the panel is told at once, no reload. */
+  progressChanged(): void {
+    this.postState();
+  }
+
+  /** Lot P2s: the display the user chose; `full` when the setting is unset or unknown. */
+  private progress(): ProgressDisplay {
+    return this.host.progressDisplay?.() ?? "full";
+  }
+
+  /** Lot P2s: a step begins now (its time is measured without the user's waits). */
+  private beginStep(): void {
+    this.stepStartedAt = this.host.clock();
+    this.stepWaitedBase = this.waited;
+    this.liveReasoning = "";
+  }
+
+  /** Lot P2s: how long the step in progress has taken, the user's waits left out. */
+  private stepElapsed(): number | undefined {
+    return this.stepStartedAt === undefined
+      ? undefined
+      : Math.max(0, this.host.clock() - this.stepStartedAt - (this.waited - this.stepWaitedBase));
   }
 
   /** Stops the open request, if any. */
@@ -927,11 +968,14 @@ export class ChatSession {
     const workspace = this.host.workspace;
     return new Promise<EditDecision>((resolve) => {
       let settled = false;
+      // Lot P2s: the time the user takes to decide is not the agent's working time.
+      const waitStarted = this.host.clock();
       const settle = (decision: EditDecision): void => {
         if (settled) {
           return;
         }
         settled = true;
+        this.waited += Math.max(0, this.host.clock() - waitStarted);
         signal.removeEventListener("abort", onAbort);
         if (this.awaiting?.callId === callId) {
           this.awaiting = undefined;
@@ -1139,6 +1183,8 @@ export class ChatSession {
     this.draft = "";
     this.phase = "reading";
     this.since = now;
+    this.waited = 0;
+    this.beginStep();
     const controller = new AbortController();
     this.controller = controller;
     this.upsertSummary(conversation);
@@ -1189,9 +1235,11 @@ export class ChatSession {
         reason: result.reason,
         // The reasoning before the final text; an answer that ended on tool calls has none.
         reasoning: stepLimit || circles ? undefined : result.reasoning,
+        waitedMs: this.waited,
       },
       this.host.clock(),
     );
+    this.liveReasoning = "";
     this.phase = "idle";
     this.since = undefined;
     this.until = undefined;
@@ -1456,6 +1504,7 @@ export class ChatSession {
     for (;;) {
       let thinking = false;
       let texted = false;
+      this.liveReasoning = "";
       const label = retry > 0 ? { retry } : resend > 0 ? { resend } : {};
       const result = await this.send(
         options,
@@ -1473,15 +1522,22 @@ export class ChatSession {
               this.phase = "answering";
             }
             texted = true;
+            this.liveReasoning = "";
             this.scheduleAnswer(conversation);
             this.scheduleSave(conversation);
           },
-          // Lot P2r: the model reasons before it writes: the phase says so.
-          onReasoning: () => {
+          // Lot P2r: the model reasons before it writes: the phase says so. Lot P2s: with the
+          // full display, its newest lines go to the panel too (never to the log).
+          onReasoning: (delta) => {
+            if (!texted && this.progress() === "full") {
+              this.liveReasoning = liveTail(this.liveReasoning + delta);
+            }
             if (!texted && !thinking) {
               thinking = true;
               this.phase = "thinking";
               this.postAnswer(conversation);
+            } else if (!texted && this.progress() === "full") {
+              this.scheduleAnswer(conversation);
             }
           },
         },
@@ -1756,19 +1812,22 @@ export class ChatSession {
           if (step > 1) {
             this.phase = "reading";
             this.since = this.host.clock();
+            this.beginStep();
             this.postState();
           }
           return this.sendStep(options, conversation, answer, model, controller, step);
         },
         recordCalls: (calls, reasoning) => {
           this.clearTimers();
-          current = recordCalls(conversation, calls, reasoning);
+          current = recordCalls(conversation, calls, reasoning, this.stepElapsed());
+          this.liveReasoning = "";
           this.save(conversation);
         },
         runCall: async (call: RawToolCall): Promise<ToolOutcome> => {
           this.phase = "tool";
           this.postState();
           const started = this.host.clock();
+          const waitedBefore = this.waited;
           // Lot P2d: the calls of one step share a part of the window, and at most
           // `MAX_CALLS_PER_STEP` of them run; the model makes the others in its next step.
           const position = current.filter((step) => step.status !== undefined).length;
@@ -1809,6 +1868,8 @@ export class ChatSession {
                     maxResultChars: this.stepResultLimitChars(model, current.length),
                     ...(workspace.language === undefined ? {} : { language: workspace.language }),
                   });
+          // Lot P2s: the tool's time (without the user's wait) joins its step's time.
+          addRoundTime(conversation, this.host.clock() - started - (this.waited - waitedBefore));
           this.host.log({
             call: "tool",
             durationMs: this.host.clock() - started,
@@ -1943,6 +2004,10 @@ export class ChatSession {
     if (this.serverFacts.stopAtEveryStage !== undefined) {
       context.stopAtEveryStage = this.serverFacts.stopAtEveryStage;
     }
+    // Lot P2s: the lines of the reasoning that is coming, only while it comes and only in `full`.
+    if (this.phase === "thinking" && this.liveReasoning !== "" && this.progress() === "full") {
+      context.thinking = this.liveReasoning;
+    }
     return context;
   }
 
@@ -1973,6 +2038,17 @@ export class ChatSession {
       notice: this.notice ?? this.connectionNotice,
       draft,
     };
+    // Lot P2s: less of the living answer when the user chose so; the word of the running tool.
+    const progress = this.progress();
+    if (progress !== "full") {
+      state.progress = progress;
+    }
+    if (this.phase === "tool") {
+      const activity = activityOf(this.current.turns[this.current.turns.length - 1]);
+      if (activity !== undefined) {
+        state.activity = activity;
+      }
+    }
     const toolsNote = this.toolsNote();
     if (toolsNote !== undefined) {
       state.toolsNote = toolsNote;
@@ -2222,6 +2298,7 @@ export function labels(): Record<string, string> {
     ...Object.entries(PANEL),
     ...Object.entries(AGENT_PANEL),
     ...Object.entries(MODE_PANEL),
+    ...Object.entries(PROGRESS_PANEL),
   ]) {
     if (typeof value === "string") {
       out[key] = value;
@@ -2249,6 +2326,54 @@ export interface ViewContext {
   maxWindows?: ReadonlyMap<string, number | null>;
   /** The open conversation's id, which names its images' keys (Lot P2a). */
   conversationId?: string;
+  /** Lot P2s: the newest lines of the reasoning that is coming, for the open answer (display `full`). */
+  thinking?: string;
+}
+
+/** Lot P2s: an answer with at least this many steps folds them into one line when it ends. */
+export const FOLD_MIN_STEPS = 3;
+/** Lot P2s: the longest reasoning of one step the display receives, and all of an answer's. */
+export const MAX_VIEW_REASONING_CHARS = 1_200;
+export const MAX_VIEW_REASONING_TOTAL = 24_000;
+/** Lot P2s: how much of the reasoning that is coming the display shows. */
+export const LIVE_REASONING_CHARS = 400;
+
+/** A reasoning bounded for the display: its start, cut at a word, with an ellipsis. */
+export function viewReasoning(text: string, max = MAX_VIEW_REASONING_CHARS): string {
+  if (text.length <= max) {
+    return text;
+  }
+  const cut = text.slice(0, max);
+  const space = cut.search(/\s\S*$/);
+  return `${(space > max / 2 ? cut.slice(0, space) : cut).trimEnd()}...`;
+}
+
+/** The newest lines of a reasoning that is coming: its end, from a whole word. */
+export function liveTail(text: string, max = LIVE_REASONING_CHARS): string {
+  if (text.length <= max) {
+    return text;
+  }
+  const tail = text.slice(text.length - max);
+  const space = tail.search(/\s/);
+  return `...${(space >= 0 && space < max / 2 ? tail.slice(space) : tail).trimStart()}`;
+}
+
+/**
+ * Lot P2s: the word for what the running tool does, while the phase is `tool`: the newest call of
+ * the open answer that has not run yet. `undefined` for a tool the panel has no word for.
+ */
+export function activityOf(turn: Turn | undefined): string | undefined {
+  if (turn === undefined || turn.role !== "assistant") {
+    return undefined;
+  }
+  const round = turn.steps?.[turn.steps.length - 1];
+  const call = round?.calls.find((candidate) => candidate.status === undefined);
+  if (call === undefined) {
+    return undefined;
+  }
+  return Object.prototype.hasOwnProperty.call(TOOL_VIEWS, call.name)
+    ? TOOL_VIEWS[call.name]?.doing
+    : undefined;
 }
 
 /** The key of a conversation's image for the webview: never a file name the user chose. */
@@ -2314,12 +2439,49 @@ export function viewTurn(turn: Turn, awaitingCallId?: string, context: ViewConte
     };
   }
   if (turn.steps !== undefined && turn.steps.length > 0) {
-    view.steps = turn.steps.map((round) => ({
-      blocks: renderBlocks(round.text),
-      calls: round.calls.map((call) =>
-        viewCall(call, turn.state === "pending" && call.id === awaitingCallId, context.folder),
-      ),
-    }));
+    // Lot P2s: each step's reasoning, bounded, the newest steps first within the answer's total.
+    let budget = MAX_VIEW_REASONING_TOTAL;
+    const reasonings = new Map<number, string>();
+    for (let index = turn.steps.length - 1; index >= 0; index--) {
+      const text = turn.steps[index]?.reasoning;
+      if (text !== undefined && budget > 0) {
+        const shown = viewReasoning(text, Math.min(MAX_VIEW_REASONING_CHARS, budget));
+        reasonings.set(index, shown);
+        budget -= shown.length;
+      }
+    }
+    view.steps = turn.steps.map((round, index) => {
+      const shown: ViewRound = {
+        blocks: renderBlocks(round.text),
+        calls: round.calls.map((call) =>
+          viewCall(call, turn.state === "pending" && call.id === awaitingCallId, context.folder),
+        ),
+      };
+      const reasoning = reasonings.get(index);
+      if (reasoning !== undefined) {
+        shown.reasoning = reasoning;
+      }
+      if (round.ms !== undefined) {
+        shown.ms = round.ms;
+      }
+      return shown;
+    });
+    // Lot P2s: an answer that took many steps and is no longer coming closes with one line.
+    if (turn.state !== "pending" && turn.steps.length >= FOLD_MIN_STEPS) {
+      view.worked = describeWorked(
+        turn.workedMs,
+        turn.steps.length,
+        (turn.summary === undefined ? 0 : 1) + (turn.stepsSummary === undefined ? 0 : 1),
+      );
+    }
+  }
+  // Lot P2s: the reasoning before the final text, or the lines of the one that is coming.
+  if (turn.state === "pending") {
+    if (context.thinking !== undefined && context.thinking !== "") {
+      view.reasoning = context.thinking;
+    }
+  } else if (turn.reasoning !== undefined) {
+    view.reasoning = viewReasoning(turn.reasoning);
   }
   return view;
 }
@@ -2338,17 +2500,67 @@ export function codeBlocksOf(turn: Turn): string[] {
   );
 }
 
-const TOOL_VIEWS: Record<string, { icon: ToolIcon; label: string }> = {
-  read_file: { icon: "read", label: AGENT_PANEL.toolRead },
-  list_files: { icon: "list", label: AGENT_PANEL.toolList },
-  search_text: { icon: "search", label: AGENT_PANEL.toolSearch },
-  propose_edit: { icon: "edit", label: AGENT_PANEL.toolEdit },
-  view_image: { icon: "image", label: AGENT_PANEL.toolView },
+/**
+ * What the panel knows of each tool: its icon and verb, (Lot P2s) the word of the phase line while
+ * it runs (`doing`, a sentence) and the key of the label that titles a group of its calls.
+ */
+const TOOL_VIEWS: Record<
+  string,
+  { icon: ToolIcon; label: string; doing: string; group: GroupKey }
+> = {
+  read_file: {
+    icon: "read",
+    label: AGENT_PANEL.toolRead,
+    doing: PROGRESS_PANEL.doingRead,
+    group: "groupRead",
+  },
+  list_files: {
+    icon: "list",
+    label: AGENT_PANEL.toolList,
+    doing: PROGRESS_PANEL.doingList,
+    group: "groupList",
+  },
+  search_text: {
+    icon: "search",
+    label: AGENT_PANEL.toolSearch,
+    doing: PROGRESS_PANEL.doingSearch,
+    group: "groupSearch",
+  },
+  propose_edit: {
+    icon: "edit",
+    label: AGENT_PANEL.toolEdit,
+    doing: PROGRESS_PANEL.doingEdit,
+    group: "groupEdit",
+  },
+  view_image: {
+    icon: "image",
+    label: AGENT_PANEL.toolView,
+    doing: PROGRESS_PANEL.doingView,
+    group: "groupView",
+  },
   // Lot P2c: the existing icons, so the pinned icon sets do not change.
-  find_files: { icon: "search", label: AGENT_PANEL.toolFind },
-  outline: { icon: "list", label: AGENT_PANEL.toolOutline },
-  find_symbol: { icon: "search", label: AGENT_PANEL.toolSymbol },
+  find_files: {
+    icon: "search",
+    label: AGENT_PANEL.toolFind,
+    doing: PROGRESS_PANEL.doingFind,
+    group: "groupFind",
+  },
+  outline: {
+    icon: "list",
+    label: AGENT_PANEL.toolOutline,
+    doing: PROGRESS_PANEL.doingOutline,
+    group: "groupOutline",
+  },
+  find_symbol: {
+    icon: "search",
+    label: AGENT_PANEL.toolSymbol,
+    doing: PROGRESS_PANEL.doingSymbol,
+    group: "groupSymbol",
+  },
 };
+
+/** The keys of `PROGRESS_PANEL` that title a group of calls. */
+type GroupKey = Extract<keyof typeof PROGRESS_PANEL, `group${string}`>;
 
 /** The longest target shown on a tool line, in characters. */
 const MAX_TARGET_CHARS = 200;
@@ -2377,5 +2589,7 @@ export function viewCall(call: ToolStep, awaiting = false, folder?: string): Vie
       target.length > MAX_TARGET_CHARS ? `${target.slice(0, MAX_TARGET_CHARS - 3)}...` : target,
     status: call.status ?? (awaiting && call.result === undefined ? "awaiting" : "running"),
     note: call.note,
+    // Lot P2s: the title of the group this call joins when many of its kind come in a row.
+    group: known?.group ?? "groupOther",
   };
 }

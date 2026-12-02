@@ -37,6 +37,8 @@
   let draftTimer = undefined;
   let turnNodes = [];
   let phaseNode = undefined;
+  // Lot P2s: the word last given to the screen readers' live region.
+  let announced = "";
 
   function el(tag, className, text) {
     const node = document.createElement(tag);
@@ -123,6 +125,10 @@
   modeMenu.hidden = true;
   composer.append(input, toolbar, modeMenu);
   const attachmentsView = el("div", "attachments");
+  // Lot P2s: a live region, out of sight, that names the phase to screen readers when it changes.
+  const statusView = el("div", "sr-status");
+  statusView.setAttribute("role", "status");
+  statusView.setAttribute("aria-live", "polite");
   app.append(
     header,
     notice,
@@ -133,6 +139,7 @@
     localError,
     attachmentsView,
     composer,
+    statusView,
   );
 
   function busy() {
@@ -577,6 +584,165 @@
     }
   }
 
+  // Lot P2s (D-055): the living answer. `full` is the default; the setting only changes what is
+  // drawn here, nothing of it is ever sent to the model.
+  const FINISHED_CALLS = ["done", "failed", "accepted", "rejected", "stopped"];
+  /** Finished calls of one kind in a row become one node when there are at least this many. */
+  const GROUP_MIN_CALLS = 4;
+  /** A step shows its time from this long, in milliseconds. */
+  const STEP_TIME_MIN_MS = 2000;
+  // The folds the user opened, by a key made of the turn and the part, so a redraw keeps them open.
+  const openFolds = new Set();
+
+  function progress() {
+    return state !== undefined && (state.progress === "reduced" || state.progress === "off")
+      ? state.progress
+      : "full";
+  }
+
+  /** A `details` that remembers, through `openFolds`, whether the user opened it. */
+  function foldNode(className, key, title, forceOpen) {
+    const fold = el("details", className);
+    fold.append(el("summary", className + "-title", title));
+    if (forceOpen || openFolds.has(key)) {
+      fold.open = true;
+    }
+    fold.addEventListener("toggle", function () {
+      if (forceOpen) {
+        return;
+      }
+      if (fold.open) {
+        openFolds.add(key);
+      } else {
+        openFolds.delete(key);
+      }
+    });
+    return fold;
+  }
+
+  /** A step's time as `m:ss` or seconds: no sentence of its own, so nothing to translate. */
+  function stepTime(ms) {
+    const seconds = Math.round(ms / 1000);
+    if (seconds < 60) {
+      return seconds + " " + label("seconds");
+    }
+    return Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+  }
+
+  function reasoningNode(text, key) {
+    const fold = foldNode("step-reasoning", key, label("thought"), false);
+    fold.append(el("div", "reasoning-text", text));
+    return fold;
+  }
+
+  /** Three dots that rise in turn (CSS only: no timer runs for them). */
+  function dotsNode() {
+    const dots = el("span", "dots");
+    dots.setAttribute("aria-hidden", "true");
+    dots.append(el("span", "dot"), el("span", "dot"), el("span", "dot"));
+    return dots;
+  }
+
+  /** One step: the text before its calls, then its calls (with its reasoning and its time). */
+  function appendRound(into, round, roundIndex, index, place) {
+    appendBlocks(into, round.blocks, place);
+    const calls = el("div", "tool-calls");
+    if (typeof round.reasoning === "string" && round.reasoning !== "") {
+      calls.append(reasoningNode(round.reasoning, index + ":r" + roundIndex));
+    }
+    let last = undefined;
+    (round.calls || []).forEach(function (call, callIndex) {
+      last = callNode(call, { turn: index, round: roundIndex, call: callIndex });
+      calls.append(last);
+    });
+    if (
+      last !== undefined &&
+      typeof round.ms === "number" &&
+      round.ms >= STEP_TIME_MIN_MS &&
+      FINISHED_CALLS.indexOf(round.calls[round.calls.length - 1].status) >= 0
+    ) {
+      last.append(el("span", "step-time", stepTime(round.ms)));
+    }
+    into.append(calls);
+  }
+
+  /** The key of the label that titles a round's group, when the whole round can join one. */
+  function groupKey(round) {
+    if (!round.calls || round.calls.length === 0) {
+      return undefined;
+    }
+    if (round.blocks && round.blocks.length > 0) {
+      return undefined;
+    }
+    let key = undefined;
+    for (const call of round.calls) {
+      // An edit stays visible: its Undo and its reason must not hide in a fold.
+      if (
+        FINISHED_CALLS.indexOf(call.status) < 0 ||
+        call.undo === true ||
+        call.risk ||
+        call.icon === "edit" ||
+        typeof call.group !== "string" ||
+        label(call.group) === ""
+      ) {
+        return undefined;
+      }
+      if (key === undefined) {
+        key = call.group;
+      } else if (key !== call.group) {
+        return undefined;
+      }
+    }
+    return key;
+  }
+
+  /** The steps as single rounds and as groups of finished calls of one kind in a row. */
+  function segmentsOf(steps) {
+    const out = [];
+    let start = 0;
+    while (start < steps.length) {
+      const key = groupKey(steps[start]);
+      if (key === undefined) {
+        out.push({ round: start });
+        start += 1;
+        continue;
+      }
+      let end = start;
+      let count = 0;
+      while (end < steps.length && groupKey(steps[end]) === key) {
+        count += steps[end].calls.length;
+        end += 1;
+      }
+      if (count >= GROUP_MIN_CALLS) {
+        out.push({ from: start, to: end, key: key, count: count });
+      } else {
+        for (let round = start; round < end; round++) {
+          out.push({ round: round });
+        }
+      }
+      start = end;
+    }
+    return out;
+  }
+
+  /** The steps of an answer, drawn into `into`: many alike in a row fold into one node. */
+  function appendSteps(into, steps, index, place) {
+    for (const segment of segmentsOf(steps)) {
+      if (segment.round !== undefined) {
+        appendRound(into, steps[segment.round], segment.round, index, place);
+        continue;
+      }
+      const title = label(segment.key).replace("{n}", String(segment.count));
+      const group = foldNode("tool-group", index + ":g" + segment.from, title, false);
+      const inner = el("div", "group-body");
+      for (let round = segment.from; round < segment.to; round++) {
+        appendRound(inner, steps[round], round, index, place);
+      }
+      group.append(inner);
+      into.append(group);
+    }
+  }
+
   /** One turn; `index` is its place in the conversation, which names its code blocks. */
   function turnNode(turn, index) {
     if (turn.role === "user") {
@@ -609,22 +775,54 @@
       fold.append(text);
       node.append(fold);
     }
-    const body = el("div", "answer");
+    const mode = progress();
+    const steps = turn.steps || [];
+    // Lot P2s: with the display off the steps of the answer that is coming wait behind one line,
+    // and an answer that ended after many steps folds them into the line that closes it.
+    const folded =
+      steps.length > 0 && (typeof turn.worked === "string" || (turn.pending && mode === "off"));
+    const threaded = steps.length > 0 && mode !== "off";
+    // The line runs beside the steps wherever they are drawn: not beside the final text of an
+    // answer whose steps are folded away.
+    const inline = threaded && !folded;
+    const body = el(
+      "div",
+      "answer" + (inline ? " threaded" : "") + (inline && turn.pending ? " live" : ""),
+    );
     // The steps' code blocks come first, in the order the extension counts them.
     const place = { turn: index, code: 0 };
-    (turn.steps || []).forEach(function (round, roundIndex) {
-      appendBlocks(body, round.blocks, place);
-      const calls = el("div", "tool-calls");
-      (round.calls || []).forEach(function (call, callIndex) {
-        calls.append(callNode(call, { turn: index, round: roundIndex, call: callIndex }));
+    if (folded) {
+      const waiting = steps.some(function (round) {
+        return (round.calls || []).some(function (call) {
+          return call.status === "awaiting";
+        });
       });
-      body.append(calls);
-    });
+      const title =
+        typeof turn.worked === "string"
+          ? turn.worked
+          : label("workingSteps").replace("{n}", String(steps.length));
+      // A change that waits for the user is never hidden: its fold is open while it waits.
+      const work = foldNode("work", index + ":work", title, waiting);
+      const inner = el("div", "work-body" + (threaded ? " threaded" : ""));
+      appendSteps(inner, steps, index, place);
+      work.append(inner);
+      node.append(work);
+    } else {
+      appendSteps(body, steps, index, place);
+    }
+    // Lot P2s: the reasoning that came before the final text, folded, above it.
+    if (!turn.pending && typeof turn.reasoning === "string" && turn.reasoning !== "") {
+      node.append(reasoningNode(turn.reasoning, index + ":final"));
+    }
     appendBlocks(body, turn.blocks, place);
     node.append(body);
     if (turn.pending) {
+      // Lot P2s: the newest lines of the reasoning that is coming, faded (display `full` only).
+      if (mode === "full" && typeof turn.reasoning === "string" && turn.reasoning !== "") {
+        node.append(el("div", "live-reasoning", turn.reasoning));
+      }
       const phase = el("div", "phase");
-      phase.append(el("span", "pulse"), el("span", "phase-text"));
+      phase.append(el("span", "pulse"), el("span", "phase-text"), dotsNode());
       node.append(phase);
       phaseNode = phase;
     }
@@ -796,12 +994,30 @@
     };
     const phase = PHASE_LABELS[state.phase] ? state.phase : "answering";
     phaseNode.hidden = false;
-    phaseNode.className = "phase " + phase;
+    // Lot P2s: with the display off the word stands alone, with no motion (`plain`).
+    phaseNode.className = "phase " + phase + (progress() === "off" ? " plain" : "");
     const seconds =
       phase === "pause" && typeof state.until === "number"
         ? Math.max(0, Math.ceil((state.until - Date.now()) / 1000))
         : elapsed;
-    text.textContent = label(PHASE_LABELS[phase]) + " (" + seconds + " " + label("seconds") + ")";
+    // Lot P2s: while a tool runs the word says what it does, not only that something runs.
+    const word =
+      phase === "tool" && typeof state.activity === "string" && state.activity !== ""
+        ? state.activity
+        : label(PHASE_LABELS[phase]);
+    text.textContent = word + " (" + seconds + " " + label("seconds") + ")";
+    announce(word);
+  }
+
+  /**
+   * Lot P2s: screen readers hear the word when the phase changes, politely, never at every dot
+   * or every second: the text of this live region changes only with the word.
+   */
+  function announce(word) {
+    if (announced !== word) {
+      announced = word;
+      statusView.textContent = word;
+    }
   }
 
   function drawSendButton() {
