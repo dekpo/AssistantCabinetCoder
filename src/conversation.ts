@@ -385,6 +385,28 @@ export interface ResultMask {
 interface RoundCounter {
   seen: number;
   masked: number;
+  /** Lot P2w: the calls whose arguments were left out. */
+  argumentsMasked?: number;
+}
+
+/**
+ * Lot P2w (D-056): which calls' arguments a request leaves out. A call of the first `before`
+ * rounds, and any call whose arguments hold more than `limit` characters (the newest included),
+ * is sent with `text(name, arguments)` in their place; the call keeps its name and its id.
+ */
+export interface ArgumentsMask {
+  before: number;
+  limit: number;
+  text(name: string, args: string): string;
+}
+
+/**
+ * Lot P2w (D-056): the newest rounds' tool results cut, as the last rung of the window's ladder:
+ * every result of the rounds from `from` on keeps its first `chars` characters.
+ */
+export interface ResultsCut {
+  from: number;
+  chars: number;
 }
 
 /**
@@ -398,32 +420,53 @@ function roundMessages(
   mask?: ResultMask,
   counter?: RoundCounter,
   reasoning = false,
+  shape: RequestShape = {},
 ): RequestMessage[] {
   const messages: RequestMessage[] = [];
   for (const round of rounds) {
-    const hidden = mask !== undefined && counter !== undefined && counter.seen < mask.before;
+    const place = counter?.seen ?? 0;
+    const hidden = mask !== undefined && counter !== undefined && place < mask.before;
     if (counter !== undefined) {
       counter.seen += 1;
     }
-    const tool_calls: RequestToolCall[] = round.calls.map((call) => ({
-      id: call.id,
-      type: "function",
-      function: { name: call.name, arguments: call.arguments },
-    }));
-    const content = round.text === "" ? null : round.text;
-    // Lot P2r: the reasoning goes back with its calls, unchanged, only when asked for.
+    const args = shape.arguments;
+    const tool_calls: RequestToolCall[] = round.calls.map((call) => {
+      let sent = call.arguments;
+      // Lot P2w: an earlier call's arguments, or a call out of proportion, are left out.
+      if (args !== undefined && (place < args.before || call.arguments.length > args.limit)) {
+        sent = args.text(call.name, call.arguments);
+        if (sent !== call.arguments && counter !== undefined) {
+          counter.argumentsMasked = (counter.argumentsMasked ?? 0) + 1;
+        }
+      }
+      return { id: call.id, type: "function", function: { name: call.name, arguments: sent } };
+    });
+    // Lot P2w: a step's text out of proportion keeps only its start, like a call's arguments.
+    const text =
+      args !== undefined && round.text.length > args.limit
+        ? `${round.text.slice(0, Math.floor(args.limit / 4))}\n[text of ${round.text.length} characters left out]`
+        : round.text;
+    const content = text === "" ? null : text;
+    // Lot P2r: the reasoning goes back with its calls, unchanged, only when asked for; Lot P2w:
+    // not for the first `reasoningBefore` rounds, when the window needs the room.
+    const given = reasoning && place >= (shape.reasoningBefore ?? 0) ? (round.reasoning ?? "") : "";
     messages.push(
-      reasoning && round.reasoning !== undefined && round.reasoning !== ""
-        ? { role: "assistant", content, tool_calls, reasoning: round.reasoning }
+      given !== ""
+        ? { role: "assistant", content, tool_calls, reasoning: given }
         : { role: "assistant", content, tool_calls },
     );
+    const cut = shape.resultsCut;
     for (const call of round.calls) {
-      const content =
+      let content =
         hidden && mask !== undefined && call.result !== undefined
           ? mask.text(call.name)
           : (call.result ?? "");
       if (content !== (call.result ?? "") && counter !== undefined) {
         counter.masked += 1;
+      }
+      // Lot P2w: the last rung cuts the newest results to their start.
+      if (cut !== undefined && place >= cut.from && content.length > cut.chars) {
+        content = `${content.slice(0, cut.chars)}\n[the rest of this result was left out to fit the window]`;
       }
       messages.push({ role: "tool", tool_call_id: call.id, content });
     }
@@ -487,7 +530,7 @@ export function requestBody(
     // Lot P2r: only the open answer gives its reasoning back; the models' templates do not read
     // the reasoning of an answer before the last user message.
     const reasoning = shape.reasoning === true && turn.state === "pending";
-    messages.push(...answerSteps(turn, plan, mask, counter, reasoning, shape.stepsSummaryPlace));
+    messages.push(...answerSteps(turn, plan, mask, counter, reasoning, shape));
     if (turn.state !== "pending" && turn.text !== "") {
       messages.push({ role: "assistant", content: turn.text });
     }
@@ -508,6 +551,12 @@ export interface RequestShape {
   reasoning?: boolean;
   /** Where the summary of an answer's first steps stands (`STEPS_SUMMARY_PLACE` by default). */
   stepsSummaryPlace?: StepsSummaryPlace;
+  /** Lot P2w: which calls' arguments are left out (none by default). */
+  arguments?: ArgumentsMask;
+  /** Lot P2w: the reasoning of the first rounds is not given back (0 by default). */
+  reasoningBefore?: number;
+  /** Lot P2w: the newest rounds' results cut to their start (none by default). */
+  resultsCut?: ResultsCut;
 }
 
 /** The messages of an answer's steps, its own summary of its first steps in their place. */
@@ -517,11 +566,12 @@ function answerSteps(
   mask: ResultMask | undefined,
   counter: RoundCounter | undefined,
   reasoning: boolean,
-  place: StepsSummaryPlace = STEPS_SUMMARY_PLACE,
+  shape: RequestShape,
 ): RequestMessage[] {
+  const place = shape.stepsSummaryPlace ?? STEPS_SUMMARY_PLACE;
   const all = turn.steps ?? [];
   const covered = Math.min(turn.stepsSummary?.rounds ?? 0, all.length);
-  const messages = roundMessages(all.slice(covered), plan, mask, counter, reasoning);
+  const messages = roundMessages(all.slice(covered), plan, mask, counter, reasoning, shape);
   if (turn.stepsSummary === undefined || covered === 0) {
     return messages;
   }
@@ -554,12 +604,12 @@ export function maskedAgentRequest(
   images?: RequestImages,
   mask?: ResultMask,
   shape: RequestShape = {},
-): { body: ChatBody; masked: number } {
-  const counter = { seen: 0, masked: 0 };
+): { body: ChatBody; masked: number; argumentsMasked: number } {
+  const counter: RoundCounter = { seen: 0, masked: 0 };
   const body = requestBody(conversation, model, images, mask, counter, shape);
   body.messages.unshift({ role: "system", content: systemPrompt });
   body.tools = tools;
-  return { body, masked: counter.masked };
+  return { body, masked: counter.masked, argumentsMasked: counter.argumentsMasked ?? 0 };
 }
 
 /**

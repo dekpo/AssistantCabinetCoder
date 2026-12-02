@@ -32,12 +32,14 @@ import {
   type Conversation,
   type RawToolCall,
   type RequestImages,
+  type RequestShape,
+  type ResultsCut,
   type ToolStep,
   type Turn,
 } from "./conversation";
 import type { NoServerReason } from "./discovery";
 import { sortSummaries, summaryOf, type ConversationSummary } from "./history";
-import { toolNamesForLog, type CallRecord } from "./log";
+import { LOG_RUNGS, toolNamesForLog, type CallRecord } from "./log";
 import {
   AGENT_PANEL,
   MODE_PANEL,
@@ -68,14 +70,18 @@ import {
   type Mode,
 } from "./modes";
 import {
+  HANDOVER_LEAD,
   KEEP_EXCHANGES,
   MAX_SUMMARY_CHARS,
   SUMMARY_SHARE,
+  handOver,
+  isHandOver,
   latestSummary,
   stepsSummaryCut,
   stepsSummaryRequestBody,
   summaryCut,
   summaryRequestBody,
+  transcript,
 } from "./summary";
 import {
   MAX_ATTACHMENTS,
@@ -105,7 +111,9 @@ import {
   STOPPED_RESULT,
   TOOL_IMAGES_TEXT,
   UNDONE_RESULT,
+  maskedArguments,
   maskedResult,
+  oversizedCallResult,
   parseArguments,
   runToolCall,
   systemPromptFor,
@@ -240,6 +248,8 @@ export interface SessionOptions {
   pauses?: Pauses;
   /** Lot P2r: waits a number of milliseconds, or less when the signal aborts (tests pass a fake). */
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
+  /** Lot P2w: the share of the limit that starts a summary of the open answer's first steps. */
+  compactShare?: number;
 }
 
 /** The pauses before a request the engine failed goes again (Lot P2r, D-053). */
@@ -293,6 +303,8 @@ export class ChatSession {
   private readonly saveEveryMs: number;
   private readonly pauses: Pauses;
   private readonly sleep: (ms: number, signal: AbortSignal) => Promise<void>;
+  /** Lot P2w: the share of the limit that starts a summary of the answer's first steps. */
+  private readonly compactShare: number;
   /** Lot P2r: when the pause shown now ends, for the countdown. */
   private until: number | undefined;
   private current: Conversation;
@@ -374,6 +386,7 @@ export class ChatSession {
     this.saveEveryMs = options.saveEveryMs ?? SAVE_EVERY_MS;
     this.pauses = options.pauses ?? PAUSES;
     this.sleep = options.sleep ?? sleepFor;
+    this.compactShare = options.compactShare ?? COMPACT_SHARE;
     this.model = host.preferredModel();
     this.current = newConversation(host.newId(host.clock()), host.clock(), this.model);
     this.mode = host.initialMode?.() ?? DEFAULT_MODE;
@@ -1338,19 +1351,34 @@ export class ChatSession {
     const images = this.requestImages(conversation, model);
     // The image tool goes only to a model that can see (and only with the tools).
     const imageTool = this.visionModels.has(model);
-    let memory: ProjectMemory | undefined;
-    let build: (() => { body: ChatBody; masked: number }) | undefined;
-    if (step !== undefined) {
-      // Lot P2d: the project's own instructions follow the system prompt, in the same message.
-      memory = await this.readMemory(model);
-      // Lot P2t: the message's mode chooses the system prompt's sentences and the tools.
-      const mode = this.messageMode(conversation);
-      const system = withMemory(systemPromptFor(imageTool, mode), memory);
-      const tools = toolDefinitionsFor(imageTool, mode);
-      // Lot P2r: the open answer's steps give their reasoning back when the server takes it.
-      const shape = { reasoning: this.serverFacts.reasoningRoundTrip === true };
-      // Lot P2b: old tool results are left out when the request would fill too much of the window.
-      const masking = (before: number): ReturnType<typeof maskedAgentRequest> =>
+    if (step === undefined) {
+      // Plain chat (the tools off): the conversation as it is; the server judges its size.
+      return this.sendWithResends(
+        options,
+        conversation,
+        answer,
+        model,
+        controller,
+        { body: requestBody(conversation, model, images), masked: 0 },
+        step,
+        undefined,
+        images?.vision === true,
+      );
+    }
+    // Lot P2d: the project's own instructions follow the system prompt, in the same message.
+    const memory = await this.readMemory(model);
+    // Lot P2t: the message's mode chooses the system prompt's sentences and the tools.
+    const mode = this.messageMode(conversation);
+    const system = withMemory(systemPromptFor(imageTool, mode), memory);
+    const tools = toolDefinitionsFor(imageTool, mode);
+    // Lot P2r: the open answer's steps give their reasoning back when the server takes it.
+    const reasoning = this.serverFacts.reasoningRoundTrip === true;
+    // Lot P2w (D-056): the ladder of this step. `climbed` holds the rungs that need a request or a
+    // hand-over, each used at most once for the step; `cut` is the last rung's cut of the newest
+    // results.
+    const ladder: StepLadder = { climbed: new Set(), cut: undefined };
+    const build = (): BuiltRequest =>
+      this.fitRequest(conversation, model, ladder, (before, shape) =>
         maskedAgentRequest(
           conversation,
           model,
@@ -1358,34 +1386,41 @@ export class ChatSession {
           tools,
           images,
           { before, text: maskedResult },
-          shape,
-        );
-      build = () => {
-        const limit = this.requestLimitChars(model);
-        return masking(maskToFit(roundCount(conversation), limit, (count) => masking(count).body));
-      };
-    }
-    let built = build?.() ?? { body: requestBody(conversation, model, images), masked: 0 };
-    if (step !== undefined && build !== undefined) {
-      const limit = this.requestLimitChars(model);
-      const chars = requestChars(built.body);
-      // Lot P2d: when the earlier messages fill too much of the window, a summary replaces them;
-      // Lot P2r: when that is not enough, the open answer's own first steps are summarised.
-      const stopped = await this.keepWithinWindow(
-        options,
-        conversation,
-        answer,
-        model,
-        controller,
-        this.summaryWanted(conversation, answer, step, chars, limit),
-        step > 1 && chars > limit,
+          { reasoning, ...shape },
+        ),
       );
-      if (stopped !== undefined) {
-        return stopped;
+    let built = build();
+    const limit = this.requestLimitChars(model);
+    const chars = requestChars(built.body);
+    // Lot P2d: at the first step, the earlier messages are summarised before they fill the window;
+    // Lot P2w: later, the open answer's first steps are summarised before they reach the limit.
+    const early =
+      this.summaryWanted(conversation, answer, step, chars, limit) !== undefined
+        ? "messages"
+        : step > 1 && chars > this.compactShare * limit
+          ? "steps"
+          : undefined;
+    if (early !== undefined) {
+      const climbed = await this.climb(options, conversation, answer, model, controller, ladder, [
+        early,
+      ]);
+      if (climbed.stopped !== undefined) {
+        return climbed.stopped;
       }
       built = build();
     }
-    let overflowRetried = false;
+    // Lot P2w: while the request is above the limit, the next rung, up to the last.
+    while (requestChars(built.body) > this.requestLimitChars(model)) {
+      const climbed = await this.climb(options, conversation, answer, model, controller, ladder);
+      if (climbed.stopped !== undefined) {
+        return climbed.stopped;
+      }
+      if (climbed.rung === undefined) {
+        break;
+      }
+      built = build();
+    }
+    let overflows = 0;
     for (;;) {
       const result = await this.sendWithResends(
         options,
@@ -1398,68 +1433,222 @@ export class ChatSession {
         memory,
         images?.vision === true,
       );
-      // Lot P2r (server D-128): the engine refused a conversation longer than its window. Inside
-      // the loop, one summary (even if one was written already for this answer) and the request
-      // once more; outside it, the sentence as before.
+      // Lot P2r (server D-128), Lot P2w (D-056): the server or the engine refused a request
+      // longer than the window. The limit follows the refusal's numbers, the ladder climbs one
+      // rung and the request goes again; the answer ends only when no rung is left.
       if (
-        build === undefined ||
-        overflowRetried ||
         result.outcome !== "failed" ||
         result.code !== "context_too_large" ||
-        result.overflow?.kind !== "window"
+        overflows >= MAX_OVERFLOW_CLIMBS
       ) {
         return result;
       }
-      overflowRetried = true;
-      const chars = requestChars(built.body);
-      // The engine counted more tokens than the measured ratio said: the limit follows it.
-      this.ratios.set(
-        conversation.id,
-        Math.max(MIN_CHARS_PER_TOKEN, (chars / result.overflow.contextWindow) * OVERFLOW_MARGIN),
-      );
-      const stopped = await this.keepWithinWindow(
-        options,
-        conversation,
-        answer,
-        model,
-        controller,
-        answer === undefined
-          ? undefined
-          : summaryCut(conversation, conversation.turns.length - 2, 0),
-        true,
-      );
-      if (stopped !== undefined) {
-        return stopped;
+      overflows += 1;
+      const refused = requestChars(built.body);
+      const overflow = result.overflow;
+      if (overflow !== undefined && overflow.kind !== "chars") {
+        // The engine counted more tokens than the measured ratio said: the limit follows it.
+        this.ratios.set(
+          conversation.id,
+          Math.max(
+            MIN_CHARS_PER_TOKEN,
+            Math.min(
+              this.ratios.get(conversation.id) ?? DEFAULT_CHARS_PER_TOKEN,
+              (refused / overflow.contextWindow) * OVERFLOW_MARGIN,
+            ),
+          ),
+        );
+      }
+      const climbed = await this.climb(options, conversation, answer, model, controller, ladder);
+      if (climbed.stopped !== undefined) {
+        return climbed.stopped;
       }
       built = build();
+      if (climbed.rung === undefined && requestChars(built.body) >= refused) {
+        return result;
+      }
     }
   }
 
   /**
-   * Lot P2r: the summaries that keep a request of the loop within the window: the earlier
-   * messages' (`cut`, Lot P2d), then, when `steps` asks for it, the open answer's own first steps.
-   * Returns the result of a request Stop ended.
+   * Lot P2w (D-056): the request of a step within `requestLimitChars`, by the rungs that need no
+   * request, in order: (a) the arguments of every call but the newest step's left out, (b) the
+   * reasoning given back of those steps left out, (c) their tool results masked in batches (Lot
+   * P2b). A call out of proportion with the window is always sent without its long texts. A
+   * request that fits is sent as it is, byte for byte.
    */
-  private async keepWithinWindow(
+  private fitRequest(
+    conversation: Conversation,
+    model: string,
+    ladder: StepLadder,
+    request: (
+      before: number,
+      shape: RequestShape,
+    ) => { body: ChatBody; masked: number; argumentsMasked: number },
+  ): BuiltRequest {
+    const limit = this.requestLimitChars(model);
+    const argumentLimit = this.callLimitChars(model, false);
+    const text = (name: string, args: string): string => maskedArguments(name, args, argumentLimit);
+    // The last rung also leaves out the reasoning of the newest step.
+    const always: RequestShape = {
+      arguments: { before: 0, limit: argumentLimit, text },
+      ...(ladder.cut === undefined
+        ? {}
+        : { resultsCut: ladder.cut, reasoningBefore: roundCount(conversation) }),
+    };
+    const climbed = highestRung(ladder);
+    const done = (
+      built: { body: ChatBody; masked: number; argumentsMasked: number },
+      rung: LadderRung | undefined,
+    ): BuiltRequest => {
+      const highest =
+        climbed === undefined || (rung !== undefined && rungIndex(rung) > rungIndex(climbed))
+          ? rung
+          : climbed;
+      return highest === undefined ? built : { ...built, rung: highest };
+    };
+    let built = request(0, always);
+    const rounds = roundCount(conversation);
+    if (requestChars(built.body) <= limit || rounds <= 1) {
+      return done(built, built.argumentsMasked > 0 ? "arguments" : undefined);
+    }
+    const older = rounds - 1;
+    const args: RequestShape = {
+      ...always,
+      arguments: { before: older, limit: argumentLimit, text },
+    };
+    built = request(0, args);
+    if (requestChars(built.body) <= limit) {
+      return done(built, "arguments");
+    }
+    const quiet: RequestShape = {
+      ...args,
+      reasoningBefore: Math.max(older, always.reasoningBefore ?? 0),
+    };
+    built = request(0, quiet);
+    if (requestChars(built.body) <= limit) {
+      return done(built, "reasoning");
+    }
+    const before = maskToFit(rounds, limit, (count) => request(count, quiet).body);
+    return done(request(before, quiet), before > 0 ? "results" : "reasoning");
+  }
+
+  /**
+   * Lot P2w (D-056): climbs the next rung of the ladder that needs a request or a hand-over, in
+   * order: (e) the earlier messages summarised but the newest exchange (Lot P2d), (d) the open
+   * answer's first steps summarised (Lot P2r), (e') every earlier message summarised, (f) a
+   * hand-over to a fresh window, then the newest results cut. `only` limits the choice. A rung that
+   * cannot apply is passed; a rung whose request failed changes nothing but is used. Returns the
+   * rung climbed (none when no rung is left) or the result of a request Stop ended.
+   */
+  private async climb(
     options: ClientOptions,
     conversation: Conversation,
     answer: AssistantTurn | undefined,
     model: string,
     controller: AbortController,
-    cut: number | undefined,
-    steps: boolean,
-  ): Promise<ChatResult | undefined> {
-    if (cut !== undefined) {
-      const stopped = await this.summarise(options, conversation, answer, model, controller, cut);
-      if (stopped !== undefined) {
-        return stopped;
+    ladder: StepLadder,
+    only?: readonly LadderRung[],
+  ): Promise<{ rung?: LadderRung; stopped?: ChatResult }> {
+    if (answer === undefined) {
+      return {};
+    }
+    const current = conversation.turns.length - 2;
+    for (const rung of only ?? CLIMBED_RUNGS) {
+      if (ladder.climbed.has(rung) && rung !== "fresh") {
+        continue;
+      }
+      if (rung === "messages" || rung === "all_messages") {
+        const cut =
+          rung === "messages"
+            ? answer.summary === undefined
+              ? summaryCut(conversation, current, KEEP_EXCHANGES)
+              : undefined
+            : summaryCut(conversation, current, 0);
+        if (cut === undefined) {
+          continue;
+        }
+        ladder.climbed.add(rung);
+        const stopped = await this.summarise(options, conversation, answer, model, controller, cut);
+        return stopped === undefined ? { rung } : { rung, stopped };
+      }
+      if (rung === "steps") {
+        const rounds = stepsSummaryCut(answer);
+        if (rounds === undefined) {
+          continue;
+        }
+        ladder.climbed.add(rung);
+        const stopped = await this.summariseSteps(
+          options,
+          conversation,
+          answer,
+          model,
+          controller,
+          rounds,
+        );
+        return stopped === undefined ? { rung } : { rung, stopped };
+      }
+      if (this.freshWindow(conversation, answer, model, ladder)) {
+        ladder.climbed.add("fresh");
+        return { rung: "fresh" };
       }
     }
-    const rounds = answer === undefined ? undefined : stepsSummaryCut(answer);
-    if (!steps || answer === undefined || rounds === undefined) {
-      return undefined;
+    return {};
+  }
+
+  /**
+   * Lot P2w (D-056): the last rung, which needs no request and so cannot fail. First, every step
+   * of the open answer but the newest is handed over in one short text (`summary.handOver`) kept
+   * as the answer's summary of its own steps, and the earlier messages, when no summary covers
+   * them, stand behind the newest part of their transcript; the loop goes on by itself. Then, if
+   * the request still does not fit, the newest step's results are cut to their start. Returns
+   * whether anything changed.
+   */
+  private freshWindow(
+    conversation: Conversation,
+    answer: AssistantTurn,
+    model: string,
+    ladder: StepLadder,
+  ): boolean {
+    const share = Math.floor((this.windowOf(model) * GUARD_CHARS_PER_TOKEN) / HANDOVER_SHARE);
+    const steps = answer.steps?.length ?? 0;
+    let changed = false;
+    if (steps - 1 > (answer.stepsSummary?.rounds ?? 0)) {
+      answer.stepsSummary = { text: handOver(answer, steps - 1, share), rounds: steps - 1 };
+      changed = true;
     }
-    return this.summariseSteps(options, conversation, answer, model, controller, rounds);
+    const cut = summaryCut(conversation, conversation.turns.length - 2, 0);
+    if (cut !== undefined) {
+      answer.summary = { text: transcript(conversation, cut, share), turns: cut };
+      changed = true;
+    }
+    if (changed) {
+      this.save(conversation);
+      return true;
+    }
+    if (ladder.cut !== undefined) {
+      // Each further climb cuts the newest results shorter, down to their first lines.
+      if (ladder.cut.chars <= MIN_CUT_RESULT_CHARS) {
+        return false;
+      }
+      ladder.cut = {
+        from: ladder.cut.from,
+        chars: Math.max(MIN_CUT_RESULT_CHARS, Math.floor(ladder.cut.chars / 4)),
+      };
+      return true;
+    }
+    if (steps === 0) {
+      return false;
+    }
+    const newest = answer.steps?.[steps - 1]?.calls.length ?? 1;
+    ladder.cut = {
+      from: roundCount(conversation) - 1,
+      chars: Math.max(
+        MIN_CUT_RESULT_CHARS,
+        Math.floor(this.requestLimitChars(model) / (2 * Math.max(1, newest))),
+      ),
+    };
+    return true;
   }
 
   /**
@@ -1475,7 +1664,7 @@ export class ChatSession {
     answer: AssistantTurn | undefined,
     model: string,
     controller: AbortController,
-    built: { body: ChatBody; masked: number },
+    built: BuiltRequest,
     step: number | undefined,
     memory: ProjectMemory | undefined,
     vision: boolean,
@@ -1497,6 +1686,14 @@ export class ChatSession {
         ? {}
         : { summarised: latestSummary(conversation)?.turns }),
       ...(given === 0 ? {} : { reasoningSent: given }),
+      // Lot P2w: the ladder's highest rung, the arguments left out, and a hand-over in place.
+      ...(built.rung === undefined ? {} : { rung: built.rung }),
+      ...(built.argumentsMasked === undefined || built.argumentsMasked === 0
+        ? {}
+        : { argsMasked: built.argumentsMasked }),
+      ...(step === undefined || !isHandOver(answer?.stepsSummary?.text)
+        ? {}
+        : { fresh: answer?.stepsSummary?.rounds }),
     };
     const written = answer?.text ?? "";
     let resend = 0;
@@ -1642,7 +1839,9 @@ export class ChatSession {
     }
     const summary = text.trim().slice(0, MAX_SUMMARY_CHARS);
     if (result.outcome === "complete" && summary !== "") {
-      answer.stepsSummary = { text: summary, rounds };
+      // Lot P2w: a summary that replaces a hand-over keeps saying the work went on in a fresh window.
+      const lead = isHandOver(answer.stepsSummary?.text) ? `${HANDOVER_LEAD}\n` : "";
+      answer.stepsSummary = { text: `${lead}${summary}`, rounds };
       this.save(conversation);
     }
     return undefined;
@@ -1751,6 +1950,37 @@ export class ChatSession {
     );
   }
 
+  /**
+   * Lot P2w (D-056): the most characters one call's arguments may hold for the chosen model: an
+   * eighth of its window at the guard's ratio, a quarter for an edit that creates a file.
+   */
+  private callLimitChars(model: string, create: boolean): number {
+    return Math.floor(
+      (this.windowOf(model) * GUARD_CHARS_PER_TOKEN) / (create ? CREATE_SHARE : CALL_SHARE),
+    );
+  }
+
+  /**
+   * Lot P2w (D-056): the bound a call's arguments exceed, or `undefined` when the call is within
+   * proportion. An edit with an empty `old_text` creates a file and gets the larger bound.
+   */
+  private oversized(model: string, call: RawToolCall): number | undefined {
+    let create = false;
+    if (call.name === "propose_edit") {
+      try {
+        const parsed = JSON.parse(call.arguments) as unknown;
+        create =
+          typeof parsed === "object" &&
+          parsed !== null &&
+          (parsed as Record<string, unknown>)["old_text"] === "";
+      } catch {
+        create = false;
+      }
+    }
+    const limit = this.callLimitChars(model, create);
+    return call.arguments.length > limit ? limit : undefined;
+  }
+
   /** The longest tool result for the chosen model (Lot P2b): a quarter of its window. */
   private resultLimitChars(model: string): number {
     return Math.floor((this.windowOf(model) * GUARD_CHARS_PER_TOKEN) / 4);
@@ -1831,6 +2061,8 @@ export class ChatSession {
           // Lot P2d: the calls of one step share a part of the window, and at most
           // `MAX_CALLS_PER_STEP` of them run; the model makes the others in its next step.
           const position = current.filter((step) => step.status !== undefined).length;
+          // Lot P2w: a call out of proportion with the window is refused before it runs.
+          const bound = this.oversized(model, call);
           const outcome: ToolOutcome =
             position >= MAX_CALLS_PER_STEP
               ? {
@@ -1839,35 +2071,42 @@ export class ChatSession {
                   note: TOOL_NOTES.reason("too_many_calls"),
                   reason: "too_many_calls",
                 }
-              : timesCalled(answer, call) >= REPEAT_LIMIT
+              : bound !== undefined
                 ? {
                     status: "failed",
-                    result: REPEATED_RESULT,
-                    note: TOOL_NOTES.reason("repeated_call"),
-                    reason: "repeated_call",
+                    result: oversizedCallResult(call.name, call.arguments.length, bound),
+                    note: TOOL_NOTES.reason("call_too_large"),
+                    reason: "call_too_large",
                   }
-                : await runToolCall(call.name, call.arguments, {
-                    fs: workspace.fs,
-                    roots: workspace.roots(),
-                    proposeEdit: async (proposal) => {
-                      const decision = await this.decideEdit(
-                        call.id,
-                        proposal,
-                        signal,
-                        mode,
-                        conversation,
-                        risks,
-                      );
-                      if (decision === "applied" || decision === "applied_at_once") {
-                        applied.set(call.id, appliedEdit(proposal));
-                      }
-                      return decision;
-                    },
-                    ...(mode === "plan" ? { planMode: true } : {}),
-                    imageTool: this.visionModels.has(model),
-                    maxResultChars: this.stepResultLimitChars(model, current.length),
-                    ...(workspace.language === undefined ? {} : { language: workspace.language }),
-                  });
+                : timesCalled(answer, call) >= REPEAT_LIMIT
+                  ? {
+                      status: "failed",
+                      result: REPEATED_RESULT,
+                      note: TOOL_NOTES.reason("repeated_call"),
+                      reason: "repeated_call",
+                    }
+                  : await runToolCall(call.name, call.arguments, {
+                      fs: workspace.fs,
+                      roots: workspace.roots(),
+                      proposeEdit: async (proposal) => {
+                        const decision = await this.decideEdit(
+                          call.id,
+                          proposal,
+                          signal,
+                          mode,
+                          conversation,
+                          risks,
+                        );
+                        if (decision === "applied" || decision === "applied_at_once") {
+                          applied.set(call.id, appliedEdit(proposal));
+                        }
+                        return decision;
+                      },
+                      ...(mode === "plan" ? { planMode: true } : {}),
+                      imageTool: this.visionModels.has(model),
+                      maxResultChars: this.stepResultLimitChars(model, current.length),
+                      ...(workspace.language === undefined ? {} : { language: workspace.language }),
+                    });
           // Lot P2s: the tool's time (without the user's wait) joins its step's time.
           addRoundTime(conversation, this.host.clock() - started - (this.waited - waitedBefore));
           this.host.log({
@@ -2222,6 +2461,67 @@ export const PAUSED_REASONS: ReadonlySet<FailureReason> = new Set([
  */
 const OVERFLOW_MARGIN = 0.9;
 
+/**
+ * Lot P2w (D-056): the rungs of the window's ladder, in order (`log.LOG_RUNGS`): `arguments`,
+ * `reasoning` and `results` need no request (`fitRequest`); the others are climbed one at a time
+ * (`climb`).
+ */
+export type LadderRung = (typeof LOG_RUNGS)[number];
+const CLIMBED_RUNGS: readonly LadderRung[] = ["messages", "steps", "all_messages", "fresh"];
+
+function rungIndex(rung: LadderRung): number {
+  return LOG_RUNGS.indexOf(rung);
+}
+
+/** What a step climbed so far, and the last rung's cut of the newest results. */
+interface StepLadder {
+  climbed: Set<LadderRung>;
+  cut: ResultsCut | undefined;
+}
+
+function highestRung(ladder: StepLadder): LadderRung | undefined {
+  let highest: LadderRung | undefined;
+  for (const rung of ladder.climbed) {
+    if (highest === undefined || rungIndex(rung) > rungIndex(highest)) {
+      highest = rung;
+    }
+  }
+  return highest;
+}
+
+/** A request of the loop as built, with what the ladder did to it (for the log). */
+interface BuiltRequest {
+  body: ChatBody;
+  masked: number;
+  argumentsMasked?: number;
+  rung?: LadderRung;
+}
+
+/**
+ * Lot P2w (D-056): a later step summarises the open answer's first steps once its request holds
+ * more than this share of the limit, before it is needed (the owner's small windows, D-056 (4)).
+ * At 1 it waits until masking cannot keep the request under the limit (Lot P2r); a lower share
+ * is measured with the bench (`SessionOptions.compactShare`) before it becomes the default.
+ */
+export const COMPACT_SHARE = 1;
+
+/** Lot P2w: the most refusals of the window one step climbs the ladder for. */
+export const MAX_OVERFLOW_CLIMBS = 8;
+
+/**
+ * Lot P2w: a call's arguments may hold an eighth of the window (a quarter for an edit that
+ * creates a file), at the guard's 2 characters per token; a longer call is not run, and the
+ * requests never carry it whole.
+ */
+export const CALL_SHARE = 8;
+export const CREATE_SHARE = 4;
+
+/** Lot P2w: the hand-over to a fresh window holds at most a tenth of the window. */
+export const HANDOVER_SHARE = 10;
+
+/** Lot P2w: the last rung never cuts a newest result below this many characters. */
+const MIN_CUT_RESULT_CHARS = 500;
+
 /** Whether a request's result is sent again: never, at once, or after a pause. */
 function resendKind(result: ChatResult): "never" | "now" | "after_pause" {
   if (result.outcome !== "failed" || result.code === undefined || !RESENT_CODES.has(result.code)) {
@@ -2468,10 +2768,13 @@ export function viewTurn(turn: Turn, awaitingCallId?: string, context: ViewConte
     });
     // Lot P2s: an answer that took many steps and is no longer coming closes with one line.
     if (turn.state !== "pending" && turn.steps.length >= FOLD_MIN_STEPS) {
+      // Lot P2w: a hand-over to a fresh window is named as such, not counted as a summary.
+      const fresh = isHandOver(turn.stepsSummary?.text);
       view.worked = describeWorked(
         turn.workedMs,
         turn.steps.length,
-        (turn.summary === undefined ? 0 : 1) + (turn.stepsSummary === undefined ? 0 : 1),
+        (turn.summary === undefined ? 0 : 1) + (turn.stepsSummary === undefined || fresh ? 0 : 1),
+        fresh,
       );
     }
   }

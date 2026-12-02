@@ -69,14 +69,27 @@ export function latestSummary(conversation: Conversation): SummaryRecord | undef
   return undefined;
 }
 
+/**
+ * Lot P2w: the start of a call's arguments, and of a step's text, the transcript keeps: a model
+ * that wrote a whole file into an edit must not fill the summary's request with it.
+ */
+export const TRANSCRIPT_ARGUMENT_CHARS = 600;
+
+/** The start of a long text, with its size. */
+function startOf(text: string, chars: number): string {
+  return text.length <= chars ? text : `${text.slice(0, chars)} [... ${text.length} characters]`;
+}
+
 /** The lines of one step of an answer; `results` keeps the start of each tool result. */
 function roundLines(round: ToolRound, results: boolean): string[] {
   const lines: string[] = [];
   if (round.text.trim() !== "") {
-    lines.push(`Assistant: ${round.text.trim()}`);
+    lines.push(`Assistant: ${startOf(round.text.trim(), MAX_SUMMARY_CHARS)}`);
   }
   for (const call of round.calls) {
-    lines.push(`Assistant called ${call.name} ${call.arguments}`);
+    lines.push(
+      `Assistant called ${call.name} ${startOf(call.arguments, TRANSCRIPT_ARGUMENT_CHARS)}`,
+    );
     if (call.result !== undefined) {
       const result = !results
         ? RESULT_LEFT_OUT
@@ -257,4 +270,118 @@ export function stepsSummaryRequestBody(
     stream: true,
     stream_options: { include_usage: true },
   };
+}
+
+/**
+ * Lot P2w (D-056): the first line of the hand-over that stands for an answer's steps once they no
+ * longer fit the model's window (the last rung of the ladder). It is kept as the answer's summary
+ * of its own steps, so the saved format does not change, and it names the fresh window.
+ */
+export const HANDOVER_LEAD =
+  "[Continued in a fresh window: what was done so far on this task, in place of the earlier steps.]";
+
+/** Whether a summary of an answer's steps is a hand-over to a fresh window. */
+export function isHandOver(text: string | undefined): boolean {
+  return text !== undefined && text.startsWith(HANDOVER_LEAD);
+}
+
+/** The start of each line of the hand-over: a call's target and the first line of its result. */
+const HANDOVER_TARGET_CHARS = 200;
+const HANDOVER_RESULT_CHARS = 160;
+/** The end of the newest text of the answer the hand-over keeps: what the model said was left. */
+const HANDOVER_LEFT_CHARS = 600;
+const HANDOVER_LINES_LEFT_OUT = "[earlier lines left out]";
+
+/** What a call worked on: its path, query, pattern or name, short. */
+function callTarget(args: string): string {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(args);
+  } catch {
+    return "";
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    return "";
+  }
+  const fields = parsed as Record<string, unknown>;
+  for (const key of ["path", "query", "pattern", "name"]) {
+    const value = fields[key];
+    if (typeof value === "string" && value !== "") {
+      return value.slice(0, HANDOVER_TARGET_CHARS);
+    }
+  }
+  return "";
+}
+
+/** The first line of a result, short. */
+function firstLine(text: string | undefined): string {
+  const line = (text ?? "").split("\n").find((piece) => piece.trim() !== "") ?? "";
+  return line.trim().slice(0, HANDOVER_RESULT_CHARS);
+}
+
+/**
+ * Lot P2w (D-056): the hand-over of the open answer's first `upTo` steps to a fresh window, built
+ * without asking the model (so it cannot fail): the previous summary of these steps, one line per
+ * call (what it worked on, and the first line of its result: the files read, searched and
+ * changed, and the changes not made), the last error, and the end of the newest text the model
+ * wrote (what it said was left). Bounded to `maxChars`, the newest lines kept first. The user's
+ * request is the user message the window keeps, so it is not written again.
+ */
+export function handOver(answer: AssistantTurn, upTo: number, maxChars: number): string {
+  const steps = (answer.steps ?? []).slice(0, upTo);
+  const from = Math.min(answer.stepsSummary?.rounds ?? 0, steps.length);
+  const head = [HANDOVER_LEAD];
+  const previous = answer.stepsSummary?.text;
+  if (previous !== undefined) {
+    const before = isHandOver(previous) ? previous.slice(HANDOVER_LEAD.length).trim() : previous;
+    head.push(`Before that: ${startOf(before, Math.floor(maxChars / 3))}`);
+  }
+  const lines: string[] = [];
+  let lastError: string | undefined;
+  for (const round of steps.slice(from)) {
+    for (const call of round.calls) {
+      const target = callTarget(call.arguments);
+      const what = target === "" ? call.name : `${call.name} ${target}`;
+      const result = firstLine(call.result);
+      let line: string;
+      if (call.status === "accepted") {
+        line = `Changed: ${what}: ${result}`;
+      } else if (call.status === "done") {
+        line = `Done: ${what}: ${result}`;
+      } else {
+        line = `Not done: ${what}: ${result}`;
+        lastError = line;
+      }
+      if (lines[lines.length - 1] !== line) {
+        lines.push(line);
+      }
+    }
+  }
+  const tail: string[] = [];
+  if (lastError !== undefined) {
+    tail.push(`Last error: ${lastError}`);
+  }
+  const said = [...steps]
+    .reverse()
+    .map((round) => round.text.trim())
+    .find((text) => text !== "");
+  if (said !== undefined) {
+    const end =
+      said.length > HANDOVER_LEFT_CHARS ? `... ${said.slice(-HANDOVER_LEFT_CHARS)}` : said;
+    tail.push(`What I wrote last: ${end}`);
+  }
+  tail.push("Go on with the task from here; read again whatever you need.");
+  const fixed = [...head, ...tail].join("\n").length + HANDOVER_LINES_LEFT_OUT.length + 2;
+  const kept: string[] = [];
+  let size = fixed;
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    const line = lines[index] as string;
+    if (size + line.length + 1 > maxChars) {
+      break;
+    }
+    kept.unshift(line);
+    size += line.length + 1;
+  }
+  const body = kept.length < lines.length ? [HANDOVER_LINES_LEFT_OUT, ...kept] : kept;
+  return [...head, ...body, ...tail].join("\n").slice(0, maxChars);
 }

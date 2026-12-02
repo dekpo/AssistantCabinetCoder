@@ -21,6 +21,14 @@
  * (`retries`), the reasoning given back (`reasoningSent`, characters) and the summaries of the
  * answer's own steps (`stepsSummaries`); and whether the message ended without the user.
  *
+ * Lot P2w adds task 16 (`big-edit-task.ts`: two messages in a project of large files, the second
+ * asking for a comment at the top of the three largest, the task that overflowed the window on 2
+ * December 2026; `--mode edit` applies its edits for real in a temporary folder) and
+ * `--compact-share <share>` (a summary of an answer's first steps from that share of the limit);
+ * each line then counts the window's refusals (`refusals`), the ladder's rungs (`rungs`), the
+ * arguments left out (`argsMasked`), the calls refused as too long (`callsTooLarge`), a hand-over
+ * to a fresh window (`fresh`) and the largest call the model wrote (`largestCall`, characters).
+ *
  * It drives the panel's own `ChatSession` without the editor: the real file system (read only),
  * an in-memory store, a proposed edit always rejected; the system prompt and the tools are the
  * panel's as it ships. Tasks 1 to 5 run in `--server-copy`, 6 to 11 in `--desktop-copy`
@@ -50,6 +58,13 @@ import {
   readEditProject,
   writeEditProject,
 } from "./edit-task";
+import {
+  BIG_EDIT_MESSAGES,
+  BIG_EDIT_TASK_NUMBER,
+  checkBigEditFiles,
+  readBigEditProject,
+  writeBigEditProject,
+} from "./big-edit-task";
 import type { CallRecord } from "../../src/log";
 import { parseWebviewMessage, type HostMessage, type ViewState } from "../../src/protocol";
 import { ChatSession, type SessionHost } from "../../src/session";
@@ -291,8 +306,16 @@ async function main(): Promise<void> {
       french: { type: "boolean", default: false },
       "language-rule": { type: "string" },
       "carry-out": { type: "string" },
+      "compact-share": { type: "string" },
     },
   });
+  // Lot P2w: the share of the limit that starts a summary of an answer's first steps, measured
+  // before it becomes the panel's default (`session.COMPACT_SHARE`).
+  const compactShare =
+    values["compact-share"] === undefined ? undefined : Number(values["compact-share"]);
+  if (compactShare !== undefined && !(compactShare > 0 && compactShare <= 1)) {
+    throw new Error("--compact-share takes a number above 0, at most 1.");
+  }
   // Lot P2t: another sentence on the language in place of the system prompt's last one, and
   // another text in place of the plan's carry-out message, to compare them on the same build.
   const languageRule = values["language-rule"];
@@ -389,6 +412,7 @@ async function main(): Promise<void> {
       sent = withLanguageTexts(sent, languageRule, carryOut);
       return streamChat(options, sent, handlers, signal, log, clock);
     },
+    ...(compactShare === undefined ? {} : { compactShare }),
   });
   holder.session = session;
   await session.refreshModels();
@@ -534,6 +558,31 @@ async function main(): Promise<void> {
     if (risks.length > 0) {
       extra["risks"] = risks;
     }
+    // Lot P2w: the window's refusals, the ladder's rungs, the calls refused or left out, a
+    // hand-over, and the largest call the model wrote (characters of its arguments).
+    // The fields are read loosely so that this bench also compiles on the build before Lot P2w.
+    const ladder = steps as (CallRecord & { rung?: string; argsMasked?: number; fresh?: number })[];
+    extra["refusals"] = chats.filter((record) => record.code === "context_too_large").length;
+    const rungs = ladder.flatMap((record) => (record.rung === undefined ? [] : [record.rung]));
+    if (rungs.length > 0) {
+      extra["rungs"] = rungs;
+    }
+    const argsMasked = ladder.reduce((sum, record) => sum + (record.argsMasked ?? 0), 0);
+    if (argsMasked > 0) {
+      extra["argsMasked"] = argsMasked;
+    }
+    extra["callsTooLarge"] = tools.filter((record) => record.reason === "call_too_large").length;
+    if (ladder.some((record) => record.fresh !== undefined)) {
+      extra["fresh"] = true;
+    }
+    const sizes =
+      final?.role === "assistant"
+        ? (final.steps ?? []).flatMap((round) => round.calls.map((call) => call.arguments.length))
+        : [];
+    extra["largestCall"] = Math.max(0, ...sizes);
+    if (compactShare !== undefined) {
+      extra["compactShare"] = compactShare;
+    }
     Object.assign(line, override?.() ?? {});
     results.push({ ...line });
     if (values.answers) {
@@ -564,6 +613,32 @@ async function main(): Promise<void> {
   const results: TaskResult[] = [];
   for (let run = 1; run <= runs; run++) {
     for (const number of wanted) {
+      if (number === BIG_EDIT_TASK_NUMBER) {
+        // Lot P2w: a fresh project of large files each run, two messages in one conversation.
+        const folder = writeBigEditProject();
+        editing.folder = folder;
+        roots.current = folder;
+        await session.receive({ type: "newConversation" });
+        let index = 0;
+        for (const text of BIG_EDIT_MESSAGES) {
+          index += 1;
+          await measure(
+            () => session.receive({ type: "send", text }),
+            run,
+            number,
+            number,
+            index,
+            false,
+            () => {
+              const checked = checkBigEditFiles(readBigEditProject(folder));
+              return { score: checked.score, met: checked.met, missed: checked.missed, extras: [] };
+            },
+          );
+        }
+        delete editing.folder;
+        rmSync(folder, { recursive: true, force: true });
+        continue;
+      }
       if (number === EDIT_TASK_NUMBER) {
         // Lot P2t: a fresh temporary project each run; in Plan, the plan then its carrying out.
         const folder = writeEditProject();

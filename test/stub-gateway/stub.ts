@@ -117,7 +117,25 @@ export type AgentScenario =
   | "agent-image"
   | "agent-navigate"
   | "agent-reason"
-  | "agent-modes";
+  | "agent-modes"
+  | "agent-big-edit";
+
+/**
+ * `agent-big-edit` (Lot P2w, D-056): the failure of 2 December 2026. `read_file` of the path, then
+ * twice a `propose_edit` whose `old_text` and `new_text` hold `STUB_BIG_EDIT_CHARS` characters
+ * each (a whole file the model wrote, not in the file), then `read_file` of the path again from
+ * its first line, then a closing text. Its requests meet the server's guard: one whose
+ * characters / 2 exceed `STUB_GUARD_WINDOW` is refused `context_too_large` 413 with the guard's
+ * numbers, as the real server refuses it.
+ */
+export const STUB_BIG_EDIT_CHARS = 20_000;
+export const STUB_GUARD_WINDOW = 32768;
+
+/** A text of `chars` characters the scenario `agent-big-edit` writes as a whole file. */
+export function stubWholeFile(chars: number, tag: string): string {
+  const line = `const ${tag} = "a whole file the stub wrote";\n`;
+  return line.repeat(Math.ceil(chars / line.length)).slice(0, chars);
+}
 
 /**
  * `agent-modes` (Lot P2t): `read_file` of the path; then, when the request offers `propose_edit`,
@@ -144,6 +162,7 @@ export const AGENT_SCENARIOS: readonly AgentScenario[] = [
   "agent-navigate",
   "agent-reason",
   "agent-modes",
+  "agent-big-edit",
 ];
 
 /**
@@ -587,6 +606,25 @@ function agentCall(request: ChatRequest): { name: string; args: string } | undef
         ),
       };
     }
+    case "agent-big-edit": {
+      if (step === 0) {
+        return { name: "read_file", args: JSON.stringify({ path: target }) };
+      }
+      if (step === 1 || step === 2) {
+        return {
+          name: "propose_edit",
+          args: JSON.stringify({
+            path: target,
+            old_text: stubWholeFile(STUB_BIG_EDIT_CHARS, `old${step}`),
+            new_text: stubWholeFile(STUB_BIG_EDIT_CHARS, `new${step}`),
+          }),
+        };
+      }
+      if (step > 3) {
+        return undefined;
+      }
+      return { name: "read_file", args: JSON.stringify({ path: target, start_line: 1 }) };
+    }
     case "agent-modes": {
       if (step === 0) {
         return { name: "read_file", args: JSON.stringify({ path: target }) };
@@ -952,7 +990,20 @@ async function chat(
     case "agent-image":
     case "agent-navigate":
     case "agent-modes":
+    case "agent-big-edit":
     case "agent-reason": {
+      // Lot P2w: the scenario of the big edit meets the server's guard, as on the real server.
+      if (request.scenario === "agent-big-edit" && request.promptChars / 2 > STUB_GUARD_WINDOW) {
+        sendJson(
+          res,
+          413,
+          envelope("context_too_large", {
+            estimated_tokens: Math.ceil(request.promptChars / 2),
+            context_window: STUB_GUARD_WINDOW,
+          }),
+        );
+        return;
+      }
       if (request.scenario === "agent-reason") {
         const call = agentCall(request);
         const step = request.toolMessages;

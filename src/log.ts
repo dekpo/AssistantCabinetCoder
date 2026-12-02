@@ -67,6 +67,22 @@ export const LOG_TOOL_REASONS = [
   "not_applied",
   // Lot P2t: a `propose_edit` in the mode `plan`.
   "plan_mode",
+  // Lot P2w: a call whose arguments are out of proportion with the window.
+  "call_too_large",
+] as const;
+
+/**
+ * Lot P2w (D-056): the rungs of the ladder that keeps a request of the agent loop within the
+ * window, in the order they are climbed; a request's log line names the highest it used.
+ */
+export const LOG_RUNGS = [
+  "arguments",
+  "reasoning",
+  "results",
+  "messages",
+  "steps",
+  "all_messages",
+  "fresh",
 ] as const;
 
 /** A tool name as the log may write it: one of the extension's tools, else `other`. */
@@ -131,6 +147,12 @@ export interface CallRecord {
   mode?: string | undefined;
   /** Lot P2t: why an edit waited for the user in a mode that applies edits at once. */
   risk?: string | undefined;
+  /** Lot P2w: the highest rung of the window's ladder a request of the loop used (`LOG_RUNGS`). */
+  rung?: string | undefined;
+  /** Lot P2w: how many earlier calls' arguments a request left out. */
+  argsMasked?: number | undefined;
+  /** Lot P2w: after a hand-over to a fresh window, how many of the answer's steps it stands for. */
+  fresh?: number | undefined;
 }
 
 function oneOf(value: unknown, list: readonly string[]): string | undefined {
@@ -179,6 +201,8 @@ export function formatCallLine(record: CallRecord, now: Date): string {
     ["reasoning", count(record.reasoning)],
     ["reasoning_sent", count(record.reasoningSent)],
     ["steps_summary", count(record.stepsSummary)],
+    ["args_masked", count(record.argsMasked)],
+    ["fresh", count(record.fresh)],
   ];
   for (const [name, value] of tokens) {
     if (value !== undefined) {
@@ -209,6 +233,7 @@ export function formatCallLine(record: CallRecord, now: Date): string {
     ["via", oneOf(record.via, LOG_TOOL_SOURCES)],
     ["mode", oneOf(record.mode, MODES)],
     ["risk", oneOf(record.risk, EDIT_RISKS)],
+    ["rung", oneOf(record.rung, LOG_RUNGS)],
   ];
   for (const [name, value] of named) {
     if (value !== undefined) {
