@@ -313,3 +313,9 @@ One numbered entry per mistake already made, written the moment it is found: wha
 2 December 2026, Lot P2s fixes. A `·` written in `media/panel.js` through the editing tool was stored as the real middle dot, which the language guard of `media/` refuses (the guard caught it at once). The messages file already builds the dot with `String.fromCharCode(0xb7)` for the same reason.
 
 **Rule:** in a file that must stay ASCII (`media/`, `src/messages.ts`) a non-ASCII character is written as `String.fromCharCode(0x...)`, never as an escape sequence in the text sent to the editing tool; the guards run in the full test pass before anything is reported done.
+
+## 53. A handler of one refusal answered one shape of its data, and the tests played only that shape
+
+2 December 2026, start of Lot P2w. Lot P2r's overflow retry sent a request again after `context_too_large` only when its numbers were the engine's (`data.context_window` alone, the `OverflowNumbers` kind `window`), the shape server D-128 had just added. On 2 December the refusal came from the server's guard (`estimated_tokens` and `context_window`, the kind `tokens`), a shape as old as the contract, so the retry returned at once and the answer ended on the red sentence. Every test of the retry, and the stub's `engine-overflow`, played the new shape only; nothing played the guard's inside the loop.
+
+**Rule:** a handler of a machine code handles every shape of its data that the contract lists (here the three kinds of `OverflowNumbers`), or says in its name and comment which one it answers and why the others cannot come; its tests play each shape, the oldest included, through the same path as the real failure (the stub's guard in front of the loop, not only a scripted refusal).
