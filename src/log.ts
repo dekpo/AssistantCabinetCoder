@@ -3,6 +3,7 @@
  * not have the expected shape is dropped, so no text can reach the output channel through here.
  */
 import { isFailureReason, isMachineCode, type MachineCode } from "./codes";
+import { EDIT_RISKS, MODES } from "./modes";
 
 export const CALL_NAMES = [
   "health",
@@ -12,6 +13,8 @@ export const CALL_NAMES = [
   "webview",
   "store",
   "tool",
+  // Lot P2t: the undo of an edit the panel applied.
+  "undo",
 ] as const;
 export type CallName = (typeof CALL_NAMES)[number];
 
@@ -62,6 +65,8 @@ export const LOG_TOOL_REASONS = [
   "file_changed",
   "unsaved_changes",
   "not_applied",
+  // Lot P2t: a `propose_edit` in the mode `plan`.
+  "plan_mode",
 ] as const;
 
 /** A tool name as the log may write it: one of the extension's tools, else `other`. */
@@ -122,6 +127,10 @@ export interface CallRecord {
   reasoningSent?: number | undefined;
   /** Lot P2r: for the request that summarised the open answer's first steps, how many. */
   stepsSummary?: number | undefined;
+  /** Lot P2t: the mode of the message, on its requests and calls when it is not `manual`. */
+  mode?: string | undefined;
+  /** Lot P2t: why an edit waited for the user in a mode that applies edits at once. */
+  risk?: string | undefined;
 }
 
 function oneOf(value: unknown, list: readonly string[]): string | undefined {
@@ -198,6 +207,8 @@ export function formatCallLine(record: CallRecord, now: Date): string {
     ["outcome", oneOf(record.outcome, LOG_TOOL_OUTCOMES)],
     ["reason", oneOf(record.reason, LOG_TOOL_REASONS)],
     ["via", oneOf(record.via, LOG_TOOL_SOURCES)],
+    ["mode", oneOf(record.mode, MODES)],
+    ["risk", oneOf(record.risk, EDIT_RISKS)],
   ];
   for (const [name, value] of named) {
     if (value !== undefined) {

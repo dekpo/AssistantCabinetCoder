@@ -59,6 +59,7 @@
     document.getElementById("tool-icons"),
     document.getElementById("code-icons"),
     document.getElementById("image-icons"),
+    document.getElementById("mode-icons"),
   ];
 
   function icon(name) {
@@ -108,10 +109,19 @@
   const spacer = el("div", "spacer");
   // Lot P2b: the share of the model's window the last request used, inside the spacer.
   const fillView = el("span", "context-fill");
-  spacer.append(fillView);
+  // Lot P2t: the mode's chip, at the end of the spacer, so beside the send button.
+  const modeChip = el("button", "mode-chip");
+  modeChip.setAttribute("aria-haspopup", "menu");
+  modeChip.setAttribute("aria-expanded", "false");
+  spacer.append(fillView, modeChip);
   const sendButton = el("button", "send");
   toolbar.append(attachButton, modelSelect, spacer, sendButton);
-  composer.append(input, toolbar);
+  // Lot P2t: the menu of the modes opens above the composer, over the conversation: it takes no
+  // room from it.
+  const modeMenu = el("div", "mode-menu");
+  modeMenu.setAttribute("role", "menu");
+  modeMenu.hidden = true;
+  composer.append(input, toolbar, modeMenu);
   const attachmentsView = el("div", "attachments");
   app.append(
     header,
@@ -476,8 +486,12 @@
     return button;
   }
 
-  /** One tool call: its icon, its verb and its path or query, a note, and the decision buttons. */
-  function callNode(call) {
+  /**
+   * One tool call: its icon, its verb and its path or query, a note, the decision buttons, and
+   * (Lot P2t) why a change waits and the Undo of an applied edit. `place` names the call by its
+   * turn, step and rank: `{ turn, round, call }`.
+   */
+  function callNode(call, place) {
     const status = CALL_STATUSES.indexOf(call.status) >= 0 ? call.status : "running";
     const node = el("div", "tool-call " + status);
     const iconName = TOOL_ICON_NAMES.indexOf(call.icon) >= 0 ? call.icon : "tool";
@@ -495,7 +509,65 @@
         decisionButton("accept", "accept", "acceptEdit"),
       );
       node.append(actions);
+      if (typeof call.risk === "string" && call.risk !== "") {
+        node.append(el("div", "tool-risk", call.risk));
+      }
     }
+    if (call.undo === true && place) {
+      const undo = el("button", "icon-button undo-edit");
+      setIcon(undo, "undo", "undo");
+      undo.addEventListener("click", function () {
+        if (!busy()) {
+          post({ type: "undoEdit", turn: place.turn, round: place.round, call: place.call });
+        }
+      });
+      node.append(undo);
+    }
+    return node;
+  }
+
+  // Lot P2t: the agent's modes, in the order of the menu and of Shift+Tab.
+  const MODES = ["manual", "edit", "plan", "auto"];
+  const MODE_LABELS = {
+    manual: "modeManual",
+    edit: "modeEdit",
+    plan: "modePlan",
+    auto: "modeAuto",
+  };
+
+  function currentMode() {
+    return state !== undefined && MODES.indexOf(state.mode) >= 0 ? state.mode : "manual";
+  }
+
+  /** The modes need the tools: while the line under the conversation says they are off, none. */
+  function modesOff() {
+    return state === undefined || Boolean(state.toolsNote);
+  }
+
+  /** The plan's choices under its answer: carry it out in a mode, or keep planning. */
+  function planChoicesNode() {
+    const node = el("div", "plan-choices");
+    node.append(el("span", "plan-choices-title", label("planChoices")));
+    const choices = [
+      ["manual", "planStartManual"],
+      ["edit", "planStartEdit"],
+      ["auto", "planStartAuto"],
+    ];
+    for (const choice of choices) {
+      const button = el("button", "plan-choice " + choice[0]);
+      button.append(icon(choice[0]), el("span", undefined, label(choice[1])));
+      button.addEventListener("click", function () {
+        if (!busy()) {
+          post({ type: "carryOutPlan", mode: choice[0] });
+        }
+      });
+      node.append(button);
+    }
+    const keep = el("button", "plan-choice keep", label("planKeep"));
+    keep.addEventListener("click", function () {
+      input.focus();
+    });
+    node.append(keep);
     return node;
   }
 
@@ -517,6 +589,12 @@
         node.append(images);
       }
       node.append(el("div", "user-text", turn.text));
+      // Lot P2t: the mode the message was sent with, discreetly, when it was not Manual.
+      if (MODE_LABELS[turn.mode] && turn.mode !== "manual") {
+        const mode = el("div", "user-mode " + turn.mode);
+        mode.append(icon(turn.mode), el("span", undefined, label(MODE_LABELS[turn.mode])));
+        node.append(mode);
+      }
       return node;
     }
     const node = el("div", "turn assistant" + (turn.pending ? " pending" : ""));
@@ -534,14 +612,14 @@
     const body = el("div", "answer");
     // The steps' code blocks come first, in the order the extension counts them.
     const place = { turn: index, code: 0 };
-    for (const round of turn.steps || []) {
+    (turn.steps || []).forEach(function (round, roundIndex) {
       appendBlocks(body, round.blocks, place);
       const calls = el("div", "tool-calls");
-      for (const call of round.calls || []) {
-        calls.append(callNode(call));
-      }
+      (round.calls || []).forEach(function (call, callIndex) {
+        calls.append(callNode(call, { turn: index, round: roundIndex, call: callIndex }));
+      });
       body.append(calls);
-    }
+    });
     appendBlocks(body, turn.blocks, place);
     node.append(body);
     if (turn.pending) {
@@ -569,6 +647,21 @@
         }
       });
       node.append(button);
+    }
+    // Lot P2t: undo every edit of this answer that can still be undone, newest first.
+    if (turn.canUndoAll === true) {
+      const undoAll = el("button", "undo-all");
+      undoAll.append(icon("undo"), el("span", undefined, label("undoAll")));
+      undoAll.addEventListener("click", function () {
+        if (!busy()) {
+          post({ type: "undoAll", turn: index });
+        }
+      });
+      node.append(undoAll);
+    }
+    // Lot P2t: the last answer, a plan, offers to carry it out.
+    if (turn.planChoices === true) {
+      node.append(planChoicesNode());
     }
     return node;
   }
@@ -722,8 +815,124 @@
     sendButton.classList.toggle("stop", busy());
   }
 
+  /** Lot P2t: the chip shows the mode with its icon; with the tools off it says why, no menu. */
+  function drawModeChip() {
+    const mode = currentMode();
+    const off = modesOff();
+    if (modeChip.modeName !== mode) {
+      modeChip.replaceChildren(icon(mode), el("span", "mode-name", label(MODE_LABELS[mode])));
+      modeChip.modeName = mode;
+    }
+    const title = off ? state.toolsNote : label("modeChip");
+    modeChip.title = title;
+    modeChip.setAttribute("aria-label", label(MODE_LABELS[mode]) + ". " + title);
+    modeChip.setAttribute("aria-disabled", off ? "true" : "false");
+    modeChip.classList.toggle("off", off);
+    if (off) {
+      closeModeMenu(false);
+    } else if (!modeMenu.hidden && modeMenu.shownMode !== mode) {
+      // Redrawn only when the mode changed: a redraw while an answer streams keeps the focus.
+      fillModeMenu();
+    }
+  }
+
+  /** The menu's entries: an icon, the name, the line that says what the agent will do, a mark. */
+  function fillModeMenu() {
+    const mode = currentMode();
+    const header = el("div", "mode-menu-header");
+    header.append(
+      el("span", "mode-menu-title", label("modesTitle")),
+      el("span", "mode-menu-hint", label("modesHint")),
+    );
+    const items = MODES.map(function (name) {
+      const item = el("button", "mode-item " + name + (name === mode ? " current" : ""));
+      item.setAttribute("role", "menuitemradio");
+      item.setAttribute("aria-checked", name === mode ? "true" : "false");
+      item.setAttribute("data-mode", name);
+      const text = el("span", "mode-item-text");
+      text.append(
+        el("span", "mode-item-name", label(MODE_LABELS[name])),
+        el("span", "mode-item-line", label(MODE_LABELS[name] + "Line")),
+      );
+      const check = el("span", "mode-item-check");
+      if (name === mode) {
+        check.append(icon("accept"));
+      }
+      item.append(icon(name), text, check);
+      item.addEventListener("click", function () {
+        chooseMode(name);
+      });
+      item.addEventListener("keydown", onMenuKey);
+      return item;
+    });
+    modeMenu.replaceChildren(header);
+    for (const item of items) {
+      modeMenu.append(item);
+    }
+    modeMenu.shownMode = mode;
+    return items;
+  }
+
+  function menuItems() {
+    return Array.prototype.filter.call(modeMenu.children, function (child) {
+      return child.getAttribute && child.getAttribute("role") === "menuitemradio";
+    });
+  }
+
+  function openModeMenu() {
+    if (modesOff()) {
+      return;
+    }
+    const items = fillModeMenu();
+    modeMenu.hidden = false;
+    modeChip.setAttribute("aria-expanded", "true");
+    const current = items[MODES.indexOf(currentMode())];
+    if (current && current.focus) {
+      current.focus();
+    }
+  }
+
+  function closeModeMenu(focusChip) {
+    if (modeMenu.hidden) {
+      return;
+    }
+    modeMenu.hidden = true;
+    modeChip.setAttribute("aria-expanded", "false");
+    if (focusChip && modeChip.focus) {
+      modeChip.focus();
+    }
+  }
+
+  function chooseMode(name) {
+    closeModeMenu(false);
+    if (!modesOff() && MODES.indexOf(name) >= 0) {
+      post({ type: "selectMode", mode: name });
+    }
+    input.focus();
+  }
+
+  /** Arrows move between the entries, Escape closes the menu, Tab leaves it. */
+  function onMenuKey(event) {
+    const items = menuItems();
+    const at = items.indexOf(event.currentTarget || event.target);
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      const step = event.key === "ArrowDown" ? 1 : items.length - 1;
+      const next = items[(Math.max(0, at) + step) % items.length];
+      if (next && next.focus) {
+        next.focus();
+      }
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      closeModeMenu(true);
+    } else if (event.key === "Tab") {
+      closeModeMenu(false);
+    }
+  }
+
   function drawControls() {
     drawSendButton();
+    drawModeChip();
     setIcon(attachButton, "attach", state.vision ? "attach" : "attachNeedsVision");
     // Greyed out and inactive, but not `disabled`: the editor shows no tooltip on a disabled
     // button, and this one must say why it cannot be used (seen in the P2a run, lesson 34).
@@ -847,6 +1056,38 @@
       if (!busy()) {
         submit();
       }
+    } else if (event.key === "Tab" && event.shiftKey && !event.isComposing && !modesOff()) {
+      // Lot P2t: Shift+Tab goes to the next mode, as the menu's header says.
+      event.preventDefault();
+      const mode = currentMode();
+      post({ type: "selectMode", mode: MODES[(MODES.indexOf(mode) + 1) % MODES.length] });
+    }
+  });
+  modeChip.addEventListener("click", function () {
+    if (modeMenu.hidden) {
+      openModeMenu();
+    } else {
+      closeModeMenu(true);
+    }
+  });
+  modeChip.addEventListener("keydown", function (event) {
+    if ((event.key === "ArrowUp" || event.key === "ArrowDown") && modeMenu.hidden) {
+      event.preventDefault();
+      openModeMenu();
+    } else if (event.key === "Escape") {
+      closeModeMenu(true);
+    }
+  });
+  // A click outside the menu and its chip closes the menu.
+  window.addEventListener("click", function (event) {
+    const target = event && event.target;
+    if (
+      !modeMenu.hidden &&
+      typeof modeMenu.contains === "function" &&
+      !modeMenu.contains(target) &&
+      !modeChip.contains(target)
+    ) {
+      closeModeMenu(false);
     }
   });
   input.addEventListener("input", function () {

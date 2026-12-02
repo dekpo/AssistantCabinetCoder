@@ -4,6 +4,7 @@
  * it; a message of any other shape is dropped and only counted, never echoed or logged.
  * The messages to the webview are typed only: the extension builds them itself.
  */
+import { isMode, type Mode } from "./modes";
 import type { Block } from "./render";
 import { MAX_IMAGE_BYTES, isImageMediaType, type ImageMediaType } from "./workspace";
 
@@ -37,7 +38,15 @@ export type WebviewMessage =
   /** Lot P2a: remove an image waiting in the composer, by its place. */
   | { type: "removeAttachment"; index: number }
   /** Lot P2d: let the last answer, stopped at the step limit, go on. */
-  | { type: "continue" };
+  | { type: "continue" }
+  /** Lot P2t: the mode of the next messages (the chip's menu, or Shift+Tab in the input). */
+  | { type: "selectMode"; mode: Mode }
+  /** Lot P2t: undo one edit the panel applied, named by its turn, its step and its call. */
+  | { type: "undoEdit"; turn: number; round: number; call: number }
+  /** Lot P2t: undo every edit of an answer that can still be undone, newest first. */
+  | { type: "undoAll"; turn: number }
+  /** Lot P2t: carry out the plan of the last answer in the mode chosen. */
+  | { type: "carryOutPlan"; mode: Exclude<Mode, "plan"> };
 
 /** The largest turn index or code-block rank a `copyCode` message may name. */
 export const MAX_COPY_INDEX = 100_000;
@@ -153,6 +162,31 @@ export function parseWebviewMessage(value: unknown): WebviewMessage | undefined 
         ? { type, mediaType, data }
         : undefined;
     }
+    case "selectMode": {
+      const mode = record["mode"];
+      return exactKeys(record, ["type", "mode"]) && isMode(mode) ? { type, mode } : undefined;
+    }
+    case "carryOutPlan": {
+      const mode = record["mode"];
+      return exactKeys(record, ["type", "mode"]) && isMode(mode) && mode !== "plan"
+        ? { type, mode }
+        : undefined;
+    }
+    case "undoEdit": {
+      const turn = record["turn"];
+      const round = record["round"];
+      const call = record["call"];
+      return exactKeys(record, ["type", "turn", "round", "call"]) &&
+        isIndex(turn) &&
+        isIndex(round) &&
+        isIndex(call)
+        ? { type, turn, round, call }
+        : undefined;
+    }
+    case "undoAll": {
+      const turn = record["turn"];
+      return exactKeys(record, ["type", "turn"]) && isIndex(turn) ? { type, turn } : undefined;
+    }
     case "removeAttachment": {
       const index = record["index"];
       return exactKeys(record, ["type", "index"]) &&
@@ -201,6 +235,13 @@ export interface ViewCall {
   status: "running" | "awaiting" | "done" | "failed" | "accepted" | "rejected" | "stopped";
   /** A short note from `messages.ts` (lines read, matches, why it failed). */
   note: string | undefined;
+  /**
+   * Lot P2t: while a change waits for the user in a mode that applies edits at once, why it waits
+   * (a sentence from `messages.ts`); absent otherwise.
+   */
+  risk?: string;
+  /** Lot P2t: present (true) when this applied edit can be undone now (the Undo button). */
+  undo?: true;
 }
 
 /** One step of the loop that ended with tool calls: the text before the calls, then the calls. */
@@ -211,7 +252,13 @@ export interface ViewRound {
 
 /** One turn as the webview draws it: the user's text as it was typed, an answer as blocks. */
 export type ViewTurn =
-  | { role: "user"; text: string; images?: ViewImage[] }
+  | {
+      role: "user";
+      text: string;
+      images?: ViewImage[];
+      /** Lot P2t: the mode the message was sent with, when it was not `manual`. */
+      mode?: Exclude<Mode, "manual">;
+    }
   | {
       role: "assistant";
       model: string;
@@ -234,6 +281,10 @@ export type ViewTurn =
        * Continue button).
        */
       canContinue?: true;
+      /** Lot P2t: two or more of this answer's applied edits can be undone now (Undo all). */
+      canUndoAll?: true;
+      /** Lot P2t: the last answer, a plan, offers to carry it out in a mode of the user's choice. */
+      planChoices?: true;
     };
 
 export interface ViewConversationSummary {
@@ -282,6 +333,11 @@ export interface ViewState {
    * `messages.ts`; absent when there is none or the tools are off.
    */
   memoryNote?: string;
+  /**
+   * Lot P2t: the mode of the next message, when it is not `manual` (absent: `manual`). The chip
+   * offers no mode while `toolsNote` says the tools are off.
+   */
+  mode?: Exclude<Mode, "manual">;
 }
 
 /** The bytes of images the webview draws, by key (Lot P2a), sent once per webview. */

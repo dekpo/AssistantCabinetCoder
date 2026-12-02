@@ -5,6 +5,7 @@
  * system prompt, the tool definitions and the steps taken with tools (`agentRequestBody`).
  */
 import { isMachineCode, type FailureReason, type MachineCode, type OverflowNumbers } from "./codes";
+import type { Mode } from "./modes";
 import type { AnswerNote } from "./protocol";
 import { STEPS_SUMMARY_LEAD, SUMMARY_LEAD, latestSummary, type SummaryRecord } from "./summary";
 import { IMAGE_EXTENSIONS, type ImageMediaType } from "./workspace";
@@ -44,6 +45,11 @@ export interface UserTurn {
   at: number;
   /** The images the user attached to this message (Lot P2a); absent for a text-only message. */
   images?: ImageAttachment[];
+  /**
+   * Lot P2t: the mode the message was sent with, when it was not `manual` (absent: `manual`, as
+   * every message before Lot P2t).
+   */
+  mode?: Exclude<Mode, "manual">;
 }
 
 export interface AssistantTurn {
@@ -213,6 +219,7 @@ export function beginTurn(
   model: string,
   now: number,
   images: readonly NewImage[] = [],
+  mode: Mode = "manual",
 ): boolean {
   if (pendingAnswer(conversation) !== undefined) {
     return false;
@@ -222,6 +229,9 @@ export function beginTurn(
   }
   conversation.model = model;
   const turn: UserTurn = { role: "user", text, at: now };
+  if (mode !== "manual") {
+    turn.mode = mode;
+  }
   if (images.length > 0) {
     const first = highestImageNumber(conversation) + 1;
     turn.images = images.map((image, index) => ({

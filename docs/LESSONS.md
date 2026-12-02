@@ -265,3 +265,33 @@ One numbered entry per mistake already made, written the moment it is found: wha
 1 December 2026, start of Lot P2r. The agent's message was French, but the four open questions went through the question dialog with their questions, choices and descriptions written in English, as if the dialog were a file. The owner protested at once: every exchange with the owner is French.
 
 **Rule:** anything the owner reads in the chat is French, the question dialog included (its questions, its choices and their descriptions); only files, code and the texts written for another chat are English.
+
+## 45. A test that waited for the panel's phase read a state that was already old
+
+1 December 2026, Lot P2t, the new tests of `test/modes.test.ts`. Two tests hung: after a click on **Reject** (or the start of a send), they waited for "the phase is `approval` or the session is idle" before the second edit's decision; the last state posted still said `approval` (the first edit's) or the session was not busy yet (the send had not reached its first `await`), so the wait ended at once, the test sent its second decision while no change waited (dropped), and then waited forever for an answer that waited for the user. A third waited on a condition that threw before any answer existed.
+
+**Rule:** a test that plays several decisions in one answer waits for the exact call it decides on (its place and its status `awaiting`), never for a phase that an earlier step may still show; a wait's condition never throws when nothing is there yet.
+
+## 46. Lesson 32 happened again: a command kept in a zsh variable was never run
+
+1 December 2026, Lot P2t, the measure. The measuring script kept the bench's command line in a variable (`B="node ... --tasks 15"`) and ran `$B --model ...`; zsh does not split a variable into words, so it looked for a program named by the whole line and every run failed with "no such file or directory". Nothing reached the server (its state was the same before and after, read in the script); the sitting was void and run again with a shell function.
+
+**Rule:** lesson 32 again: in a zsh script a command with arguments is a function (`bench() { node ... "$@"; }`) or written in full, never a variable; the script's first run is read before it is left to run alone.
+
+## 47. Lesson 44 happened again: two messages to the owner in English during the human test
+
+2 December 2026, Part 3 and Part 4 of `docs/human-tests/P2t-modes.md`. After a long run of work in English files, the agent wrote two messages of the human test to the owner in English (the step of VS Code's own Undo, and Part 4). The owner asked for French.
+
+**Rule:** lesson 44 again: every message to the owner is French, in the middle of a human test too; the English of the files, the logs and the test script never carries over into the chat.
+
+## 48. The measure's answers were not read, and a language drift went unseen until the human test
+
+2 December 2026, Lot P2t. The bench's check of task 15 looks at the files, and its language check classed answers in German and Finnish as "unknown"; the agent reported the measure (D-054 (14)) without reading the answers, so 3 of 6 final answers of `coder-medium` in another language than the user's went unseen. The human test showed it at once (Swedish), and only then were the saved answers read.
+
+**Rule:** lesson 39 again, for every measure and not only for a new check: the agent reads the answers of a sitting (each one that is not scored right, and a sample of the right ones) before reporting its numbers, and an "unknown" language is read by eye.
+
+## 49. Lesson 41 happened again: a `sed -i` on a test document at the end of a lot
+
+2 December 2026, Lot P2t, while writing the run record. One line of `docs/human-tests/P2t-modes.md` (the test count "before the run") was changed with `sed -i`, which lessons 27, 31, 37 and 41 forbid on a tracked file. The line came out right (checked with `grep` at once), but only by luck; the agent told the owner in the same message.
+
+**Rule:** lessons 27, 37 and 41 again, at the end of a lot too, when the work feels done: a tracked file is changed with the editing tool only; the only shell substitution allowed is a version number in `package.json`.

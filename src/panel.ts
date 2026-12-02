@@ -7,6 +7,7 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 import type { CallRecord } from "./log";
 import { PANEL } from "./messages";
+import type { Mode } from "./modes";
 import { newNonce, panelHtml } from "./page";
 import {
   ChatSession,
@@ -26,6 +27,8 @@ export interface PanelDeps {
   workspace?: SessionWorkspace;
   /** The attach button's file dialog and the reading of the chosen files (Lot P2a), in `extension`. */
   pickImages?(): Promise<PickedImage[]>;
+  /** Lot P2t: the mode a new conversation starts in (the setting, read by `extension`). */
+  initialMode?(): Mode | undefined;
 }
 
 /** Where the conversations of this window are saved: the workspace's private storage. */
@@ -62,6 +65,7 @@ export function registerChatView(
     },
     ...(deps.workspace === undefined ? {} : { workspace: deps.workspace }),
     ...(deps.pickImages === undefined ? {} : { pickImages: deps.pickImages }),
+    ...(deps.initialMode === undefined ? {} : { initialMode: deps.initialMode }),
   });
   const media = vscode.Uri.joinPath(context.extensionUri, "media");
 

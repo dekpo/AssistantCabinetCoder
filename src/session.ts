@@ -39,8 +39,11 @@ import { sortSummaries, summaryOf, type ConversationSummary } from "./history";
 import { toolNamesForLog, type CallRecord } from "./log";
 import {
   AGENT_PANEL,
+  MODE_PANEL,
   PANEL,
+  RISK_NOTES,
   TOOL_NOTES,
+  describeUndoAll,
   describeCode,
   describeFailure,
   describeMemory,
@@ -51,6 +54,16 @@ import {
   describeSummary,
 } from "./messages";
 import { memoryLimitChars, readProjectMemory, withMemory, type ProjectMemory } from "./memory";
+import {
+  DEFAULT_MODE,
+  appliedEdit,
+  appliedEditChars,
+  appliesAtOnce,
+  editRisk,
+  type AppliedEdit,
+  type EditRisk,
+  type Mode,
+} from "./modes";
 import {
   KEEP_EXCHANGES,
   MAX_SUMMARY_CHARS,
@@ -79,12 +92,14 @@ import type { LanguageService } from "./navigation";
 import { renderBlocks } from "./render";
 import { StoreError, type ConversationStore } from "./store";
 import {
+  CARRY_OUT_PLAN_TEXT,
   CONTINUE_TEXT,
   IMAGE_LEFT_OUT_TEXT,
   INTERRUPTED_RESULT,
   REPEATED_RESULT,
   STOPPED_RESULT,
   TOOL_IMAGES_TEXT,
+  UNDONE_RESULT,
   maskedResult,
   parseArguments,
   runToolCall,
@@ -96,7 +111,13 @@ import {
   type EditProposal,
   type ToolOutcome,
 } from "./tools";
-import { MAX_IMAGE_BYTES, imageTypeOf, type ImageMediaType, type WorkspaceFs } from "./workspace";
+import {
+  MAX_IMAGE_BYTES,
+  imageTypeOf,
+  resolvePath,
+  type ImageMediaType,
+  type WorkspaceFs,
+} from "./workspace";
 
 /** A file the editor's dialog gave for the attach button (Lot P2a): its bytes, or why not. */
 export type PickedImage = { bytes: Uint8Array } | { refused: "too_large" | "unreadable" };
@@ -113,9 +134,14 @@ interface PendingImage {
 /** Whether the panel's tools may run: on, or why they are off. */
 export type ToolsAvailability = "on" | "untrusted" | "no_folder";
 
+/** What became of the undo of an applied edit (Lot P2t). */
+export type UndoOutcome = "undone" | "file_changed" | "not_applied";
+
 /**
  * The workspace side of the panel's tools (Lot P0b), given by the adapter. Nothing here writes
- * except `applyProposal`, which the session calls only after the user's click on Accept.
+ * except `applyProposal`, which the session calls only after the user's click on Accept, or, in a
+ * mode that applies edits at once, after the safety check found nothing risky (Lot P2t), and
+ * `revertEdit`, which the session calls only after the user's click on Undo.
  */
 export interface SessionWorkspace {
   availability(): ToolsAvailability;
@@ -129,6 +155,11 @@ export interface SessionWorkspace {
   /** Applies the change through the editor (so Undo reverts it). */
   applyProposal(proposal: EditProposal): Promise<EditDecision>;
   /**
+   * Lot P2t: puts back the text an applied edit replaced (or removes the file it created), through
+   * the editor, only when the file is exactly as the edit left it (`modes.planUndo`).
+   */
+  revertEdit?(edit: AppliedEdit): Promise<UndoOutcome>;
+  /**
    * The editor's language services, for `outline` and `find_symbol` (Lot P2c). Absent: the plain
    * text rules answer.
    */
@@ -141,7 +172,17 @@ interface Awaiting {
   proposal: EditProposal;
   settle(decision: EditDecision): void;
   applying: boolean;
+  /** Lot P2t: why it waits, in a mode that applies edits at once. */
+  risk?: EditRisk;
 }
+
+/**
+ * Lot P2t: the most applied edits whose undo is kept in memory, and the most characters their
+ * records hold (the replaced and written texts); the oldest are dropped first. Nothing of them is
+ * saved or logged.
+ */
+export const MAX_UNDO_EDITS = 200;
+export const MAX_UNDO_CHARS = 32_000_000;
 
 export type SessionResolution =
   { ok: true; options: ClientOptions } | { ok: false; reason: NoServerReason };
@@ -169,6 +210,12 @@ export interface SessionHost {
    * button). The extension, never the webview, reads them; the session checks every byte again.
    */
   pickImages?(): Promise<PickedImage[]>;
+  /**
+   * Lot P2t: the mode every new conversation starts in (the machine-scoped setting
+   * `assistantCabinetCoder.initialMode`); `undefined` when it is not set: a new conversation then
+   * takes the last mode the user picked (D-054 (16)).
+   */
+  initialMode?(): Mode | undefined;
 }
 
 export interface SessionOptions {
@@ -286,6 +333,20 @@ export class ChatSession {
   private fill: { conversationId: string; percent: number } | undefined;
   /** The project memory file read last (Lot P2d), for the line that names it. */
   private memory: ProjectMemory | undefined;
+  /** Lot P2t: the mode the next message is sent with. */
+  private mode: Mode;
+  /**
+   * Lot P2t: the last Manual, Edit automatically or Auto the user picked in this window (in memory
+   * only), which a new conversation takes when the setting is not set; a pick of Plan applies to
+   * its conversation only, as in the reference.
+   */
+  private lastPick: Mode | undefined;
+  /**
+   * Lot P2t: the undo of each edit the panel applied in this session, by `undoKey` (oldest first),
+   * and the characters they hold.
+   */
+  private undoable = new Map<string, AppliedEdit>();
+  private undoChars = 0;
 
   constructor(
     private readonly host: SessionHost,
@@ -298,6 +359,7 @@ export class ChatSession {
     this.sleep = options.sleep ?? sleepFor;
     this.model = host.preferredModel();
     this.current = newConversation(host.newId(host.clock()), host.clock(), this.model);
+    this.mode = host.initialMode?.() ?? DEFAULT_MODE;
   }
 
   /** Loads the saved conversations and opens the newest; runs once. */
@@ -512,7 +574,165 @@ export class ChatSession {
           await this.sendMessage(CONTINUE_TEXT);
         }
         return;
+      case "selectMode":
+        // Lot P2t: the next messages' mode; a message already on its way keeps its own.
+        this.mode = message.mode;
+        if (message.mode !== "plan") {
+          this.lastPick = message.mode;
+        }
+        this.postState();
+        return;
+      case "carryOutPlan":
+        // Lot P2t: only the last answer, a plan, offers it, and only while nothing runs.
+        if (!this.busy && this.planChoicesNow()) {
+          this.mode = message.mode;
+          this.lastPick = message.mode;
+          await this.sendMessage(CARRY_OUT_PLAN_TEXT);
+        }
+        return;
+      case "undoEdit":
+        if (!this.busy) {
+          await this.undo([undoKey(this.current.id, message.turn, message.round, message.call)]);
+        }
+        return;
+      case "undoAll":
+        if (!this.busy) {
+          await this.undo(this.undoKeysOf(message.turn).reverse());
+        }
+        return;
     }
+  }
+
+  /** Lot P2t: the mode of the message the open or last answer answers (`manual` when absent). */
+  private messageMode(conversation: Conversation): Mode {
+    for (let index = conversation.turns.length - 1; index >= 0; index--) {
+      const turn = conversation.turns[index];
+      if (turn?.role === "user") {
+        return turn.mode ?? "manual";
+      }
+    }
+    return "manual";
+  }
+
+  /**
+   * Lot P2t: whether the last answer offers to carry out its plan: an answer that ended complete,
+   * to a message sent in the mode `plan`, while nothing runs and the tools are on.
+   */
+  private planChoicesNow(): boolean {
+    const last = this.current.turns[this.current.turns.length - 1];
+    return (
+      last?.role === "assistant" &&
+      last.state === "complete" &&
+      this.messageMode(this.current) === "plan" &&
+      this.toolsFor(last.model)
+    );
+  }
+
+  /** Lot P2t: the undo keys of an answer's applied edits that can still be undone, in order. */
+  private undoKeysOf(turnIndex: number): string[] {
+    const turn = this.current.turns[turnIndex];
+    if (turn?.role !== "assistant") {
+      return [];
+    }
+    const keys: string[] = [];
+    (turn.steps ?? []).forEach((round, roundIndex) => {
+      round.calls.forEach((_call, callIndex) => {
+        const key = undoKey(this.current.id, turnIndex, roundIndex, callIndex);
+        if (this.undoable.has(key)) {
+          keys.push(key);
+        }
+      });
+    });
+    return keys;
+  }
+
+  /** Lot P2t: keeps the undo of an edit just applied, dropping the oldest beyond the bounds. */
+  private keepUndo(key: string, edit: AppliedEdit): void {
+    const chars = appliedEditChars(edit);
+    if (chars > MAX_UNDO_CHARS) {
+      return;
+    }
+    this.undoable.set(key, edit);
+    this.undoChars += chars;
+    for (const [oldest, record] of this.undoable) {
+      if (this.undoable.size <= MAX_UNDO_EDITS && this.undoChars <= MAX_UNDO_CHARS) {
+        break;
+      }
+      this.undoable.delete(oldest);
+      this.undoChars -= appliedEditChars(record);
+    }
+  }
+
+  private dropUndo(key: string): void {
+    const record = this.undoable.get(key);
+    if (record !== undefined) {
+      this.undoable.delete(key);
+      this.undoChars -= appliedEditChars(record);
+    }
+  }
+
+  /**
+   * Lot P2t: Undo (one key) or Undo all (the answer's keys, newest first). Each edit is put back
+   * only when its file is exactly as the edit left it; the model reads, in the call's result, that
+   * the user undid it. One log line per edit, with codes only.
+   */
+  private async undo(keys: readonly string[]): Promise<void> {
+    const workspace = this.host.workspace;
+    if (keys.length === 0 || workspace?.revertEdit === undefined) {
+      return;
+    }
+    const conversation = this.current;
+    let undone = 0;
+    let refused = 0;
+    let failed = 0;
+    for (const key of keys) {
+      const edit = this.undoable.get(key);
+      const step = stepOfKey(conversation, key);
+      if (edit === undefined || step === undefined) {
+        failed += 1;
+        continue;
+      }
+      const started = this.host.clock();
+      let outcome: UndoOutcome;
+      try {
+        outcome = await workspace.revertEdit(edit);
+      } catch {
+        outcome = "not_applied";
+      }
+      this.host.log({
+        call: "undo",
+        durationMs: this.host.clock() - started,
+        outcome: outcome === "undone" ? "done" : "failed",
+        ...(outcome === "undone" ? {} : { reason: outcome }),
+      });
+      if (outcome === "not_applied") {
+        failed += 1;
+        continue;
+      }
+      // Undone, or its file changed since: either way it can no longer be undone from here.
+      this.dropUndo(key);
+      if (outcome === "file_changed") {
+        refused += 1;
+        continue;
+      }
+      undone += 1;
+      step.note = TOOL_NOTES.undone;
+      step.result = `${step.result ?? ""} ${UNDONE_RESULT}`.trim();
+    }
+    this.notice =
+      keys.length > 1
+        ? describeUndoAll(undone, refused)
+        : refused > 0
+          ? MODE_PANEL.undoFileChanged
+          : failed > 0
+            ? this.undoable.has(keys[0] ?? "")
+              ? MODE_PANEL.undoFailed
+              : MODE_PANEL.undoGone
+            : undefined;
+    if (undone > 0) {
+      this.save(conversation);
+    }
+    this.postState();
   }
 
   /** Whether the chosen model reports vision. */
@@ -618,11 +838,91 @@ export class ChatSession {
     awaiting.settle(decision);
   }
 
+  /**
+   * What becomes of a proposed change, by the message's mode (Lot P2t): in `manual`, the user
+   * decides; in a mode that applies edits at once, it is applied now through the editor, unless
+   * the safety check finds it risky, and then the user decides, told why.
+   */
+  private async decideEdit(
+    callId: string,
+    proposal: EditProposal,
+    signal: AbortSignal,
+    mode: Mode,
+    conversation: Conversation,
+    risks: Map<string, EditRisk>,
+  ): Promise<EditDecision> {
+    if (!appliesAtOnce(mode)) {
+      return this.waitForDecision(callId, proposal, signal);
+    }
+    const risk = editRisk({ ...proposal, read: await this.wasRead(conversation, proposal) });
+    if (risk !== undefined) {
+      risks.set(callId, risk);
+      return this.waitForDecision(callId, proposal, signal, risk);
+    }
+    return signal.aborted ? "stopped" : this.applyAtOnce(proposal);
+  }
+
+  /**
+   * Lot P2t: applies a change that passed the safety check in a mode that applies edits at once,
+   * through the editor, with the same checks as after Accept (the file unchanged and saved).
+   */
+  private async applyAtOnce(proposal: EditProposal): Promise<EditDecision> {
+    const workspace = this.host.workspace;
+    if (workspace === undefined) {
+      return "not_applied";
+    }
+    let decision: EditDecision;
+    try {
+      decision = await workspace.applyProposal(proposal);
+    } catch {
+      decision = "not_applied";
+    }
+    return decision === "applied" ? "applied_at_once" : decision;
+  }
+
+  /**
+   * Lot P2t: whether the agent read the file of a change with `read_file` earlier in the
+   * conversation (any answer: a plan's reads count for the message that carries it out). A stale
+   * read cannot do harm: the edit's text must still be found, exactly and once, in the file.
+   */
+  private async wasRead(conversation: Conversation, proposal: EditProposal): Promise<boolean> {
+    const workspace = this.host.workspace;
+    if (workspace === undefined) {
+      return false;
+    }
+    const roots = workspace.roots();
+    const seen = new Set<string>();
+    for (const turn of conversation.turns) {
+      for (const round of turn.role === "assistant" ? (turn.steps ?? []) : []) {
+        for (const call of round.calls) {
+          if (call.name !== "read_file" || call.status !== "done") {
+            continue;
+          }
+          const path = targetOf(call.name, call.arguments);
+          if (path === "" || seen.has(path)) {
+            continue;
+          }
+          seen.add(path);
+          try {
+            const target = await resolvePath(workspace.fs, roots, path, false);
+            if (target.absolute === proposal.absolute) {
+              return true;
+            }
+          } catch {
+            // A path that no longer resolves names no file of this change.
+          }
+        }
+      }
+    }
+    return false;
+  }
+
   /** Shows a proposed change and waits for Accept, Reject or Stop. Nothing is written before. */
   private waitForDecision(
     callId: string,
     proposal: EditProposal,
     signal: AbortSignal,
+    risk?: EditRisk,
   ): Promise<EditDecision> {
     const workspace = this.host.workspace;
     return new Promise<EditDecision>((resolve) => {
@@ -645,7 +945,13 @@ export class ChatSession {
           settle("stopped");
         }
       };
-      this.awaiting = { callId, proposal, settle, applying: false };
+      this.awaiting = {
+        callId,
+        proposal,
+        settle,
+        applying: false,
+        ...(risk === undefined ? {} : { risk }),
+      };
       if (signal.aborted) {
         settle("stopped");
         return;
@@ -693,6 +999,8 @@ export class ChatSession {
     this.draft = "";
     this.pending = [];
     this.imageData = new Map();
+    // Lot P2t, as the reference: the setting, else the last mode picked (Plan never carries over).
+    this.mode = this.host.initialMode?.() ?? this.lastPick ?? DEFAULT_MODE;
     this.postState("");
   }
 
@@ -736,6 +1044,12 @@ export class ChatSession {
     }
     this.current = loaded;
     this.notice = undefined;
+    // Lot P2t, as the reference resumes a conversation: the setting, else the last pick, else
+    // Plan when its last message was in Plan, else Manual.
+    this.mode =
+      this.host.initialMode?.() ??
+      this.lastPick ??
+      (this.messageMode(loaded) === "plan" ? "plan" : DEFAULT_MODE);
     if (
       loaded.model !== undefined &&
       this.models.length > 0 &&
@@ -803,7 +1117,9 @@ export class ChatSession {
     }
     const now = this.host.clock();
     const added = pending.map((image) => ({ mediaType: image.mediaType, bytes: image.bytes }));
-    if (!beginTurn(this.current, text, model, now, added)) {
+    // Lot P2t: the mode goes with the message; without the tools there is no edit, so `manual`.
+    const mode = this.toolsFor(model) ? this.mode : "manual";
+    if (!beginTurn(this.current, text, model, now, added, mode)) {
       this.postState(text);
       return;
     }
@@ -979,8 +1295,10 @@ export class ChatSession {
     if (step !== undefined) {
       // Lot P2d: the project's own instructions follow the system prompt, in the same message.
       memory = await this.readMemory(model);
-      const system = withMemory(systemPromptFor(imageTool), memory);
-      const tools = toolDefinitionsFor(imageTool);
+      // Lot P2t: the message's mode chooses the system prompt's sentences and the tools.
+      const mode = this.messageMode(conversation);
+      const system = withMemory(systemPromptFor(imageTool, mode), memory);
+      const tools = toolDefinitionsFor(imageTool, mode);
       // Lot P2r: the open answer's steps give their reasoning back when the server takes it.
       const shape = { reasoning: this.serverFacts.reasoningRoundTrip === true };
       // Lot P2b: old tool results are left out when the request would fill too much of the window.
@@ -1119,8 +1437,11 @@ export class ChatSession {
     this.noteLeftOut(conversation, body, vision);
     const chars = requestChars(body);
     const given = reasoningChars(body);
+    const mode = this.messageMode(conversation);
     const extra = {
       ...(step === undefined ? {} : { step }),
+      // Lot P2t: the mode of the message, when it is not `manual`.
+      ...(step === undefined || mode === "manual" ? {} : { mode }),
       ...(counts.images === 0 ? {} : { images: counts.images, imageBytes: counts.bytes }),
       ...(built.masked === 0 ? {} : { masked: built.masked }),
       ...(memory === undefined ? {} : { memory: memory.text.length }),
@@ -1424,6 +1745,11 @@ export class ChatSession {
     const signal = controller.signal;
     // The calls of the current step; a model may repeat an id, so a call is found in order.
     let current: ToolStep[] = [];
+    // Lot P2t: the message's mode, why an edit of this step waited, and the edits applied (by
+    // call id), whose undo is kept once their outcome is recorded.
+    const mode = this.messageMode(conversation);
+    const risks = new Map<string, EditRisk>();
+    const applied = new Map<string, AppliedEdit>();
     return runAgent(
       {
         send: (step) => {
@@ -1464,7 +1790,21 @@ export class ChatSession {
                 : await runToolCall(call.name, call.arguments, {
                     fs: workspace.fs,
                     roots: workspace.roots(),
-                    proposeEdit: (proposal) => this.waitForDecision(call.id, proposal, signal),
+                    proposeEdit: async (proposal) => {
+                      const decision = await this.decideEdit(
+                        call.id,
+                        proposal,
+                        signal,
+                        mode,
+                        conversation,
+                        risks,
+                      );
+                      if (decision === "applied" || decision === "applied_at_once") {
+                        applied.set(call.id, appliedEdit(proposal));
+                      }
+                      return decision;
+                    },
+                    ...(mode === "plan" ? { planMode: true } : {}),
                     imageTool: this.visionModels.has(model),
                     maxResultChars: this.stepResultLimitChars(model, current.length),
                     ...(workspace.language === undefined ? {} : { language: workspace.language }),
@@ -1476,6 +1816,8 @@ export class ChatSession {
             outcome: outcome.status,
             reason: outcome.reason,
             via: outcome.source,
+            ...(mode === "manual" ? {} : { mode }),
+            ...(risks.has(call.id) ? { risk: risks.get(call.id) } : {}),
           });
           return outcome;
         },
@@ -1487,6 +1829,21 @@ export class ChatSession {
             step.result = outcome.result;
             step.status = outcome.status;
             step.note = outcome.note;
+            // Lot P2t: an edit the panel applied can be undone from its line in this session.
+            const edit = applied.get(call.id);
+            applied.delete(call.id);
+            const rounds = answer?.steps ?? [];
+            if (edit !== undefined && outcome.status === "accepted" && answer !== undefined) {
+              this.keepUndo(
+                undoKey(
+                  conversation.id,
+                  conversation.turns.indexOf(answer),
+                  rounds.length - 1,
+                  current.indexOf(step),
+                ),
+                edit,
+              );
+            }
             if (outcome.image !== undefined) {
               // The image goes to the model in a user message after this step's results.
               const name = nextImageName(conversation, outcome.image.mediaType);
@@ -1603,6 +1960,7 @@ export class ChatSession {
     ) {
       last.canContinue = true;
     }
+    this.markModes(turns);
     const state: ViewState = {
       conversationId: this.current.turns.length > 0 ? this.current.id : undefined,
       turns,
@@ -1636,8 +1994,44 @@ export class ChatSession {
     if (this.memory !== undefined && this.model !== undefined && this.toolsFor(this.model)) {
       state.memoryNote = describeMemory(this.memory.file, this.memory.cut, this.memory.text.length);
     }
+    if (this.mode !== "manual") {
+      state.mode = this.mode;
+    }
     this.postImages(state);
     this.host.post({ type: "state", state });
+  }
+
+  /**
+   * Lot P2t: what the modes add to the drawn turns: why the change waiting waits, the Undo of
+   * each applied edit and Undo all of an answer (while nothing runs), and the plan's choices.
+   */
+  private markModes(turns: ViewTurn[]): void {
+    const risk = this.awaiting?.risk;
+    turns.forEach((view, turnIndex) => {
+      if (view.role !== "assistant") {
+        return;
+      }
+      let undoable = 0;
+      (view.steps ?? []).forEach((round, roundIndex) => {
+        round.calls.forEach((call, callIndex) => {
+          if (call.status === "awaiting" && risk !== undefined) {
+            call.risk = RISK_NOTES[risk];
+          }
+          const key = undoKey(this.current.id, turnIndex, roundIndex, callIndex);
+          if (!this.busy && this.undoable.has(key)) {
+            call.undo = true;
+            undoable += 1;
+          }
+        });
+      });
+      if (undoable > 1) {
+        view.canUndoAll = true;
+      }
+    });
+    const last = turns[turns.length - 1];
+    if (last?.role === "assistant" && !this.busy && this.planChoicesNow()) {
+      last.planChoices = true;
+    }
   }
 
   /**
@@ -1680,6 +2074,25 @@ export class ChatSession {
     const prefix = `${this.current.id}:`;
     return key.startsWith(prefix) ? this.imageData.get(key.slice(prefix.length)) : undefined;
   }
+}
+
+/**
+ * Lot P2t: names an applied edit of a conversation by the places of its answer, step and call
+ * (they never move: turns, steps and calls are only ever added).
+ */
+export function undoKey(conversationId: string, turn: number, round: number, call: number): string {
+  return `${conversationId}/${turn}/${round}/${call}`;
+}
+
+/** The call an undo key names in a conversation, if it is there. */
+function stepOfKey(conversation: Conversation, key: string): ToolStep | undefined {
+  const parts = key.split("/");
+  if (parts.length !== 4 || parts[0] !== conversation.id) {
+    return undefined;
+  }
+  const [turn, round, call] = parts.slice(1).map(Number);
+  const answer = conversation.turns[turn ?? -1];
+  return answer?.role === "assistant" ? answer.steps?.[round ?? -1]?.calls[call ?? -1] : undefined;
 }
 
 /** A call made this many times already in one message is not run again (Lot P2b). */
@@ -1805,7 +2218,11 @@ export function timesCalled(answer: AssistantTurn | undefined, call: RawToolCall
 /** The panel's labels for the webview (the sentences that take a number are sent apart). */
 export function labels(): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const [key, value] of [...Object.entries(PANEL), ...Object.entries(AGENT_PANEL)]) {
+  for (const [key, value] of [
+    ...Object.entries(PANEL),
+    ...Object.entries(AGENT_PANEL),
+    ...Object.entries(MODE_PANEL),
+  ]) {
     if (typeof value === "string") {
       out[key] = value;
     }
@@ -1845,10 +2262,14 @@ export function imageKeyOf(conversationId: string | undefined, name: string): st
  */
 export function viewTurn(turn: Turn, awaitingCallId?: string, context: ViewContext = {}): ViewTurn {
   if (turn.role === "user") {
-    const user: { role: "user"; text: string; images?: ViewImage[] } = {
+    const user: Extract<ViewTurn, { role: "user" }> = {
       role: "user",
       text: turn.text,
     };
+    // Lot P2t: the mode the message was sent with, shown discreetly beside it.
+    if (turn.mode !== undefined) {
+      user.mode = turn.mode;
+    }
     if (turn.images !== undefined && turn.images.length > 0) {
       user.images = turn.images.map((image) => ({
         key: imageKeyOf(context.conversationId, image.name),
