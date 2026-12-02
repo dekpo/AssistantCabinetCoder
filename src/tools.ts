@@ -14,6 +14,7 @@
  */
 import { MAX_GLOB_CHARS } from "./globs";
 import { TOOL_NOTES } from "./messages";
+import { appliesAtOnce, type Mode } from "./modes";
 import {
   MAX_SYMBOL_CHARS,
   findSymbol,
@@ -64,27 +65,89 @@ export type ToolName = (typeof TOOL_NAMES)[number] | typeof VIEW_IMAGE;
 /** The longest `old_text` or `new_text` of one edit, in characters. */
 export const MAX_EDIT_CHARS = 200_000;
 
-/** Sent first in every request that offers the tools. Short on purpose: small windows. */
-export const SYSTEM_PROMPT = [
+const PROMPT_START = [
   "You are a coding assistant working in the project open in the editor.",
   // Lot P2c: find before reading; a long file is read by its outline, then by range.
   "Look at the project before you answer: find_files finds files by name, search_text finds text, find_symbol finds where a name is defined and used, list_files lists a folder.",
   "For a long file, call outline first, then read_file with start_line and end_line.",
+];
+const PROMPT_EDIT = [
   "To change a file, call propose_edit; read the file first and copy old_text exactly from it.",
   "Paths are relative to the project folder.",
-  "Each edit is shown to the user, who accepts or rejects it: say a change was made only when the result says it was applied.",
+];
+const PROMPT_END = [
   "Keep answers brief.",
   // Lot P1: a model once answered an English message in Polish; the rule stands alone, last.
-  "Write every answer in the language of the user's last message.",
+  // Lot P2t (D-054 (17)): measured, coder-medium still drifted to German, Finnish, Japanese
+  // after tool results (5 of 20 answers); this wording drifted 1 of 14, French kept 6 of 6.
+  "Answer only in the language of the user's own messages, never in any other language, even after many tool results.",
+];
+
+/** Sent first in every request that offers the tools. Short on purpose: small windows. */
+export const SYSTEM_PROMPT = [
+  ...PROMPT_START,
+  ...PROMPT_EDIT,
+  "Each edit is shown to the user, who accepts or rejects it: say a change was made only when the result says it was applied.",
+  ...PROMPT_END,
+].join(" ");
+
+/**
+ * Lot P2t: the system prompt of the modes that apply edits at once (`edit`, `auto`): only the
+ * sentence on what becomes of an edit differs from the manual one.
+ */
+export const SYSTEM_PROMPT_AT_ONCE = [
+  ...PROMPT_START,
+  ...PROMPT_EDIT,
+  "Edits are applied at once, except risky ones, which the user accepts or rejects: say a change was made only when the result says it was applied.",
+  ...PROMPT_END,
+].join(" ");
+
+/**
+ * Lot P2t: the system prompt of the mode `plan`: no edit tool, and a plan at the end instead of
+ * changes.
+ */
+export const SYSTEM_PROMPT_PLAN = [
+  ...PROMPT_START,
+  "Do not change any file: there is no edit tool in this mode. Paths are relative to the project folder.",
+  "Explore what the task needs, then present a numbered plan: each file to change and what changes in it. The user then chooses how to carry it out.",
+  ...PROMPT_END,
 ].join(" ");
 
 /** The sentence added to the system prompt when `view_image` is offered (Lot P2a). */
 export const VIEW_IMAGE_PROMPT = "To look at an image file of the project, call view_image.";
 
-/** The system prompt for one request: the image sentence only when the image tool is offered. */
-export function systemPromptFor(imageTool: boolean): string {
-  return imageTool ? `${SYSTEM_PROMPT} ${VIEW_IMAGE_PROMPT}` : SYSTEM_PROMPT;
+/**
+ * The system prompt for one request: the mode's (Lot P2t), with the image sentence only when the
+ * image tool is offered. The manual mode's is `SYSTEM_PROMPT`, unchanged since Lot P2c.
+ */
+export function systemPromptFor(imageTool: boolean, mode: Mode = "manual"): string {
+  const prompt =
+    mode === "plan"
+      ? SYSTEM_PROMPT_PLAN
+      : appliesAtOnce(mode)
+        ? SYSTEM_PROMPT_AT_ONCE
+        : SYSTEM_PROMPT;
+  return imageTool ? `${prompt} ${VIEW_IMAGE_PROMPT}` : prompt;
 }
+
+/**
+ * Lot P2t: the message the panel sends when the user chooses how to carry out a plan (a new
+ * request of the user's, visible as such). The user may write in another language than this
+ * English text, so it names the language of the user's first message (the human test showed that
+ * "the earlier messages" kept a plan's wrong language, D-054 (17)).
+ */
+export const CARRY_OUT_PLAN_TEXT =
+  "Carry out the plan you presented. Answer in the language of my first message.";
+
+/**
+ * Lot P2t: added to an applied edit's result once the user undid it, so the model's next request
+ * does not take the change as made.
+ */
+export const UNDONE_RESULT = "The user then undid this edit: the file is back as it was before it.";
+
+/** Lot P2t: the result of a `propose_edit` a model calls in the mode `plan` anyway. */
+export const PLAN_MODE_RESULT =
+  "Not available: no file can be changed in this mode. Present the plan instead; the user then chooses how to carry it out.";
 
 /**
  * The message the Continue button sends after an answer stopped at the step limit (Lot P2d): the
@@ -269,9 +332,48 @@ export const VIEW_IMAGE_DEFINITION: ToolDefinition = {
   },
 };
 
-/** The tools of one request: the four, and the image tool when the model can see. */
-export function toolDefinitionsFor(imageTool: boolean): readonly ToolDefinition[] {
-  return imageTool ? [...TOOL_DEFINITIONS, VIEW_IMAGE_DEFINITION] : TOOL_DEFINITIONS;
+/** The last sentence of `propose_edit`'s description, in the manual mode and in the others. */
+const EDIT_DECIDED_BY_USER =
+  "The user sees the change and accepts or rejects it; the result says which.";
+const EDIT_APPLIED_AT_ONCE =
+  "The change is applied at once, or shown to the user first when it is risky; the result says which.";
+
+/** Lot P2t: the tools of the modes that apply edits at once, `propose_edit` told so. */
+const TOOL_DEFINITIONS_AT_ONCE: readonly ToolDefinition[] = TOOL_DEFINITIONS.map((tool) =>
+  tool.function.name === "propose_edit"
+    ? {
+        type: "function",
+        function: {
+          ...tool.function,
+          description: tool.function.description.replace(
+            EDIT_DECIDED_BY_USER,
+            EDIT_APPLIED_AT_ONCE,
+          ),
+        },
+      }
+    : tool,
+);
+
+/** Lot P2t: the tools of the mode `plan`: every one but `propose_edit`. */
+const TOOL_DEFINITIONS_PLAN: readonly ToolDefinition[] = TOOL_DEFINITIONS.filter(
+  (tool) => tool.function.name !== "propose_edit",
+);
+
+/**
+ * The tools of one request: the mode's (Lot P2t; the manual mode's are `TOOL_DEFINITIONS`), and the
+ * image tool when the model can see.
+ */
+export function toolDefinitionsFor(
+  imageTool: boolean,
+  mode: Mode = "manual",
+): readonly ToolDefinition[] {
+  const tools =
+    mode === "plan"
+      ? TOOL_DEFINITIONS_PLAN
+      : appliesAtOnce(mode)
+        ? TOOL_DEFINITIONS_AT_ONCE
+        : TOOL_DEFINITIONS;
+  return imageTool ? [...tools, VIEW_IMAGE_DEFINITION] : tools;
 }
 
 export type ToolRequest =
@@ -294,7 +396,8 @@ export type ToolReason =
   | "unsaved_changes"
   | "not_applied"
   | "repeated_call"
-  | "too_many_calls";
+  | "too_many_calls"
+  | "plan_mode";
 
 export type ParsedCall =
   | { ok: true; request: ToolRequest }
@@ -532,16 +635,30 @@ export interface EditProposal {
   newText: string;
 }
 
-/** What became of a proposed change. */
+/**
+ * What became of a proposed change: `applied` after the user's Accept, `applied_at_once` without
+ * asking (Lot P2t: a mode that applies edits at once, the safety check passed).
+ */
 export type EditDecision =
-  "applied" | "rejected" | "stopped" | "file_changed" | "unsaved_changes" | "not_applied";
+  | "applied"
+  | "applied_at_once"
+  | "rejected"
+  | "stopped"
+  | "file_changed"
+  | "unsaved_changes"
+  | "not_applied";
 
 export interface ToolDeps {
   fs: WorkspaceFs;
   /** The open workspace folders, absolute. */
   roots: readonly string[];
-  /** Shows the change and waits for the user; applies it on Accept (through the editor). */
+  /**
+   * Applies the change at once or shows it and waits for the user (through the editor, applied
+   * on Accept), as the message's mode and the safety check say.
+   */
   proposeEdit(proposal: EditProposal): Promise<EditDecision>;
+  /** Lot P2t: the message's mode is `plan`: no edit is proposed (`propose_edit` is refused). */
+  planMode?: boolean;
   /** Whether `view_image` was offered in this request (Lot P2a: a model that can see). */
   imageTool?: boolean;
   /**
@@ -648,7 +765,10 @@ const REFUSALS: Record<WorkspaceReason | EditReason, string> = {
   no_change: "Error: old_text and new_text are the same, so nothing would change.",
 };
 
-const DECISIONS: Record<Exclude<EditDecision, "applied" | "rejected">, string> = {
+const DECISIONS: Record<
+  Exclude<EditDecision, "applied" | "applied_at_once" | "rejected">,
+  string
+> = {
   stopped: "Not applied: the user stopped the request.",
   file_changed:
     "Not applied: the file changed since the edit was proposed. Read it again before proposing another edit.",
@@ -949,6 +1069,9 @@ async function proposeEdit(
   request: Extract<ToolRequest, { tool: "propose_edit" }>,
   deps: ToolDeps,
 ): Promise<ToolOutcome> {
+  if (deps.planMode === true) {
+    return failure("plan_mode", PLAN_MODE_RESULT);
+  }
   const target = await resolvePath(deps.fs, deps.roots, request.path, true);
   const current = target.exists
     ? (await readWorkspaceText(deps.fs, target.absolute)).text
@@ -973,6 +1096,12 @@ async function proposeEdit(
         status: "accepted",
         result: `The user accepted the edit: it was applied to ${target.display}.`,
         note: TOOL_NOTES.accepted,
+      };
+    case "applied_at_once":
+      return {
+        status: "accepted",
+        result: `The edit was applied to ${target.display}.`,
+        note: TOOL_NOTES.appliedAtOnce,
       };
     case "rejected":
       return {

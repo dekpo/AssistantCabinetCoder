@@ -43,6 +43,9 @@
  * (the same failure as an error event in the stream, after a reasoning chunk); and
  * `engine-overflow` (`context_too_large` 413 with `data.context_window` alone, the engine's own
  * refusal, server D-128).
+ * Lot P2t adds the agent scenario `agent-modes` (a read, then a safe edit of the file read and the
+ * creation of `.env`, a risky one; with no edit tool offered, the mode `plan`, a plan after the
+ * read).
  */
 import * as http from "node:http";
 import * as https from "node:https";
@@ -113,7 +116,18 @@ export type AgentScenario =
   | "agent-bad-args"
   | "agent-image"
   | "agent-navigate"
-  | "agent-reason";
+  | "agent-reason"
+  | "agent-modes";
+
+/**
+ * `agent-modes` (Lot P2t): `read_file` of the path; then, when the request offers `propose_edit`,
+ * an edit of its first non-empty line (as `agent-edit`) and the creation of `.env` holding
+ * `STUB_SECRET_TEXT` (a risky edit, which waits for the user in every mode), then a closing text;
+ * when it does not (the mode `plan`), the closing text `STUB_PLAN_TEXT` after the read.
+ */
+export const STUB_SECRET_FILE = ".env";
+export const STUB_SECRET_TEXT = "STUB_SETTING=1\n";
+export const STUB_PLAN_TEXT = "1. Change the first line of the file.\n2. Add a settings file.";
 
 /**
  * `agent-reason` (Lot P2r): two `read_file` calls of the path, then a closing text; each answer
@@ -129,6 +143,7 @@ export const AGENT_SCENARIOS: readonly AgentScenario[] = [
   "agent-image",
   "agent-navigate",
   "agent-reason",
+  "agent-modes",
 ];
 
 /**
@@ -572,6 +587,35 @@ function agentCall(request: ChatRequest): { name: string; args: string } | undef
         ),
       };
     }
+    case "agent-modes": {
+      if (step === 0) {
+        return { name: "read_file", args: JSON.stringify({ path: target }) };
+      }
+      if (!request.tools.some((tool) => tool.name === "propose_edit")) {
+        return undefined;
+      }
+      if (step === 1) {
+        const line = firstReadLine(request.lastToolResult) ?? "";
+        return {
+          name: "propose_edit",
+          args: JSON.stringify({
+            path: target,
+            old_text: line,
+            new_text: `${line}${STUB_EDIT_SUFFIX}`,
+          }),
+        };
+      }
+      return step === 2
+        ? {
+            name: "propose_edit",
+            args: JSON.stringify({
+              path: STUB_SECRET_FILE,
+              old_text: "",
+              new_text: STUB_SECRET_TEXT,
+            }),
+          }
+        : undefined;
+    }
     case "agent-loop":
       return { name: "read_file", args: JSON.stringify({ path: target }) };
     case "agent-reason":
@@ -599,10 +643,10 @@ function agentCall(request: ChatRequest): { name: string; args: string } | undef
   }
 }
 
-function closingStream(): string[] {
+function closingStream(text: string = CLOSING_TEXT): string[] {
   return [
     chunk({ role: "assistant", content: "" }),
-    chunk({ content: CLOSING_TEXT }),
+    chunk({ content: text }),
     chunk({}, "stop"),
     "data: [DONE]\n\n",
   ];
@@ -907,6 +951,7 @@ async function chat(
     case "agent-bad-args":
     case "agent-image":
     case "agent-navigate":
+    case "agent-modes":
     case "agent-reason": {
       if (request.scenario === "agent-reason") {
         const call = agentCall(request);
@@ -932,10 +977,16 @@ async function chat(
         }
       }
       const call = agentCall(request);
+      // Lot P2t: `agent-modes` closes with a plan when no edit tool was offered.
+      const closing =
+        request.scenario === "agent-modes" &&
+        !request.tools.some((tool) => tool.name === "propose_edit")
+          ? STUB_PLAN_TEXT
+          : CLOSING_TEXT;
       sse(res);
       res.end(
         call === undefined
-          ? withUsage(closingStream(), usage(CLOSING_TEXT.length)).join("")
+          ? withUsage(closingStream(closing), usage(closing.length)).join("")
           : withUsage(rawToolStream(call.name, call.args), usage(call.args.length)).join(""),
       );
       return;

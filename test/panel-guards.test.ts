@@ -214,7 +214,8 @@ describe("the manifest's chat panel", () => {
   it("puts one container in the right side bar, with a monochrome icon", () => {
     assert.deepEqual(manifest.contributes.viewsContainers, {
       secondarySidebar: [
-        { id: "assistantCabinetCoder", title: "Assistant Cabinet Coder", icon: "images/panel.svg" },
+        // The tab's title, shortened by the owner during P2t's human test (D-054 (15)).
+        { id: "assistantCabinetCoder", title: "Cabinet Coder", icon: "images/panel.svg" },
       ],
     });
     assert.ok(existsSync(path.join(ROOT, "images", "panel.svg")));

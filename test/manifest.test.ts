@@ -34,7 +34,7 @@ describe("manifest", () => {
     assert.equal(manifest.name, "assistant-cabinet-coder");
     assert.equal(manifest.displayName, "Assistant Cabinet Coder");
     assert.equal(manifest.publisher, "assistantcabinet");
-    assert.equal(manifest.version, "0.10.0");
+    assert.equal(manifest.version, "0.11.0");
     assert.equal(manifest.main, "./out/src/extension.js");
     assert.deepEqual(manifest.categories, ["AI", "Chat"]);
   });
@@ -63,11 +63,12 @@ describe("manifest", () => {
     }
   });
 
-  it("declares exactly the four settings, every one machine-scoped", () => {
+  it("declares exactly the five settings, every one machine-scoped", () => {
     const properties = manifest.contributes.configuration.properties;
     assert.deepEqual(Object.keys(properties).sort(), [
       "assistantCabinetCoder.autoDiscover",
       "assistantCabinetCoder.caFile",
+      "assistantCabinetCoder.initialMode",
       "assistantCabinetCoder.requestTimeoutSeconds",
       "assistantCabinetCoder.serverUrl",
     ]);
@@ -78,6 +79,7 @@ describe("manifest", () => {
     assert.equal(properties["assistantCabinetCoder.caFile"]?.default, "");
     assert.equal(properties["assistantCabinetCoder.autoDiscover"]?.default, true);
     assert.equal(properties["assistantCabinetCoder.requestTimeoutSeconds"]?.default, 900);
+    assert.equal(properties["assistantCabinetCoder.initialMode"]?.default, "");
   });
 
   it("never activates on everything, and has no tool or agent contribution yet", () => {

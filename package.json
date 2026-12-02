@@ -2,7 +2,7 @@
   "name": "assistant-cabinet-coder",
   "displayName": "Assistant Cabinet Coder",
   "description": "A chat panel with a coding agent for the models of an Assistant Cabinet server.",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "publisher": "assistantcabinet",
   "icon": "images/icon.png",
   "license": "MIT",
@@ -55,7 +55,7 @@
       "secondarySidebar": [
         {
           "id": "assistantCabinetCoder",
-          "title": "Assistant Cabinet Coder",
+          "title": "Cabinet Coder",
           "icon": "images/panel.svg"
         }
       ]
@@ -129,6 +129,26 @@
           "maximum": 3600,
           "scope": "machine",
           "markdownDescription": "How many seconds to wait with no byte received before a request is abandoned. A long prompt delays the first byte, so the default is generous."
+        },
+        "assistantCabinetCoder.initialMode": {
+          "type": "string",
+          "enum": [
+            "",
+            "manual",
+            "edit",
+            "plan",
+            "auto"
+          ],
+          "enumDescriptions": [
+            "Not set: a new conversation starts in the last mode you chose (Manual, Edit automatically or Auto; Plan applies to its conversation only), and in Manual when VS Code starts.",
+            "Manual: the agent asks for your approval before each edit.",
+            "Edit automatically: the agent applies its edits without asking; each can be undone, and a risky edit still waits for you.",
+            "Plan: the agent reads and searches only, then presents a plan before any edit.",
+            "Auto: the agent runs the actions that pass a safety check and pauses for anything risky (today: reads and edits, as in Edit automatically)."
+          ],
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "The mode every new conversation of the chat panel starts in. Not set (the default): a new conversation starts in the last mode you chose (Manual, Edit automatically or Auto; a choice of Plan applies to its conversation only), and in Manual when VS Code starts. The mode can be changed for each message in the composer (or with Shift+Tab). Machine-scoped, so a project's own settings file can never choose it."
         }
       }
     }

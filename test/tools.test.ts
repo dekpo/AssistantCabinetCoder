@@ -26,7 +26,8 @@ import { nodeWorkspaceFs } from "../src/workspace";
 import { readText } from "./support/repo";
 
 /** The size of the system prompt, in characters: a change of it is a decision, not an accident. */
-const SYSTEM_PROMPT_CHARS = 665;
+// 665 until Lot P2t; 717 with the measured sentence on the language (D-054 (17), owner's go).
+const SYSTEM_PROMPT_CHARS = 717;
 
 let parent: string;
 let root: string;

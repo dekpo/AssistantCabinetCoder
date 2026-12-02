@@ -19,6 +19,7 @@ import {
   type Turn,
   type UserTurn,
 } from "./conversation";
+import { isMode } from "./modes";
 import { ALIAS_PATTERN, CONVERSATION_ID_PATTERN } from "./protocol";
 import { IMAGE_EXTENSIONS, MAX_IMAGE_BYTES, isImageMediaType } from "./workspace";
 
@@ -154,6 +155,12 @@ function readTurn(value: unknown): Turn | undefined {
         images.push(image);
       }
       turn.images = images;
+    }
+    // Lot P2t: the mode of the message; an unknown value (or `manual`) is dropped, so the message
+    // reads as manual. A version before Lot P2t ignores the field.
+    const mode = record["mode"];
+    if (isMode(mode) && mode !== "manual") {
+      turn.mode = mode;
     }
     return turn;
   }

@@ -11,6 +11,7 @@ import type { NoServerReason } from "./discovery";
 import type { ToolReason } from "./tools";
 import { MAX_IMAGES_PER_REQUEST } from "./conversation";
 import { MAX_IMAGE_BYTES } from "./workspace";
+import { MAX_REMOVED_LINES, type EditRisk } from "./modes";
 
 /** One sentence per machine code. */
 export const CODE_MESSAGES: Record<MachineCode, string> = {
@@ -419,7 +420,64 @@ const TOOL_REASON_NOTES: Record<ToolReason, string> = {
   file_changed: "the file changed meanwhile",
   unsaved_changes: "unsaved changes in the editor",
   not_applied: "could not be applied",
+  plan_mode: "no edit in Plan mode",
 };
+
+/**
+ * The agent's modes (Lot P2t, D-052, D-054): the chip beside the send button, its menu, the plan's
+ * choices and the undo of an applied edit. Sent to the webview with the other labels.
+ */
+export const MODE_PANEL = {
+  modesTitle: "Modes",
+  modesHint: "Shift+Tab switches modes from the input",
+  modeChip: "Mode: choose how much the agent may do without asking (Shift+Tab)",
+  modeManual: "Manual",
+  modeManualLine: "Asks for your approval before each edit.",
+  modeEdit: "Edit automatically",
+  modeEditLine:
+    "Applies its edits without asking; each can be undone. A risky edit still waits for you.",
+  modePlan: "Plan",
+  modePlanLine: "Reads and searches only, then presents a plan before any edit.",
+  modeAuto: "Auto",
+  modeAutoLine:
+    "Runs the actions that pass a safety check and pauses for anything risky. Today its actions are reads and edits, as in Edit automatically.",
+  // The choices under a plan's answer.
+  planChoices: "Carry out this plan:",
+  planStartManual: "Start in Manual",
+  planStartEdit: "Start in Edit automatically",
+  planStartAuto: "Start in Auto",
+  planKeep: "Keep planning",
+  // The undo of an applied edit.
+  undo: "Undo",
+  undoAll: "Undo all",
+  undoFileChanged:
+    "Not undone: the file changed since the edit, so nothing was changed. Use the editor's Undo or git.",
+  undoGone:
+    "This edit can no longer be undone here (the window was reloaded, or older edits were dropped from the panel's memory). The editor's own Undo and git remain.",
+  undoFailed: "The editor could not undo the edit.",
+} as const;
+
+/** The note beside an edit that waits for the user in a mode that applies edits at once. */
+export const RISK_NOTES: Record<EditRisk, string> = {
+  secret_file: "Waiting for you: this file may hold secrets.",
+  repository_internals: "Waiting for you: this file is inside the repository's internals (.git).",
+  editor_settings: "Waiting for you: this is an editor settings file (.vscode).",
+  instructions_file: "Waiting for you: this is the agent's own instructions file.",
+  empties_file: "Waiting for you: this edit empties the file.",
+  large_deletion: `Waiting for you: this edit removes more than ${MAX_REMOVED_LINES} lines.`,
+  not_read: "Waiting for you: the agent did not read this file first.",
+};
+
+/** What Undo all did: how many edits it undid, and how many it left because their file changed. */
+export function describeUndoAll(undone: number, refused: number): string {
+  const done = undone === 1 ? "1 edit undone" : `${undone} edits undone`;
+  if (refused === 0) {
+    return `${done}.`;
+  }
+  return refused === 1
+    ? `${done}; 1 was left as it is because its file changed since. Use the editor's Undo or git.`
+    : `${done}; ${refused} were left as they are because their files changed since. Use the editor's Undo or git.`;
+}
 
 /** The short note beside a tool line in the panel. */
 export const TOOL_NOTES = {
@@ -433,6 +491,9 @@ export const TOOL_NOTES = {
   definitions: (count: number): string =>
     count === 0 ? "none found" : count === 1 ? "1 definition" : `${count} definitions`,
   accepted: "accepted",
+  // Lot P2t: applied without asking (a mode that applies edits at once), and undone since.
+  appliedAtOnce: "applied automatically",
+  undone: "undone",
   rejected: "rejected",
   stopped: "stopped",
   imageShown: "shown to the model",

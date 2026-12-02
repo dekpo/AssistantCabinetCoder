@@ -32,13 +32,24 @@
  * summary. `--answers` adds the start of each answer to its line; `--answers-file` appends every
  * whole answer to a file, to read a sample by hand.
  */
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import { parseArgs } from "node:util";
 import { streamChat } from "../../src/chat";
 import { getModels } from "../../src/client";
 import type { ChatBody, Conversation, RequestMessage } from "../../src/conversation";
+import { isMode } from "../../src/modes";
+import { CARRY_OUT_PLAN_TEXT } from "../../src/tools";
 import { STEPS_SUMMARY_LEAD } from "../../src/summary";
+import {
+  EDIT_TASK,
+  EDIT_TASK_FRENCH,
+  EDIT_TASK_NUMBER,
+  checkEditFiles,
+  checkPlan,
+  readEditProject,
+  writeEditProject,
+} from "./edit-task";
 import type { CallRecord } from "../../src/log";
 import { parseWebviewMessage, type HostMessage, type ViewState } from "../../src/protocol";
 import { ChatSession, type SessionHost } from "../../src/session";
@@ -214,6 +225,44 @@ function summaryInFirstStep(body: ChatBody): ChatBody {
   return { ...body, messages };
 }
 
+/**
+ * Lot P2t: the request with another sentence on the language (`--language-rule`) in place of the
+ * system prompt's last sentence, and another carry-out text (`--carry-out`) in place of the plan's.
+ */
+function withLanguageTexts(
+  body: ChatBody,
+  rule: string | undefined,
+  carryOut: string | undefined,
+): ChatBody {
+  if (rule === undefined && carryOut === undefined) {
+    return body;
+  }
+  return {
+    ...body,
+    messages: body.messages.map((message, index): RequestMessage => {
+      if (index === 0 && message.role === "system" && rule !== undefined) {
+        const content = String(message.content).replace(LANGUAGE_SENTENCE, rule);
+        if (content === message.content) {
+          throw new Error("The system prompt has no language sentence to replace.");
+        }
+        return { ...message, content };
+      }
+      if (
+        message.role === "user" &&
+        carryOut !== undefined &&
+        message.content === CARRY_OUT_PLAN_TEXT
+      ) {
+        return { ...message, content: carryOut };
+      }
+      return message;
+    }),
+  };
+}
+
+/** The system prompt's sentence on the language, as the panel ships it. */
+const LANGUAGE_SENTENCE =
+  /(Write every answer in the language of the user's last message\.|Answer only in the language of the user's own messages[^.]*\.)/;
+
 /** The panel's Continue after the step limit, or the text a user typed before it existed. */
 function continueMessage(): unknown {
   const message = { type: "continue" };
@@ -238,8 +287,23 @@ async function main(): Promise<void> {
       "memory-copy": { type: "string" },
       "no-reasoning": { type: "boolean", default: false },
       "steps-summary-place": { type: "string", default: "after_user" },
+      mode: { type: "string", default: "manual" },
+      french: { type: "boolean", default: false },
+      "language-rule": { type: "string" },
+      "carry-out": { type: "string" },
     },
   });
+  // Lot P2t: another sentence on the language in place of the system prompt's last one, and
+  // another text in place of the plan's carry-out message, to compare them on the same build.
+  const languageRule = values["language-rule"];
+  const carryOut = values["carry-out"];
+  const taskText = values.french ? EDIT_TASK_FRENCH : EDIT_TASK;
+  // Lot P2t: the mode of every message (`--mode`); task 15 applies its edits for real.
+  const mode = values.mode;
+  if (!isMode(mode)) {
+    throw new Error("--mode takes manual, edit, plan or auto.");
+  }
+  const editing: { folder?: string } = {};
   const noReasoning = values["no-reasoning"];
   const firstStep = values["steps-summary-place"] === "first_step";
   const serverCopy = values["server-copy"] ?? values.project;
@@ -297,13 +361,32 @@ async function main(): Promise<void> {
       fs: nodeWorkspaceFs,
       showProposal: () => Promise.resolve(),
       closeProposal: () => Promise.resolve(),
-      applyProposal: () => Promise.resolve("not_applied"),
+      // Lot P2t: only task 15's temporary project is ever written, as the editor would.
+      applyProposal: (proposal) => {
+        const folder = editing.folder;
+        if (folder === undefined || !proposal.absolute.startsWith(`${folder}${path.sep}`)) {
+          return Promise.resolve("not_applied");
+        }
+        const current = existsSync(proposal.absolute)
+          ? readFileSync(proposal.absolute, "utf8")
+          : undefined;
+        if (
+          (current ?? "") !== proposal.before ||
+          (proposal.kind === "create") !== (current === undefined)
+        ) {
+          return Promise.resolve("file_changed");
+        }
+        writeFileSync(proposal.absolute, proposal.after);
+        return Promise.resolve("applied");
+      },
     },
+    initialMode: () => mode,
   };
   const session = new ChatSession(host, {
     send: (options, body, handlers, signal, log, clock) => {
       let sent = noReasoning ? withoutReasoning(body) : body;
       sent = firstStep ? summaryInFirstStep(sent) : sent;
+      sent = withLanguageTexts(sent, languageRule, carryOut);
       return streamChat(options, sent, handlers, signal, log, clock);
     },
   });
@@ -354,6 +437,7 @@ async function main(): Promise<void> {
     check: number,
     message: number | undefined,
     whole: boolean,
+    override?: () => Record<string, unknown>,
   ): Promise<string> => {
     const mark = logs.length;
     const started = Date.now();
@@ -441,6 +525,16 @@ async function main(): Promise<void> {
     if (masked.some((value) => value > 0)) {
       line.masked = masked;
     }
+    // Lot P2t: the mode, the edits applied at once or accepted, those that waited, and why.
+    const edits = tools.filter((record) => record.tool === "propose_edit");
+    extra["mode"] = mode;
+    extra["editsApplied"] = edits.filter((record) => record.outcome === "accepted").length;
+    extra["editsPaused"] = edits.filter((record) => record.risk !== undefined).length;
+    const risks = edits.flatMap((record) => (record.risk === undefined ? [] : [record.risk]));
+    if (risks.length > 0) {
+      extra["risks"] = risks;
+    }
+    Object.assign(line, override?.() ?? {});
     results.push({ ...line });
     if (values.answers) {
       line.answer = answer.replace(/\s+/g, " ").slice(0, 600);
@@ -470,6 +564,54 @@ async function main(): Promise<void> {
   const results: TaskResult[] = [];
   for (let run = 1; run <= runs; run++) {
     for (const number of wanted) {
+      if (number === EDIT_TASK_NUMBER) {
+        // Lot P2t: a fresh temporary project each run; in Plan, the plan then its carrying out.
+        const folder = writeEditProject();
+        editing.folder = folder;
+        roots.current = folder;
+        await session.receive({ type: "newConversation" });
+        const files = (): Record<string, unknown> => {
+          const checked = checkEditFiles(readEditProject(folder));
+          return { score: checked.score, met: checked.met, missed: checked.missed, extras: [] };
+        };
+        if (mode === "plan") {
+          await measure(
+            () => session.receive({ type: "send", text: taskText }),
+            run,
+            number,
+            number,
+            1,
+            false,
+            () => {
+              const turn = session.conversation.turns.at(-1);
+              const planned = checkPlan(turn?.role === "assistant" ? turn.text : "");
+              return { score: planned.score, met: [], missed: planned.missed, extras: [] };
+            },
+          );
+          await measure(
+            () => session.receive({ type: "carryOutPlan", mode: "edit" }),
+            run,
+            number,
+            number,
+            2,
+            false,
+            files,
+          );
+        } else {
+          await measure(
+            () => session.receive({ type: "send", text: taskText }),
+            run,
+            number,
+            number,
+            undefined,
+            false,
+            files,
+          );
+        }
+        delete editing.folder;
+        rmSync(folder, { recursive: true, force: true });
+        continue;
+      }
       const conversation = CONVERSATION_TASKS[number];
       if (conversation !== undefined) {
         const folder = copies[conversation.copy];

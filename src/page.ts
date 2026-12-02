@@ -62,6 +62,19 @@ export const IMAGE_ICONS: Readonly<Record<string, string>> = {
     "M1.5 2.5h13v11h-13zm1.2 1.2v8.6h10.6V3.7zM4 11.2l2.8-3.8 2 2.4 1.4-1.4 2.6 2.8zM9.6 6a1 1 0 1 0 2 0 1 1 0 1 0-2 0z",
 };
 
+/**
+ * The icons of the agent's modes (Lot P2t), in a fifth hidden element: `manual` a speech bubble
+ * (it asks you), `edit` a pencil over a line, `plan` a checklist, `auto` a lightning bolt, and
+ * `undo` an arrow turning back (the Undo of an applied edit).
+ */
+export const MODE_ICONS: Readonly<Record<string, string>> = {
+  manual: "M2 2.5h12V11H7.5l-3 2.5V11H2zm1.2 1.2v6.1h2.5v1.3l1.6-1.3h5.5V3.7z",
+  edit: "M10.8 1.6l2.6 2.6-7.2 7.2-3.3.7.7-3.3zM2 13.6h12v1.2H2z",
+  plan: "M2 2.6h2.2v2.2H2zm4 .5h8v1.2H6zM2 6.9h2.2v2.2H2zm4 .5h8v1.2H6zm-4 3.8h2.2v2.2H2zm4 .5h8v1.2H6z",
+  auto: "M9.6 1 3.2 9h4.1l-1 6L12.8 7H8.6z",
+  undo: "M5.7 2.9 2 6.6l3.7 3.7.9-.9-2.2-2.2H10a2.6 2.6 0 0 1 0 5.2H7v1.2h3a3.8 3.8 0 0 0 0-7.6H4.4l2.2-2.2z",
+};
+
 function iconMarkup(icons: Readonly<Record<string, string>> = ICONS): string {
   return Object.entries(icons)
     .map(
@@ -119,6 +132,7 @@ export function panelHtml(parts: PageParts): string {
     `<div id="tool-icons" hidden>${iconMarkup(TOOL_ICONS)}</div>`,
     `<div id="code-icons" hidden>${iconMarkup(CODE_ICONS)}</div>`,
     `<div id="image-icons" hidden>${iconMarkup(IMAGE_ICONS)}</div>`,
+    `<div id="mode-icons" hidden>${iconMarkup(MODE_ICONS)}</div>`,
     '<div id="app"></div>',
     `<script nonce="${attribute(parts.nonce)}" src="${attribute(parts.scriptUri)}"></script>`,
     "</body>",

@@ -25,6 +25,7 @@ import {
   STATUS_TOOLTIP,
   UI,
 } from "./messages";
+import { isMode, planUndo } from "./modes";
 import type { LanguageService, ServiceLocation, ServiceSymbol } from "./navigation";
 import { registerChatView } from "./panel";
 import type { PickedImage, SessionResolution, SessionWorkspace } from "./session";
@@ -269,6 +270,38 @@ function editorWorkspace(): { workspace: SessionWorkspace; registration: vscode.
       await vscode.window.showTextDocument(document, { preview: true, preserveFocus: true });
       return "applied";
     },
+    // Lot P2t: the panel's Undo, through the editor, only on a file exactly as the edit left it.
+    revertEdit: async (applied) => {
+      const uri = vscode.Uri.file(applied.absolute);
+      let document: vscode.TextDocument;
+      try {
+        document = await vscode.workspace.openTextDocument(uri);
+      } catch {
+        return "file_changed";
+      }
+      if (document.isDirty) {
+        return "file_changed";
+      }
+      const plan = planUndo(applied, document.getText());
+      if (!plan.ok) {
+        return "file_changed";
+      }
+      const edit = new vscode.WorkspaceEdit();
+      if (plan.kind === "delete") {
+        edit.deleteFile(uri, { ignoreIfNotExists: false });
+        return (await vscode.workspace.applyEdit(edit)) ? "undone" : "not_applied";
+      }
+      edit.replace(
+        uri,
+        new vscode.Range(document.positionAt(plan.start), document.positionAt(plan.end)),
+        plan.text,
+      );
+      if (!(await vscode.workspace.applyEdit(edit))) {
+        return "not_applied";
+      }
+      await document.save();
+      return "undone";
+    },
   };
 
   const registration = vscode.workspace.registerTextDocumentContentProvider(PROPOSAL_SCHEME, {
@@ -318,6 +351,12 @@ export function activate(context: vscode.ExtensionContext): void {
     log: (record) => log.record(record),
     workspace: tools.workspace,
     pickImages,
+    // Lot P2t: machine-scoped, so a project's own settings file can never choose the mode.
+    initialMode: () => {
+      // Unset (empty, the default): the session carries the last mode picked (D-054 (16)).
+      const value = vscode.workspace.getConfiguration(PREFIX).get<string>("initialMode", "");
+      return isMode(value) ? value : undefined;
+    },
   });
 
   function showState(state: ConnectionState): void {
