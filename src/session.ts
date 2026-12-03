@@ -10,11 +10,14 @@ import { streamChat, type ChatResult } from "./chat";
 import { getModels, type ClientOptions, type ModelsResult } from "./client";
 import { codeOf, type FailureReason } from "./codes";
 import {
+  addNote,
   addRoundTime,
   beginTurn,
   closeInterrupted,
   closeOpenCalls,
+  cutConversation,
   finishAnswer,
+  forkConversation,
   imageCounts,
   imagesOf,
   maskToFit,
@@ -27,8 +30,10 @@ import {
   requestBody,
   requestChars,
   roundCount,
+  titleFrom,
   type AssistantTurn,
   type ChatBody,
+  type CheckpointNote,
   type Conversation,
   type RawToolCall,
   type RequestImages,
@@ -42,11 +47,13 @@ import { sortSummaries, summaryOf, type ConversationSummary } from "./history";
 import { LOG_RUNGS, toolNamesForLog, type CallRecord } from "./log";
 import {
   AGENT_PANEL,
+  CHECKPOINT_PANEL,
   MODE_PANEL,
   PANEL,
   PROGRESS_PANEL,
   RISK_NOTES,
   TOOL_NOTES,
+  describeCheckpointNote,
   describeUndoAll,
   describeWorked,
   describeCode,
@@ -60,14 +67,21 @@ import {
 } from "./messages";
 import { memoryLimitChars, readProjectMemory, withMemory, type ProjectMemory } from "./memory";
 import {
+  CODE_ACTIONS,
   DEFAULT_MODE,
   appliedEdit,
   appliedEditChars,
   appliesAtOnce,
+  boundCheckpoints,
   editRisk,
+  isAsBefore,
+  keepable,
+  rewindOrder,
   type AppliedEdit,
+  type CheckpointAction,
   type EditRisk,
   type Mode,
+  type SavedEdit,
 } from "./modes";
 import {
   HANDOVER_LEAD,
@@ -376,6 +390,18 @@ export class ChatSession {
    */
   private undoable = new Map<string, AppliedEdit>();
   private undoChars = 0;
+  /**
+   * Lot P2k (D-058): the checkpoints of the open conversation (the record of each edit the panel
+   * applied, oldest first), as the store keeps them, so that Undo and the rewind survive a reload.
+   */
+  private checkpoints: { id: string; edits: SavedEdit[] };
+  /**
+   * Lot P2k: the notes for the next message of a conversation that has no answer left to hold
+   * them (a fork or a restore of its first message).
+   */
+  private pendingNotes: { id: string; notes: CheckpointNote[] } | undefined;
+  /** Lot P2k: an action of a message's menu is running; nothing else starts meanwhile. */
+  private acting = false;
 
   constructor(
     private readonly host: SessionHost,
@@ -389,6 +415,7 @@ export class ChatSession {
     this.compactShare = options.compactShare ?? COMPACT_SHARE;
     this.model = host.preferredModel();
     this.current = newConversation(host.newId(host.clock()), host.clock(), this.model);
+    this.checkpoints = { id: this.current.id, edits: [] };
     this.mode = host.initialMode?.() ?? DEFAULT_MODE;
   }
 
@@ -654,6 +681,20 @@ export class ChatSession {
           await this.undo(this.undoKeysOf(message.turn).reverse());
         }
         return;
+      case "checkpoint":
+        // Lot P2k: only while nothing runs, one action at a time.
+        if (!this.busy && !this.acting) {
+          this.acting = true;
+          let refill: boolean;
+          try {
+            refill = await this.checkpointAction(message.turn, message.action);
+          } finally {
+            this.acting = false;
+          }
+          // A fork or a restore puts the message back in the input; the other actions leave it.
+          this.postState(refill ? this.draft : undefined);
+        }
+        return;
     }
   }
 
@@ -765,6 +806,7 @@ export class ChatSession {
       }
       // Undone, or its file changed since: either way it can no longer be undone from here.
       this.dropUndo(key);
+      this.dropCheckpoints(conversation, (edit) => editKey(conversation.id, edit) === key);
       if (outcome === "file_changed") {
         refused += 1;
         continue;
@@ -787,6 +829,429 @@ export class ChatSession {
       this.save(conversation);
     }
     this.postState();
+  }
+
+  /**
+   * Lot P2k (D-058): keeps the checkpoint of an edit just applied (with the open conversation's
+   * others, within the bounds of `modes.boundCheckpoints`) and saves them in the background.
+   */
+  private recordCheckpoint(
+    conversation: Conversation,
+    place: { turn: number; round: number; call: number },
+    edit: AppliedEdit,
+  ): void {
+    if (this.checkpoints.id !== conversation.id || !keepable(edit)) {
+      return;
+    }
+    this.checkpoints.edits = boundCheckpoints([...this.checkpoints.edits, { ...edit, ...place }]);
+    this.saveCheckpoints(conversation.id, this.checkpoints.edits);
+  }
+
+  /** Lot P2k: drops the open conversation's checkpoints that `drop` names, and saves the rest. */
+  private dropCheckpoints(conversation: Conversation, drop: (edit: SavedEdit) => boolean): void {
+    if (this.checkpoints.id !== conversation.id) {
+      return;
+    }
+    const kept = this.checkpoints.edits.filter((edit) => !drop(edit));
+    if (kept.length !== this.checkpoints.edits.length) {
+      this.checkpoints.edits = kept;
+      this.saveCheckpoints(conversation.id, kept);
+    }
+  }
+
+  /** Lot P2k: saves a conversation's checkpoints in the background, after the saves before. */
+  private saveCheckpoints(id: string, edits: readonly SavedEdit[]): void {
+    const copy = [...edits];
+    const started = this.host.clock();
+    this.saving = this.saving
+      .then(() => this.host.store.saveCheckpoints?.(id, copy))
+      .catch((error: unknown) => this.storeFailed(error, PANEL.saveFailed, started));
+  }
+
+  /**
+   * Lot P2k: the checkpoints of a conversation read back from the store, those whose call is still
+   * an applied edit of it; each can be undone again from its line (within the bounds of Undo).
+   */
+  private async loadCheckpoints(conversation: Conversation): Promise<SavedEdit[]> {
+    let saved: SavedEdit[];
+    try {
+      saved = (await this.host.store.loadCheckpoints?.(conversation.id)) ?? [];
+    } catch {
+      saved = [];
+    }
+    return saved.filter((edit) => {
+      const step = stepOfKey(conversation, editKey(conversation.id, edit));
+      return step !== undefined && isAppliedEdit(step);
+    });
+  }
+
+  /** Lot P2k: makes `edits` the open conversation's checkpoints, each with its Undo. */
+  private useCheckpoints(conversation: Conversation, edits: SavedEdit[]): void {
+    this.checkpoints = { id: conversation.id, edits };
+    for (const edit of edits) {
+      const key = editKey(conversation.id, edit);
+      this.dropUndo(key);
+      this.keepUndo(key, edit);
+    }
+  }
+
+  /**
+   * Lot P2k: the files changed by the applied edits after the user's message at `index` that are
+   * still in them (not undone), in order, once each, as the panel shows them; and the places of
+   * those edits.
+   */
+  private changedAfter(
+    conversation: Conversation,
+    index: number,
+  ): { paths: string[]; keys: Map<string, string> } {
+    const keys = new Map<string, string>();
+    conversation.turns.forEach((turn, turnIndex) => {
+      if (turnIndex <= index || turn.role !== "assistant") {
+        return;
+      }
+      (turn.steps ?? []).forEach((round, roundIndex) => {
+        round.calls.forEach((call, callIndex) => {
+          if (isAppliedEdit(call)) {
+            const path = targetOf(call.name, call.arguments);
+            keys.set(undoKey(conversation.id, turnIndex, roundIndex, callIndex), path);
+          }
+        });
+      });
+    });
+    const paths = [...new Set([...keys.values()].filter((path) => path !== ""))];
+    return { paths, keys };
+  }
+
+  /** Lot P2k: whether the messages before the user's message at `index` can be summarised now. */
+  private canSummarize(conversation: Conversation, index: number): boolean {
+    const last = conversation.turns[conversation.turns.length - 1];
+    return (
+      index >= 2 &&
+      conversation.turns[index]?.role === "user" &&
+      (latestSummary(conversation)?.turns ?? 0) < index &&
+      last?.role === "assistant" &&
+      last.state !== "pending" &&
+      this.model !== undefined
+    );
+  }
+
+  /**
+   * Lot P2k (D-058): an action of the menu at the right of the user's message at `index`. Each
+   * one ends with what is true of the files told to the model in the next request (a note) and to
+   * the user (the notice); one log line with counts only. Returns whether the message went back
+   * in the input (a fork or a restore).
+   */
+  private async checkpointAction(index: number, action: CheckpointAction): Promise<boolean> {
+    const conversation = this.current;
+    const message = conversation.turns[index];
+    if (message?.role !== "user") {
+      return false;
+    }
+    if (action === "summarize") {
+      await this.summarizeUpTo(conversation, index);
+      return false;
+    }
+    if (CODE_ACTIONS.has(action) && this.changedAfter(conversation, index).paths.length === 0) {
+      this.notice = CHECKPOINT_PANEL.noCodeReason;
+      return false;
+    }
+    const started = this.host.clock();
+    let rewind: RewindReport | undefined;
+    if (CODE_ACTIONS.has(action)) {
+      rewind = await this.rewindCode(conversation, index);
+    }
+    let fork = 0;
+    if (action === "rewind" && rewind !== undefined) {
+      addNote(conversation, rewind.note);
+      this.save(conversation);
+      this.notice = describeCheckpointNote(rewind.note);
+    } else if (action === "fork" || action === "fork_rewind") {
+      if (rewind !== undefined) {
+        // The original keeps the whole conversation and learns what became of the files.
+        addNote(conversation, rewind.note);
+        this.save(conversation);
+      }
+      this.fork(conversation, index, rewind?.note);
+      fork = 1;
+    } else {
+      this.restore(conversation, index, rewind?.note);
+    }
+    this.host.log({
+      call: "rewind",
+      durationMs: this.host.clock() - started,
+      action,
+      ...(rewind === undefined
+        ? {}
+        : { files: rewind.files, skipped: rewind.skipped, missing: rewind.missing }),
+      ...(fork === 0 ? {} : { fork }),
+    });
+    return action !== "rewind";
+  }
+
+  /**
+   * Lot P2k (D-058): puts back, newest first, every edit the panel applied after the user's
+   * message at `index`, from the conversation's checkpoints. The safety rule is stricter than the
+   * reference's: an edit is put back only on a file exactly as the edit left it (`planUndo`, in the
+   * adapter's `revertEdit`), so a file the user changed since is left as it is; a file already as
+   * it was before the edit (the editor's own Undo) counts as put back; a path that now leads
+   * outside the workspace or through a symbolic link is never followed. An applied edit with no
+   * checkpoint is said, never silently left. Each edit put back gets the same result line as Undo,
+   * so the model does not take the change as made.
+   */
+  private async rewindCode(conversation: Conversation, index: number): Promise<RewindReport> {
+    const workspace = this.host.workspace;
+    const { keys } = this.changedAfter(conversation, index);
+    const back = new Set<string>();
+    const removed = new Set<string>();
+    const left = new Set<string>();
+    const handled = new Set<string>();
+    const done = new Set<string>();
+    for (const edit of rewindOrder(this.checkpoints.edits, index)) {
+      const key = editKey(conversation.id, edit);
+      const step = stepOfKey(conversation, key);
+      if (step === undefined || !isAppliedEdit(step)) {
+        continue;
+      }
+      handled.add(key);
+      const shown = edit.display ?? keys.get(key) ?? "";
+      let outcome: UndoOutcome = "not_applied";
+      if (workspace?.revertEdit !== undefined && (await this.sameFile(edit))) {
+        try {
+          outcome = await workspace.revertEdit(edit);
+        } catch {
+          outcome = "not_applied";
+        }
+        if (outcome === "file_changed" && (await this.asBefore(edit))) {
+          outcome = "undone";
+        }
+      }
+      if (outcome !== "undone") {
+        left.add(shown);
+        continue;
+      }
+      done.add(key);
+      this.dropUndo(key);
+      step.note = TOOL_NOTES.undone;
+      step.result = `${step.result ?? ""} ${UNDONE_RESULT}`.trim();
+      (edit.kind === "create" ? removed : back).add(shown);
+    }
+    this.dropCheckpoints(conversation, (edit) => done.has(editKey(conversation.id, edit)));
+    const missing = [
+      ...new Set([...keys].filter(([key]) => !handled.has(key)).map(([, path]) => path)),
+    ].filter((path) => path !== "");
+    // A file named twice ends where its earliest edit left it: removed when that edit created it.
+    const note: CheckpointNote = {
+      kind: "rewind",
+      back: [...back].filter((path) => path !== "" && !removed.has(path) && !left.has(path)),
+      removed: [...removed].filter((path) => path !== "" && !left.has(path)),
+      changed: [...left].filter((path) => path !== ""),
+      missing: missing.filter((path) => !left.has(path)),
+    };
+    if (done.size > 0) {
+      this.save(conversation);
+    }
+    return {
+      note,
+      files: note.back.length + note.removed.length,
+      skipped: note.changed.length,
+      missing: note.missing.length,
+    };
+  }
+
+  /**
+   * Lot P2k: whether a checkpoint's file is still the one the edit changed: inside a workspace
+   * folder, reached without a symbolic link (its real path is the path saved).
+   */
+  private async sameFile(edit: SavedEdit): Promise<boolean> {
+    const workspace = this.host.workspace;
+    if (workspace === undefined) {
+      return false;
+    }
+    try {
+      const target = await resolvePath(workspace.fs, workspace.roots(), edit.absolute, true);
+      return target.absolute === edit.absolute;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Lot P2k: whether a checkpoint's file is already as it was before the edit. */
+  private async asBefore(edit: SavedEdit): Promise<boolean> {
+    const workspace = this.host.workspace;
+    if (workspace === undefined) {
+      return false;
+    }
+    let current: string | undefined;
+    try {
+      current = Buffer.from(await workspace.fs.readFile(edit.absolute)).toString("utf8");
+    } catch {
+      current = undefined;
+    }
+    return isAsBefore(edit, current);
+  }
+
+  /** Lot P2k: the user's message at `index` back in the composer: its text and its images. */
+  private backInComposer(conversation: Conversation, index: number): void {
+    const message = conversation.turns[index];
+    if (message?.role !== "user") {
+      return;
+    }
+    this.draft = message.text;
+    this.pending = [];
+    for (const image of (message.images ?? []).slice(0, MAX_ATTACHMENTS)) {
+      const data = this.imageData.get(image.name);
+      if (data !== undefined) {
+        this.pendingCount += 1;
+        this.pending.push({
+          key: `pending:${this.pendingCount}`,
+          mediaType: image.mediaType,
+          data,
+          bytes: image.bytes,
+        });
+      }
+    }
+  }
+
+  /**
+   * Lot P2k: keeps a note for the next message: on the conversation's last answer, or, when no
+   * answer is left before that message, until it is sent.
+   */
+  private keepNote(conversation: Conversation, note: CheckpointNote): void {
+    if (!addNote(conversation, note)) {
+      this.pendingNotes = { id: conversation.id, notes: [note] };
+    }
+  }
+
+  /**
+   * Lot P2k (D-058): **Fork conversation from here**: a new conversation with the turns before the
+   * user's message at `index` (copied: the original is left as it is, and both are in the
+   * history), its images and checkpoints; the message's text and images back in the composer. The
+   * new conversation's model is told which files still hold changes made after that point (the
+   * code is kept), or, after a rewind, which could not be put back.
+   */
+  private fork(conversation: Conversation, index: number, rewound?: CheckpointNote): void {
+    const now = this.host.clock();
+    const id = this.host.newId(now);
+    const fork = forkConversation(conversation, index, id, now);
+    fork.title = titleFrom(`${CHECKPOINT_PANEL.forkTitle} ${conversation.title}`);
+    for (const image of imagesOf(fork)) {
+      const data = this.imageData.get(image.name);
+      if (data !== undefined) {
+        this.saveImage(fork, image.name, data);
+      }
+    }
+    this.backInComposer(conversation, index);
+    const changed =
+      rewound === undefined
+        ? this.changedAfter(conversation, index).paths
+        : [...rewound.changed, ...rewound.missing];
+    const edits = this.checkpoints.edits.filter((edit) => edit.turn < index);
+    this.current = fork;
+    this.pendingNotes = undefined;
+    this.useCheckpoints(fork, edits);
+    if (changed.length > 0) {
+      this.keepNote(fork, { kind: "kept", back: [], removed: [], changed, missing: [] });
+    }
+    this.notice = CHECKPOINT_PANEL.forked;
+    if (fork.turns.length > 0) {
+      this.save(fork);
+      this.saveCheckpoints(fork.id, edits);
+      this.upsertSummary(fork);
+    }
+  }
+
+  /**
+   * Lot P2k (D-058): **Restore conversation** (the reference terminal's): the conversation is cut
+   * at the user's message at `index`, whose text and images go back in the composer; with
+   * `rewound`, the code was put back first (**Restore code and conversation**). The model of the
+   * next message is told what is true of the files.
+   */
+  private restore(conversation: Conversation, index: number, rewound?: CheckpointNote): void {
+    const changed = rewound === undefined ? this.changedAfter(conversation, index).paths : [];
+    this.backInComposer(conversation, index);
+    cutConversation(conversation, index, this.host.clock());
+    // The places of the removed turns may be used again by the next messages.
+    for (const key of [...this.undoable.keys()]) {
+      const parts = key.split("/");
+      if (parts[0] === conversation.id && Number(parts[1]) >= index) {
+        this.dropUndo(key);
+      }
+    }
+    this.dropCheckpoints(conversation, (edit) => edit.turn >= index);
+    const note =
+      rewound ??
+      (changed.length > 0
+        ? { kind: "kept" as const, back: [], removed: [], changed, missing: [] }
+        : undefined);
+    if (note !== undefined) {
+      this.keepNote(conversation, note);
+    }
+    this.notice =
+      rewound === undefined
+        ? CHECKPOINT_PANEL.restored
+        : `${describeCheckpointNote(rewound)} ${CHECKPOINT_PANEL.restored}`;
+    this.save(conversation);
+    this.upsertSummary(conversation);
+  }
+
+  /**
+   * Lot P2k (D-058): **Summarize up to here** (the reference terminal's): the chosen model writes a
+   * summary of the turns before the user's message at `index` (Lot P2d's request, sent once, Stop
+   * ends it); it is kept on the last answer as the newest summary, so the requests that follow send
+   * it in place of those turns. The turns stay in the panel and in the saved file; no file changes.
+   */
+  private async summarizeUpTo(conversation: Conversation, index: number): Promise<void> {
+    const last = conversation.turns[conversation.turns.length - 1];
+    const model = this.model;
+    if (
+      !this.canSummarize(conversation, index) ||
+      last?.role !== "assistant" ||
+      model === undefined
+    ) {
+      this.notice = CHECKPOINT_PANEL.noSummaryReason;
+      return;
+    }
+    const resolved = await this.host.resolve();
+    if (!resolved.ok) {
+      this.connectionNotice = describeNoServer(resolved.reason);
+      return;
+    }
+    const started = this.host.clock();
+    const controller = new AbortController();
+    this.controller = controller;
+    this.phase = "summary";
+    this.since = started;
+    this.notice = undefined;
+    this.postState(this.draft);
+    let text = "";
+    const result = await this.send(
+      resolved.options,
+      summaryRequestBody(conversation, model, index, this.requestLimitChars(model)),
+      {
+        onFirstEvent: () => undefined,
+        onText: (delta) => {
+          text += delta;
+        },
+      },
+      controller.signal,
+      (record) => this.host.log({ ...record, summary: index }),
+      () => this.host.clock(),
+    );
+    this.phase = "idle";
+    this.since = undefined;
+    this.controller = undefined;
+    const summary = text.trim().slice(0, MAX_SUMMARY_CHARS);
+    if (result.outcome === "complete" && summary !== "") {
+      last.summary = { text: summary, turns: index, asked: true };
+      this.save(conversation);
+    } else if (result.outcome !== "stopped") {
+      this.notice = CHECKPOINT_PANEL.summaryFailed;
+    }
+    this.host.log({
+      call: "rewind",
+      durationMs: this.host.clock() - started,
+      action: "summarize",
+    });
   }
 
   /** Whether the chosen model reports vision. */
@@ -1044,7 +1509,7 @@ export class ChatSession {
   }
 
   private openNew(): void {
-    if (this.busy) {
+    if (this.busy || this.acting) {
       return;
     }
     this.current = newConversation(
@@ -1052,6 +1517,8 @@ export class ChatSession {
       this.host.clock(),
       this.model,
     );
+    this.checkpoints = { id: this.current.id, edits: [] };
+    this.pendingNotes = undefined;
     this.notice = undefined;
     this.draft = "";
     this.pending = [];
@@ -1062,7 +1529,7 @@ export class ChatSession {
   }
 
   private async open(id: string, quiet = false): Promise<void> {
-    if (this.busy) {
+    if (this.busy || this.acting) {
       return;
     }
     let loaded: Awaited<ReturnType<ConversationStore["load"]>>;
@@ -1092,14 +1559,18 @@ export class ChatSession {
       this.save(loaded);
     }
     const images = await this.loadImages(loaded);
-    if (this.busy) {
+    // Lot P2k: its checkpoints, so that Undo and the rewind work after a reload.
+    const edits = await this.loadCheckpoints(loaded);
+    if (this.busy || this.acting) {
       return;
     }
     this.imageData = images;
     if (loaded.id !== this.current.id) {
       this.pending = [];
+      this.pendingNotes = undefined;
     }
     this.current = loaded;
+    this.useCheckpoints(loaded, edits);
     this.notice = undefined;
     // Lot P2t, as the reference resumes a conversation: the setting, else the last pick, else
     // Plan when its last message was in Plan, else Manual.
@@ -1120,7 +1591,7 @@ export class ChatSession {
   }
 
   private async remove(id: string): Promise<void> {
-    if (this.busy) {
+    if (this.busy || this.acting) {
       return;
     }
     const entry = this.history.find((candidate) => candidate.id === id);
@@ -1148,6 +1619,11 @@ export class ChatSession {
 
   private async sendMessage(text: string): Promise<void> {
     if (this.busy) {
+      return;
+    }
+    if (this.acting) {
+      // Lot P2k: an action of a message's menu runs; the text goes back in the input, not lost.
+      this.postState(text);
       return;
     }
     this.notice = undefined;
@@ -1183,6 +1659,11 @@ export class ChatSession {
     const conversation = this.current;
     const answer = pendingAnswer(conversation);
     const userTurn = conversation.turns[conversation.turns.length - 2];
+    // Lot P2k: the notes that waited for this message (no answer was left before it).
+    if (userTurn?.role === "user" && this.pendingNotes?.id === conversation.id) {
+      userTurn.notes = this.pendingNotes.notes;
+      this.pendingNotes = undefined;
+    }
     if (userTurn?.role === "user") {
       (userTurn.images ?? []).forEach((image, index) => {
         const data = pending[index]?.data;
@@ -2134,15 +2615,14 @@ export class ChatSession {
             applied.delete(call.id);
             const rounds = answer?.steps ?? [];
             if (edit !== undefined && outcome.status === "accepted" && answer !== undefined) {
-              this.keepUndo(
-                undoKey(
-                  conversation.id,
-                  conversation.turns.indexOf(answer),
-                  rounds.length - 1,
-                  current.indexOf(step),
-                ),
-                edit,
-              );
+              const place = {
+                turn: conversation.turns.indexOf(answer),
+                round: rounds.length - 1,
+                call: current.indexOf(step),
+              };
+              this.keepUndo(undoKey(conversation.id, place.turn, place.round, place.call), edit);
+              // Lot P2k: and saved with the conversation, so it survives a reload.
+              this.recordCheckpoint(conversation, place, edit);
             }
             if (outcome.image !== undefined) {
               // The image goes to the model in a user message after this step's results.
@@ -2265,6 +2745,7 @@ export class ChatSession {
       last.canContinue = true;
     }
     this.markModes(turns);
+    this.markCheckpoints(turns);
     const state: ViewState = {
       conversationId: this.current.turns.length > 0 ? this.current.id : undefined,
       turns,
@@ -2350,6 +2831,44 @@ export class ChatSession {
   }
 
   /**
+   * Lot P2k: what the menu at the right of each user's message offers while nothing runs (the
+   * actions that put the code back only when the code changed after it, the summary only when
+   * something before it is left to summarise), and the marker of a summary the user asked for.
+   */
+  private markCheckpoints(turns: ViewTurn[]): void {
+    const conversation = this.current;
+    const idle = !this.busy && !this.acting;
+    // The newest answer that holds an edit still in its file: the code changed after any message
+    // before it.
+    let newestEdit = -1;
+    if (idle) {
+      conversation.turns.forEach((turn, index) => {
+        if (
+          turn.role === "assistant" &&
+          (turn.steps ?? []).some((round) => round.calls.some(isAppliedEdit))
+        ) {
+          newestEdit = index;
+        }
+      });
+    }
+    const summary = latestSummary(conversation);
+    turns.forEach((view, index) => {
+      if (view.role !== "user") {
+        return;
+      }
+      if (summary?.asked === true && summary.turns === index) {
+        view.summarized = true;
+      }
+      if (idle) {
+        view.menu = {
+          ...(newestEdit > index ? { code: true as const } : {}),
+          ...(this.canSummarize(conversation, index) ? { summarize: true as const } : {}),
+        };
+      }
+    });
+  }
+
+  /**
    * Sends, before a state, the bytes of the images it shows that this webview does not have yet.
    * The webview forgets the images a state no longer shows, and so does this list.
    */
@@ -2393,10 +2912,31 @@ export class ChatSession {
 
 /**
  * Lot P2t: names an applied edit of a conversation by the places of its answer, step and call
- * (they never move: turns, steps and calls are only ever added).
+ * (steps and calls are only ever added; Lot P2k: turns are removed only by **Restore
+ * conversation**, which drops the undo of every edit after the place it cuts).
  */
 export function undoKey(conversationId: string, turn: number, round: number, call: number): string {
   return `${conversationId}/${turn}/${round}/${call}`;
+}
+
+/** Lot P2k: the undo key of a checkpoint of a conversation. */
+function editKey(conversationId: string, edit: SavedEdit): string {
+  return undoKey(conversationId, edit.turn, edit.round, edit.call);
+}
+
+/** Lot P2k: a call that is an edit the panel applied and that was not undone since. */
+function isAppliedEdit(call: ToolStep): boolean {
+  return (
+    call.name === "propose_edit" && call.status === "accepted" && call.note !== TOOL_NOTES.undone
+  );
+}
+
+/** Lot P2k: what a rewind did: the note for the model and the panel, and its counts for the log. */
+interface RewindReport {
+  note: CheckpointNote;
+  files: number;
+  skipped: number;
+  missing: number;
 }
 
 /** The call an undo key names in a conversation, if it is there. */
@@ -2599,6 +3139,7 @@ export function labels(): Record<string, string> {
     ...Object.entries(AGENT_PANEL),
     ...Object.entries(MODE_PANEL),
     ...Object.entries(PROGRESS_PANEL),
+    ...Object.entries(CHECKPOINT_PANEL),
   ]) {
     if (typeof value === "string") {
       out[key] = value;
@@ -2785,6 +3326,13 @@ export function viewTurn(turn: Turn, awaitingCallId?: string, context: ViewConte
     }
   } else if (turn.reasoning !== undefined) {
     view.reasoning = viewReasoning(turn.reasoning);
+  }
+  // Lot P2k: what became of the files each time the user went back after this answer.
+  const notes = (turn.notes ?? [])
+    .map(describeCheckpointNote)
+    .filter((sentence) => sentence !== "");
+  if (notes.length > 0 && view.role === "assistant") {
+    view.checkpointNotes = notes;
   }
   return view;
 }

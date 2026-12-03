@@ -4,7 +4,7 @@
  * it; a message of any other shape is dropped and only counted, never echoed or logged.
  * The messages to the webview are typed only: the extension builds them itself.
  */
-import { isMode, type Mode } from "./modes";
+import { isCheckpointAction, isMode, type CheckpointAction, type Mode } from "./modes";
 import type { Block } from "./render";
 import { MAX_IMAGE_BYTES, isImageMediaType, type ImageMediaType } from "./workspace";
 
@@ -46,7 +46,9 @@ export type WebviewMessage =
   /** Lot P2t: undo every edit of an answer that can still be undone, newest first. */
   | { type: "undoAll"; turn: number }
   /** Lot P2t: carry out the plan of the last answer in the mode chosen. */
-  | { type: "carryOutPlan"; mode: Exclude<Mode, "plan"> };
+  | { type: "carryOutPlan"; mode: Exclude<Mode, "plan"> }
+  /** Lot P2k: an action of the menu of a user's message, named by the message's turn. */
+  | { type: "checkpoint"; turn: number; action: CheckpointAction };
 
 /** The largest turn index or code-block rank a `copyCode` message may name. */
 export const MAX_COPY_INDEX = 100_000;
@@ -187,6 +189,15 @@ export function parseWebviewMessage(value: unknown): WebviewMessage | undefined 
       const turn = record["turn"];
       return exactKeys(record, ["type", "turn"]) && isIndex(turn) ? { type, turn } : undefined;
     }
+    case "checkpoint": {
+      const turn = record["turn"];
+      const action = record["action"];
+      return exactKeys(record, ["type", "turn", "action"]) &&
+        isIndex(turn) &&
+        isCheckpointAction(action)
+        ? { type, turn, action }
+        : undefined;
+    }
     case "removeAttachment": {
       const index = record["index"];
       return exactKeys(record, ["type", "index"]) &&
@@ -281,6 +292,14 @@ export type ViewTurn =
       images?: ViewImage[];
       /** Lot P2t: the mode the message was sent with, when it was not `manual`. */
       mode?: Exclude<Mode, "manual">;
+      /**
+       * Lot P2k: what the menu at this message's right offers now: present while nothing runs,
+       * with `code` when the code changed after the message (the actions that put it back) and
+       * `summarize` when the messages before it can be summarised; absent while an answer comes.
+       */
+      menu?: { code?: true; summarize?: true };
+      /** Lot P2k: the messages before this one were summarised at the user's request. */
+      summarized?: true;
     }
   | {
       role: "assistant";
@@ -318,6 +337,11 @@ export type ViewTurn =
        * line that closes it ("Worked 2 min 14 s, 18 steps"), which folds its steps.
        */
       worked?: string;
+      /**
+       * Lot P2k: after this answer, what became of the files each time the user went back to an
+       * earlier point (sentences from `messages.ts`); absent when never.
+       */
+      checkpointNotes?: string[];
     };
 
 export interface ViewConversationSummary {

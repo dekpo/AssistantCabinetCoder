@@ -319,3 +319,9 @@ One numbered entry per mistake already made, written the moment it is found: wha
 2 December 2026, start of Lot P2w. Lot P2r's overflow retry sent a request again after `context_too_large` only when its numbers were the engine's (`data.context_window` alone, the `OverflowNumbers` kind `window`), the shape server D-128 had just added. On 2 December the refusal came from the server's guard (`estimated_tokens` and `context_window`, the kind `tokens`), a shape as old as the contract, so the retry returned at once and the answer ended on the red sentence. Every test of the retry, and the stub's `engine-overflow`, played the new shape only; nothing played the guard's inside the loop.
 
 **Rule:** a handler of a machine code handles every shape of its data that the contract lists (here the three kinds of `OverflowNumbers`), or says in its name and comment which one it answers and why the others cannot come; its tests play each shape, the oldest included, through the same path as the real failure (the stub's guard in front of the loop, not only a scripted refusal).
+
+## 54. A new test read the store's folder while the index was still being written
+
+3 December 2026, Lot P2k. A new test of `test/checkpoints.test.ts` listed the store's folder right after `saveCheckpoints` and found it alone, and failed in the full suite only: the store's first listing rewrites `index.json` in the background (lesson 24's rule, by design), and under the full suite's load the listing saw its temporary file. The test was right alone and wrong under load.
+
+**Rule:** a test that reads the store's folder (or any file the store writes) calls `store.idle()` first, every time, not only after a removal; a new test is run in the full suite before it is called done.

@@ -3,7 +3,7 @@
  * not have the expected shape is dropped, so no text can reach the output channel through here.
  */
 import { isFailureReason, isMachineCode, type MachineCode } from "./codes";
-import { EDIT_RISKS, MODES } from "./modes";
+import { CHECKPOINT_ACTIONS, EDIT_RISKS, MODES } from "./modes";
 
 export const CALL_NAMES = [
   "health",
@@ -15,6 +15,8 @@ export const CALL_NAMES = [
   "tool",
   // Lot P2t: the undo of an edit the panel applied.
   "undo",
+  // Lot P2k: an action on a user's message (a fork, a rewind, a restore, a summary).
+  "rewind",
 ] as const;
 export type CallName = (typeof CALL_NAMES)[number];
 
@@ -153,6 +155,14 @@ export interface CallRecord {
   argsMasked?: number | undefined;
   /** Lot P2w: after a hand-over to a fresh window, how many of the answer's steps it stands for. */
   fresh?: number | undefined;
+  /** Lot P2k: for `call=rewind`, the action (`modes.CHECKPOINT_ACTIONS`). */
+  action?: string | undefined;
+  /** Lot P2k: the files put back, those left because they changed since, the edits not kept. */
+  files?: number | undefined;
+  skipped?: number | undefined;
+  missing?: number | undefined;
+  /** Lot P2k: 1 when the action made a new conversation (a fork). */
+  fork?: number | undefined;
 }
 
 function oneOf(value: unknown, list: readonly string[]): string | undefined {
@@ -203,6 +213,10 @@ export function formatCallLine(record: CallRecord, now: Date): string {
     ["steps_summary", count(record.stepsSummary)],
     ["args_masked", count(record.argsMasked)],
     ["fresh", count(record.fresh)],
+    ["files", count(record.files)],
+    ["skipped", count(record.skipped)],
+    ["missing", count(record.missing)],
+    ["fork", count(record.fork)],
   ];
   for (const [name, value] of tokens) {
     if (value !== undefined) {
@@ -234,6 +248,7 @@ export function formatCallLine(record: CallRecord, now: Date): string {
     ["mode", oneOf(record.mode, MODES)],
     ["risk", oneOf(record.risk, EDIT_RISKS)],
     ["rung", oneOf(record.rung, LOG_RUNGS)],
+    ["action", oneOf(record.action, CHECKPOINT_ACTIONS)],
   ];
   for (const [name, value] of named) {
     if (value !== undefined) {

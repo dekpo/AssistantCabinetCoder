@@ -12,7 +12,14 @@
  * Every text here is read by the model: it is neutral about who the user is (a guard test reads
  * this file).
  */
-import type { AssistantTurn, ChatBody, Conversation, ToolRound, Turn } from "./conversation";
+import type {
+  AssistantTurn,
+  ChatBody,
+  CheckpointNote,
+  Conversation,
+  ToolRound,
+  Turn,
+} from "./conversation";
 
 /** The text before a summary where the requests that follow send it. */
 export const SUMMARY_LEAD =
@@ -56,6 +63,42 @@ export interface SummaryRecord {
   text: string;
   /** How many turns from the start of the conversation it replaces. */
   turns: number;
+  /** Lot P2k: the user asked for it (**Summarize up to here**), so the panel marks its place. */
+  asked?: true;
+}
+
+/**
+ * Lot P2k (D-058): the line a checkpoint note gives the model before the next message: what is true
+ * of the files now, with their paths, never their text (the text of an earlier edit may have been
+ * left out of the request).
+ */
+export function checkpointNoteText(note: CheckpointNote): string {
+  const parts = [
+    note.kind === "rewind"
+      ? "The user put the code back to an earlier point of this conversation."
+      : "The user took this conversation back to an earlier point; the code was not put back.",
+  ];
+  const list = (paths: readonly string[]): string => paths.join(", ");
+  if (note.back.length > 0) {
+    parts.push(`These files are again as they were at that point: ${list(note.back)}.`);
+  }
+  if (note.removed.length > 0) {
+    parts.push(`These files, created after that point, no longer exist: ${list(note.removed)}.`);
+  }
+  if (note.changed.length > 0) {
+    parts.push(
+      note.kind === "rewind"
+        ? `These files were left as they are, because they changed since: ${list(note.changed)}.`
+        : `These files still hold changes made after that point: ${list(note.changed)}.`,
+    );
+  }
+  if (note.missing.length > 0) {
+    parts.push(
+      `These files may still hold changes made after that point, which could not be put back: ${list(note.missing)}.`,
+    );
+  }
+  parts.push("Read a file again before changing it.");
+  return `[${parts.join(" ")}]`;
 }
 
 /** The newest summary of a conversation: on the newest answer that holds one. */
@@ -104,8 +147,10 @@ function roundLines(round: ToolRound, results: boolean): string[] {
 
 /** The lines of one turn in the transcript; `results` keeps the start of each tool result. */
 function turnLines(turn: Turn, results: boolean): string {
+  // Lot P2k: the checkpoint notes go with the turn that holds them, so a summary keeps them.
+  const notes = (turn.notes ?? []).map(checkpointNoteText);
   if (turn.role === "user") {
-    return `User: ${turn.text}`;
+    return [...notes, `User: ${turn.text}`].join("\n");
   }
   const lines: string[] = [];
   for (const round of turn.steps ?? []) {
@@ -114,6 +159,7 @@ function turnLines(turn: Turn, results: boolean): string {
   if (turn.text.trim() !== "") {
     lines.push(`Assistant: ${turn.text.trim()}`);
   }
+  lines.push(...notes);
   return lines.join("\n");
 }
 

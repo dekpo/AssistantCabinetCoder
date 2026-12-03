@@ -7,7 +7,13 @@
 import { isMachineCode, type FailureReason, type MachineCode, type OverflowNumbers } from "./codes";
 import type { Mode } from "./modes";
 import type { AnswerNote } from "./protocol";
-import { STEPS_SUMMARY_LEAD, SUMMARY_LEAD, latestSummary, type SummaryRecord } from "./summary";
+import {
+  STEPS_SUMMARY_LEAD,
+  SUMMARY_LEAD,
+  checkpointNoteText,
+  latestSummary,
+  type SummaryRecord,
+} from "./summary";
 import { IMAGE_EXTENSIONS, type ImageMediaType } from "./workspace";
 
 /** The phase of one request to the model: before or after the first event of its answer. */
@@ -50,7 +56,37 @@ export interface UserTurn {
    * every message before Lot P2t).
    */
   mode?: Exclude<Mode, "manual">;
+  /**
+   * Lot P2k: what became of the files when the user went back to an earlier point and nothing of
+   * the conversation was left before this message (a fork or a restore of the first message); the
+   * requests send it before the message's text.
+   */
+  notes?: CheckpointNote[];
 }
+
+/**
+ * Lot P2k (D-058): what is true of the files after the user went back to an earlier point of the
+ * conversation, kept on the answer before the next message (or on that message, when no answer is
+ * left before it) and sent to the model before that message's text, so that the model never takes
+ * a change for made when it is gone, or for gone when it is still there. Paths only, never text.
+ */
+export interface CheckpointNote {
+  /** `rewind`: the code was put back; `kept`: the conversation went back and the code did not. */
+  kind: "rewind" | "kept";
+  /** Files back as they were before that point. */
+  back: string[];
+  /** Files created after that point, now removed. */
+  removed: string[];
+  /** Files that still hold changes made after that point (changed since by the user, or kept). */
+  changed: string[];
+  /** Files whose change could not be put back: nothing of it was kept. */
+  missing: string[];
+}
+
+/** The most notes one turn keeps (the oldest go first), and the most paths one list names. */
+export const MAX_CHECKPOINT_NOTES = 10;
+export const MAX_NOTE_PATHS = 50;
+export const MAX_NOTE_PATH_CHARS = 1024;
 
 export interface AssistantTurn {
   role: "assistant";
@@ -104,6 +140,11 @@ export interface AssistantTurn {
    * answer that took steps with tools, for the line that closes it. Only for the display.
    */
   workedMs?: number;
+  /**
+   * Lot P2k: what became of the files when the user went back to an earlier point after this
+   * answer (the requests send it before the next message's text).
+   */
+  notes?: CheckpointNote[];
 }
 
 /** The summary of an answer's own first steps (Lot P2r). */
@@ -484,19 +525,38 @@ function roundMessages(
   return messages;
 }
 
-/** A user turn as a message: plain text, or (with images) the text and then each image. */
-function userMessage(turn: UserTurn, plan: ImagePlan | undefined): RequestMessage {
+/**
+ * A user turn as a message: plain text, or (with images) the text and then each image. Lot P2k:
+ * the checkpoint notes before it (`notesBefore`) lead its text.
+ */
+function userMessage(turn: UserTurn, plan: ImagePlan | undefined, lead: string): RequestMessage {
+  const text = lead === "" ? turn.text : `${lead}\n\n${turn.text}`;
   const images = turn.images ?? [];
   if (plan === undefined || images.length === 0) {
-    return { role: "user", content: turn.text };
+    return { role: "user", content: text };
   }
   return {
     role: "user",
     content: [
-      { type: "text", text: turn.text },
+      { type: "text", text },
       ...images.map((image) => imagePart(image, plan.chosen, plan.images)),
     ],
   };
+}
+
+/**
+ * Lot P2k: the notes that stand before the user's message at `index`: those of the answer before
+ * it, then the message's own; each on its own line, in the system's words (`checkpointNoteText`).
+ * Empty when there are none, so a conversation without them is sent exactly as before.
+ */
+export function notesBefore(conversation: Conversation, index: number): string {
+  const previous = conversation.turns[index - 1];
+  const own = conversation.turns[index];
+  const notes = [
+    ...(previous?.role === "assistant" ? (previous.notes ?? []) : []),
+    ...(own?.role === "user" ? (own.notes ?? []) : []),
+  ];
+  return notes.map(checkpointNoteText).join("\n");
 }
 
 /**
@@ -522,9 +582,10 @@ export function requestBody(
   if (summary !== undefined) {
     messages.push({ role: "user", content: `${SUMMARY_LEAD}\n${summary.text}` });
   }
-  for (const turn of conversation.turns.slice(summary?.turns ?? 0)) {
+  const first = summary?.turns ?? 0;
+  for (const [offset, turn] of conversation.turns.slice(first).entries()) {
     if (turn.role === "user") {
-      messages.push(userMessage(turn, plan));
+      messages.push(userMessage(turn, plan, notesBefore(conversation, first + offset)));
       continue;
     }
     // Lot P2r: only the open answer gives its reasoning back; the models' templates do not read
@@ -857,4 +918,66 @@ export function noteOf(turn: AssistantTurn): AnswerNote {
 /** The phase of a request: `reading` until the first event of the answer, then `answering`. */
 export function phaseAfter(firstEventSeen: boolean): RequestPhase {
   return firstEventSeen ? "answering" : "reading";
+}
+
+/**
+ * Lot P2k (D-058): a new conversation made of the turns before the user's message at `at` (a fork
+ * from that message), copied so that nothing done in one changes the other. Its title is the
+ * original's; the original is left as it is.
+ */
+export function forkConversation(
+  conversation: Conversation,
+  at: number,
+  id: string,
+  now: number,
+): Conversation {
+  return {
+    id,
+    title: conversation.title,
+    createdAt: now,
+    updatedAt: now,
+    model: conversation.model,
+    turns: structuredClone(conversation.turns.slice(0, Math.max(0, at))),
+  };
+}
+
+/**
+ * Lot P2k: cuts the conversation at the user's message at `at` (that message and every later turn
+ * go); the turns before it stay as they are, so the places of their calls do not move.
+ */
+export function cutConversation(conversation: Conversation, at: number, now: number): void {
+  conversation.turns.splice(Math.max(0, at));
+  conversation.updatedAt = now;
+}
+
+/** A note's lists, each bounded to `MAX_NOTE_PATHS` paths of `MAX_NOTE_PATH_CHARS` at most. */
+export function boundedNote(note: CheckpointNote): CheckpointNote {
+  const bound = (paths: readonly string[]): string[] =>
+    paths.filter((path) => path.length <= MAX_NOTE_PATH_CHARS).slice(0, MAX_NOTE_PATHS);
+  return {
+    kind: note.kind,
+    back: bound(note.back),
+    removed: bound(note.removed),
+    changed: bound(note.changed),
+    missing: bound(note.missing),
+  };
+}
+
+/** Whether a note says anything (a list that is not empty). */
+export function noteSaysSomething(note: CheckpointNote): boolean {
+  return note.back.length + note.removed.length + note.changed.length + note.missing.length > 0;
+}
+
+/**
+ * Lot P2k: keeps a checkpoint note on the conversation's last answer, where the next message's
+ * request reads it. Returns `false` when no answer is left (the caller then keeps it for the next
+ * message).
+ */
+export function addNote(conversation: Conversation, note: CheckpointNote): boolean {
+  const last = conversation.turns[conversation.turns.length - 1];
+  if (last?.role !== "assistant" || last.state === "pending") {
+    return false;
+  }
+  last.notes = [...(last.notes ?? []), boundedNote(note)].slice(-MAX_CHECKPOINT_NOTES);
+  return true;
 }
