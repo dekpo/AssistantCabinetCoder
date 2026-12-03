@@ -12,14 +12,17 @@ import * as path from "node:path";
 import { IMAGE_NAME_PATTERN, type Conversation } from "./conversation";
 import {
   isConversationId,
+  parseCheckpoints,
   parseConversation,
   parseIndex,
+  serializeCheckpoints,
   serializeConversation,
   serializeIndex,
   sortSummaries,
   summaryOf,
   type ConversationSummary,
 } from "./history";
+import { CHECKPOINT_DAYS, type SavedEdit } from "./modes";
 
 /** A conversation file larger than this is not read (it is reported unreadable). */
 export const MAX_FILE_BYTES = 64 * 1024 * 1024;
@@ -30,6 +33,15 @@ const STALE_TEMPORARY_MS = 60_000;
 
 /** An image file larger than this is not read back (the contract's largest image, 8 MiB). */
 export const MAX_IMAGE_FILE_BYTES = 8 * 1024 * 1024;
+
+/**
+ * Lot P2k: the ending of a conversation's checkpoint file, `<id>.checkpoints.json`. Its name is not
+ * a conversation's, so the listing (and every version before 0.14.0) never takes it for one.
+ */
+const CHECKPOINTS_ENDING = ".checkpoints.json";
+/** A checkpoint file larger than this is not read (twenty million characters, with room). */
+export const MAX_CHECKPOINT_FILE_BYTES = 64 * 1024 * 1024;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 export type LoadResult = Conversation | "missing" | "unreadable";
 
@@ -46,6 +58,14 @@ export interface ConversationStore {
   saveImage?(id: string, name: string, bytes: Uint8Array): Promise<void>;
   /** An image's bytes, or `undefined` when it is missing or cannot be read. */
   loadImage?(id: string, name: string): Promise<Uint8Array | undefined>;
+  /**
+   * Lot P2k (D-058): the checkpoints of a conversation (the record of each edit the panel applied),
+   * one file beside the conversation's, removed with it. An empty list removes the file. A store
+   * without them keeps none: a rewind then says that nothing was kept.
+   */
+  saveCheckpoints?(id: string, edits: readonly SavedEdit[]): Promise<void>;
+  /** The checkpoints of a conversation; an empty list when there are none or they cannot be read. */
+  loadCheckpoints?(id: string): Promise<SavedEdit[]>;
 }
 
 /** A failed disk operation. `detail` is a Node error code such as `ENOSPC`, never a path. */
@@ -116,6 +136,51 @@ export class FileStore implements ConversationStore {
     }
   }
 
+  /** Lot P2k: the checkpoint file of a conversation, built from a checked id only. */
+  checkpointFileOf(id: string): string {
+    if (!isConversationId(id)) {
+      throw new StoreError(undefined);
+    }
+    return path.join(this.root, `${id}${CHECKPOINTS_ENDING}`);
+  }
+
+  async saveCheckpoints(id: string, edits: readonly SavedEdit[]): Promise<void> {
+    const file = this.checkpointFileOf(id);
+    const name = path.basename(file);
+    const text = edits.length === 0 ? undefined : serializeCheckpoints(id, edits);
+    try {
+      await this.enqueue(name, async () => {
+        if (text !== undefined) {
+          await this.writeAtomic(name, text);
+          return;
+        }
+        try {
+          await fs.unlink(file);
+        } catch (error) {
+          if (nodeCode(error) !== "ENOENT") {
+            throw error;
+          }
+        }
+      });
+    } catch (error) {
+      throw storeError(error);
+    }
+  }
+
+  /** A symbolic link in the checkpoint file's place is never followed: it reads as none. */
+  async loadCheckpoints(id: string): Promise<SavedEdit[]> {
+    const file = this.checkpointFileOf(id);
+    try {
+      const info = await fs.lstat(file);
+      if (!info.isFile() || info.size > MAX_CHECKPOINT_FILE_BYTES) {
+        return [];
+      }
+      return parseCheckpoints(await fs.readFile(file, "utf8"), id) ?? [];
+    } catch {
+      return [];
+    }
+  }
+
   async loadImage(id: string, name: string): Promise<Uint8Array | undefined> {
     const file = this.imageFileOf(id, name);
     try {
@@ -134,6 +199,7 @@ export class FileStore implements ConversationStore {
       await fs.mkdir(this.root, { recursive: true, mode: 0o700 });
       const names = await fs.readdir(this.root);
       await this.removeStaleTemporaries(names);
+      await this.removeOldCheckpoints(names);
       const ids = names
         .filter((name) => name.endsWith(".json") && name !== INDEX_FILE)
         .map((name) => name.slice(0, -".json".length))
@@ -211,6 +277,7 @@ export class FileStore implements ConversationStore {
         }
       }
       await this.removeImages(id);
+      await this.saveCheckpoints(id, []);
     });
     const indexed = this.enqueue(INDEX_FILE, async () => {
       await removed;
@@ -330,6 +397,33 @@ export class FileStore implements ConversationStore {
       entries.push(summaryOf(loaded));
     }
     return entries;
+  }
+
+  /**
+   * Lot P2k: removes the checkpoint files saved last more than `CHECKPOINT_DAYS` days ago (as the
+   * reference removes its snapshots), and those whose conversation is gone, each after the writes
+   * queued on it.
+   */
+  private async removeOldCheckpoints(names: readonly string[]): Promise<void> {
+    const now = Date.now();
+    for (const name of names.filter((candidate) => candidate.endsWith(CHECKPOINTS_ENDING))) {
+      const id = name.slice(0, -CHECKPOINTS_ENDING.length);
+      if (!isConversationId(id)) {
+        continue;
+      }
+      await this.enqueue(name, async () => {
+        const file = this.checkpointFileOf(id);
+        const info = await fs.lstat(file).catch(() => undefined);
+        if (info === undefined) {
+          return;
+        }
+        const age = now - info.mtimeMs;
+        const orphan = !names.includes(`${id}.json`) && age > STALE_TEMPORARY_MS;
+        if (age > CHECKPOINT_DAYS * DAY_MS || orphan) {
+          await fs.unlink(file).catch(() => undefined);
+        }
+      });
+    }
   }
 
   private async removeStaleTemporaries(names: readonly string[]): Promise<void> {

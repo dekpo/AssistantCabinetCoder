@@ -7,11 +7,15 @@
 import { isFailureReason, isMachineCode, type OverflowNumbers } from "./codes";
 import {
   IMAGE_NAME_PATTERN,
+  MAX_CHECKPOINT_NOTES,
+  MAX_NOTE_PATHS,
+  MAX_NOTE_PATH_CHARS,
   MAX_REASONING_CHARS,
   MAX_RECORDED_MS,
   imagesOf,
   type AnswerState,
   type AssistantTurn,
+  type CheckpointNote,
   type Conversation,
   type ImageAttachment,
   type ToolRound,
@@ -20,7 +24,7 @@ import {
   type Turn,
   type UserTurn,
 } from "./conversation";
-import { isMode } from "./modes";
+import { isMode, type SavedEdit } from "./modes";
 import { ALIAS_PATTERN, CONVERSATION_ID_PATTERN } from "./protocol";
 import { IMAGE_EXTENSIONS, MAX_IMAGE_BYTES, isImageMediaType } from "./workspace";
 
@@ -163,6 +167,10 @@ function readTurn(value: unknown): Turn | undefined {
     if (isMode(mode) && mode !== "manual") {
       turn.mode = mode;
     }
+    const notes = readNotes(record["notes"]);
+    if (notes !== undefined) {
+      turn.notes = notes;
+    }
     return turn;
   }
   if (record["role"] !== "assistant" || !isAlias(record["model"])) {
@@ -213,6 +221,10 @@ function readTurn(value: unknown): Turn | undefined {
     summary["turns"] % 2 === 0
   ) {
     turn.summary = { text: summary["text"], turns: summary["turns"] };
+    // Lot P2k: a summary the user asked for (Summarize up to here).
+    if (summary["asked"] === true) {
+      turn.summary.asked = true;
+    }
   }
   if (record["steps"] !== undefined) {
     const steps = readSteps(record["steps"]);
@@ -256,7 +268,53 @@ function readTurn(value: unknown): Turn | undefined {
   if (workedMs !== undefined && turn.steps !== undefined && turn.steps.length > 0) {
     turn.workedMs = workedMs;
   }
+  // Lot P2k: the checkpoint notes after this answer.
+  const notes = readNotes(record["notes"]);
+  if (notes !== undefined && state !== "pending") {
+    turn.notes = notes;
+  }
   return turn;
+}
+
+/**
+ * Lot P2k: the checkpoint notes of a turn, strictly: a value of another shape is dropped whole (the
+ * file is still read, and the format stays 2; a version before 0.14.0 ignores the field).
+ */
+function readNotes(value: unknown): CheckpointNote[] | undefined {
+  if (!Array.isArray(value) || value.length === 0 || value.length > MAX_CHECKPOINT_NOTES) {
+    return undefined;
+  }
+  const notes: CheckpointNote[] = [];
+  for (const item of value) {
+    const record = asRecord(item);
+    const kind = record?.["kind"];
+    if (record === undefined || (kind !== "rewind" && kind !== "kept")) {
+      return undefined;
+    }
+    const lists = (["back", "removed", "changed", "missing"] as const).map((key) =>
+      readPaths(record[key]),
+    );
+    const [back, removed, changed, missing] = lists;
+    if (
+      back === undefined ||
+      removed === undefined ||
+      changed === undefined ||
+      missing === undefined
+    ) {
+      return undefined;
+    }
+    notes.push({ kind, back, removed, changed, missing });
+  }
+  return notes;
+}
+
+function readPaths(value: unknown): string[] | undefined {
+  if (!Array.isArray(value) || value.length > MAX_NOTE_PATHS) {
+    return undefined;
+  }
+  return value.every((path) => isText(path, MAX_NOTE_PATH_CHARS) && path !== "")
+    ? (value as string[])
+    : undefined;
 }
 
 /** A saved time (Lot P2s): a whole number of milliseconds within what the panel records. */
@@ -450,4 +508,105 @@ export function parseIndex(text: string): ConversationSummary[] | undefined {
 
 export function serializeIndex(entries: readonly ConversationSummary[]): string {
   return JSON.stringify({ format: INDEX_FORMAT, entries: sortSummaries(entries) });
+}
+
+/**
+ * Lot P2k (D-058): the format of a conversation's checkpoints, a file of its own beside the
+ * conversation's (`<id>.checkpoints.json`): the record of each edit the panel applied, which a
+ * conversation file never holds, so the conversations' format stays 2 and a version before 0.14.0
+ * never reads it. A file of another shape or another format is not read: its edits then count as
+ * not kept.
+ */
+export const CHECKPOINT_FORMAT = 1;
+/** The most edits one checkpoint file may name, and the longest path it keeps. */
+const MAX_SAVED_EDITS = 100_000;
+const MAX_SAVED_PATH_CHARS = 4096;
+const DIGEST = /^[0-9a-f]{64}$/;
+
+/** An absolute path on macOS, Linux or Windows (no folder is ever named relatively here). */
+function isAbsolutePath(value: unknown): value is string {
+  return (
+    isText(value, MAX_SAVED_PATH_CHARS) &&
+    !value.includes("\0") &&
+    (value.startsWith("/") || /^[A-Za-z]:[\\/]/.test(value) || value.startsWith("\\\\"))
+  );
+}
+
+function readSavedEdit(value: unknown): SavedEdit | undefined {
+  const record = asRecord(value);
+  if (record === undefined) {
+    return undefined;
+  }
+  const { turn, round, call, absolute, kind, start, oldText, newText } = record;
+  const { afterLength, afterDigest, beforeLength, beforeDigest, display } = record;
+  if (
+    !isCount(turn) ||
+    turn < 1 ||
+    !isCount(round) ||
+    !isCount(call) ||
+    !isAbsolutePath(absolute) ||
+    (kind !== "create" && kind !== "edit") ||
+    !isCount(start) ||
+    !isText(oldText, MAX_TURN_CHARS) ||
+    !isText(newText, MAX_TURN_CHARS) ||
+    !isCount(afterLength) ||
+    typeof afterDigest !== "string" ||
+    !DIGEST.test(afterDigest)
+  ) {
+    return undefined;
+  }
+  const edit: SavedEdit = {
+    turn,
+    round,
+    call,
+    absolute,
+    kind,
+    start,
+    oldText,
+    newText,
+    afterLength,
+    afterDigest,
+  };
+  if (isText(display, MAX_SAVED_PATH_CHARS) && display !== "") {
+    edit.display = display;
+  }
+  if (isCount(beforeLength) && typeof beforeDigest === "string" && DIGEST.test(beforeDigest)) {
+    edit.beforeLength = beforeLength;
+    edit.beforeDigest = beforeDigest;
+  }
+  return edit;
+}
+
+/** The edits of a checkpoint file of conversation `id`, or `undefined` when it cannot be read. */
+export function parseCheckpoints(text: string, id: string): SavedEdit[] | undefined {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  const record = asRecord(parsed);
+  const list = record?.["edits"];
+  if (
+    record?.["format"] !== CHECKPOINT_FORMAT ||
+    record["id"] !== id ||
+    !Array.isArray(list) ||
+    list.length > MAX_SAVED_EDITS
+  ) {
+    return undefined;
+  }
+  const edits: SavedEdit[] = [];
+  for (const item of list) {
+    const edit = readSavedEdit(item);
+    if (edit === undefined) {
+      return undefined;
+    }
+    edits.push(edit);
+  }
+  return edits;
+}
+
+/** The text of a conversation's checkpoint file. */
+export function serializeCheckpoints(id: string, edits: readonly SavedEdit[]): string {
+  return JSON.stringify({ format: CHECKPOINT_FORMAT, id, edits });
 }

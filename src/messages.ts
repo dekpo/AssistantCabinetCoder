@@ -455,7 +455,7 @@ export const MODE_PANEL = {
   undoFileChanged:
     "Not undone: the file changed since the edit, so nothing was changed. Use the editor's Undo or git.",
   undoGone:
-    "This edit can no longer be undone here (the window was reloaded, or older edits were dropped from the panel's memory). The editor's own Undo and git remain.",
+    "This edit can no longer be undone here (its file changed, or it was too old or too large to be kept). The editor's own Undo and git remain.",
   undoFailed: "The editor could not undo the edit.",
 } as const;
 
@@ -469,6 +469,93 @@ export const RISK_NOTES: Record<EditRisk, string> = {
   large_deletion: `Waiting for you: this edit removes more than ${MAX_REMOVED_LINES} lines.`,
   not_read: "Waiting for you: the agent did not read this file first.",
 };
+
+/**
+ * Lot P2k (D-058): the menu at the right of a user's message (the reference's labels, in the
+ * owner's wording), each action's line, why an action is not offered, and the panel's sentences
+ * after an action. Sent to the webview with the other labels.
+ */
+export const CHECKPOINT_PANEL = {
+  messageActions: "Go back to this message",
+  actionFork: "Fork conversation from here",
+  actionForkLine: "A new conversation with the messages before this one. The code stays as it is.",
+  actionRewind: "Rewind code to here",
+  actionRewindLine:
+    "Puts the files back as they were before this message. The conversation stays whole.",
+  actionForkRewind: "Fork conversation and rewind code",
+  actionForkRewindLine:
+    "A new conversation with the messages before this one, and the files back as they were.",
+  actionRestore: "Restore conversation",
+  actionRestoreLine:
+    "Removes this message and the ones after it; its text goes back in the input. The code stays as it is.",
+  actionRestoreRewind: "Restore code and conversation",
+  actionRestoreRewindLine:
+    "Removes this message and the ones after it, and puts the files back as they were before it.",
+  actionSummarize: "Summarize up to here",
+  actionSummarizeLine:
+    "The model reads a summary instead of the messages before this one. They stay here, and no file changes.",
+  busyReason: "Wait until the answer has ended.",
+  noCodeReason: "No file was changed after this message.",
+  noSummaryReason: "Nothing before this message is left to summarize.",
+  summarized: "Summarized conversation",
+  forked: "This is a new conversation, forked from that message. The original is in the history.",
+  restored: "The conversation is back at that message; its text is in the input.",
+  summaryFailed: "The summary could not be written. Nothing was changed.",
+  // The start of a forked conversation's title in the history.
+  forkTitle: "Fork:",
+} as const;
+
+/** The paths of a list as one text: the first few, then how many more. */
+function pathList(paths: readonly string[]): string {
+  const shown = paths.slice(0, 5).join(", ");
+  return paths.length > 5 ? `${shown} and ${paths.length - 5} more` : shown;
+}
+
+function files(count: number): string {
+  return count === 1 ? "1 file" : `${count} files`;
+}
+
+/**
+ * Lot P2k: what became of the files after the user went back to an earlier point (the line kept
+ * under the answer, and the notice above the input): the files put back and removed, those left as
+ * they are because they changed since, and those whose change could not be put back because
+ * nothing of it was kept (too old, too large, or made before version 0.14.0).
+ */
+export function describeCheckpointNote(note: {
+  kind: "rewind" | "kept";
+  back: readonly string[];
+  removed: readonly string[];
+  changed: readonly string[];
+  missing: readonly string[];
+}): string {
+  const parts: string[] = [];
+  if (note.kind === "rewind") {
+    const done = [
+      note.back.length > 0 ? `${files(note.back.length)} back as they were` : "",
+      note.removed.length > 0 ? `${files(note.removed.length)} removed` : "",
+    ].filter((part) => part !== "");
+    parts.push(
+      done.length > 0 ? `Code rewound to here: ${done.join(", ")}.` : "Code rewound to here.",
+    );
+    if (note.changed.length > 0) {
+      parts.push(
+        note.changed.length === 1
+          ? `1 file was left as it is because it changed since: ${pathList(note.changed)}.`
+          : `${note.changed.length} files were left as they are because they changed since: ${pathList(note.changed)}.`,
+      );
+    }
+  } else if (note.changed.length > 0) {
+    parts.push(
+      `The code was kept: ${files(note.changed.length)} still ${note.changed.length === 1 ? "holds" : "hold"} the later changes: ${pathList(note.changed)}.`,
+    );
+  }
+  if (note.missing.length > 0) {
+    parts.push(
+      `${note.missing.length === 1 ? "1 change" : `${note.missing.length} changes`} could not be put back, because nothing of ${note.missing.length === 1 ? "it" : "them"} was kept (too old, too large, or made before version 0.14.0): ${pathList(note.missing)}. Use git or the editor's Undo.`,
+    );
+  }
+  return parts.join(" ");
+}
 
 /** What Undo all did: how many edits it undid, and how many it left because their file changed. */
 export function describeUndoAll(undone: number, refused: number): string {

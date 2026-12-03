@@ -760,6 +760,159 @@
     }
   }
 
+  // Lot P2k: the actions of the menu at a user's message, in its order, with their labels; the
+  // first three are the reference extension's, a line separates the reference terminal's.
+  const MESSAGE_ACTIONS = [
+    { action: "fork", key: "actionFork" },
+    { action: "rewind", key: "actionRewind", code: true },
+    { action: "fork_rewind", key: "actionForkRewind", code: true },
+    { action: "restore", key: "actionRestore", separated: true },
+    { action: "restore_rewind", key: "actionRestoreRewind", code: true },
+    { action: "summarize", key: "actionSummarize", summary: true },
+  ];
+  // The message whose menu is open (its place), or -1; it stays open across a redraw.
+  let openMenu = -1;
+
+  /** Why an action of a message's menu cannot be used now, or "" when it can. */
+  function actionReason(turn, entry) {
+    if (busy() || !turn.menu) {
+      return label("busyReason");
+    }
+    if (entry.code && turn.menu.code !== true) {
+      return label("noCodeReason");
+    }
+    if (entry.summary && turn.menu.summarize !== true) {
+      return label("noSummaryReason");
+    }
+    return "";
+  }
+
+  function messageMenuItems(menu) {
+    return Array.prototype.filter.call(menu.children, function (child) {
+      return child.getAttribute && child.getAttribute("role") === "menuitem";
+    });
+  }
+
+  /** Arrows move between the actions, Escape closes the menu (focus back on its button). */
+  function onMessageMenuKey(event, menu, button) {
+    const items = messageMenuItems(menu);
+    const at = items.indexOf(event.currentTarget || event.target);
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      const step = event.key === "ArrowDown" ? 1 : items.length - 1;
+      const next = items[(Math.max(0, at) + step) % items.length];
+      if (next && next.focus) {
+        next.focus();
+      }
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      closeMessageMenu(true);
+      if (button.focus) {
+        button.focus();
+      }
+    } else if (event.key === "Tab") {
+      closeMessageMenu(false);
+    }
+  }
+
+  /** The menu of a message: each action with its line, or why it cannot be used now. */
+  function messageMenuNode(turn, index, button) {
+    const menu = el("div", "message-menu");
+    menu.setAttribute("role", "menu");
+    menu.setAttribute("aria-label", label("messageActions"));
+    for (const entry of MESSAGE_ACTIONS) {
+      if (entry.separated) {
+        menu.append(el("div", "message-menu-separator"));
+      }
+      const reason = actionReason(turn, entry);
+      const item = el("button", "message-menu-item " + entry.action + (reason ? " off" : ""));
+      item.setAttribute("role", "menuitem");
+      item.setAttribute("data-action", entry.action);
+      // Not `disabled`: the reason must stay readable, and the arrows must reach every entry.
+      item.setAttribute("aria-disabled", reason ? "true" : "false");
+      const text = el("span", "message-menu-text");
+      text.append(
+        el("span", "message-menu-name", label(entry.key)),
+        el("span", "message-menu-line", reason || label(entry.key + "Line")),
+      );
+      item.append(text);
+      item.addEventListener("click", function () {
+        if (actionReason(turn, entry) !== "") {
+          return;
+        }
+        closeMessageMenu(false);
+        post({ type: "checkpoint", turn: index, action: entry.action });
+      });
+      item.addEventListener("keydown", function (event) {
+        onMessageMenuKey(event, menu, button);
+      });
+      menu.append(item);
+    }
+    return menu;
+  }
+
+  /** Lot P2k: the button at the right of a user's message, and its menu when it is open. */
+  function appendMessageActions(node, turn, index) {
+    const button = el("button", "icon-button message-actions");
+    button.append(icon("undo"));
+    button.title = label("messageActions");
+    button.setAttribute("aria-label", label("messageActions"));
+    button.setAttribute("aria-haspopup", "menu");
+    button.setAttribute("aria-expanded", openMenu === index ? "true" : "false");
+    button.addEventListener("click", function () {
+      if (openMenu === index) {
+        closeMessageMenu(true);
+        return;
+      }
+      closeMessageMenu(false);
+      openMenu = index;
+      const menu = messageMenuNode(turn, index, button);
+      node.append(menu);
+      button.setAttribute("aria-expanded", "true");
+      const first = messageMenuItems(menu).find(function (item) {
+        return item.getAttribute("aria-disabled") !== "true";
+      });
+      const target = first || messageMenuItems(menu)[0];
+      if (target && target.focus) {
+        target.focus();
+      }
+    });
+    button.addEventListener("keydown", function (event) {
+      if (event.key === "Escape") {
+        closeMessageMenu(true);
+      }
+    });
+    node.append(button);
+    if (openMenu === index) {
+      node.append(messageMenuNode(turn, index, button));
+    }
+  }
+
+  /** Closes the open menu of a message, if any. */
+  function closeMessageMenu(focusButton) {
+    if (openMenu < 0) {
+      return;
+    }
+    const node = turnNodes[openMenu];
+    openMenu = -1;
+    if (!node) {
+      return;
+    }
+    const kept = Array.prototype.filter.call(node.children, function (child) {
+      return child.className !== "message-menu";
+    });
+    node.replaceChildren.apply(node, kept);
+    const button = kept.find(function (child) {
+      return typeof child.className === "string" && child.className.indexOf("message-actions") >= 0;
+    });
+    if (button) {
+      button.setAttribute("aria-expanded", "false");
+      if (focusButton && button.focus) {
+        button.focus();
+      }
+    }
+  }
+
   /** One turn; `index` is its place in the conversation, which names its code blocks. */
   function turnNode(turn, index) {
     if (turn.role === "user") {
@@ -778,6 +931,8 @@
         mode.append(icon(turn.mode), el("span", undefined, label(MODE_LABELS[turn.mode])));
         node.append(mode);
       }
+      // Lot P2k: the button at the message's right (on hover and on focus) and its menu.
+      appendMessageActions(node, turn, index);
       return node;
     }
     const node = el("div", "turn assistant" + (turn.pending ? " pending" : ""));
@@ -867,6 +1022,10 @@
       });
       node.append(button);
     }
+    // Lot P2k: what became of the files each time the user went back after this answer.
+    for (const sentence of Array.isArray(turn.checkpointNotes) ? turn.checkpointNotes : []) {
+      node.append(el("div", "note checkpoint-note", sentence));
+    }
     // Lot P2t: undo every edit of this answer that can still be undone, newest first.
     if (turn.canUndoAll === true) {
       const undoAll = el("button", "undo-all");
@@ -913,8 +1072,18 @@
     turnsView.replaceChildren();
     turnNodes = [];
     phaseNode = undefined;
+    // Lot P2k: a message's menu stays open across a redraw while its message is still there.
+    const menuTurn = state.turns[openMenu];
+    if (!menuTurn || menuTurn.role !== "user") {
+      openMenu = -1;
+    }
     for (let index = 0; index < state.turns.length; index++) {
-      const node = turnNode(state.turns[index], index);
+      const turn = state.turns[index];
+      // Lot P2k: the messages before this one were summarised at the user's request.
+      if (turn.role === "user" && turn.summarized === true) {
+        turnsView.append(el("div", "summarized-mark", label("summarized")));
+      }
+      const node = turnNode(turn, index);
       turnNodes.push(node);
       turnsView.append(node);
     }
@@ -1325,6 +1494,11 @@
       !modeChip.contains(target)
     ) {
       closeModeMenu(false);
+    }
+    // Lot P2k: and a click outside an open message's menu and its button closes that menu.
+    const owner = openMenu >= 0 ? turnNodes[openMenu] : undefined;
+    if (owner && typeof owner.contains === "function" && !owner.contains(target)) {
+      closeMessageMenu(false);
     }
   });
   input.addEventListener("input", function () {
