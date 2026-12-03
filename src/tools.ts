@@ -252,7 +252,7 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
     function: {
       name: "propose_edit",
       description:
-        "Propose a change to one file. old_text must be copied exactly from the file's current text (spaces and line breaks included) and appear only once; it is replaced by new_text. To create a new file, give an empty old_text and the whole file as new_text. The user sees the change and accepts or rejects it; the result says which.",
+        "Propose a change to one file. old_text must be copied exactly from the file's current text (spaces and line breaks included) and appear only once; it is replaced by new_text. old_text and new_text hold only the few lines around the change, never the whole file: a call that is too long is not run. To create a new file, give an empty old_text and the whole file as new_text; write a long new file in parts. The user sees the change and accepts or rejects it; the result says which.",
       parameters: {
         type: "object",
         properties: {
@@ -397,7 +397,9 @@ export type ToolReason =
   | "not_applied"
   | "repeated_call"
   | "too_many_calls"
-  | "plan_mode";
+  | "plan_mode"
+  // Lot P2w: a call whose arguments are out of proportion with the window, not run.
+  | "call_too_large";
 
 export type ParsedCall =
   | { ok: true; request: ToolRequest }
@@ -704,6 +706,78 @@ export const REPEATED_RESULT =
  */
 export function tooManyCallsResult(max: number): string {
   return `Not run: at most ${max} calls are run in one step, so that their results fit the window. Make this call again in your next step.`;
+}
+
+/**
+ * Lot P2w (D-056): the result of a call whose arguments hold more than `limit` characters, refused
+ * before it runs: the next requests of the answer must not carry such a call whole, and a model
+ * that wrote a whole file into an edit is told how to make the same change in a few lines.
+ */
+export function oversizedCallResult(name: string, chars: number, limit: number): string {
+  const what =
+    name === "propose_edit"
+      ? "Send old_text and new_text again with only the few lines around the change (old_text must still appear once in the file); to create a long file, create it with its first part and add the rest in later edits."
+      : "Make the call again with shorter arguments.";
+  return `Not run: this call's arguments hold ${chars} characters, more than the ${limit} this conversation can carry. ${what}`;
+}
+
+/** Lot P2w: what stands for a long text of a call's arguments left out of a request. */
+function leftOutText(kind: string, chars: number): string {
+  return `[${kind} of ${chars} characters left out]`;
+}
+
+/** A text of an edit's arguments longer than this is left out when the call's arguments are. */
+const KEEP_EDIT_TEXT_CHARS = 120;
+
+/**
+ * Lot P2w (D-056): the arguments of an earlier call as a request carries them once they are left
+ * out to save room in the model's window: still a JSON object, so the request stays valid for the
+ * engine, with the path kept and each long text replaced by a marker that gives its size. An
+ * edit's `old_text` and `new_text` are left out; another call's arguments are left out whole when
+ * they hold more than `limit` characters, and returned unchanged otherwise. The saved conversation
+ * keeps every argument; only what the model reads shrinks.
+ */
+export function maskedArguments(name: string, text: string, limit: number): string {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    parsed = undefined;
+  }
+  const fields =
+    typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : undefined;
+  if (name === "propose_edit" && fields !== undefined) {
+    const kept: Record<string, unknown> = {};
+    let changed = false;
+    for (const [key, value] of Object.entries(fields)) {
+      if (
+        (key === "old_text" || key === "new_text") &&
+        typeof value === "string" &&
+        value.length > KEEP_EDIT_TEXT_CHARS
+      ) {
+        kept[key] = leftOutText("edit text", value.length);
+        changed = true;
+      } else {
+        kept[key] = value;
+      }
+    }
+    const masked = JSON.stringify(kept);
+    if (changed && masked.length <= limit) {
+      return masked;
+    }
+    if (!changed && text.length <= limit) {
+      return text;
+    }
+  } else if (text.length <= limit) {
+    return text;
+  }
+  const path = fields?.["path"];
+  return JSON.stringify({
+    ...(typeof path === "string" && path.length <= 1000 ? { path } : {}),
+    left_out: leftOutText("arguments", text.length),
+  });
 }
 
 /**

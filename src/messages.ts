@@ -412,6 +412,8 @@ const TOOL_REASON_NOTES: Record<ToolReason, string> = {
   invalid_pattern: "pattern not valid or not supported",
   repeated_call: "same call repeated, not run again",
   too_many_calls: "too many calls in one step, not run",
+  // Lot P2w: arguments out of proportion with the model's window.
+  call_too_large: "too long for the model's window, not run",
   text_not_found: "text to replace not found",
   text_not_unique: "text to replace found more than once",
   file_missing: "file does not exist",
@@ -529,7 +531,12 @@ export function formatDuration(ms: number): string {
  * The line that closes a long answer, above its final text (Lot P2s): how long the agent worked,
  * its steps and the summaries it wrote to keep within the window.
  */
-export function describeWorked(ms: number | undefined, steps: number, summaries: number): string {
+export function describeWorked(
+  ms: number | undefined,
+  steps: number,
+  summaries: number,
+  fresh = false,
+): string {
   const parts = [
     ms === undefined ? "Worked" : `Worked ${formatDuration(ms)}`,
     steps === 1 ? "1 step" : `${steps} steps`,
@@ -537,9 +544,19 @@ export function describeWorked(ms: number | undefined, steps: number, summaries:
   if (summaries > 0) {
     parts.push(summaries === 1 ? "1 summary" : `${summaries} summaries`);
   }
+  // Lot P2w (D-056): the work went on in a fresh window, with a hand-over of what was done.
+  if (fresh) {
+    parts.push(FRESH_WINDOW_NOTE);
+  }
   // A middle dot between the parts, built from its code so that the source stays plain ASCII.
   return parts.join(` ${String.fromCharCode(0xb7)} `);
 }
+
+/**
+ * Lot P2w (D-056): the quiet note of an answer that went on in a fresh window once its steps no
+ * longer fitted the model's window (in the line that closes the answer).
+ */
+export const FRESH_WINDOW_NOTE = "continued in a fresh window";
 
 /** The short note beside a tool line in the panel. */
 export const TOOL_NOTES = {
