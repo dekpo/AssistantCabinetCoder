@@ -325,3 +325,9 @@ One numbered entry per mistake already made, written the moment it is found: wha
 3 December 2026, Lot P2k. A new test of `test/checkpoints.test.ts` listed the store's folder right after `saveCheckpoints` and found it alone, and failed in the full suite only: the store's first listing rewrites `index.json` in the background (lesson 24's rule, by design), and under the full suite's load the listing saw its temporary file. The test was right alone and wrong under load.
 
 **Rule:** a test that reads the store's folder (or any file the store writes) calls `store.idle()` first, every time, not only after a removal; a new test is run in the full suite before it is called done.
+
+## 55. Lesson 3 happened again in Lot P2e, and the editing tool could not undo it
+
+4 December 2026, Lot P2e. The new bench file `test/bench/document-task.ts` was written with two regular expressions that held the escape sequences of a no-break space and a narrow no-break space; the writing tool stored the real characters, which the check of lesson 3 found at once (before any compile). The editing tool then could not match the two lines (it did not find the text it was given, whatever the spelling), so the whole file was written again, without any escape sequence: the two characters are built with `String.fromCharCode` (lesson 52) into one constant, `THOUSANDS`.
+
+**Rule:** lessons 3 and 52 bind test and bench files too: a non-ASCII character in any source is built with `String.fromCharCode(0x...)` from the first draft, never written as an escape sequence; when a line already holds a converted character, the file is written again whole rather than edited.
