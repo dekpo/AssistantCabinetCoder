@@ -421,9 +421,22 @@ export async function readFileExcerpt(
   if (isOfficeDocument(target.absolute)) {
     throw new WorkspaceError("desktop_document");
   }
-  const bound = Math.max(1, Math.min(MAX_READ_CHARS, Math.floor(maxChars)));
   const { text } = await readWorkspaceText(fs, target.absolute);
-  const lines = splitLines(text);
+  return excerptOf(target.display, splitLines(text), start, end, maxChars);
+}
+
+/**
+ * Lines `start` to `end` of a text already split into lines, bounded as `readFileExcerpt` bounds a
+ * file (Lot P2e: the text of a document read from the desktop application is cut the same way).
+ */
+export function excerptOf(
+  display: string,
+  lines: readonly string[],
+  start?: number,
+  end?: number,
+  maxChars: number = MAX_READ_CHARS,
+): FileExcerpt {
+  const bound = Math.max(1, Math.min(MAX_READ_CHARS, Math.floor(maxChars)));
   const from = Math.max(1, start ?? 1);
   const last = Math.min(lines.length, end ?? Number.MAX_SAFE_INTEGER, from + MAX_READ_LINES - 1);
   const numbered: string[] = [];
@@ -439,7 +452,7 @@ export async function readFileExcerpt(
     to = line;
   }
   return {
-    display: target.display,
+    display,
     numbered,
     from,
     to,

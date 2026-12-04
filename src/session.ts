@@ -9,6 +9,7 @@ import { runAgent, type AgentEnd } from "./agent";
 import { streamChat, type ChatResult } from "./chat";
 import { getModels, type ClientOptions, type ModelsResult } from "./client";
 import { codeOf, type FailureReason } from "./codes";
+import type { DesktopBridge } from "./desktop";
 import {
   addNote,
   addRoundTime,
@@ -191,6 +192,11 @@ export interface SessionWorkspace {
    * text rules answer.
    */
   language?: LanguageService;
+  /**
+   * Lot P2e: the desktop application's work on PDF, office documents and workbooks, read only.
+   * Absent: such a file is refused with a sentence that names the desktop application.
+   */
+  desktop?: DesktopBridge;
 }
 
 /** A change waiting for the user's decision. */
@@ -2587,6 +2593,7 @@ export class ChatSession {
                       imageTool: this.visionModels.has(model),
                       maxResultChars: this.stepResultLimitChars(model, current.length),
                       ...(workspace.language === undefined ? {} : { language: workspace.language }),
+                      ...(workspace.desktop === undefined ? {} : { desktop: workspace.desktop }),
                     });
           // Lot P2s: the tool's time (without the user's wait) joins its step's time.
           addRoundTime(conversation, this.host.clock() - started - (this.waited - waitedBefore));

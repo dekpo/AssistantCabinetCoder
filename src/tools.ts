@@ -12,6 +12,14 @@
  * Malformed arguments are never thrown: they become a result the model reads
  * ("invalid arguments: ...") so that it can correct itself.
  */
+import {
+  UNCERTAIN_BELOW,
+  type DesktopBridge,
+  type DesktopPage,
+  type DesktopReason,
+  type DesktopText,
+  type DesktopWorkbook,
+} from "./desktop";
 import { MAX_GLOB_CHARS } from "./globs";
 import { TOOL_NOTES } from "./messages";
 import { appliesAtOnce, type Mode } from "./modes";
@@ -29,7 +37,9 @@ import {
   MAX_CONTEXT_LINES,
   MAX_QUERY_CHARS,
   WorkspaceError,
+  excerptOf,
   findFiles,
+  isDesktopDocument,
   listFolder,
   planEdit,
   readFileExcerpt,
@@ -37,6 +47,7 @@ import {
   readWorkspaceText,
   resolvePath,
   searchText,
+  splitLines,
   type EditReason,
   type ImageMediaType,
   type SearchOptions,
@@ -178,7 +189,7 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
     function: {
       name: "read_file",
       description:
-        "Read a text file of the project. Returns its lines, each preceded by its number and a tab. A long file is returned in parts: use start_line and end_line to read further.",
+        "Read a text file of the project. Returns its lines, each preceded by its number and a tab. A long file is returned in parts: use start_line and end_line to read further. It also reads PDF, word-processing, presentation and spreadsheet files, from what the desktop application of this assistant made of them.",
       parameters: {
         type: "object",
         properties: {
@@ -399,7 +410,9 @@ export type ToolReason =
   | "too_many_calls"
   | "plan_mode"
   // Lot P2w: a call whose arguments are out of proportion with the window, not run.
-  | "call_too_large";
+  | "call_too_large"
+  // Lot P2e: a document the desktop application did not give.
+  | DesktopReason;
 
 export type ParsedCall =
   | { ok: true; request: ToolRequest }
@@ -674,6 +687,11 @@ export interface ToolDeps {
    * the tests): the plain text rules answer.
    */
   language?: LanguageService;
+  /**
+   * Lot P2e: the desktop application's work on PDF, office documents and workbooks, for
+   * `read_file` and `outline`. Absent (the bench without it, most tests): such a file is refused.
+   */
+  desktop?: DesktopBridge;
 }
 
 /** The fewest characters a result may be bounded to, so that a tiny window still reads a line. */
@@ -825,7 +843,7 @@ const REFUSALS: Record<WorkspaceReason | EditReason, string> = {
   unreadable: "Error: the file cannot be read.",
   not_an_image: "Error: the file is not a PNG, JPEG, WebP or GIF image.",
   desktop_document:
-    "Error: this is a PDF, word-processing, spreadsheet or presentation document, which the coding tools do not read. The desktop application of this assistant reads such documents: the user can open it there and paste what matters here.",
+    "Error: this is a PDF, word-processing, spreadsheet or presentation document, which the coding tools do not read. The desktop application of this assistant reads such documents: once the file is in its folders and analysed there, its text can be read here. Call it the desktop application of this assistant, without giving it another name, and do not suggest another program.",
   invalid_pattern:
     "Error: the pattern is not valid, or uses something not supported here (look-around, back-references). Use a simpler pattern or plain text.",
   text_not_found:
@@ -838,6 +856,229 @@ const REFUSALS: Record<WorkspaceReason | EditReason, string> = {
     "Error: old_text is empty but the file already exists. Give the exact text to replace.",
   no_change: "Error: old_text and new_text are the same, so nothing would change.",
 };
+
+/** What the user is told to do, at the end of every refusal of a document (Lot P2e). */
+const NAME_THE_DESKTOP =
+  "Call it the desktop application of this assistant, without giving it another name, and do not suggest another program.";
+
+/**
+ * Lot P2e (D-042 (1)): why a PDF, office document or workbook was not read from the desktop
+ * application, and what the user can do there. Each names the desktop application, because a small
+ * model told only "not readable" sent the user to "a PDF viewer" (Lot P2b's human test).
+ */
+const DESKTOP_REFUSALS: Record<DesktopReason, string> = {
+  desktop_busy:
+    "Error: the desktop application of this assistant is working on its index right now, and it has priority. Try this call again in a moment, or go on with other work first.",
+  desktop_outside: `Error: the desktop application of this assistant has not analysed this document: the file is outside its folders. The user can put it in a folder of the desktop application and run Analyse there; its text can then be read here. ${NAME_THE_DESKTOP}`,
+  desktop_not_analysed: `Error: this document is in the folders of the desktop application of this assistant, but its text is not ready: the user can run Analyse in the desktop application, then this call can be made again. ${NAME_THE_DESKTOP}`,
+  desktop_changed: `Error: this file changed since the desktop application of this assistant analysed it, so the text it keeps is out of date. The user can run Analyse again in the desktop application, then this call can be made again. ${NAME_THE_DESKTOP}`,
+  desktop_unreadable: `Error: the desktop application of this assistant could not read this document. The user can open it in the desktop application to see why. ${NAME_THE_DESKTOP}`,
+  desktop_layout:
+    "Error: the desktop application of this assistant keeps its analyses in a version these tools do not read. The user can update the desktop application and this extension.",
+  desktop_kind: `Error: this kind of document is not read by the coding tools, nor by the desktop application of this assistant. The user can save it as PDF, .docx or .xlsx and put it in a folder of the desktop application. ${NAME_THE_DESKTOP}`,
+};
+
+/** The columns of one sheet listed, at most. */
+const MAX_WORKBOOK_COLUMNS = 60;
+
+/** The marker line that starts each page of a document's text. */
+function pageMarker(page: DesktopPage): string {
+  const notes: string[] = [];
+  if (page.printed !== undefined) {
+    notes.push(`printed ${page.printed}`);
+  }
+  if (page.origin === "ocr" || page.origin === "other_ocr_layer") {
+    notes.push(
+      page.confidence !== undefined && page.confidence < UNCERTAIN_BELOW
+        ? "text recognised from a scan, uncertain"
+        : "text recognised from a scan",
+    );
+  } else if (page.origin !== "text_layer" && page.origin !== "") {
+    notes.push(page.origin.replace(/_/g, " "));
+  }
+  return notes.length === 0 ? `[Page ${page.page}]` : `[Page ${page.page}, ${notes.join(", ")}]`;
+}
+
+/**
+ * A document's text as lines, read like a text file: each page starts with a marker line, then the
+ * page's Markdown. `starts` gives the line of each page's marker (from 1).
+ */
+export function documentLines(text: DesktopText): { lines: string[]; starts: Map<number, number> } {
+  const lines: string[] = [];
+  const starts = new Map<number, number>();
+  for (const page of text.pages) {
+    starts.set(page.page, lines.length + 1);
+    lines.push(pageMarker(page));
+    lines.push(...splitLines(page.markdown));
+  }
+  return { lines, starts };
+}
+
+function countOf(count: number, one: string, many: string): string {
+  return count === 1 ? `1 ${one}` : `${count} ${many}`;
+}
+
+function pagesText(text: DesktopText): string {
+  return countOf(text.pages.length + text.pagesLeftOut, "page", "pages");
+}
+
+/** `read_file` on a document the desktop application analysed. */
+function documentPart(
+  display: string,
+  text: DesktopText,
+  request: { startLine: number | undefined; endLine: number | undefined },
+  maxChars: number | undefined,
+): ToolOutcome {
+  const { lines } = documentLines(text);
+  const excerpt = excerptOf(display, lines, request.startLine, request.endLine, maxChars);
+  const range =
+    excerpt.numbered.length === 0
+      ? `no lines in that range; it has ${excerpt.total} lines`
+      : `lines ${excerpt.from}-${excerpt.to} of ${excerpt.total}`;
+  const result = [
+    `Document ${display}: the text the desktop application of this assistant read from it, as Markdown (${pagesText(text)}; ${range}). A line such as [Page 2] starts each page.`,
+    ...excerpt.numbered,
+  ];
+  if (excerpt.more) {
+    result.push(`[More lines follow: call read_file with start_line ${excerpt.to + 1}.]`);
+  } else if (text.pagesLeftOut > 0) {
+    result.push(
+      `[The text of the last ${countOf(text.pagesLeftOut, "page", "pages")} is too long to be read here.]`,
+    );
+  }
+  if (excerpt.from === 1 && excerpt.more) {
+    result.push(
+      `[outline lists its ${text.sections.length > 0 ? "sections" : "pages"} with their lines. A summary of the whole document, or a question over many documents, is done well by the desktop application.]`,
+    );
+  }
+  return {
+    status: "done",
+    result: result.join("\n"),
+    note: TOOL_NOTES.lines(excerpt.from, excerpt.to, excerpt.total),
+    source: "desktop",
+  };
+}
+
+/** `outline` on a document: its sections with their lines and pages, else its pages. */
+function documentOutline(display: string, text: DesktopText): ToolOutcome {
+  const { lines, starts } = documentLines(text);
+  const pages = text.pages.map((page) => page.page);
+  const endOfPage = (page: number): number => {
+    const next = pages.find((other) => other > page);
+    const start = next === undefined ? undefined : starts.get(next);
+    return start === undefined ? lines.length : start - 1;
+  };
+  const firstOnOrAfter = (page: number): number | undefined => pages.find((other) => other >= page);
+  const lastOnOrBefore = (page: number): number | undefined =>
+    [...pages].reverse().find((other) => other <= page);
+  const entries: string[] = [];
+  for (const section of text.sections) {
+    const first = firstOnOrAfter(section.firstPage);
+    const last = lastOnOrBefore(section.lastPage);
+    if (first === undefined || last === undefined || last < first) {
+      continue;
+    }
+    const pageRange =
+      section.firstPage === section.lastPage
+        ? `page ${section.firstPage}`
+        : `pages ${section.firstPage}-${section.lastPage}`;
+    entries.push(
+      `${"  ".repeat(Math.max(0, Math.min(8, section.level - 1)))}${starts.get(first) ?? 1}-${endOfPage(last)} section ${section.title} (${pageRange})`,
+    );
+  }
+  const head = `${pagesText(text)}, ${lines.length} lines`;
+  let header: string;
+  if (entries.length > 0) {
+    header = `Sections of ${display} (from the desktop application's analysis: ${head}, ${countOf(entries.length, "section", "sections")}):`;
+  } else {
+    header = `Pages of ${display} (from the desktop application's analysis: ${head}; no sections were found):`;
+    for (const page of pages) {
+      entries.push(`${starts.get(page) ?? 1}-${endOfPage(page)} page ${page}`);
+    }
+  }
+  const shown = entries.slice(0, MAX_OUTLINE_ENTRIES);
+  const result = [header, ...shown];
+  if (shown.length < entries.length) {
+    result.push(
+      `[${entries.length - shown.length} more are not listed: read a part with read_file to see them.]`,
+    );
+  }
+  result.push("[Read a part with read_file, start_line and end_line.]");
+  return {
+    status: "done",
+    result: result.join("\n"),
+    note: TOOL_NOTES.definitions(entries.length),
+    source: "desktop",
+  };
+}
+
+/** `read_file` or `outline` on a workbook: its structure only, never a cell. */
+function workbookResult(display: string, workbook: DesktopWorkbook): ToolOutcome {
+  const result = [
+    `Workbook ${display}: its structure as the desktop application of this assistant analysed it (${countOf(workbook.sheets.length, "sheet", "sheets")}; no cell is read here).`,
+  ];
+  for (const sheet of workbook.sheets) {
+    result.push(
+      `Sheet "${sheet.name}": ${countOf(sheet.rows, "data row", "data rows")}, ${countOf(sheet.columns.length, "column", "columns")}`,
+    );
+    for (const column of sheet.columns.slice(0, MAX_WORKBOOK_COLUMNS)) {
+      const unit = column.unit === undefined ? "" : `, unit ${column.unit}`;
+      result.push(`  column ${column.position}: ${column.name} (${column.type}${unit})`);
+    }
+    if (sheet.columns.length > MAX_WORKBOOK_COLUMNS) {
+      result.push(`  [${sheet.columns.length - MAX_WORKBOOK_COLUMNS} more columns]`);
+    }
+  }
+  result.push(
+    "[Values, totals, counts, averages and groups of this workbook are computed exactly by the desktop application of this assistant: tell the user to ask it there, and never guess a value.]",
+  );
+  return {
+    status: "done",
+    result: result.join("\n"),
+    note: TOOL_NOTES.sheets(workbook.sheets.length),
+    source: "desktop",
+  };
+}
+
+/**
+ * Lot P2e: `read_file` and `outline` on a PDF, office document or workbook ask the desktop
+ * application's index first. `undefined`: no desktop here, so the refusal of Lot P2b stands.
+ */
+async function fromDesktop(
+  request: Extract<ToolRequest, { tool: "read_file" | "outline" }>,
+  deps: ToolDeps,
+): Promise<ToolOutcome | undefined> {
+  if (deps.desktop === undefined) {
+    return undefined;
+  }
+  const target = await resolvePath(deps.fs, deps.roots, request.path);
+  if (!isDesktopDocument(target.absolute)) {
+    return undefined;
+  }
+  const found = await deps.desktop.lookUp(target.absolute);
+  switch (found.kind) {
+    case "absent":
+      return undefined;
+    case "refused":
+      return failure(found.reason, DESKTOP_REFUSALS[found.reason]);
+    case "workbook":
+      return workbookResult(target.display, found);
+    case "text":
+      return request.tool === "outline"
+        ? documentOutline(target.display, found)
+        : documentPart(target.display, found, request, documentBound(deps));
+  }
+}
+
+/**
+ * The bound of a part of a document: a share of the window, less room for its header and its
+ * notes, which are longer than a file's.
+ */
+function documentBound(deps: ToolDeps): number | undefined {
+  return deps.maxResultChars === undefined
+    ? undefined
+    : Math.max(MIN_RESULT_CHARS, deps.maxResultChars - 600);
+}
 
 const DECISIONS: Record<
   Exclude<EditDecision, "applied" | "applied_at_once" | "rejected">,
@@ -1023,6 +1264,10 @@ export async function runToolCall(
 async function run(request: ToolRequest, deps: ToolDeps): Promise<ToolOutcome> {
   switch (request.tool) {
     case "read_file": {
+      const document = await fromDesktop(request, deps);
+      if (document !== undefined) {
+        return document;
+      }
       const excerpt = await readFileExcerpt(
         deps.fs,
         deps.roots,
@@ -1104,6 +1349,10 @@ async function run(request: ToolRequest, deps: ToolDeps): Promise<ToolOutcome> {
       return { status: "done", result: lines.join("\n"), note: TOOL_NOTES.files(found.total) };
     }
     case "outline": {
+      const document = await fromDesktop(request, deps);
+      if (document !== undefined) {
+        return document;
+      }
       const outline = await outlineFile(deps.fs, deps.roots, request.path, deps.language);
       return {
         status: "done",

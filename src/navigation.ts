@@ -66,8 +66,11 @@ export const MAX_REFERENCES = 50;
 /** The longest name `find_symbol` accepts. */
 export const MAX_SYMBOL_CHARS = 200;
 
-/** Where an answer came from: a language service, or the plain text rules. */
-export type Source = "language" | "text";
+/**
+ * Where an answer came from: a language service, or the plain text rules; since Lot P2e, the
+ * desktop application's analysis of a document (`read_file` and `outline` on a PDF or workbook).
+ */
+export type Source = "language" | "text" | "desktop";
 
 /** The editor's symbol kinds, by number (`vscode.SymbolKind`, stable since VS Code 1.0). */
 export const SYMBOL_KINDS: readonly string[] = [

@@ -325,3 +325,21 @@ One numbered entry per mistake already made, written the moment it is found: wha
 3 December 2026, Lot P2k. A new test of `test/checkpoints.test.ts` listed the store's folder right after `saveCheckpoints` and found it alone, and failed in the full suite only: the store's first listing rewrites `index.json` in the background (lesson 24's rule, by design), and under the full suite's load the listing saw its temporary file. The test was right alone and wrong under load.
 
 **Rule:** a test that reads the store's folder (or any file the store writes) calls `store.idle()` first, every time, not only after a removal; a new test is run in the full suite before it is called done.
+
+## 55. Lesson 3 happened again in Lot P2e, and the editing tool could not undo it
+
+4 December 2026, Lot P2e. The new bench file `test/bench/document-task.ts` was written with two regular expressions that held the escape sequences of a no-break space and a narrow no-break space; the writing tool stored the real characters, which the check of lesson 3 found at once (before any compile). The editing tool then could not match the two lines (it did not find the text it was given, whatever the spelling), so the whole file was written again, without any escape sequence: the two characters are built with `String.fromCharCode` (lesson 52) into one constant, `THOUSANDS`.
+
+**Rule:** lessons 3 and 52 bind test and bench files too: a non-ASCII character in any source is built with `String.fromCharCode(0x...)` from the first draft, never written as an escape sequence; when a line already holds a converted character, the file is written again whole rather than edited.
+
+## 56. A step asked the owner to act during the desktop's Analyse, whose length was never measured
+
+4 December 2026, Part 4 of `docs/human-tests/P2e-desktop-bridge.md`. The script said that the desktop's Analyse of a few more fictitious documents "lasts more than a minute", so that the owner could send a message while it ran; the agent had not measured it. The Analyse took 5 seconds: the step needed an action faster than the owner's rule allows (about 20 seconds), the owner could not play it, and the overlap of the desktop's writes and the extension's reads was not shown in the real applications (the tests hold a real lock instead). The owner had to point it out ("I am not a robot").
+
+**Rule:** lesson 32 again, for any program other than the model: a step that must happen while another program works is written only after that work's length was measured on the owner's machine (here, the desktop's Analyse of the same files); below about 25 seconds the step is replaced by the agent's own check, or by work long enough to measure, and the owner chooses before it is played.
+
+## 57. A question to another project was left without an answer and not raised with the owner
+
+4 December 2026, end of Lot P2e. The request to the desktop project (`docs/handoffs/DESKTOP.md`, written on 29 November 2026) had had no answer for five days and three lots; each lot's prompt only said "without an answer, build way A alone". The extension therefore cannot reach the desktop's deterministic engine, and the owner learnt it only from an answer to their question during the human test. The owner's words: a decision this important must not be left without an answer.
+
+**Rule:** a question put to another project (`docs/handoffs/DESKTOP.md`, `docs/handoffs/SERVER.md`) that has had no answer by the start of the next lot is named to the owner in that lot's first message, with what it blocks and a recommended next step (for example a short prompt the owner carries to the other project's chat); a lot never builds around a missing answer silently.

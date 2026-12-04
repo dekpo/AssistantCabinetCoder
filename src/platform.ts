@@ -66,3 +66,59 @@ export function serverEnvFile(nodePlatform: string, env: Environment): string | 
 export function publicCaFile(nodePlatform: string, env: Environment): string | undefined {
   return fileInConfigFolder(nodePlatform, env, PUBLIC_CA_FILE_NAME);
 }
+
+/**
+ * Lot P2e (D-042, D-059): the desktop application of the same family keeps its index and its
+ * settings in its own folder, named after its identifier (desktop `tauri.conf.json`, checked on 4
+ * December 2026). On macOS both files are in `~/Library/Application Support/<identifier>`; on
+ * Windows the index is in the local folder (`%LOCALAPPDATA%`) and the settings in the roaming one
+ * (`%APPDATA%`), as the desktop's `app_paths.rs` and `index_store.rs` say. The extension only reads
+ * them.
+ */
+export const DESKTOP_APP_IDENTIFIER = "com.assistantcabinetai.desktop";
+export const DESKTOP_INDEX_FILE_NAME = "index.sqlite3";
+export const DESKTOP_SETTINGS_FILE_NAME = "settings.json";
+
+/** Where the desktop application keeps its index and its settings on this machine. */
+export interface DesktopPlaces {
+  indexFile: string;
+  settingsFile: string;
+}
+
+function absoluteEnv(env: Environment, name: string, isAbsolute: (value: string) => boolean) {
+  const value = env[name];
+  return value !== undefined && value !== "" && isAbsolute(value) ? value : undefined;
+}
+
+/**
+ * The desktop application's files, or `undefined` on another platform or when the environment
+ * does not name the user's folders. Whether the files exist is for the caller to find out.
+ */
+export function desktopPlaces(nodePlatform: string, env: Environment): DesktopPlaces | undefined {
+  switch (platformKind(nodePlatform)) {
+    case "windows": {
+      const local = absoluteEnv(env, "LOCALAPPDATA", path.win32.isAbsolute);
+      const roaming = absoluteEnv(env, "APPDATA", path.win32.isAbsolute);
+      if (local === undefined || roaming === undefined) {
+        return undefined;
+      }
+      return {
+        indexFile: path.win32.join(local, DESKTOP_APP_IDENTIFIER, DESKTOP_INDEX_FILE_NAME),
+        settingsFile: path.win32.join(roaming, DESKTOP_APP_IDENTIFIER, DESKTOP_SETTINGS_FILE_NAME),
+      };
+    }
+    case "macos": {
+      const home = absoluteEnv(env, "HOME", path.posix.isAbsolute);
+      if (home === undefined) {
+        return undefined;
+      }
+      const folder = path.posix.join(home, MACOS_SUPPORT_FOLDER, DESKTOP_APP_IDENTIFIER);
+      return {
+        indexFile: path.posix.join(folder, DESKTOP_INDEX_FILE_NAME),
+        settingsFile: path.posix.join(folder, DESKTOP_SETTINGS_FILE_NAME),
+      };
+    }
+    case "other":
+      return undefined;
+  }
+}

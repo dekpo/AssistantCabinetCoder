@@ -54,6 +54,7 @@ describe("no-network and no-risk guard", () => {
     "node:http",
     "node:https",
     "node:path",
+    "node:sqlite",
     "node:string_decoder",
   ]);
   const DOCUMENTATION_LINK = "https://github.com/dekpo/AssistantCabinetCoder";
