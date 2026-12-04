@@ -423,6 +423,14 @@ const TOOL_REASON_NOTES: Record<ToolReason, string> = {
   unsaved_changes: "unsaved changes in the editor",
   not_applied: "could not be applied",
   plan_mode: "no edit in Plan mode",
+  // Lot P2e: a document the desktop application did not give.
+  desktop_busy: "the desktop application is busy: try again",
+  desktop_outside: "not in the desktop application's folders",
+  desktop_not_analysed: "not analysed yet by the desktop application",
+  desktop_changed: "changed since the desktop application analysed it",
+  desktop_unreadable: "the desktop application could not read it",
+  desktop_layout: "the desktop application's index is of another version",
+  desktop_kind: "a kind of document the desktop application does not read",
 };
 
 /**
@@ -663,5 +671,7 @@ export const TOOL_NOTES = {
   rejected: "rejected",
   stopped: "stopped",
   imageShown: "shown to the model",
+  // Lot P2e: a workbook's structure read from the desktop application.
+  sheets: (count: number): string => (count === 1 ? "1 sheet" : `${count} sheets`),
   reason: (reason: ToolReason): string => TOOL_REASON_NOTES[reason],
 } as const;

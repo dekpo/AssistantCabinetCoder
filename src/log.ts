@@ -36,8 +36,11 @@ export const LOG_TOOL_NAMES = [
   "view_image",
   "other",
 ] as const;
-/** Where `outline` and `find_symbol` found their answer (Lot P2c): `via=language` or `via=text`. */
-export const LOG_TOOL_SOURCES = ["language", "text"] as const;
+/**
+ * Where `outline` and `find_symbol` found their answer (Lot P2c): `via=language` or `via=text`;
+ * `via=desktop` for `read_file` and `outline` answered from the desktop application (Lot P2e).
+ */
+export const LOG_TOOL_SOURCES = ["language", "text", "desktop"] as const;
 export type LogToolName = (typeof LOG_TOOL_NAMES)[number];
 /** What became of one tool call. */
 export const LOG_TOOL_OUTCOMES = ["done", "failed", "accepted", "rejected", "stopped"] as const;
@@ -71,6 +74,14 @@ export const LOG_TOOL_REASONS = [
   "plan_mode",
   // Lot P2w: a call whose arguments are out of proportion with the window.
   "call_too_large",
+  // Lot P2e: a document the desktop application did not give (`desktop.DESKTOP_REASONS`).
+  "desktop_busy",
+  "desktop_outside",
+  "desktop_not_analysed",
+  "desktop_changed",
+  "desktop_unreadable",
+  "desktop_layout",
+  "desktop_kind",
 ] as const;
 
 /**

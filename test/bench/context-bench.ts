@@ -29,6 +29,12 @@
  * arguments left out (`argsMasked`), the calls refused as too long (`callsTooLarge`), a hand-over
  * to a fresh window (`fresh`) and the largest call the model wrote (`largestCall`, characters).
  *
+ * Lot P2e adds tasks 17 to 19 (`document-task.ts`: a specification in PDF, a workbook and a PDF
+ * never analysed, beside a small code project, with a desktop application's folder and index made
+ * for each run) and `--desktop`, which gives the panel the desktop bridge over that index (loaded
+ * only then, so that the bench also builds on the code before Lot P2e, the measure "before");
+ * without it those documents are refused, as on a machine without the desktop application.
+ *
  * It drives the panel's own `ChatSession` without the editor: the real file system (read only),
  * an in-memory store, a proposed edit always rejected; the system prompt and the tools are the
  * panel's as it ships. Tasks 1 to 5 run in `--server-copy`, 6 to 11 in `--desktop-copy`
@@ -65,6 +71,12 @@ import {
   readBigEditProject,
   writeBigEditProject,
 } from "./big-edit-task";
+import {
+  DOCUMENT_TASKS,
+  DOCUMENT_TASK_NUMBERS,
+  checkDocumentAnswer,
+  writeDocumentProject,
+} from "./document-task";
 import type { CallRecord } from "../../src/log";
 import { parseWebviewMessage, type HostMessage, type ViewState } from "../../src/protocol";
 import { ChatSession, type SessionHost } from "../../src/session";
@@ -307,6 +319,7 @@ async function main(): Promise<void> {
       "language-rule": { type: "string" },
       "carry-out": { type: "string" },
       "compact-share": { type: "string" },
+      desktop: { type: "boolean", default: false },
     },
   });
   // Lot P2w: the share of the limit that starts a summary of an answer's first steps, measured
@@ -358,6 +371,8 @@ async function main(): Promise<void> {
   const logs: CallRecord[] = [];
   let state: ViewState | undefined;
   let counter = 0;
+  // Lot P2e: the desktop bridge of tasks 17 to 19 (`--desktop`), set for each run's index.
+  const documents: { bridge?: unknown } = {};
   // The host is built before the session it serves: the session is reached through this holder.
   const holder: { session?: ChatSession } = {};
   const host: SessionHost = {
@@ -405,6 +420,14 @@ async function main(): Promise<void> {
     },
     initialMode: () => mode,
   };
+  // Lot P2e: read at every call, so each run's bridge reaches the tools; defined here rather than
+  // in the literal so that the bench also builds on the code before Lot P2e.
+  if (host.workspace !== undefined) {
+    Object.defineProperty(host.workspace, "desktop", {
+      get: () => documents.bridge,
+      enumerable: true,
+    });
+  }
   const session = new ChatSession(host, {
     send: (options, body, handlers, signal, log, clock) => {
       let sent = noReasoning ? withoutReasoning(body) : body;
@@ -598,7 +621,8 @@ async function main(): Promise<void> {
         message,
         check,
         ...(whole ? { whole: true } : {}),
-        score: result.score,
+        // Lot P2e: a task's own check (`override`) may have scored it; the line holds that score.
+        score: line.score,
         answer,
       };
       appendFileSync(values["answers-file"], `${JSON.stringify(saved)}\n`);
@@ -613,6 +637,47 @@ async function main(): Promise<void> {
   const results: TaskResult[] = [];
   for (let run = 1; run <= runs; run++) {
     for (const number of wanted) {
+      if (DOCUMENT_TASK_NUMBERS.includes(number)) {
+        // Lot P2e: a fresh project and desktop index each run; the bridge only with --desktop.
+        const made = await writeDocumentProject();
+        roots.current = made.project;
+        if (values.desktop) {
+          // Loaded here only, by a name the compiler does not follow, so that the bench builds on
+          // the code before Lot P2e.
+          const bridgePath = "../../src/desktop";
+          const bridgeModule = (await import(bridgePath)) as {
+            createDesktopBridge(options: unknown): unknown;
+            nodeDesktopFiles: unknown;
+            openDesktopIndex: unknown;
+          };
+          documents.bridge = bridgeModule.createDesktopBridge({
+            places: made.places,
+            windows: process.platform === "win32",
+            open: bridgeModule.openDesktopIndex,
+            files: bridgeModule.nodeDesktopFiles,
+          });
+        }
+        await session.receive({ type: "newConversation" });
+        await measure(
+          () => session.receive({ type: "send", text: DOCUMENT_TASKS[number] ?? "" }),
+          run,
+          number,
+          number,
+          undefined,
+          false,
+          () => {
+            const turn = session.conversation.turns.at(-1);
+            const checked = checkDocumentAnswer(
+              number,
+              turn?.role === "assistant" ? turn.text : "",
+            );
+            return { ...checked, desktop: values.desktop };
+          },
+        );
+        delete documents.bridge;
+        await made.remove();
+        continue;
+      }
       if (number === BIG_EDIT_TASK_NUMBER) {
         // Lot P2w: a fresh project of large files each run, two messages in one conversation.
         const folder = writeBigEditProject();

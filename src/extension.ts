@@ -12,6 +12,7 @@ import {
   type ConnectionState,
 } from "./client";
 import { codeOf } from "./codes";
+import { createDesktopBridge, nodeDesktopFiles, openDesktopIndex } from "./desktop";
 import { discoverServer, readTextFile, type NoServerReason, type Target } from "./discovery";
 import { readKey, removeKey, saveKey } from "./keys";
 import { CallLog } from "./log";
@@ -26,6 +27,7 @@ import {
   UI,
 } from "./messages";
 import { isMode, planUndo } from "./modes";
+import { desktopPlaces } from "./platform";
 import { isProgressDisplay } from "./protocol";
 import type { LanguageService, ServiceLocation, ServiceSymbol } from "./navigation";
 import { registerChatView } from "./panel";
@@ -211,6 +213,13 @@ function editorWorkspace(): { workspace: SessionWorkspace; registration: vscode.
         .map((folder) => folder.uri.fsPath),
     fs: nodeWorkspaceFs,
     language: editorLanguage(),
+    // Lot P2e: the desktop application's work on documents, read only from its index.
+    desktop: createDesktopBridge({
+      places: desktopPlaces(process.platform, process.env),
+      windows: process.platform === "win32",
+      open: openDesktopIndex,
+      files: nodeDesktopFiles,
+    }),
     showProposal: async (proposal) => {
       const { left, right } = viewOf(proposal);
       await vscode.commands.executeCommand(
