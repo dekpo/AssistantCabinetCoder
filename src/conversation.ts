@@ -62,6 +62,78 @@ export interface UserTurn {
    * requests send it before the message's text.
    */
   notes?: CheckpointNote[];
+  /**
+   * Lot P2f (D-062): the files and folders the message referred to with `@`, as they were when it
+   * was sent (what the model received for each, and the marks the panel draws). The requests send
+   * their block before the message's text; a version before 0.17.0 ignores the field.
+   */
+  mentions?: MentionRecord[];
+}
+
+/** What a reference with `@` names. */
+export type MentionKind =
+  "file" | "folder" | "image" | "document" | "binary" | "missing" | "outside";
+/** What the model receives for a reference that is not missing. */
+export type MentionState = "whole" | "excerpt" | "pointer" | "outside";
+
+/**
+ * Lot P2f (D-062): one reference as kept on the user's turn: what the panel marks and what the
+ * model reads. A pointer line, an image and a reference outside have no body.
+ */
+export interface MentionRecord {
+  /** The reference as typed (the path, then the lines): the mark's text. */
+  label: string;
+  /** `instructions`: the instruction file of a referenced folder, added to the block, not marked. */
+  kind: MentionKind | "instructions";
+  state: MentionState;
+  /** The path relative to its workspace folder, to open it at the mark; absent when outside. */
+  path?: string;
+  /** The first line shown or asked for, to open the file there. */
+  line?: number;
+  /** The first line of the entry, kept when the body is left out to fit the window. */
+  header: string;
+  body?: string;
+  /** The editor holds changes to the file that are not saved: the saved file was read. */
+  unsaved?: true;
+}
+
+/** The most references one message keeps, and the longest header or body of one (saved strictly). */
+export const MAX_SAVED_MENTIONS = 150;
+export const MAX_MENTION_ENTRY_CHARS = 1_000_000;
+
+export const MENTION_LEAD =
+  "The user referred to these files and folders with @. Their content is as it was when the message was sent; it may or may not be related to the question.";
+export const MENTION_LEFT_OUT =
+  "[Left out to keep the request within the window; read it again with read_file.]";
+export const MENTION_CUT =
+  "[The rest of this reference was left out to fit the window; read it with read_file.]";
+
+/**
+ * The block that stands before a message's text in a request: a lead sentence, then each entry
+ * (its header, then its body). `leftOut` replaces every body by the sentence that says it was left
+ * out (the header stays); `cut` keeps only that many characters of a longer body. Empty when the
+ * message referred to nothing, so a request without a reference is byte for byte what it was.
+ */
+export function mentionBlock(
+  records: readonly MentionRecord[] | undefined,
+  shape: { leftOut?: boolean; cut?: number } = {},
+): string {
+  if (records === undefined || records.length === 0) {
+    return "";
+  }
+  const entries = records.map((record) => {
+    if (record.body === undefined) {
+      return record.header;
+    }
+    if (shape.leftOut === true) {
+      return `${record.header}\n${MENTION_LEFT_OUT}`;
+    }
+    if (shape.cut !== undefined && record.body.length > shape.cut) {
+      return `${record.header}\n${record.body.slice(0, shape.cut)}\n${MENTION_CUT}`;
+    }
+    return `${record.header}\n${record.body}`;
+  });
+  return `${MENTION_LEAD}\n\n${entries.join("\n\n")}`;
 }
 
 /**
@@ -280,6 +352,7 @@ export function beginTurn(
   now: number,
   images: readonly NewImage[] = [],
   mode: Mode = "manual",
+  mentions: readonly MentionRecord[] = [],
 ): boolean {
   if (pendingAnswer(conversation) !== undefined) {
     return false;
@@ -291,6 +364,9 @@ export function beginTurn(
   const turn: UserTurn = { role: "user", text, at: now };
   if (mode !== "manual") {
     turn.mode = mode;
+  }
+  if (mentions.length > 0) {
+    turn.mentions = mentions.map((record) => ({ ...record }));
   }
   if (images.length > 0) {
     const first = highestImageNumber(conversation) + 1;
@@ -535,7 +611,14 @@ function roundMessages(
  * A user turn as a message: plain text, or (with images) the text and then each image. Lot P2k:
  * the checkpoint notes before it (`notesBefore`) lead its text.
  */
-function userMessage(turn: UserTurn, plan: ImagePlan | undefined, lead: string): RequestMessage {
+function userMessage(
+  turn: UserTurn,
+  plan: ImagePlan | undefined,
+  notes: string,
+  block = "",
+): RequestMessage {
+  // Lot P2k: the checkpoint notes first; Lot P2f: then the block of the references, then the text.
+  const lead = [notes, block].filter((part) => part !== "").join("\n\n");
   const text = lead === "" ? turn.text : `${lead}\n\n${turn.text}`;
   const images = turn.images ?? [];
   if (plan === undefined || images.length === 0) {
@@ -589,9 +672,22 @@ export function requestBody(
     messages.push({ role: "user", content: `${SUMMARY_LEAD}\n${summary.text}` });
   }
   const first = summary?.turns ?? 0;
+  // Lot P2f: the references' bodies of the older messages are left out when the window asks for it;
+  // the newest message's are cut only by the last rung.
+  let newest = -1;
+  for (const [index, turn] of conversation.turns.entries()) {
+    if (turn.role === "user") {
+      newest = index;
+    }
+  }
   for (const [offset, turn] of conversation.turns.slice(first).entries()) {
     if (turn.role === "user") {
-      messages.push(userMessage(turn, plan, notesBefore(conversation, first + offset)));
+      const at = first + offset;
+      const block = mentionBlock(turn.mentions, {
+        leftOut: shape.mentionsBefore !== undefined && at < shape.mentionsBefore,
+        ...(at === newest && shape.resultsCut !== undefined ? { cut: shape.resultsCut.chars } : {}),
+      });
+      messages.push(userMessage(turn, plan, notesBefore(conversation, at), block));
       continue;
     }
     // Lot P2r: only the open answer gives its reasoning back; the models' templates do not read
@@ -624,6 +720,11 @@ export interface RequestShape {
   reasoningBefore?: number;
   /** Lot P2w: the newest rounds' results cut to their start (none by default). */
   resultsCut?: ResultsCut;
+  /**
+   * Lot P2f: the bodies of the references of the user messages before this turn index are left out
+   * (their headers stay); the last rung's cut also cuts the newest message's references.
+   */
+  mentionsBefore?: number;
 }
 
 /** The messages of an answer's steps, its own summary of its first steps in their place. */

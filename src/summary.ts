@@ -150,7 +150,9 @@ function turnLines(turn: Turn, results: boolean): string {
   // Lot P2k: the checkpoint notes go with the turn that holds them, so a summary keeps them.
   const notes = (turn.notes ?? []).map(checkpointNoteText);
   if (turn.role === "user") {
-    return [...notes, `User: ${turn.text}`].join("\n");
+    // Lot P2f: the headers of the references stay in a summary, never their bodies.
+    const referred = (turn.mentions ?? []).map((record) => `Referred to: ${record.header}`);
+    return [...notes, ...referred, `User: ${turn.text}`].join("\n");
   }
   const lines: string[] = [];
   for (const round of turn.steps ?? []) {

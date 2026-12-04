@@ -50,6 +50,8 @@ import {
   searchText,
   splitLines,
   type EditReason,
+  type FileExcerpt,
+  type FolderListing,
   type ImageMediaType,
   type SearchOptions,
   type SearchOutcome,
@@ -1263,6 +1265,35 @@ function failure(reason: ToolReason, result: string): ToolOutcome {
   return { status: "failed", result, note: TOOL_NOTES.reason(reason), reason };
 }
 
+/**
+ * The text `read_file` answers for an excerpt: a header with the lines and the total, the numbered
+ * lines, and where to read on. Lot P2f (D-062): a reference to a file with `@` gives the model the
+ * same text for the same range, so it reads one format.
+ */
+export function excerptResult(excerpt: FileExcerpt): string {
+  const range =
+    excerpt.numbered.length === 0
+      ? `no lines in that range; the file has ${excerpt.total} lines`
+      : `lines ${excerpt.from}-${excerpt.to} of ${excerpt.total}`;
+  const lines = [`File ${excerpt.display} (${range}):`, ...excerpt.numbered];
+  if (excerpt.more) {
+    lines.push(`[More lines follow: call read_file with start_line ${excerpt.to + 1}.]`);
+  }
+  return lines.join("\n");
+}
+
+/** The text `list_files` answers for a folder (shared with the references to a folder, Lot P2f). */
+export function listingResult(listing: FolderListing): string {
+  const lines = [
+    `Folder ${listing.display} (${listing.entries.length} entries):`,
+    ...listing.entries,
+  ];
+  if (listing.truncated) {
+    lines.push("[More entries exist: list a subfolder.]");
+  }
+  return lines.join("\n");
+}
+
 /** Runs one call. Never throws: a refusal is a result the model reads. */
 export async function runToolCall(
   name: string,
@@ -1303,32 +1334,17 @@ async function run(request: ToolRequest, deps: ToolDeps): Promise<ToolOutcome> {
           ? undefined
           : Math.max(MIN_RESULT_CHARS, deps.maxResultChars - 300),
       );
-      const range =
-        excerpt.numbered.length === 0
-          ? `no lines in that range; the file has ${excerpt.total} lines`
-          : `lines ${excerpt.from}-${excerpt.to} of ${excerpt.total}`;
-      const lines = [`File ${excerpt.display} (${range}):`, ...excerpt.numbered];
-      if (excerpt.more) {
-        lines.push(`[More lines follow: call read_file with start_line ${excerpt.to + 1}.]`);
-      }
       return {
         status: "done",
-        result: lines.join("\n"),
+        result: excerptResult(excerpt),
         note: TOOL_NOTES.lines(excerpt.from, excerpt.to, excerpt.total),
       };
     }
     case "list_files": {
       const listing = await listFolder(deps.fs, deps.roots, request.path);
-      const lines = [
-        `Folder ${listing.display} (${listing.entries.length} entries):`,
-        ...listing.entries,
-      ];
-      if (listing.truncated) {
-        lines.push("[More entries exist: list a subfolder.]");
-      }
       return {
         status: "done",
-        result: lines.join("\n"),
+        result: listingResult(listing),
         note: TOOL_NOTES.entries(listing.entries.length),
       };
     }

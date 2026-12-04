@@ -8,16 +8,20 @@ import { isFailureReason, isMachineCode, type OverflowNumbers } from "./codes";
 import {
   IMAGE_NAME_PATTERN,
   MAX_CHECKPOINT_NOTES,
+  MAX_MENTION_ENTRY_CHARS,
   MAX_NOTE_PATHS,
   MAX_NOTE_PATH_CHARS,
   MAX_REASONING_CHARS,
   MAX_RECORDED_MS,
+  MAX_SAVED_MENTIONS,
   imagesOf,
   type AnswerState,
   type AssistantTurn,
   type CheckpointNote,
   type Conversation,
   type ImageAttachment,
+  type MentionRecord,
+  type MentionState,
   type ToolRound,
   type ToolStep,
   type ToolStepStatus,
@@ -171,6 +175,11 @@ function readTurn(value: unknown): Turn | undefined {
     if (notes !== undefined) {
       turn.notes = notes;
     }
+    // Lot P2f: the references of the message; a value of another shape is dropped whole.
+    const mentions = readMentions(record["mentions"]);
+    if (mentions !== undefined) {
+      turn.mentions = mentions;
+    }
     return turn;
   }
   if (record["role"] !== "assistant" || !isAlias(record["model"])) {
@@ -274,6 +283,79 @@ function readTurn(value: unknown): Turn | undefined {
     turn.notes = notes;
   }
   return turn;
+}
+
+const MENTION_KINDS: readonly string[] = [
+  "file",
+  "folder",
+  "image",
+  "document",
+  "binary",
+  "outside",
+  "instructions",
+];
+const MENTION_STATES: readonly string[] = ["whole", "excerpt", "pointer", "outside"];
+
+/**
+ * Lot P2f (D-062): the references of a user turn, strictly. A value of another shape (a record with
+ * a wrong type, an unknown kind or state, too many records) is dropped whole: the file is still
+ * read, the message shows no marks and its requests send no block; the format stays 2, and a
+ * version before 0.17.0 ignores the field and sends the message without the block.
+ */
+function readMentions(value: unknown): MentionRecord[] | undefined {
+  if (!Array.isArray(value) || value.length === 0 || value.length > MAX_SAVED_MENTIONS) {
+    return undefined;
+  }
+  const out: MentionRecord[] = [];
+  for (const item of value) {
+    const record = asRecord(item);
+    if (record === undefined) {
+      return undefined;
+    }
+    const { label, kind, state, header } = record;
+    if (
+      !isText(label, 2000) ||
+      typeof kind !== "string" ||
+      !MENTION_KINDS.includes(kind) ||
+      typeof state !== "string" ||
+      !MENTION_STATES.includes(state) ||
+      !isText(header, MAX_MENTION_ENTRY_CHARS)
+    ) {
+      return undefined;
+    }
+    const mention: MentionRecord = {
+      label,
+      kind: kind as MentionRecord["kind"],
+      state: state as MentionState,
+      header,
+    };
+    const body = record["body"];
+    if (body !== undefined) {
+      if (!isText(body, MAX_MENTION_ENTRY_CHARS)) {
+        return undefined;
+      }
+      mention.body = body;
+    }
+    const place = record["path"];
+    if (place !== undefined) {
+      if (!isText(place, 1100)) {
+        return undefined;
+      }
+      mention.path = place;
+    }
+    const line = record["line"];
+    if (line !== undefined) {
+      if (!isCount(line) || line < 1) {
+        return undefined;
+      }
+      mention.line = line;
+    }
+    if (record["unsaved"] === true) {
+      mention.unsaved = true;
+    }
+    out.push(mention);
+  }
+  return out;
 }
 
 /**
