@@ -266,7 +266,61 @@ export interface StubOptions {
    * `npm run stub` raises it to the contract's body ceiling so that real pictures arrive whole.
    */
   maxBodyBytes?: number;
+  /**
+   * Lot P3: the catalogue of roles served at `GET /ide/v1/agents` (its body, or a function called
+   * at each request, for a catalogue that changes between two reads). When set, the model list
+   * says `features.agents: true`; when absent the route answers `404`, as a server before Lot 16.
+   */
+  agents?: unknown | (() => unknown);
 }
+
+/** Lot P3: the stub's catalogue of roles (a reviewer with no edit tool, a writer with a model). */
+export const STUB_AGENTS = {
+  object: "list",
+  ide_api: 1,
+  data: [
+    {
+      id: "reviewer",
+      name: "Reviewer",
+      description: "Reviews the code and reports problems without editing files",
+      model: null,
+      tools: ["read", "search"],
+      instructions:
+        "Review what the user names. Do not edit files. List each problem with its file.",
+      user_invocable: true,
+    },
+    {
+      id: "writer",
+      name: "Writer",
+      description: "Writes code with every tool, on the larger model",
+      model: "cabinet-code",
+      tools: [],
+      instructions: "Write small, tested changes.",
+    },
+    {
+      id: "hidden-helper",
+      name: "Hidden helper",
+      description: "Not offered to the user",
+      model: null,
+      tools: ["read"],
+      instructions: "",
+      user_invocable: false,
+    },
+  ],
+};
+
+/** Lot P3: a catalogue whose entries all break a rule of contract section 4. */
+export const STUB_AGENTS_MALFORMED = {
+  object: "list",
+  ide_api: 1,
+  data: [
+    { id: "Bad Id", name: "x", description: "x", instructions: "" },
+    { id: "no-name", description: "x", instructions: "" },
+    { id: "long", name: "x".repeat(81), description: "x", instructions: "" },
+    { id: "tools", name: "x", description: "x", tools: "read", instructions: "" },
+    "not an object",
+  ],
+};
 
 /** The contract's default `IDE_MAX_REQUEST_BODY_BYTES` (32 MiB), for `npm run stub`. */
 export const STUB_IDE_MAX_BODY_BYTES = 33_554_432;
@@ -1167,7 +1221,13 @@ export const STUB_MAX_CONTEXT_WINDOWS: Readonly<Record<string, number | null>> =
   "cabinet-plain": null,
 };
 
-function modelsBody(mode: StubMode): string {
+function modelsBody(mode: StubMode, agents = false): string {
+  if (agents) {
+    // Lot P3: a server with a catalogue of roles says so.
+    const body = JSON.parse(modelsBody(mode)) as { features: Record<string, unknown> };
+    body.features["agents"] = true;
+    return JSON.stringify(body);
+  }
   if (mode === "newer-server" || mode === "reasoning-server") {
     return JSON.stringify({
       object: "list",
@@ -1242,7 +1302,13 @@ async function handle(
       res.end('"}');
       return;
     }
-    sendJson(res, 200, modelsBody(mode));
+    sendJson(res, 200, modelsBody(mode, options.agents !== undefined));
+    return;
+  }
+  if (path === "/ide/v1/agents" && req.method === "GET" && options.agents !== undefined) {
+    const agents: unknown =
+      typeof options.agents === "function" ? (options.agents as () => unknown)() : options.agents;
+    sendJson(res, 200, typeof agents === "string" ? agents : JSON.stringify(agents));
     return;
   }
   if (path === "/ide/v1/chat/completions" && req.method === "POST") {

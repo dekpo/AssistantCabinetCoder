@@ -3,12 +3,14 @@
  *
  *   npm run stub -- --mode ok|version-mismatch|off|key-needed|oversize|redirect|small-model|newer-server
  *                   (or, since Lot P2r, reasoning-server)
- *                   [--port 8099] [--key SECRET] [--https FOLDER]
+ *                   [--port 8099] [--key SECRET] [--https FOLDER] [--agents FILE]
  *
  * With `--https FOLDER` the stub speaks HTTPS with a throw-away authority and writes the public
  * authority file to `FOLDER/ca.pem` (the certificate names are localhost and 127.0.0.1).
+ * With `--agents FILE` (Lot P3) the stub serves that file at `GET /ide/v1/agents`, read again at
+ * each request as the server does; a missing file is an empty catalogue.
  */
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import { parseArgs } from "node:util";
 import { createAuthority, issueServerCertificate } from "../support/pki";
@@ -20,6 +22,26 @@ import {
   type StubOptions,
 } from "./stub";
 
+/**
+ * Lot P3: the administrator's file (`{"agents": [...]}`, the server's `docs/CONFIGURATION.md`) read
+ * at each request and served as the contract's list, unchecked (the extension checks each entry);
+ * a file that cannot be read or has no `agents` list is an empty catalogue, as on the server.
+ */
+function agentsFile(file: string): () => unknown {
+  return () => {
+    try {
+      const parsed = JSON.parse(readFileSync(file, "utf8")) as { agents?: unknown };
+      return {
+        object: "list",
+        ide_api: 1,
+        data: Array.isArray(parsed.agents) ? parsed.agents : [],
+      };
+    } catch {
+      return { object: "list", ide_api: 1, data: [] };
+    }
+  };
+}
+
 async function main(): Promise<void> {
   const { values } = parseArgs({
     options: {
@@ -27,6 +49,7 @@ async function main(): Promise<void> {
       port: { type: "string", default: "8099" },
       key: { type: "string" },
       https: { type: "string" },
+      agents: { type: "string" },
     },
   });
   const mode = values.mode as StubMode;
@@ -43,6 +66,7 @@ async function main(): Promise<void> {
     slowFirstByteMs: 30000,
     // Lot P2a: a request with real pictures is read whole, up to the contract's body ceiling.
     maxBodyBytes: STUB_IDE_MAX_BODY_BYTES,
+    ...(values.agents === undefined ? {} : { agents: agentsFile(path.resolve(values.agents)) }),
     onChat: (event) => {
       const time = new Date().toISOString().slice(11, 19);
       const what = `scenario=${event.scenario}${event.code !== undefined ? ` code=${event.code}` : ""}`;

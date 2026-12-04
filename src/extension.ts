@@ -15,6 +15,7 @@ import { codeOf } from "./codes";
 import { createDesktopBridge, nodeDesktopFiles, openDesktopIndex } from "./desktop";
 import { discoverServer, readTextFile, type NoServerReason, type Target } from "./discovery";
 import { readKey, removeKey, saveKey } from "./keys";
+import { parseDesktopLocale } from "./language";
 import { CallLog } from "./log";
 import {
   describeCode,
@@ -375,6 +376,18 @@ export function activate(context: vscode.ExtensionContext): void {
         .getConfiguration(PREFIX)
         .get<string>("progressDisplay", "full");
       return isProgressDisplay(value) ? value : "full";
+    },
+    // Lot P3 (D-061): the desktop application's language, read only from its settings file.
+    desktopLocale: async () => {
+      const places = desktopPlaces(process.platform, process.env);
+      if (places === undefined) {
+        return undefined;
+      }
+      try {
+        return parseDesktopLocale(await nodeDesktopFiles.readText(places.settingsFile));
+      } catch {
+        return undefined;
+      }
     },
   });
 

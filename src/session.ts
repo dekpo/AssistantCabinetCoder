@@ -7,7 +7,7 @@
  */
 import { runAgent, type AgentEnd } from "./agent";
 import { streamChat, type ChatResult } from "./chat";
-import { getModels, type ClientOptions, type ModelsResult } from "./client";
+import { getAgents, getModels, type ClientOptions, type ModelsResult } from "./client";
 import { codeOf, type FailureReason } from "./codes";
 import type { DesktopBridge } from "./desktop";
 import {
@@ -53,6 +53,7 @@ import {
   PANEL,
   PROGRESS_PANEL,
   RISK_NOTES,
+  ROLE_PANEL,
   TOOL_NOTES,
   describeCheckpointNote,
   describeUndoAll,
@@ -66,7 +67,23 @@ import {
   describeRetries,
   describeSummary,
 } from "./messages";
+import {
+  DEFAULT_ANSWER_LANGUAGE,
+  answerLanguageCode,
+  answerLanguageOf,
+  languageSentence,
+} from "./language";
 import { memoryLimitChars, readProjectMemory, withMemory, type ProjectMemory } from "./memory";
+import {
+  EMPTY_CATALOGUE,
+  filterTools,
+  roleLimitChars,
+  rolePrompt,
+  roleTools,
+  withRole,
+  type Role,
+  type RoleCatalogue,
+} from "./roles";
 import {
   CODE_ACTIONS,
   DEFAULT_MODE,
@@ -137,6 +154,7 @@ import {
   toolDefinitionsFor,
   type EditDecision,
   type EditProposal,
+  type ToolName,
   type ToolOutcome,
 } from "./tools";
 import {
@@ -255,6 +273,16 @@ export interface SessionHost {
    * once); `undefined` or `full`: all of it.
    */
   progressDisplay?(): ProgressDisplay | undefined;
+  /**
+   * Lot P3: shows a role's instructions to the user, read-only (the editor opens them as an
+   * untitled Markdown document). Never logged.
+   */
+  showRoleInstructions?(name: string, instructions: string): Promise<void>;
+  /**
+   * Lot P3 (D-061): the language set in the desktop application (its `settings.json` `locale`),
+   * read again at every message; `undefined` without the desktop: the answers are then English.
+   */
+  desktopLocale?(): Promise<string | undefined>;
 }
 
 export interface SessionOptions {
@@ -408,6 +436,15 @@ export class ChatSession {
   private pendingNotes: { id: string; notes: CheckpointNote[] } | undefined;
   /** Lot P2k: an action of a message's menu is running; nothing else starts meanwhile. */
   private acting = false;
+  /**
+   * Lot P3 (D-060): the server's catalogue of roles as read last (at each model refresh and each
+   * time the role menu opens), and whether the server says it has one (`features.agents`).
+   */
+  private catalogue: RoleCatalogue = EMPTY_CATALOGUE;
+  /** Lot P3 (D-061): the language the open message's answer is asked in. */
+  private answerLanguage: string = DEFAULT_ANSWER_LANGUAGE;
+  private agentsFeature = false;
+  private rolesTicket = 0;
 
   constructor(
     private readonly host: SessionHost,
@@ -561,10 +598,95 @@ export class ChatSession {
       }
       this.connectionNotice = undefined;
       this.chooseModel(this.model);
+      // Lot P3: the catalogue of roles, when the server says it has one.
+      this.agentsFeature = result.features.agents;
+      await this.fetchRoles(resolved.options);
     } catch (error) {
       if (ticket === this.modelTicket) {
         this.connectionNotice = describeCode(codeOf(error));
       }
+    }
+    this.postState();
+  }
+
+  /**
+   * Lot P3: reads the catalogue of roles again. A server without one (`features.agents` false), a
+   * failure or a malformed body is an empty catalogue, never a notice: the picker then offers only
+   * "No role". Each answer is logged with its counts only.
+   */
+  private async fetchRoles(options: ClientOptions): Promise<void> {
+    const ticket = ++this.rolesTicket;
+    if (!this.agentsFeature) {
+      this.catalogue = EMPTY_CATALOGUE;
+      return;
+    }
+    const started = this.host.clock();
+    let catalogue: RoleCatalogue;
+    try {
+      catalogue = await getAgents({ ...options, onCall: undefined });
+      this.host.log({
+        call: "agents",
+        status: 200,
+        durationMs: this.host.clock() - started,
+        roles: catalogue.roles.length,
+        dropped: catalogue.dropped,
+      });
+    } catch (error) {
+      catalogue = EMPTY_CATALOGUE;
+      this.host.log({
+        call: "agents",
+        durationMs: this.host.clock() - started,
+        code: codeOf(error),
+      });
+    }
+    if (ticket === this.rolesTicket) {
+      this.catalogue = catalogue;
+    }
+  }
+
+  /** Lot P3: the roles the user may choose, in the catalogue's order. */
+  private choosableRoles(): Role[] {
+    return this.catalogue.roles.filter((role) => role.userInvocable);
+  }
+
+  /** Lot P3: the role in force for a conversation: its id, found among the roles the user may choose. */
+  private roleOf(conversation: Conversation): Role | undefined {
+    const id = conversation.role;
+    return id === undefined ? undefined : this.choosableRoles().find((role) => role.id === id);
+  }
+
+  /** Lot P3: the role menu opened: the catalogue is read again, then the picker is drawn. */
+  private async refreshRoles(): Promise<void> {
+    const resolved = await this.host.resolve();
+    if (resolved.ok) {
+      await this.fetchRoles(resolved.options);
+    }
+    this.postState();
+  }
+
+  /**
+   * Lot P3: the role of the open conversation. Its model, when the server lists it, is chosen too
+   * (the user can still change it). Saved at once when the conversation already has messages;
+   * otherwise with its first one.
+   */
+  private selectRole(id: string | null): void {
+    const role = id === null ? undefined : this.choosableRoles().find((each) => each.id === id);
+    if (id !== null && role === undefined) {
+      this.postState();
+      return;
+    }
+    if (role === undefined) {
+      delete this.current.role;
+    } else {
+      this.current.role = role.id;
+      if (role.model !== undefined && this.models.includes(role.model)) {
+        this.model = role.model;
+        this.host.rememberModel(role.model);
+        this.notice = undefined;
+      }
+    }
+    if (this.current.turns.length > 0) {
+      this.save(this.current);
     }
     this.postState();
   }
@@ -687,6 +809,26 @@ export class ChatSession {
           await this.undo(this.undoKeysOf(message.turn).reverse());
         }
         return;
+      case "selectRole":
+        // Lot P3: not while an answer runs: its next steps keep the role they started with.
+        if (!this.busy && !this.acting) {
+          this.selectRole(message.role);
+        } else {
+          this.postState();
+        }
+        return;
+      case "refreshRoles":
+        await this.refreshRoles();
+        return;
+      case "showRole": {
+        const role = this.roleOf(this.current);
+        if (role !== undefined) {
+          await this.host
+            .showRoleInstructions?.(role.name, role.instructions)
+            .catch(() => undefined);
+        }
+        return;
+      }
       case "checkpoint":
         // Lot P2k: only while nothing runs, one action at a time.
         if (!this.busy && !this.acting) {
@@ -1654,6 +1796,10 @@ export class ChatSession {
       this.postState(text);
       return;
     }
+    // Lot P3 (D-061): the desktop's language, else English, read again for every message.
+    this.answerLanguage = answerLanguageOf(
+      await (this.host.desktopLocale?.() ?? Promise.resolve(undefined)).catch(() => undefined),
+    );
     const now = this.host.clock();
     const added = pending.map((image) => ({ mediaType: image.mediaType, bytes: image.bytes }));
     // Lot P2t: the mode goes with the message; without the tools there is no edit, so `manual`.
@@ -1696,7 +1842,8 @@ export class ChatSession {
     let phase: ChatResult["phase"];
     let stepLimit = false;
     let circles = false;
-    if (!this.toolsFor(model)) {
+    // Lot P3: a role that allows none of the mode's tools is a plain chat, with its instructions.
+    if (!this.toolsFor(model) || this.roleToolsOf(conversation, model)?.length === 0) {
       result = await this.sendStep(resolved.options, conversation, answer, model, controller);
       outcome = result.outcome;
       phase = result.phase;
@@ -1826,6 +1973,44 @@ export class ChatSession {
     return memory;
   }
 
+  /** Lot P3: the tools the conversation's role allows; `undefined` when it keeps them all. */
+  private roleAllowed(conversation: Conversation): ReadonlySet<ToolName> | undefined {
+    const role = this.roleOf(conversation);
+    return role === undefined ? undefined : roleTools(role.tools).allowed;
+  }
+
+  /**
+   * Lot P3: the names of the mode's tools the role leaves for a request to `model`; `undefined`
+   * when there is no role or it keeps them all.
+   */
+  private roleToolsOf(conversation: Conversation, model: string): string[] | undefined {
+    const allowed = this.roleAllowed(conversation);
+    if (allowed === undefined) {
+      return undefined;
+    }
+    const mode = this.messageMode(conversation);
+    return filterTools(toolDefinitionsFor(this.visionModels.has(model), mode), allowed).map(
+      (tool) => tool.function.name,
+    );
+  }
+
+  /**
+   * Lot P3: what the model reads of the conversation's role, bounded to an eighth of the window
+   * (D-060 (2)); `undefined` without a role.
+   */
+  private rolePartOf(
+    conversation: Conversation,
+    model: string,
+    offered: readonly string[] | undefined,
+  ): string | undefined {
+    const role = this.roleOf(conversation);
+    if (role === undefined) {
+      return undefined;
+    }
+    const limit = roleLimitChars(this.windowOf(model), GUARD_CHARS_PER_TOKEN);
+    return rolePrompt(role, limit, offered, this.answerLanguage).text;
+  }
+
   /** One request to the model, sent once, streaming its text into the open answer. */
   private async sendStep(
     options: ClientOptions,
@@ -1840,13 +2025,20 @@ export class ChatSession {
     const imageTool = this.visionModels.has(model);
     if (step === undefined) {
       // Plain chat (the tools off): the conversation as it is; the server judges its size.
+      const body = requestBody(conversation, model, images);
+      // Lot P3: the answers' language (D-061), then a role's part, as the panel's system message.
+      const rolePart = this.rolePartOf(conversation, model, undefined);
+      body.messages.unshift({
+        role: "system",
+        content: withRole(languageSentence(this.answerLanguage), rolePart),
+      });
       return this.sendWithResends(
         options,
         conversation,
         answer,
         model,
         controller,
-        { body: requestBody(conversation, model, images), masked: 0 },
+        { body, masked: 0 },
         step,
         undefined,
         images?.vision === true,
@@ -1856,8 +2048,17 @@ export class ChatSession {
     const memory = await this.readMemory(model);
     // Lot P2t: the message's mode chooses the system prompt's sentences and the tools.
     const mode = this.messageMode(conversation);
-    const system = withMemory(systemPromptFor(imageTool, mode), memory);
-    const tools = toolDefinitionsFor(imageTool, mode);
+    const modeTools = toolDefinitionsFor(imageTool, mode);
+    // Lot P3 (D-060): a role filters the mode's tools and adds its part after the memory.
+    const tools = filterTools(modeTools, this.roleAllowed(conversation));
+    const system = withRole(
+      withMemory(systemPromptFor(imageTool, mode, this.answerLanguage), memory),
+      this.rolePartOf(
+        conversation,
+        model,
+        tools.length === modeTools.length ? undefined : tools.map((tool) => tool.function.name),
+      ),
+    );
     // Lot P2r: the open answer's steps give their reasoning back when the server takes it.
     const reasoning = this.serverFacts.reasoningRoundTrip === true;
     // Lot P2w (D-056): the ladder of this step. `climbed` holds the rungs that need a request or a
@@ -2169,6 +2370,12 @@ export class ChatSession {
       ...(counts.images === 0 ? {} : { images: counts.images, imageBytes: counts.bytes }),
       ...(built.masked === 0 ? {} : { masked: built.masked }),
       ...(memory === undefined ? {} : { memory: memory.text.length }),
+      // Lot P3 (D-060 (4)): that a role is in force, never which.
+      ...(this.roleOf(conversation) === undefined ? {} : { role: 1 }),
+      // Lot P3 (D-061): the answers' language when it is not English, as a short code.
+      ...(this.answerLanguage === DEFAULT_ANSWER_LANGUAGE
+        ? {}
+        : { language: answerLanguageCode(this.answerLanguage) }),
       ...(step === undefined || latestSummary(conversation) === undefined
         ? {}
         : { summarised: latestSummary(conversation)?.turns }),
@@ -2522,6 +2729,8 @@ export class ChatSession {
     // call id), whose undo is kept once their outcome is recorded.
     const mode = this.messageMode(conversation);
     const risks = new Map<string, EditRisk>();
+    // Lot P3: a call to a tool the role does not allow is refused, as one the mode removed.
+    const roleAllowed = this.roleAllowed(conversation);
     const applied = new Map<string, AppliedEdit>();
     return runAgent(
       {
@@ -2590,6 +2799,7 @@ export class ChatSession {
                         return decision;
                       },
                       ...(mode === "plan" ? { planMode: true } : {}),
+                      ...(roleAllowed === undefined ? {} : { roleTools: roleAllowed }),
                       imageTool: this.visionModels.has(model),
                       maxResultChars: this.stepResultLimitChars(model, current.length),
                       ...(workspace.language === undefined ? {} : { language: workspace.language }),
@@ -2799,6 +3009,22 @@ export class ChatSession {
     }
     if (this.mode !== "manual") {
       state.mode = this.mode;
+    }
+    // Lot P3: the roles to choose from, and the open conversation's, when there are any.
+    const roles = this.choosableRoles();
+    if (roles.length > 0) {
+      state.roles = roles.map((role) => ({
+        id: role.id,
+        name: role.name,
+        description: role.description,
+        ...(role.model !== undefined && this.models.includes(role.model)
+          ? { model: role.model }
+          : {}),
+      }));
+      const role = this.roleOf(this.current);
+      if (role !== undefined) {
+        state.role = role.id;
+      }
     }
     this.postImages(state);
     this.host.post({ type: "state", state });
@@ -3147,6 +3373,7 @@ export function labels(): Record<string, string> {
     ...Object.entries(MODE_PANEL),
     ...Object.entries(PROGRESS_PANEL),
     ...Object.entries(CHECKPOINT_PANEL),
+    ...Object.entries(ROLE_PANEL),
   ]) {
     if (typeof value === "string") {
       out[key] = value;

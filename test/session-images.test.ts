@@ -185,6 +185,8 @@ function userTurn(turn: ViewTurn | undefined): Extract<ViewTurn, { role: "user" 
   return turn;
 }
 
+// Lot P3 (D-061, owner's go): a plain chat's message 0 is the panel's system message that names
+// the answers' language, so the user's first message is message 1.
 function parts(body: ChatBody | undefined, index: number): ContentPart[] {
   const content = body?.messages[index]?.content;
   assert.ok(Array.isArray(content), `message ${index} has parts`);
@@ -206,7 +208,7 @@ describe("an image attached in the panel", () => {
     const start = events.slice(before).find((event) => event.phase === "start");
     assert.equal(start?.images, 1);
     assert.equal(start?.imageBytes, Buffer.from(data, "base64").length);
-    assert.deepEqual(parts(bodies[0], 0), [
+    assert.deepEqual(parts(bodies[0], 1), [
       { type: "text", text: "what does it say?" },
       { type: "image_url", image_url: { url: `data:image/png;base64,${data}` } },
     ]);
@@ -326,7 +328,7 @@ describe("a saved conversation with images", () => {
       { key: `${id}:1.png`, mediaType: "image/png", data },
     ]);
     await second.session.receive({ type: "send", text: "what was in it?" });
-    assert.deepEqual(parts(second.bodies[0], 0)[1], {
+    assert.deepEqual(parts(second.bodies[0], 1)[1], {
       type: "image_url",
       image_url: { url: `data:image/png;base64,${data}` },
     });
@@ -354,7 +356,7 @@ describe("a saved conversation with images", () => {
     const second = await setup({ store: first.root });
     assert.deepEqual(second.host.sentImages(), []);
     await second.session.receive({ type: "send", text: "two" });
-    assert.deepEqual(parts(second.bodies[0], 0)[1], {
+    assert.deepEqual(parts(second.bodies[0], 1)[1], {
       type: "text",
       text: "[An image was here; it is not included in this request.]",
     });
@@ -426,7 +428,7 @@ describe("the image limit and privacy", () => {
     const second = bodies[1];
     assert.ok(second !== undefined);
     assert.equal(
-      parts(second, 0).filter((part) => part.type === "image_url").length,
+      parts(second, 1).filter((part) => part.type === "image_url").length,
       7,
       "the first message keeps its seven newest images",
     );

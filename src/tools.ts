@@ -21,6 +21,7 @@ import {
   type DesktopWorkbook,
 } from "./desktop";
 import { MAX_GLOB_CHARS } from "./globs";
+import { DEFAULT_ANSWER_LANGUAGE, languageSentence } from "./language";
 import { TOOL_NOTES } from "./messages";
 import { appliesAtOnce, type Mode } from "./modes";
 import {
@@ -86,69 +87,78 @@ const PROMPT_EDIT = [
   "To change a file, call propose_edit; read the file first and copy old_text exactly from it.",
   "Paths are relative to the project folder.",
 ];
-const PROMPT_END = [
-  "Keep answers brief.",
-  // Lot P1: a model once answered an English message in Polish; the rule stands alone, last.
-  // Lot P2t (D-054 (17)): measured, coder-medium still drifted to German, Finnish, Japanese
-  // after tool results (5 of 20 answers); this wording drifted 1 of 14, French kept 6 of 6.
-  "Answer only in the language of the user's own messages, never in any other language, even after many tool results.",
-];
+/**
+ * The end of every prompt: brevity, then the answer's language, which stands alone, last (Lot P1: a
+ * model once answered an English message in Polish). Lot P3 (D-061): the language is named (the
+ * desktop application's, else English, `language.ts`); a rule that named none let a role's French
+ * instructions make every answer French (D-060 (5)).
+ */
+function promptEnd(language: string): string[] {
+  return ["Keep answers brief.", languageSentence(language)];
+}
 
-/** Sent first in every request that offers the tools. Short on purpose: small windows. */
-export const SYSTEM_PROMPT = [
+const PROMPT_MANUAL = [
   ...PROMPT_START,
   ...PROMPT_EDIT,
   "Each edit is shown to the user, who accepts or rejects it: say a change was made only when the result says it was applied.",
-  ...PROMPT_END,
-].join(" ");
+];
+const PROMPT_AT_ONCE = [
+  ...PROMPT_START,
+  ...PROMPT_EDIT,
+  "Edits are applied at once, except risky ones, which the user accepts or rejects: say a change was made only when the result says it was applied.",
+];
+const PROMPT_PLAN = [
+  ...PROMPT_START,
+  "Do not change any file: there is no edit tool in this mode. Paths are relative to the project folder.",
+  "Explore what the task needs, then present a numbered plan: each file to change and what changes in it. The user then chooses how to carry it out.",
+];
+
+/**
+ * Sent first in every request that offers the tools, with answers in English. Short on purpose:
+ * small windows.
+ */
+export const SYSTEM_PROMPT = [...PROMPT_MANUAL, ...promptEnd(DEFAULT_ANSWER_LANGUAGE)].join(" ");
 
 /**
  * Lot P2t: the system prompt of the modes that apply edits at once (`edit`, `auto`): only the
  * sentence on what becomes of an edit differs from the manual one.
  */
 export const SYSTEM_PROMPT_AT_ONCE = [
-  ...PROMPT_START,
-  ...PROMPT_EDIT,
-  "Edits are applied at once, except risky ones, which the user accepts or rejects: say a change was made only when the result says it was applied.",
-  ...PROMPT_END,
+  ...PROMPT_AT_ONCE,
+  ...promptEnd(DEFAULT_ANSWER_LANGUAGE),
 ].join(" ");
 
 /**
  * Lot P2t: the system prompt of the mode `plan`: no edit tool, and a plan at the end instead of
  * changes.
  */
-export const SYSTEM_PROMPT_PLAN = [
-  ...PROMPT_START,
-  "Do not change any file: there is no edit tool in this mode. Paths are relative to the project folder.",
-  "Explore what the task needs, then present a numbered plan: each file to change and what changes in it. The user then chooses how to carry it out.",
-  ...PROMPT_END,
-].join(" ");
+export const SYSTEM_PROMPT_PLAN = [...PROMPT_PLAN, ...promptEnd(DEFAULT_ANSWER_LANGUAGE)].join(" ");
 
 /** The sentence added to the system prompt when `view_image` is offered (Lot P2a). */
 export const VIEW_IMAGE_PROMPT = "To look at an image file of the project, call view_image.";
 
 /**
  * The system prompt for one request: the mode's (Lot P2t), with the image sentence only when the
- * image tool is offered. The manual mode's is `SYSTEM_PROMPT`, unchanged since Lot P2c.
+ * image tool is offered, answering in `language` (Lot P3; English by default, `SYSTEM_PROMPT`).
  */
-export function systemPromptFor(imageTool: boolean, mode: Mode = "manual"): string {
-  const prompt =
-    mode === "plan"
-      ? SYSTEM_PROMPT_PLAN
-      : appliesAtOnce(mode)
-        ? SYSTEM_PROMPT_AT_ONCE
-        : SYSTEM_PROMPT;
+export function systemPromptFor(
+  imageTool: boolean,
+  mode: Mode = "manual",
+  language: string = DEFAULT_ANSWER_LANGUAGE,
+): string {
+  const start =
+    mode === "plan" ? PROMPT_PLAN : appliesAtOnce(mode) ? PROMPT_AT_ONCE : PROMPT_MANUAL;
+  const prompt = [...start, ...promptEnd(language)].join(" ");
   return imageTool ? `${prompt} ${VIEW_IMAGE_PROMPT}` : prompt;
 }
 
 /**
  * Lot P2t: the message the panel sends when the user chooses how to carry out a plan (a new
- * request of the user's, visible as such). The user may write in another language than this
- * English text, so it names the language of the user's first message (the human test showed that
- * "the earlier messages" kept a plan's wrong language, D-054 (17)).
+ * request of the user's, visible as such). Lot P3 (D-061): it no longer names a language, since the
+ * system prompt names the answers' language; "the language of my first message" would have asked
+ * for another language than the one set.
  */
-export const CARRY_OUT_PLAN_TEXT =
-  "Carry out the plan you presented. Answer in the language of my first message.";
+export const CARRY_OUT_PLAN_TEXT = "Carry out the plan you presented.";
 
 /**
  * Lot P2t: added to an applied edit's result once the user undid it, so the model's next request
@@ -159,6 +169,10 @@ export const UNDONE_RESULT = "The user then undid this edit: the file is back as
 /** Lot P2t: the result of a `propose_edit` a model calls in the mode `plan` anyway. */
 export const PLAN_MODE_RESULT =
   "Not available: no file can be changed in this mode. Present the plan instead; the user then chooses how to carry it out.";
+
+/** Lot P3: the result of a call to a tool the conversation's role does not allow. */
+export const ROLE_TOOL_RESULT =
+  "Not available: this tool is not part of the role chosen for this conversation. Use the tools offered.";
 
 /**
  * The message the Continue button sends after an answer stopped at the step limit (Lot P2d): the
@@ -409,6 +423,8 @@ export type ToolReason =
   | "repeated_call"
   | "too_many_calls"
   | "plan_mode"
+  // Lot P3: a tool the conversation's role does not allow.
+  | "role_tool"
   // Lot P2w: a call whose arguments are out of proportion with the window, not run.
   | "call_too_large"
   // Lot P2e: a document the desktop application did not give.
@@ -676,6 +692,11 @@ export interface ToolDeps {
   planMode?: boolean;
   /** Whether `view_image` was offered in this request (Lot P2a: a model that can see). */
   imageTool?: boolean;
+  /**
+   * Lot P3: the tools the conversation's role allows; a call to another of the panel's tools is
+   * refused (`role_tool`). Absent: no role, or a role that keeps every tool.
+   */
+  roleTools?: ReadonlySet<ToolName>;
   /**
    * The longest result text, in characters (Lot P2b): a share of the chosen model's window.
    * `read_file` stops at a whole line below it; any other result is cut with a note. Absent: the
@@ -1251,6 +1272,9 @@ export async function runToolCall(
   const parsed = parseToolCall(name, argumentsText, deps.imageTool === true);
   if (!parsed.ok) {
     return failure(parsed.reason, parsed.result);
+  }
+  if (deps.roleTools !== undefined && !deps.roleTools.has(parsed.request.tool)) {
+    return failure("role_tool", ROLE_TOOL_RESULT);
   }
   try {
     const outcome = await run(parsed.request, deps);

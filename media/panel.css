@@ -566,14 +566,19 @@ svg {
 }
 
 .spacer {
-  flex: 1;
+  /* Lot P3 (human test): the chips sit beside the model list and keep their full names; the
+     model list gives up its room first (see .model), the chips only when the panel is very narrow. */
+  flex: 1 1 auto;
   display: flex;
-  justify-content: flex-end;
+  justify-content: flex-start;
   min-width: 0;
 }
 
 /* Lot P2b: the share of the model's window the last request used. */
 .context-fill {
+  /* Last in the row, beside the send button, while the chips stay beside the model list. */
+  order: 1;
+  margin-left: auto;
   padding: 0 6px;
   font-size: 0.85em;
   opacity: 0.7;
@@ -586,6 +591,7 @@ svg {
 }
 
 .model {
+  flex: 0 100 auto;
   max-width: 70%;
   min-width: 0;
   color: var(--vscode-foreground);
@@ -740,7 +746,51 @@ svg {
   text-overflow: ellipsis;
 }
 
-.mode-menu {
+/* Lot P3: the role's chip, after the mode's; the role's name is shortened only when the panel is
+   very narrow, never wrapped. */
+.role-chip {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding: 2px 6px;
+  color: var(--vscode-descriptionForeground);
+  background: transparent;
+  border: none;
+  border-radius: 10px;
+  font: inherit;
+  font-size: 0.9em;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.role-chip[hidden] {
+  display: none;
+}
+
+.role-chip.chosen {
+  color: var(--vscode-foreground);
+}
+
+.role-chip:hover {
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
+.role-chip.off {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.role-chip .role-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.role-show {
+  border-top: 1px solid var(--vscode-widget-border, transparent);
+}
+
+.mode-menu,
+.role-menu {
   position: absolute;
   right: 0;
   bottom: calc(100% + 4px);
@@ -759,11 +809,13 @@ svg {
   cursor: default;
 }
 
-.mode-menu[hidden] {
+.mode-menu[hidden],
+.role-menu[hidden] {
   display: none;
 }
 
-.mode-menu-header {
+.mode-menu-header,
+.role-menu-header {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
@@ -771,7 +823,8 @@ svg {
   padding: 4px 6px 6px;
 }
 
-.mode-menu-title {
+.mode-menu-title,
+.role-menu-title {
   font-weight: 600;
 }
 
@@ -780,7 +833,8 @@ svg {
   font-size: 0.9em;
 }
 
-.mode-item {
+.mode-item,
+.role-item {
   display: flex;
   align-items: flex-start;
   gap: 8px;
@@ -795,25 +849,30 @@ svg {
 }
 
 .mode-item:hover,
-.mode-item:focus {
+.mode-item:focus,
+.role-item:hover,
+.role-item:focus {
   color: var(--vscode-menu-selectionForeground, inherit);
   background: var(--vscode-menu-selectionBackground, var(--vscode-list-hoverBackground));
   outline: none;
 }
 
-.mode-item-text {
+.mode-item-text,
+.role-item-text {
   display: flex;
   flex: 1;
   flex-direction: column;
   min-width: 0;
 }
 
-.mode-item-line {
+.mode-item-line,
+.role-item-line {
   color: var(--vscode-descriptionForeground);
   font-size: 0.9em;
 }
 
-.mode-item-check {
+.mode-item-check,
+.role-item-check {
   display: flex;
   width: 16px;
 }

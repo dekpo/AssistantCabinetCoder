@@ -1,6 +1,7 @@
 /**
- * Typed calls to the server over the transport: `GET /health` and `GET /ide/v1/models`, and the
- * mapping of every status and error envelope to a machine code. The chat call is Lot X1b's.
+ * Typed calls to the server over the transport: `GET /health`, `GET /ide/v1/models` and (Lot P3)
+ * `GET /ide/v1/agents`, and the mapping of every status and error envelope to a machine code. The
+ * chat call is Lot X1b's.
  * No sentence, no response text and no key ever leaves this module: errors carry codes only (and
  * the numbers of a window overflow).
  */
@@ -12,6 +13,7 @@ import {
   reasonFrom,
   type MachineCode,
 } from "./codes";
+import { parseRoles, type RoleCatalogue } from "./roles";
 import { open, type RequestSpec, type TransportOptions } from "./transport";
 
 /** The version of the editor interface this extension speaks (`ide_api`). */
@@ -19,7 +21,7 @@ export const SUPPORTED_IDE_API = 1;
 
 /** One finished call, as `log.ts` records it. */
 export interface CallSummary {
-  call: "health" | "models";
+  call: "health" | "models" | "agents";
   status: number | undefined;
   durationMs: number;
   code: MachineCode | undefined;
@@ -237,6 +239,19 @@ export async function getModels(
   signal?: AbortSignal,
 ): Promise<ModelsResult> {
   return parseModels(await getJson(options, "models", "/ide/v1/models", "ide", signal));
+}
+
+/**
+ * Lot P3: `GET /ide/v1/agents`, the administrator's catalogue of roles (contract section 4), read
+ * only when the model list says `features.agents`. Any failure (a `404` of an older server, a body
+ * that is not the list) is an empty catalogue for the caller to keep; the failure itself is logged
+ * by its code like any call. `dropped` counts the entries left out.
+ */
+export async function getAgents(
+  options: ClientOptions,
+  signal?: AbortSignal,
+): Promise<RoleCatalogue> {
+  return parseRoles(await getJson(options, "agents", "/ide/v1/agents", "ide", signal));
 }
 
 /** What `Test Connection` shows: the health call, then the model list. Never throws. */

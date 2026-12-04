@@ -35,6 +35,14 @@
  * only then, so that the bench also builds on the code before Lot P2e, the measure "before");
  * without it those documents are refused, as on a machine without the desktop application.
  *
+ * Lot P3 also adds `--locale <tag>` (D-061): the language the desktop application would give
+ * (`fr-FR`, `en-US`); without it, none, so the answers are asked in English.
+ *
+ * Lot P3 adds `--role <id>`: every task's conversation chooses that role of the server's catalogue
+ * (`GET /ide/v1/agents`, installed by the owner) before its first message, then the model of
+ * `--model` again (a role may prefer another); each line then names the role. Without it no role
+ * is chosen, the measure "without a role".
+ *
  * It drives the panel's own `ChatSession` without the editor: the real file system (read only),
  * an in-memory store, a proposed edit always rejected; the system prompt and the tools are the
  * panel's as it ships. Tasks 1 to 5 run in `--server-copy`, 6 to 11 in `--desktop-copy`
@@ -204,6 +212,8 @@ class MemoryStore implements ConversationStore {
 
 interface BenchLine extends TaskResult {
   answer?: string;
+  /** Lot P3: the role chosen (`--role`). */
+  role?: string;
 }
 
 /** A chat line of a request that wrote a summary of the conversation (Lot P2d). */
@@ -288,7 +298,7 @@ function withLanguageTexts(
 
 /** The system prompt's sentence on the language, as the panel ships it. */
 const LANGUAGE_SENTENCE =
-  /(Write every answer in the language of the user's last message\.|Answer only in the language of the user's own messages[^.]*\.)/;
+  /(Write every answer in the language of the user's last message\.|Answer only in the language of the user's own messages[^.]*\.|Answer only in [A-Z][a-z]+, even after many tool results[^.]*\.)/;
 
 /** The panel's Continue after the step limit, or the text a user typed before it existed. */
 function continueMessage(): unknown {
@@ -320,6 +330,8 @@ async function main(): Promise<void> {
       "carry-out": { type: "string" },
       "compact-share": { type: "string" },
       desktop: { type: "boolean", default: false },
+      role: { type: "string" },
+      locale: { type: "string" },
     },
   });
   // Lot P2w: the share of the limit that starts a summary of an answer's first steps, measured
@@ -419,6 +431,8 @@ async function main(): Promise<void> {
       },
     },
     initialMode: () => mode,
+    // Lot P3 (D-061): the desktop's language, as `--locale` names it.
+    desktopLocale: () => Promise.resolve(values.locale),
   };
   // Lot P2e: read at every call, so each run's bridge reaches the tools; defined here rather than
   // in the literal so that the bench also builds on the code before Lot P2e.
@@ -440,6 +454,21 @@ async function main(): Promise<void> {
   holder.session = session;
   await session.refreshModels();
   await session.receive({ type: "selectModel", model });
+  // Lot P3: the role of every task's conversation (`--role`), from the server's catalogue.
+  const role = values.role;
+  if (role !== undefined && !(state?.roles ?? []).some((each) => each.id === role)) {
+    throw new Error(`The server's catalogue does not offer the role ${role}.`);
+  }
+  const startConversation = async (): Promise<void> => {
+    await session.receive({ type: "newConversation" });
+    if (role !== undefined) {
+      await session.receive({ type: "selectRole", role });
+      await session.receive({ type: "selectModel", model });
+      if (state?.role !== role || state.model !== model) {
+        throw new Error(`The role ${role} could not be chosen.`);
+      }
+    }
+  };
 
   let warmupMs: number | undefined;
   if (values.warmup) {
@@ -531,6 +560,9 @@ async function main(): Promise<void> {
       language: answerLanguage(answer),
       ...result,
     };
+    if (role !== undefined) {
+      line.role = role;
+    }
     const summaries = chats.filter(isSummary);
     if (summaries.length > 0) {
       line.summaries = summaries.length;
@@ -657,7 +689,7 @@ async function main(): Promise<void> {
             files: bridgeModule.nodeDesktopFiles,
           });
         }
-        await session.receive({ type: "newConversation" });
+        await startConversation();
         await measure(
           () => session.receive({ type: "send", text: DOCUMENT_TASKS[number] ?? "" }),
           run,
@@ -683,7 +715,7 @@ async function main(): Promise<void> {
         const folder = writeBigEditProject();
         editing.folder = folder;
         roots.current = folder;
-        await session.receive({ type: "newConversation" });
+        await startConversation();
         let index = 0;
         for (const text of BIG_EDIT_MESSAGES) {
           index += 1;
@@ -709,7 +741,7 @@ async function main(): Promise<void> {
         const folder = writeEditProject();
         editing.folder = folder;
         roots.current = folder;
-        await session.receive({ type: "newConversation" });
+        await startConversation();
         const files = (): Record<string, unknown> => {
           const checked = checkEditFiles(readEditProject(folder));
           return { score: checked.score, met: checked.met, missed: checked.missed, extras: [] };
@@ -759,7 +791,7 @@ async function main(): Promise<void> {
           throw new Error(`Task ${number} needs --${conversation.copy}-copy.`);
         }
         roots.current = path.resolve(folder);
-        await session.receive({ type: "newConversation" });
+        await startConversation();
         const several = conversation.messages.length > 1 || conversation.continues === true;
         let index = 0;
         for (const { text, check } of conversation.messages) {
@@ -791,7 +823,7 @@ async function main(): Promise<void> {
         continue;
       }
       roots.current = path.resolve(number >= FIRST_DESKTOP_TASK ? desktopCopy : serverCopy);
-      await session.receive({ type: "newConversation" });
+      await startConversation();
       await measure(
         () => session.receive({ type: "send", text }),
         run,

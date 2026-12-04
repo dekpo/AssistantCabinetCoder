@@ -25,7 +25,7 @@ import {
   type UserTurn,
 } from "./conversation";
 import { isMode, type SavedEdit } from "./modes";
-import { ALIAS_PATTERN, CONVERSATION_ID_PATTERN } from "./protocol";
+import { ALIAS_PATTERN, CONVERSATION_ID_PATTERN, ROLE_ID_PATTERN } from "./protocol";
 import { IMAGE_EXTENSIONS, MAX_IMAGE_BYTES, isImageMediaType } from "./workspace";
 
 /**
@@ -423,6 +423,11 @@ export function parseConversation(text: string): Conversation | undefined {
   if (model !== undefined && model !== null && !isAlias(model)) {
     return undefined;
   }
+  // Lot P3: the role's id, read as strictly as the catalogue's (contract section 4).
+  const role = record["role"];
+  if (role !== undefined && (typeof role !== "string" || !ROLE_ID_PATTERN.test(role))) {
+    return undefined;
+  }
   const turns: Turn[] = [];
   for (const item of record["turns"]) {
     const turn = readTurn(item);
@@ -445,6 +450,9 @@ export function parseConversation(text: string): Conversation | undefined {
     model: typeof model === "string" ? model : undefined,
     turns,
   };
+  if (typeof role === "string") {
+    conversation.role = role;
+  }
   return formatOf(conversation) === record["format"] ||
     (record["format"] === 1 && imagesOf(conversation).length === 0)
     ? conversation
@@ -466,6 +474,8 @@ export function serializeConversation(conversation: Conversation): string {
     updatedAt: conversation.updatedAt,
     model: conversation.model ?? null,
     turns: conversation.turns,
+    // Lot P3: written only when a role is chosen, so a file without one is as before.
+    ...(conversation.role === undefined ? {} : { role: conversation.role }),
   });
 }
 
