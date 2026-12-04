@@ -16,6 +16,8 @@ export const MAX_DRAFT_CHARS = MAX_MESSAGE_CHARS;
 export const CONVERSATION_ID_PATTERN = /^[a-z0-9]{6,16}-[a-f0-9]{8}$/;
 /** A model alias, as the contract allows it. */
 export const ALIAS_PATTERN = /^[A-Za-z0-9_.:/-]{1,128}$/;
+/** Lot P3: a role's id in the server's catalogue (contract section 4). */
+export const ROLE_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,47}$/;
 
 export type WebviewMessage =
   | { type: "ready" }
@@ -48,7 +50,13 @@ export type WebviewMessage =
   /** Lot P2t: carry out the plan of the last answer in the mode chosen. */
   | { type: "carryOutPlan"; mode: Exclude<Mode, "plan"> }
   /** Lot P2k: an action of the menu of a user's message, named by the message's turn. */
-  | { type: "checkpoint"; turn: number; action: CheckpointAction };
+  | { type: "checkpoint"; turn: number; action: CheckpointAction }
+  /** Lot P3: the role of the open conversation, by its id in the catalogue; `null` for none. */
+  | { type: "selectRole"; role: string | null }
+  /** Lot P3: the role menu opened: the catalogue is read again (it may have changed). */
+  | { type: "refreshRoles" }
+  /** Lot P3: show the chosen role's instructions (the extension opens them read-only). */
+  | { type: "showRole" };
 
 /** The largest turn index or code-block rank a `copyCode` message may name. */
 export const MAX_COPY_INDEX = 100_000;
@@ -85,6 +93,8 @@ const NO_FIELDS = new Set([
   "showDiff",
   "pickImage",
   "continue",
+  "refreshRoles",
+  "showRole",
 ]);
 
 function exactKeys(record: Record<string, unknown>, keys: readonly string[]): boolean {
@@ -196,6 +206,13 @@ export function parseWebviewMessage(value: unknown): WebviewMessage | undefined 
         isIndex(turn) &&
         isCheckpointAction(action)
         ? { type, turn, action }
+        : undefined;
+    }
+    case "selectRole": {
+      const role = record["role"];
+      return exactKeys(record, ["type", "role"]) &&
+        (role === null || (typeof role === "string" && ROLE_ID_PATTERN.test(role)))
+        ? { type, role }
         : undefined;
     }
     case "removeAttachment": {
@@ -405,6 +422,22 @@ export interface ViewState {
    * `messages.ts`); absent otherwise and for a tool the panel has no word for.
    */
   activity?: string;
+  /**
+   * Lot P3: the roles of the server's catalogue the user may choose (`user_invocable`), in its
+   * order; absent when there is none. Never their instructions.
+   */
+  roles?: ViewRole[];
+  /** Lot P3: the id of the open conversation's role, when it is one of `roles`; absent: none. */
+  role?: string;
+}
+
+/** Lot P3: a role as the picker shows it (the administrator's words, drawn as text only). */
+export interface ViewRole {
+  id: string;
+  name: string;
+  description: string;
+  /** The model the role prefers, when the server lists it. */
+  model?: string;
 }
 
 /** The bytes of images the webview draws, by key (Lot P2a), sent once per webview. */

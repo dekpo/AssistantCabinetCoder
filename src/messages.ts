@@ -423,6 +423,8 @@ const TOOL_REASON_NOTES: Record<ToolReason, string> = {
   unsaved_changes: "unsaved changes in the editor",
   not_applied: "could not be applied",
   plan_mode: "no edit in Plan mode",
+  // Lot P3: a tool the conversation's role does not allow.
+  role_tool: "not part of this role",
   // Lot P2e: a document the desktop application did not give.
   desktop_busy: "the desktop application is busy: try again",
   desktop_outside: "not in the desktop application's folders",
@@ -465,6 +467,24 @@ export const MODE_PANEL = {
   undoGone:
     "This edit can no longer be undone here (its file changed, or it was too old or too large to be kept). The editor's own Undo and git remain.",
   undoFailed: "The editor could not undo the edit.",
+} as const;
+
+/**
+ * Lot P3 (D-060): the role picker beside the mode chip. The roles' own names and descriptions are
+ * the server administrator's words, drawn as text; these are the panel's.
+ */
+export const ROLE_PANEL = {
+  roleChip: "Role: the instructions and tools your administrator set for this conversation",
+  rolesTitle: "Roles",
+  roleNone: "No role",
+  roleNoneLine: "The panel's own instructions and every tool of the mode.",
+  roleShow: "Show the role's instructions",
+  roleModel: "Model: {model}",
+  /** The name of the read-only document that shows a role's instructions. */
+  documentName: "Role instructions.md",
+  /** The text of that document: the role's name as a title, then its instructions. */
+  document: (name: string, instructions: string): string =>
+    `# ${name}\n\n${instructions.trim() === "" ? "_This role has no instructions._" : instructions}\n`,
 } as const;
 
 /** The note beside an edit that waits for the user in a mode that applies edits at once. */

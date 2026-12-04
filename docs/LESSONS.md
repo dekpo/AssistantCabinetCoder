@@ -343,3 +343,15 @@ One numbered entry per mistake already made, written the moment it is found: wha
 4 December 2026, end of Lot P2e. The request to the desktop project (`docs/handoffs/DESKTOP.md`, written on 29 November 2026) had had no answer for five days and three lots; each lot's prompt only said "without an answer, build way A alone". The extension therefore cannot reach the desktop's deterministic engine, and the owner learnt it only from an answer to their question during the human test. The owner's words: a decision this important must not be left without an answer.
 
 **Rule:** a question put to another project (`docs/handoffs/DESKTOP.md`, `docs/handoffs/SERVER.md`) that has had no answer by the start of the next lot is named to the owner in that lot's first message, with what it blocks and a recommended next step (for example a short prompt the owner carries to the other project's chat); a lot never builds around a missing answer silently.
+
+## 58. A sample file was written in the shape of the server's answer, not of the file the server reads
+
+4 December 2026, Lot P3. The contract (section 4) shows the body of `GET /ide/v1/agents` (`{"object": "list", "ide_api": 1, "data": [...]}`) and says only that its source is `ide-agents.json`. The agent wrote the bench's catalogue and the sample in that shape; the server reads `{"agents": [...]}` (its `docs/CONFIGURATION.md` and `core/ide_agents.py`), so it served an empty catalogue, silently, as designed. The owner had to run the `sudo cp` a second time. A stub that served the file as it is would have hidden the mistake.
+
+**Rule:** a file the owner installs for another program is written from that program's own description of the file (its configuration document or its loader, read only), never from the shape of what the program answers; the agent checks what the program serves (`curl`) right after the install, and a test reads the sample in the file's shape. The stub's `--agents FILE` reads the file's shape too.
+
+## 59. A sentence meant to fix the answers' language made it worse
+
+4 December 2026, Lot P3 (D-060 (5)). A role's instructions in French made every answer to an English question French (8 of 8). A sentence after the instructions, "Whatever the language of these instructions, answer only in the language of the user's own messages", was measured before being kept (lesson 17): French instructions still gave 8 answers of 8 in French, and English instructions, 8 of 8 in English without it, now drifted to German and Spanish in 3 of 8. Talking to a small model about languages without naming one primes it to switch.
+
+**Rule:** a rule on the answer's language names the language ("Answer only in French"), as the desktop application does; a sentence that only describes which text's language to follow is not added without a measure on the bench, read answer by answer (lesson 48), with and against a text in another language.

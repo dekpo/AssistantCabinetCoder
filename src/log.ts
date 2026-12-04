@@ -17,6 +17,8 @@ export const CALL_NAMES = [
   "undo",
   // Lot P2k: an action on a user's message (a fork, a rewind, a restore, a summary).
   "rewind",
+  // Lot P3: the server's catalogue of roles (`GET /ide/v1/agents`).
+  "agents",
 ] as const;
 export type CallName = (typeof CALL_NAMES)[number];
 
@@ -72,6 +74,8 @@ export const LOG_TOOL_REASONS = [
   "not_applied",
   // Lot P2t: a `propose_edit` in the mode `plan`.
   "plan_mode",
+  // Lot P3: a tool the conversation's role does not allow.
+  "role_tool",
   // Lot P2w: a call whose arguments are out of proportion with the window.
   "call_too_large",
   // Lot P2e: a document the desktop application did not give (`desktop.DESKTOP_REASONS`).
@@ -174,7 +178,19 @@ export interface CallRecord {
   missing?: number | undefined;
   /** Lot P2k: 1 when the action made a new conversation (a fork). */
   fork?: number | undefined;
+  /**
+   * Lot P3 (D-060 (4)): 1 on a chat request sent with a role in force; never the role's id, name
+   * or instructions, which are the administrator's text.
+   */
+  role?: number | undefined;
+  /** Lot P3: on `call=agents`, the roles kept and the entries dropped as malformed. */
+  roles?: number | undefined;
+  /** Lot P3 (D-061): the answers' language when it is not English (`LOG_LANGUAGES`). */
+  language?: string | undefined;
 }
+
+/** Lot P3: the short codes of the answers' languages a log line may carry. */
+export const LOG_LANGUAGES = ["en", "fr"] as const;
 
 function oneOf(value: unknown, list: readonly string[]): string | undefined {
   return typeof value === "string" && list.includes(value) ? value : undefined;
@@ -228,6 +244,8 @@ export function formatCallLine(record: CallRecord, now: Date): string {
     ["skipped", count(record.skipped)],
     ["missing", count(record.missing)],
     ["fork", count(record.fork)],
+    ["role", count(record.role)],
+    ["roles", count(record.roles)],
   ];
   for (const [name, value] of tokens) {
     if (value !== undefined) {
@@ -260,6 +278,7 @@ export function formatCallLine(record: CallRecord, now: Date): string {
     ["risk", oneOf(record.risk, EDIT_RISKS)],
     ["rung", oneOf(record.rung, LOG_RUNGS)],
     ["action", oneOf(record.action, CHECKPOINT_ACTIONS)],
+    ["lang", oneOf(record.language, LOG_LANGUAGES)],
   ];
   for (const [name, value] of named) {
     if (value !== undefined) {

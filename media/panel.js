@@ -115,7 +115,12 @@
   const modeChip = el("button", "mode-chip");
   modeChip.setAttribute("aria-haspopup", "menu");
   modeChip.setAttribute("aria-expanded", "false");
-  spacer.append(fillView, modeChip);
+  // Lot P3: the role's chip, after the mode's, shown only when the server publishes roles.
+  const roleChip = el("button", "role-chip");
+  roleChip.setAttribute("aria-haspopup", "menu");
+  roleChip.setAttribute("aria-expanded", "false");
+  roleChip.hidden = true;
+  spacer.append(fillView, modeChip, roleChip);
   const sendButton = el("button", "send");
   toolbar.append(attachButton, modelSelect, spacer, sendButton);
   // Lot P2t: the menu of the modes opens above the composer, over the conversation: it takes no
@@ -123,7 +128,11 @@
   const modeMenu = el("div", "mode-menu");
   modeMenu.setAttribute("role", "menu");
   modeMenu.hidden = true;
-  composer.append(input, toolbar, modeMenu);
+  // Lot P3: the role menu, built and placed as the mode menu.
+  const roleMenu = el("div", "role-menu");
+  roleMenu.setAttribute("role", "menu");
+  roleMenu.hidden = true;
+  composer.append(input, toolbar, modeMenu, roleMenu);
   const attachmentsView = el("div", "attachments");
   // Lot P2s: a live region, out of sight, that names the phase to screen readers when it changes.
   const statusView = el("div", "sr-status");
@@ -1336,9 +1345,188 @@
     }
   }
 
+  /** Lot P3: the roles the server publishes, and the open conversation's (none: `undefined`). */
+  function roles() {
+    return state !== undefined && Array.isArray(state.roles) ? state.roles : [];
+  }
+
+  function currentRole() {
+    const id = state !== undefined ? state.role : undefined;
+    return roles().find(function (role) {
+      return role.id === id;
+    });
+  }
+
+  /**
+   * Lot P3: the chip names the role (the administrator's word, as text); hidden without roles,
+   * inactive while an answer runs (the role of a running answer does not change).
+   */
+  function drawRoleChip() {
+    const list = roles();
+    roleChip.hidden = list.length === 0;
+    if (list.length === 0) {
+      closeRoleMenu(false);
+      return;
+    }
+    const role = currentRole();
+    const name = role ? role.name : label("roleNone");
+    if (roleChip.roleName !== name) {
+      roleChip.replaceChildren(el("span", "role-name", name));
+      roleChip.roleName = name;
+    }
+    roleChip.classList.toggle("chosen", role !== undefined);
+    roleChip.title = role ? role.name + ": " + role.description : label("roleChip");
+    roleChip.setAttribute("aria-label", name + ". " + label("roleChip"));
+    roleChip.setAttribute("aria-disabled", busy() ? "true" : "false");
+    roleChip.classList.toggle("off", busy());
+    if (busy()) {
+      closeRoleMenu(false);
+    } else if (!roleMenu.hidden && roleMenu.shownKey !== roleMenuKey()) {
+      fillRoleMenu();
+    }
+  }
+
+  /** What the open role menu shows, so that it is redrawn only when that changes. */
+  function roleMenuKey() {
+    const role = currentRole();
+    return (
+      (role ? role.id : "") +
+      "|" +
+      roles()
+        .map(function (each) {
+          return each.id + ":" + each.name + ":" + each.description + ":" + (each.model || "");
+        })
+        .join("|")
+    );
+  }
+
+  function roleItem(id, name, line, detail, chosen) {
+    const item = el("button", "role-item" + (chosen ? " current" : ""));
+    item.setAttribute("role", "menuitemradio");
+    item.setAttribute("aria-checked", chosen ? "true" : "false");
+    item.setAttribute("data-role", id === null ? "" : id);
+    const text = el("span", "role-item-text");
+    text.append(el("span", "role-item-name", name), el("span", "role-item-line", line));
+    if (detail) {
+      text.append(el("span", "role-item-line role-item-model", detail));
+    }
+    const check = el("span", "role-item-check");
+    if (chosen) {
+      check.append(icon("accept"));
+    }
+    item.append(text, check);
+    item.addEventListener("click", function () {
+      chooseRole(id);
+    });
+    item.addEventListener("keydown", onRoleMenuKey);
+    return item;
+  }
+
+  /** The menu: "No role", each role (name, description, its model), then the instructions' entry. */
+  function fillRoleMenu() {
+    const role = currentRole();
+    const header = el("div", "role-menu-header");
+    header.append(el("span", "role-menu-title", label("rolesTitle")));
+    const items = [roleItem(null, label("roleNone"), label("roleNoneLine"), "", !role)];
+    for (const each of roles()) {
+      const detail = each.model ? label("roleModel").replace("{model}", each.model) : "";
+      items.push(
+        roleItem(
+          each.id,
+          each.name,
+          each.description,
+          detail,
+          role !== undefined && role.id === each.id,
+        ),
+      );
+    }
+    roleMenu.replaceChildren(header);
+    for (const item of items) {
+      roleMenu.append(item);
+    }
+    if (role) {
+      const show = el("button", "role-item role-show");
+      show.setAttribute("role", "menuitem");
+      show.append(el("span", "role-item-text", label("roleShow")));
+      show.addEventListener("click", function () {
+        closeRoleMenu(false);
+        post({ type: "showRole" });
+      });
+      show.addEventListener("keydown", onRoleMenuKey);
+      roleMenu.append(show);
+    }
+    roleMenu.shownKey = roleMenuKey();
+    return items;
+  }
+
+  function roleMenuItems() {
+    return Array.prototype.filter.call(roleMenu.children, function (child) {
+      const kind = child.getAttribute && child.getAttribute("role");
+      return kind === "menuitemradio" || kind === "menuitem";
+    });
+  }
+
+  function openRoleMenu() {
+    if (roles().length === 0 || busy()) {
+      return;
+    }
+    closeModeMenu(false);
+    // The catalogue may have changed on the server: it is read again, and the menu redrawn.
+    post({ type: "refreshRoles" });
+    const items = fillRoleMenu();
+    roleMenu.hidden = false;
+    roleChip.setAttribute("aria-expanded", "true");
+    const role = currentRole();
+    const current = items.find(function (item) {
+      return item.getAttribute("data-role") === (role ? role.id : "");
+    });
+    if (current && current.focus) {
+      current.focus();
+    }
+  }
+
+  function closeRoleMenu(focusChip) {
+    if (roleMenu.hidden) {
+      return;
+    }
+    roleMenu.hidden = true;
+    roleChip.setAttribute("aria-expanded", "false");
+    if (focusChip && roleChip.focus) {
+      roleChip.focus();
+    }
+  }
+
+  function chooseRole(id) {
+    closeRoleMenu(false);
+    if (!busy()) {
+      post({ type: "selectRole", role: id });
+    }
+    input.focus();
+  }
+
+  /** As the mode menu: arrows move, Escape closes, Tab leaves. */
+  function onRoleMenuKey(event) {
+    const items = roleMenuItems();
+    const at = items.indexOf(event.currentTarget || event.target);
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      const step = event.key === "ArrowDown" ? 1 : items.length - 1;
+      const next = items[(Math.max(0, at) + step) % items.length];
+      if (next && next.focus) {
+        next.focus();
+      }
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      closeRoleMenu(true);
+    } else if (event.key === "Tab") {
+      closeRoleMenu(false);
+    }
+  }
+
   function drawControls() {
     drawSendButton();
     drawModeChip();
+    drawRoleChip();
     setIcon(attachButton, "attach", state.vision ? "attach" : "attachNeedsVision");
     // Greyed out and inactive, but not `disabled`: the editor shows no tooltip on a disabled
     // button, and this one must say why it cannot be used (seen in the P2a run, lesson 34).
@@ -1469,8 +1657,24 @@
       post({ type: "selectMode", mode: MODES[(MODES.indexOf(mode) + 1) % MODES.length] });
     }
   });
+  roleChip.addEventListener("click", function () {
+    if (roleMenu.hidden) {
+      openRoleMenu();
+    } else {
+      closeRoleMenu(true);
+    }
+  });
+  roleChip.addEventListener("keydown", function (event) {
+    if ((event.key === "ArrowUp" || event.key === "ArrowDown") && roleMenu.hidden) {
+      event.preventDefault();
+      openRoleMenu();
+    } else if (event.key === "Escape") {
+      closeRoleMenu(true);
+    }
+  });
   modeChip.addEventListener("click", function () {
     if (modeMenu.hidden) {
+      closeRoleMenu(false);
       openModeMenu();
     } else {
       closeModeMenu(true);
@@ -1494,6 +1698,15 @@
       !modeChip.contains(target)
     ) {
       closeModeMenu(false);
+    }
+    // Lot P3: the same for the role menu.
+    if (
+      !roleMenu.hidden &&
+      typeof roleMenu.contains === "function" &&
+      !roleMenu.contains(target) &&
+      !roleChip.contains(target)
+    ) {
+      closeRoleMenu(false);
     }
     // Lot P2k: and a click outside an open message's menu and its button closes that menu.
     const owner = openMenu >= 0 ? turnNodes[openMenu] : undefined;

@@ -2,7 +2,7 @@
   "name": "assistant-cabinet-coder",
   "displayName": "Assistant Cabinet Coder",
   "description": "A chat panel with a coding agent for the models of an Assistant Cabinet server.",
-  "version": "0.15.0",
+  "version": "0.16.0",
   "publisher": "assistantcabinet",
   "icon": "images/icon.png",
   "license": "MIT",

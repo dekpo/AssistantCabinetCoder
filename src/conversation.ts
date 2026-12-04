@@ -204,6 +204,12 @@ export interface Conversation {
   updatedAt: number;
   model: string | undefined;
   turns: Turn[];
+  /**
+   * Lot P3 (D-060): the id of the role chosen for the conversation in the server's catalogue;
+   * absent for none. Saved with it (format 2 unchanged: an older version ignores the field) and
+   * copied by a fork.
+   */
+  role?: string;
 }
 
 /** The longest title kept, in characters. */
@@ -938,6 +944,8 @@ export function forkConversation(
     updatedAt: now,
     model: conversation.model,
     turns: structuredClone(conversation.turns.slice(0, Math.max(0, at))),
+    // Lot P3: the role chosen stays with the copy.
+    ...(conversation.role === undefined ? {} : { role: conversation.role }),
   };
 }
 

@@ -6,7 +6,7 @@
 import * as path from "node:path";
 import * as vscode from "vscode";
 import type { CallRecord } from "./log";
-import { PANEL } from "./messages";
+import { PANEL, ROLE_PANEL } from "./messages";
 import type { Mode } from "./modes";
 import { newNonce, panelHtml } from "./page";
 import type { ProgressDisplay } from "./protocol";
@@ -20,6 +20,8 @@ import { FileStore, newConversationId } from "./store";
 
 export const VIEW_ID = "assistantCabinetCoder.chat";
 const MODEL_KEY = "assistantCabinetCoder.panelModel";
+/** Lot P3: the read-only document that shows a role's instructions (never saved, never logged). */
+const ROLE_SCHEME = "assistant-cabinet-coder-role";
 
 export interface PanelDeps {
   resolve(): Promise<SessionResolution>;
@@ -32,6 +34,8 @@ export interface PanelDeps {
   initialMode?(): Mode | undefined;
   /** Lot P2s: how much of the living answer to draw (the setting `progressDisplay`). */
   progressDisplay?(): ProgressDisplay | undefined;
+  /** Lot P3 (D-061): the desktop application's language, read by `extension`. */
+  desktopLocale?(): Promise<string | undefined>;
 }
 
 /** Where the conversations of this window are saved: the workspace's private storage. */
@@ -46,6 +50,14 @@ export function registerChatView(
   deps: PanelDeps,
 ): { session: ChatSession; registration: vscode.Disposable } {
   let current: vscode.WebviewView | undefined;
+  // Lot P3: the text of the role document shown last, served read-only by a content provider.
+  let roleText = "";
+  const roleChanged = new vscode.EventEmitter<vscode.Uri>();
+  const roleUri = vscode.Uri.from({ scheme: ROLE_SCHEME, path: `/${ROLE_PANEL.documentName}` });
+  const roleProvider = vscode.workspace.registerTextDocumentContentProvider(ROLE_SCHEME, {
+    onDidChange: roleChanged.event,
+    provideTextDocumentContent: () => roleText,
+  });
   const session = new ChatSession({
     resolve: () => deps.resolve(),
     store: new FileStore(storeFolder(context)),
@@ -70,6 +82,13 @@ export function registerChatView(
     ...(deps.pickImages === undefined ? {} : { pickImages: deps.pickImages }),
     ...(deps.initialMode === undefined ? {} : { initialMode: deps.initialMode }),
     ...(deps.progressDisplay === undefined ? {} : { progressDisplay: deps.progressDisplay }),
+    ...(deps.desktopLocale === undefined ? {} : { desktopLocale: deps.desktopLocale }),
+    showRoleInstructions: async (name, instructions) => {
+      roleText = ROLE_PANEL.document(name, instructions);
+      roleChanged.fire(roleUri);
+      const document = await vscode.workspace.openTextDocument(roleUri);
+      await vscode.window.showTextDocument(document, { preview: true });
+    },
   });
   const media = vscode.Uri.joinPath(context.extensionUri, "media");
 
@@ -103,6 +122,8 @@ export function registerChatView(
   const registration = vscode.window.registerWebviewViewProvider(VIEW_ID, provider);
   return {
     session,
-    registration: vscode.Disposable.from(registration, { dispose: () => session.stop() }),
+    registration: vscode.Disposable.from(registration, roleProvider, roleChanged, {
+      dispose: () => session.stop(),
+    }),
   };
 }
