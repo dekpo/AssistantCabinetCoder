@@ -38,7 +38,8 @@ Every **chat alias** the gateway serves (`MODEL_ALIASES` minus the embedding ali
       "max_output_tokens": 16384,
       "max_context_window": 262144,
       "capabilities": { "tools": true, "vision": false },
-      "coding_range": { "profile_gb": 16, "rank": 1 }
+      "coding_range": { "profile_gb": 16, "rank": 1 },
+      "reasoning": { "levels": ["low", "medium", "high"], "default": "medium", "measured": true }
     }
   ]
 }
@@ -59,6 +60,8 @@ Every **chat alias** the gateway serves (`MODEL_ALIASES` minus the embedding ali
 | `data[].capabilities.tools` | `true` when the runtime reports the `tools` capability for the weight behind the alias (model metadata, cached per model); `false` when it does not, or cannot say. Never an error. |
 | `data[].capabilities.vision` | `true` when the runtime reports the `vision` capability for the weight; `false` otherwise. |
 | `data[].coding_range` | `{"profile_gb": 8 \| 16 \| 32 \| 128, "rank": 1 \| 2}` for an alias of the tested range of code models (D-122), `null` for every other alias. `profile_gb` is the machine the model is meant for, `rank` 1 the first choice of a profile: a client lists the marked aliases first, by profile then rank. An alias is marked only while the runtime serves exactly the tested files for it and its `context_window` is at least 32 768; so also `null` while the runtime is down (and an unmarked `cabinet-...` alias is then absent). Additive: `ide_api` stays 1. |
+
+| `data[].reasoning` | From D-133, only for a model that can reason: `levels`, the reasoning levels a request may choose in `reasoning_effort` (section 3), from the least reasoning to the most, in the words `"off"`, `"low"`, `"medium"`, `"high"`, `"on"`; `default`, the level a request that names none gets (`IDE_MODEL_THINK`, `IDE_THINK`, else the engine's own default; `"default"` when it cannot be told); `measured`, `true` when the levels were measured on the engine by us (every `coder-*` and the qualified `cabinet-small` and `cabinet-xxl`), `false` when they are what the model declares, which the engine may not honour. A model without a switch has two levels (`["off", "on"]`), a `gpt-oss` model three (`["low", "medium", "high"]`, it cannot turn its reasoning off). With `IDE_REASONING_CHOICE=off` the administrator has locked the choice: `levels` holds the default alone. Absent: the model cannot reason, or the runtime is down. A client shows a level picker filled from `levels` only. Additive: `ide_api` stays 1. |
 
 Errors: the usual envelope (`unauthorized` 401, `rate_limited` 429). If the runtime is down the list is still returned (aliases come from configuration) with `tools: false`, `vision: false`, the configured window and `max_context_window: null` and `coding_range: null`.
 
@@ -86,6 +89,7 @@ OpenAI Chat Completions shape, with tool calling and images. **No output-languag
 | `temperature`, `top_p`, `stop` (string or list), `seed` | optional | Passed to the runtime as options. |
 | `max_tokens`, `max_completion_tokens` | optional | A ceiling, clamped: `min(requested or ceiling, IDE_MAX_OUTPUT_TOKENS, max_output_tokens)`. Out of range (`<1`, `-1`, too large) is read as "not asked". The VS Code extension sends none. |
 | `n` | `1` or absent | Other values: `invalid_request` 422 with field `n`. |
+| `reasoning_effort` | a level word, optional | From D-133: one of the levels the model card publishes (`data[].reasoning.levels`, section 2), for this request only; for example `"high"` for `coder-medium`, `"off"` for `coder-mini`. Absent: the administrator's level (`IDE_MODEL_THINK`, `IDE_THINK`), as before, byte for byte. A word the model does not offer (OpenAI's `"minimal"` or `"none"` included, and `"high"` for a model that only switches its reasoning on and off), any word but the default while `IDE_REASONING_CHOICE=off`, or a model that cannot reason: `invalid_request` 422 with `data`: `{"fields": ["body.reasoning_effort"], "levels": [...]}`, the levels it offers; never mapped to another, as the engine itself would silently. A value that is not a lower-case word: `invalid_request` 422 with `{"fields": ["body.reasoning_effort"]}`. Checked before a place in the line is taken. A chosen level that reasons is still given back in `messages[].reasoning` as above. |
 | anything else | ignored | `parallel_tool_calls`, `response_format`, penalties, `user`, ... |
 
 Limits (on top of the existing ones, only for `/ide/`): body at most `IDE_MAX_REQUEST_BODY_BYTES`; the characters of all text contents, of the `reasoning` given back on assistant messages, of the `arguments` of the tool calls of earlier messages and of the JSON of `tools` at most `IDE_MAX_CONTEXT_CHARS` (`context_too_large` 413 with `chars` and `limit`); a request whose characters (the same count: every text content, **the arguments of earlier tool calls, as compact JSON,** and the JSON of `tools`) divided by `IDE_OVERFLOW_CHARS_PER_TOKEN` (default `2`, from Lot 45, D-101) already exceed the alias's `context_window` is refused `context_too_large` 413 with `estimated_tokens` (those characters divided by the ratio, rounded up) and `context_window` (a certain overflow only: the runtime would silently cut the oldest messages otherwise). The ratio 2 is cautious for every language; English, JSON and code measured about 3.5 characters per token, so an administrator whose editors send those may raise it. Passing the guard does not guarantee fit: the client budgets with the `context_window` it was given and reads `usage.prompt_tokens` back.
@@ -241,6 +245,8 @@ All optional, documented in `docs/CONFIGURATION.md` and `docs/USER-GUIDE.md`, ed
 | `IDE_MAX_IMAGE_BYTES` | `8388608` | 15 | Per image, decoded. |
 | `IDE_MAX_CONCURRENT_GENERATIONS` | `1` | 15 | Separate gate for IDE generations. |
 | `IDE_REQUEST_TIMEOUT_SECONDS` | `900` | 15 | Runtime time limit for IDE generations. |
+| `IDE_THINK`, `IDE_MODEL_THINK` | unset, empty | 15c | The editor's default reasoning, for every model and per alias (D-052). |
+| `IDE_REASONING_CHOICE` | `on` | 46d | `off` locks each model to the level above: its card publishes that level alone and `reasoning_effort` may name no other (D-133). |
 | `IDE_DOCUMENT_ANALYSIS` | `off` | 17 | `on` mounts `POST /ide/v1/files/analyze`. |
 | `IDE_VISION_ALIAS` | empty | 17 | A chat alias whose weight reports `vision`; used to describe images and scanned pages. |
 | `IDE_MAX_FILE_BYTES` | `20971520` | 17 | |
