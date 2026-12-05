@@ -14,6 +14,7 @@ import {
 import { codeOf } from "./codes";
 import { createDesktopBridge, nodeDesktopFiles, openDesktopIndex } from "./desktop";
 import { discoverServer, readTextFile, type NoServerReason, type Target } from "./discovery";
+import { MENU_EXCLUDE_GLOB } from "./fileindex";
 import { readKey, removeKey, saveKey } from "./keys";
 import { parseDesktopLocale } from "./language";
 import { CallLog } from "./log";
@@ -214,6 +215,47 @@ function editorWorkspace(): { workspace: SessionWorkspace; registration: vscode.
         .map((folder) => folder.uri.fsPath),
     fs: nodeWorkspaceFs,
     language: editorLanguage(),
+    // Lot P2f (D-062): the `@` menu asks the editor, as the reference's extension does.
+    fileSource: {
+      find: async (search, limit) => {
+        const found = await vscode.workspace.findFiles(search.glob, MENU_EXCLUDE_GLOB, limit);
+        const files = found.filter((uri) => uri.scheme === "file").map((uri) => uri.fsPath);
+        return { files, complete: true, indexed: found.length };
+      },
+    },
+    menuRules: () => ({
+      // The active tabs first, then the other open files.
+      open: vscode.window.tabGroups.all
+        .flatMap((group) => group.tabs)
+        .filter((tab) => tab.input instanceof vscode.TabInputText)
+        .sort((a, b) => Number(b.isActive) - Number(a.isActive))
+        .map((tab) => (tab.input as vscode.TabInputText).uri)
+        .filter((uri) => uri.scheme === "file")
+        .map((uri) => uri.fsPath),
+    }),
+    isUnsaved: (absolute) =>
+      vscode.workspace.textDocuments.some(
+        (document) => document.isDirty && document.uri.fsPath === absolute,
+      ),
+    openPath: async (absolute, folder, line) => {
+      const uri = vscode.Uri.file(absolute);
+      if (folder) {
+        await vscode.commands.executeCommand("revealInExplorer", uri);
+        return;
+      }
+      // Lot P2f: a reference with no line (an image, a PDF, a file not read) opens in the editor's
+      // own viewer for its kind, as a double click in the Explorer would.
+      if (line === undefined) {
+        await vscode.commands.executeCommand("vscode.open", uri);
+        return;
+      }
+      const document = await vscode.workspace.openTextDocument(uri);
+      const place = new vscode.Position(Math.max(0, (line ?? 1) - 1), 0);
+      await vscode.window.showTextDocument(document, {
+        preview: true,
+        selection: new vscode.Range(place, place),
+      });
+    },
     // Lot P2e: the desktop application's work on documents, read only from its index.
     desktop: createDesktopBridge({
       places: desktopPlaces(process.platform, process.env),

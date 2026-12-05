@@ -245,6 +245,9 @@ export interface ChatEvent {
   /** Lot P2a: the image parts of the request and their decoded bytes, when there are any. */
   images?: number;
   imageBytes?: number;
+  /** Lot P2f: the texts of the first and of the last real user message of the request. */
+  firstUserText?: string;
+  lastUserText?: string;
 }
 
 export interface StubOptions {
@@ -820,6 +823,9 @@ interface ChatRequest {
   badImage: boolean;
   /** Lot P2r: the `reasoning` of the last assistant message after the last real user message. */
   lastReasoning: string | undefined;
+  /** Lot P2f: the text of the last real user message and of the first one (the references' block). */
+  lastUserText: string;
+  firstUserText: string;
 }
 
 /** Counts the image parts of one message's content, and notes a malformed one. */
@@ -887,6 +893,8 @@ function parseChatRequest(text: string): ChatRequest {
     largestImage: 0,
     badImage: false,
     lastReasoning: undefined,
+    lastUserText: "",
+    firstUserText: "",
   };
   let body: Loose | undefined;
   try {
@@ -935,6 +943,10 @@ function parseChatRequest(text: string): ChatRequest {
       }
     }
   });
+  request.lastUserText = textOf(messages[lastRealUser]?.["content"]);
+  request.firstUserText = textOf(
+    messages.find((message) => message["role"] === "user")?.["content"],
+  );
   request.closing = messages.slice(lastRealUser + 1).some((message) => message["role"] === "tool");
   const named = body["stub_scenario"];
   const marker = /\[stub:([a-z-]+)(?::([A-Za-z0-9_.-]+))?\]/.exec(
@@ -1006,6 +1018,8 @@ async function chat(
       model: request.model,
       tools: request.tools.length,
       ...(request.images === 0 ? {} : { images: request.images, imageBytes: request.imageBytes }),
+      firstUserText: request.firstUserText,
+      lastUserText: request.lastUserText,
     };
     notify(event);
     res.on("close", () =>

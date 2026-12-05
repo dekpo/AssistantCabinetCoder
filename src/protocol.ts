@@ -4,6 +4,7 @@
  * it; a message of any other shape is dropped and only counted, never echoed or logged.
  * The messages to the webview are typed only: the extension builds them itself.
  */
+import type { MentionKind, MentionState } from "./conversation";
 import { isCheckpointAction, isMode, type CheckpointAction, type Mode } from "./modes";
 import type { Block } from "./render";
 import { MAX_IMAGE_BYTES, isImageMediaType, type ImageMediaType } from "./workspace";
@@ -56,7 +57,18 @@ export type WebviewMessage =
   /** Lot P3: the role menu opened: the catalogue is read again (it may have changed). */
   | { type: "refreshRoles" }
   /** Lot P3: show the chosen role's instructions (the extension opens them read-only). */
-  | { type: "showRole" };
+  | { type: "showRole" }
+  /**
+   * Lot P2f: the `@` menu's query (the text typed after the `@`); `id` pairs the answer with the
+   * query, so that an older answer is dropped.
+   */
+  | { type: "mentionQuery"; id: number; query: string }
+  /** Lot P2f: open the file or folder a sent message's reference names, by its turn and place. */
+  | { type: "openMention"; turn: number; mention: number };
+
+/** Lot P2f: the longest menu query, and the largest id the webview may use for one. */
+export const MAX_MENU_QUERY_CHARS = 256;
+export const MAX_MENU_ID = 2_147_483_647;
 
 /** The largest turn index or code-block rank a `copyCode` message may name. */
 export const MAX_COPY_INDEX = 100_000;
@@ -215,6 +227,26 @@ export function parseWebviewMessage(value: unknown): WebviewMessage | undefined 
         ? { type, role }
         : undefined;
     }
+    case "mentionQuery": {
+      const id = record["id"];
+      const query = record["query"];
+      return exactKeys(record, ["type", "id", "query"]) &&
+        typeof id === "number" &&
+        Number.isSafeInteger(id) &&
+        id >= 0 &&
+        id <= MAX_MENU_ID &&
+        boundedText(query, 0, MAX_MENU_QUERY_CHARS) &&
+        !query.includes("\0")
+        ? { type, id, query }
+        : undefined;
+    }
+    case "openMention": {
+      const turn = record["turn"];
+      const mention = record["mention"];
+      return exactKeys(record, ["type", "turn", "mention"]) && isIndex(turn) && isIndex(mention)
+        ? { type, turn, mention }
+        : undefined;
+    }
     case "removeAttachment": {
       const index = record["index"];
       return exactKeys(record, ["type", "index"]) &&
@@ -251,6 +283,29 @@ export type ToolIcon = "read" | "list" | "search" | "edit" | "image" | "tool";
 export interface ViewImage {
   key: string;
   mediaType: ImageMediaType;
+}
+
+/**
+ * Lot P2f (D-062): a reference of the message (the line under the composer, the marks under a sent
+ * message): the text as typed, what it names and what the model gets for it. Never a body.
+ */
+export interface ViewMention {
+  label: string;
+  kind: Exclude<MentionKind, "missing">;
+  state: MentionState;
+  /** The editor holds changes to the file that are not saved: the saved file is read. */
+  unsaved?: true;
+}
+
+/** Lot P2f: one row of the `@` menu, as the webview draws it. */
+export interface ViewMenuItem {
+  kind: "file" | "folder";
+  name: string;
+  dir: string;
+  /** What a pick puts in the message. */
+  insert: string;
+  /** The workspace folder's name, when two folders hold the same relative path. */
+  folder?: string;
 }
 
 /** One tool call as the panel draws it: a verb, a path or a searched text, never content. */
@@ -317,6 +372,8 @@ export type ViewTurn =
       menu?: { code?: true; summarize?: true };
       /** Lot P2k: the messages before this one were summarised at the user's request. */
       summarized?: true;
+      /** Lot P2f: the references of the message (`@`), as small marks under it. */
+      mentions?: ViewMention[];
     }
   | {
       role: "assistant";
@@ -429,6 +486,11 @@ export interface ViewState {
   roles?: ViewRole[];
   /** Lot P3: the id of the open conversation's role, when it is one of `roles`; absent: none. */
   role?: string;
+  /**
+   * Lot P2f: the references of the draft, by their metadata only (what they name and what the
+   * message would carry for each), as the line beside the images waiting; absent when none.
+   */
+  mentions?: ViewMention[];
 }
 
 /** Lot P3: a role as the picker shows it (the administrator's words, drawn as text only). */
@@ -459,4 +521,6 @@ export type HostMessage =
     }
   | { type: "state"; state: ViewState }
   | { type: "answer"; index: number; turn: ViewTurn; phase: Phase }
-  | { type: "images"; images: ImageData[] };
+  | { type: "images"; images: ImageData[] }
+  /** Lot P2f: the rows for a menu query; `complete` false: the search could not look at everything. */
+  | { type: "mentionResults"; id: number; items: ViewMenuItem[]; complete: boolean };

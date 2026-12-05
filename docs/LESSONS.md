@@ -355,3 +355,15 @@ One numbered entry per mistake already made, written the moment it is found: wha
 4 December 2026, Lot P3 (D-060 (5)). A role's instructions in French made every answer to an English question French (8 of 8). A sentence after the instructions, "Whatever the language of these instructions, answer only in the language of the user's own messages", was measured before being kept (lesson 17): French instructions still gave 8 answers of 8 in French, and English instructions, 8 of 8 in English without it, now drifted to German and Spanish in 3 of 8. Talking to a small model about languages without naming one primes it to switch.
 
 **Rule:** a rule on the answer's language names the language ("Answer only in French"), as the desktop application does; a sentence that only describes which text's language to follow is not added without a measure on the bench, read answer by answer (lesson 48), with and against a text in another language.
+
+## 60. An ignore rule tested on single paths did not see a file under an ignored folder
+
+4 December 2026, Lot P2f. `globs.isIgnored` decides for one path against the rules of the ignore files; the tools' walk never meets the question for a file under an ignored folder because it does not enter the folder. The menu (`fileindex`) is given files by the editor's search, which does enter it, and asked `isIgnored("ignored/secret.ts")` against the rule `ignored/` (folder only): it answered no. The mistake was found by the first test written with a file inside an ignored folder, after the code was written.
+
+**Rule:** where a rule set that was written for a walk is applied to a list of paths from elsewhere, each folder above the path is tested as a folder before the path itself, and the test of that code has a file inside an ignored folder before any other case.
+
+## 61. The composer's marks were computed only for what the user typed
+
+5 December 2026, Lot P2f, human test Part 5. The draft's references were marked when the webview posted the draft, that is when the user typed. A fork puts the message's text back in the composer from the extension's side: the text was right, the marks were those of the text typed before. The tests had played only typing; the fork came from Lot P2k and nobody joined the two.
+
+**Rule:** a state drawn from a text of the composer is computed in one place that every way of setting that text goes through (typing, a fork, a restore, a new conversation, later a drop or a command), and a test sets the text by each of those ways.

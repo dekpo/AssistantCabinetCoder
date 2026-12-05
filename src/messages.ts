@@ -487,6 +487,30 @@ export const ROLE_PANEL = {
     `# ${name}\n\n${instructions.trim() === "" ? "_This role has no instructions._" : instructions}\n`,
 } as const;
 
+/**
+ * Lot P2f (D-062): the sentences of the `@` menu, of the line of references under the composer and
+ * of the marks under a sent message. Sent to the webview with the other labels.
+ */
+export const MENTION_PANEL = {
+  menuTitle: "Files and folders",
+  menuSearching: "Searching...",
+  menuNone: "No file or folder matches.",
+  /** Shown when the search could not look at every file (the message can still be sent). */
+  menuIncomplete:
+    "The search did not look at every file. Press Escape to close the menu: the message can still be sent.",
+  menuLabel: "Files and folders to refer to",
+  marksLabel: "Files and folders this message refers to",
+  stateWhole: "whole",
+  stateExcerpt: "part",
+  statePointer: "not read",
+  stateOutside: "outside the project",
+  stateUnsaved: "unsaved changes in the editor: the saved file is read",
+  stateAttached: "attached",
+  openMark: "Open in the editor",
+  /** The menu's rows of folders end like this in the list of names. */
+  folderMark: "folder",
+} as const;
+
 /** The note beside an edit that waits for the user in a mode that applies edits at once. */
 export const RISK_NOTES: Record<EditRisk, string> = {
   secret_file: "Waiting for you: this file may hold secrets.",

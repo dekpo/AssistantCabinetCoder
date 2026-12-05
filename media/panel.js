@@ -132,7 +132,18 @@
   const roleMenu = el("div", "role-menu");
   roleMenu.setAttribute("role", "menu");
   roleMenu.hidden = true;
-  composer.append(input, toolbar, modeMenu, roleMenu);
+  // Lot P2f (D-062): the menu of the @ references, built and placed as the mode menu.
+  const mentionMenu = el("div", "mention-menu");
+  mentionMenu.setAttribute("role", "listbox");
+  mentionMenu.id = "mention-menu";
+  mentionMenu.hidden = true;
+  input.setAttribute("aria-haspopup", "listbox");
+  input.setAttribute("aria-controls", "mention-menu");
+  input.setAttribute("aria-expanded", "false");
+  composer.append(input, toolbar, modeMenu, roleMenu, mentionMenu);
+  // Lot P2f: the draft's references, as small marks, beside the images waiting.
+  const mentionsView = el("div", "mentions-line");
+  mentionsView.hidden = true;
   const attachmentsView = el("div", "attachments");
   // Lot P2s: a live region, out of sight, that names the phase to screen readers when it changes.
   const statusView = el("div", "sr-status");
@@ -146,6 +157,7 @@
     toolsNote,
     memoryNote,
     localError,
+    mentionsView,
     attachmentsView,
     composer,
     statusView,
@@ -304,6 +316,323 @@
       item.append(thumbnail(image, COMPOSER_THUMB_PX), remove);
       attachmentsView.append(item);
     });
+  }
+
+  // Lot P2f (D-062): references to files and folders with @.
+  const MENU_DELAY_MS = 60;
+  const MENU_CONTEXT_CHARS = 300;
+  const MENU_QUERY_CHARS = 256;
+  let menuTimer = undefined;
+  // The last query sent (its id pairs the answer), what the menu shows, and the place it works on.
+  let menuId = 0;
+  let menuItems = [];
+  let menuSelected = 0;
+  let menuComplete = true;
+  let menuPending = false;
+  let menuAt = -1;
+  let menuQuery = undefined;
+  // The word the user closed with Escape: the menu does not open again for it.
+  let menuDismissed = undefined;
+
+  /**
+   * The @ word the caret is in: where it starts and the text typed after it, or `undefined`. An @
+   * starts a word only at the start of the text or after a space, a line break or an opening
+   * bracket (so an e-mail address does not); the quoted form `@"` goes on across spaces.
+   */
+  function mentionContext() {
+    const text = input.value;
+    const caret = input.selectionStart;
+    if (typeof caret !== "number" || caret !== input.selectionEnd) {
+      return undefined;
+    }
+    const floor = Math.max(0, caret - MENU_CONTEXT_CHARS);
+    for (let at = caret - 1; at >= floor; at--) {
+      const char = text.charAt(at);
+      if (char === "\n") {
+        return undefined;
+      }
+      if (char !== "@") {
+        continue;
+      }
+      const before = at === 0 ? "" : text.charAt(at - 1);
+      if (before !== "" && !/\s/.test(before) && "([{".indexOf(before) < 0) {
+        return undefined;
+      }
+      const rest = text.slice(at + 1, caret);
+      let query;
+      if (rest.charAt(0) === '"') {
+        if (rest.indexOf('"', 1) >= 0) {
+          return undefined;
+        }
+        query = rest.slice(1);
+      } else {
+        if (/\s/.test(rest)) {
+          return undefined;
+        }
+        query = rest;
+      }
+      return query.length > MENU_QUERY_CHARS ? undefined : { at: at, query: query };
+    }
+    return undefined;
+  }
+
+  function mentionMenuOpen() {
+    return !mentionMenu.hidden;
+  }
+
+  function closeMentionMenu() {
+    clearTimeout(menuTimer);
+    menuTimer = undefined;
+    menuQuery = undefined;
+    menuAt = -1;
+    menuPending = false;
+    menuItems = [];
+    // A stale answer still on its way is dropped: its id is no longer the last.
+    menuId += 1;
+    // A menu that was never open leaves the input as it is.
+    if (!mentionMenu.hidden) {
+      mentionMenu.hidden = true;
+      mentionMenu.replaceChildren();
+      input.setAttribute("aria-expanded", "false");
+      input.removeAttribute("aria-activedescendant");
+    }
+  }
+
+  function optionId(index) {
+    return "mention-option-" + index;
+  }
+
+  function drawMentionMenu() {
+    const rows = [];
+    const header = el("div", "mention-menu-header");
+    header.append(el("span", "mention-menu-title", label("menuTitle")));
+    rows.push(header);
+    menuItems.forEach(function (item, index) {
+      const row = el("div", "mention-item" + (index === menuSelected ? " selected" : ""));
+      row.setAttribute("role", "option");
+      row.setAttribute("aria-selected", index === menuSelected ? "true" : "false");
+      row.id = optionId(index);
+      row.append(el("span", "mention-item-name", item.name + (item.kind === "folder" ? "/" : "")));
+      const where = (item.folder ? item.folder + ": " : "") + item.dir;
+      if (where !== "") {
+        row.append(el("span", "mention-item-dir", where));
+      }
+      // The input keeps the focus: a click chooses the row without moving it.
+      row.addEventListener("mousedown", function (event) {
+        event.preventDefault();
+        acceptMention(index);
+      });
+      rows.push(row);
+    });
+    if (menuItems.length === 0) {
+      rows.push(
+        el("div", "mention-note", menuPending ? label("menuSearching") : label("menuNone")),
+      );
+    }
+    if (!menuComplete) {
+      rows.push(el("div", "mention-note warning", label("menuIncomplete")));
+    }
+    mentionMenu.replaceChildren.apply(mentionMenu, rows);
+    mentionMenu.setAttribute("aria-label", label("menuLabel"));
+    input.setAttribute("aria-expanded", "true");
+    if (menuItems.length > 0) {
+      input.setAttribute("aria-activedescendant", optionId(menuSelected));
+      const chosen = mentionMenu.children[menuSelected + 1];
+      if (chosen && typeof chosen.scrollIntoView === "function") {
+        chosen.scrollIntoView({ block: "nearest" });
+      }
+    } else {
+      input.removeAttribute("aria-activedescendant");
+    }
+  }
+
+  /** Opens, narrows or closes the menu for the word at the caret; asks the extension a moment later. */
+  function updateMenu() {
+    const context = mentionContext();
+    if (context === undefined || state === undefined) {
+      menuDismissed = undefined;
+      closeMentionMenu();
+      return;
+    }
+    const key = context.at + ":" + context.query;
+    if (menuDismissed === key) {
+      return;
+    }
+    menuDismissed = undefined;
+    if (mentionMenuOpen() && context.at === menuAt && context.query === menuQuery) {
+      return;
+    }
+    menuAt = context.at;
+    menuQuery = context.query;
+    menuPending = true;
+    mentionMenu.hidden = false;
+    drawMentionMenu();
+    clearTimeout(menuTimer);
+    menuTimer = setTimeout(function () {
+      menuTimer = undefined;
+      menuId += 1;
+      post({ type: "mentionQuery", id: menuId, query: context.query });
+    }, MENU_DELAY_MS);
+  }
+
+  function onMentionResults(message) {
+    // An older answer, or an answer for a menu that closed, is dropped.
+    if (message.id !== menuId || !mentionMenuOpen() || !Array.isArray(message.items)) {
+      return;
+    }
+    menuItems = message.items;
+    menuSelected = 0;
+    menuComplete = message.complete !== false;
+    menuPending = false;
+    drawMentionMenu();
+  }
+
+  /** Whether the message already holds this file's reference outside the word being typed. */
+  function alreadyMentioned(text, token, start, end) {
+    const other = text.slice(0, start) + "\n" + text.slice(end);
+    let from = 0;
+    for (;;) {
+      const found = other.indexOf(token, from);
+      if (found < 0) {
+        return false;
+      }
+      const before = found === 0 ? "" : other.charAt(found - 1);
+      const after = other.charAt(found + token.length);
+      if (
+        (before === "" || /[\s([{]/.test(before)) &&
+        (after === "" || /[\s.,;:)!?]/.test(after))
+      ) {
+        return true;
+      }
+      from = found + 1;
+    }
+  }
+
+  /** Puts the chosen row in the message in place of the typed word (D-062: as the reference does). */
+  function acceptMention(index) {
+    const item = menuItems[index];
+    if (!item || typeof item.insert !== "string" || menuAt < 0) {
+      closeMentionMenu();
+      return;
+    }
+    const text = input.value;
+    const start = menuAt;
+    const end = input.selectionStart;
+    let replacement = item.insert;
+    // A file already in the message is not inserted twice.
+    if (item.kind === "file" && alreadyMentioned(text, replacement.trim(), start, end)) {
+      replacement = "";
+    }
+    const caret = start + replacement.length;
+    input.value = text.slice(0, start) + replacement + text.slice(end);
+    input.setSelectionRange(caret, caret);
+    fitInput();
+    if (state !== undefined) {
+      drawSendButton();
+    }
+    clearTimeout(draftTimer);
+    draftTimer = setTimeout(sendDraft, DRAFT_DELAY_MS);
+    // A folder goes on in the menu (its entries); a file closes it.
+    if (item.kind === "folder" && replacement !== "") {
+      menuQuery = undefined;
+      updateMenu();
+    } else {
+      closeMentionMenu();
+    }
+  }
+
+  /** The keys of the open menu: arrows move, Enter or Tab choose, Escape closes. Enter never sends here. */
+  function onMentionKey(event) {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      if (menuItems.length > 0) {
+        const step = event.key === "ArrowDown" ? 1 : menuItems.length - 1;
+        menuSelected = (menuSelected + step) % menuItems.length;
+        drawMentionMenu();
+      }
+      return true;
+    }
+    if ((event.key === "Enter" && !event.shiftKey) || (event.key === "Tab" && !event.shiftKey)) {
+      event.preventDefault();
+      if (menuItems.length > 0) {
+        acceptMention(menuSelected);
+      } else {
+        menuDismissed = menuAt + ":" + menuQuery;
+        closeMentionMenu();
+      }
+      return true;
+    }
+    if (event.key === "Escape") {
+      event.preventDefault();
+      menuDismissed = menuAt + ":" + menuQuery;
+      closeMentionMenu();
+      return true;
+    }
+    return false;
+  }
+
+  /** The word under a mark: what the model gets for the reference (`whole`, a part, a pointer). */
+  function markState(mark) {
+    if (mark.kind === "image" && mark.state === "whole") {
+      return label("stateAttached");
+    }
+    return mark.state === "whole"
+      ? label("stateWhole")
+      : mark.state === "excerpt"
+        ? label("stateExcerpt")
+        : mark.state === "outside"
+          ? label("stateOutside")
+          : label("statePointer");
+  }
+
+  function markNode(mark, tag) {
+    const node = el(tag, "mention-mark " + mark.state + (mark.unsaved ? " unsaved" : ""));
+    node.append(
+      el("span", "mention-mark-label", String(mark.label)),
+      el("span", "mention-mark-state", markState(mark)),
+    );
+    if (mark.unsaved) {
+      node.title = label("stateUnsaved");
+    }
+    return node;
+  }
+
+  /** The line of the draft's references beside the images waiting (their metadata only). */
+  function drawMentions() {
+    const marks = state && Array.isArray(state.mentions) ? state.mentions : [];
+    mentionsView.replaceChildren();
+    mentionsView.hidden = marks.length === 0;
+    if (marks.length === 0) {
+      return;
+    }
+    mentionsView.setAttribute("aria-label", label("marksLabel"));
+    marks.forEach(function (mark) {
+      mentionsView.append(markNode(mark, "span"));
+    });
+    if (
+      marks.some(function (mark) {
+        return mark.unsaved;
+      })
+    ) {
+      mentionsView.append(el("span", "mention-note", label("stateUnsaved")));
+    }
+  }
+
+  /** The marks under a sent message; a click opens the file (the extension knows the path). */
+  function userMentionsNode(turn, turnIndex) {
+    const row = el("div", "user-mentions");
+    turn.mentions.forEach(function (mark, markIndex) {
+      const openable = mark.kind !== "outside" && mark.state !== "outside";
+      const node = markNode(mark, openable ? "button" : "span");
+      if (openable) {
+        node.title = mark.unsaved ? label("stateUnsaved") : label("openMark");
+        node.addEventListener("click", function () {
+          post({ type: "openMention", turn: turnIndex, mention: markIndex });
+        });
+      }
+      row.append(node);
+    });
+    return row;
   }
 
   /** Base64 text of the bytes of a pasted file. */
@@ -934,6 +1263,10 @@
         node.append(images);
       }
       node.append(el("div", "user-text", turn.text));
+      // Lot P2f: the files and folders the message referred to, as small marks.
+      if (Array.isArray(turn.mentions) && turn.mentions.length > 0) {
+        node.append(userMentionsNode(turn, index));
+      }
       // Lot P2t: the mode the message was sent with, discreetly, when it was not Manual.
       if (MODE_LABELS[turn.mode] && turn.mode !== "manual") {
         const mode = el("div", "user-mode " + turn.mode);
@@ -1288,7 +1621,7 @@
     return items;
   }
 
-  function menuItems() {
+  function modeMenuItems() {
     return Array.prototype.filter.call(modeMenu.children, function (child) {
       return child.getAttribute && child.getAttribute("role") === "menuitemradio";
     });
@@ -1328,7 +1661,7 @@
 
   /** Arrows move between the entries, Escape closes the menu, Tab leaves it. */
   function onMenuKey(event) {
-    const items = menuItems();
+    const items = modeMenuItems();
     const at = items.indexOf(event.currentTarget || event.target);
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
@@ -1571,6 +1904,7 @@
     drawModels();
     drawHistory();
     drawTurns();
+    drawMentions();
     drawAttachments();
     drawTitle();
     drawControls();
@@ -1637,6 +1971,7 @@
       return;
     }
     showLocalError("");
+    closeMentionMenu();
     post({ type: "send", text: text });
     input.value = "";
     fitInput();
@@ -1645,6 +1980,10 @@
 
   sendButton.addEventListener("click", submit);
   input.addEventListener("keydown", function (event) {
+    // Lot P2f: while the @ menu is open it takes the arrows, Enter, Tab and Escape: Enter never sends.
+    if (mentionMenuOpen() && !event.isComposing && onMentionKey(event)) {
+      return;
+    }
     if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
       event.preventDefault();
       if (!busy()) {
@@ -1722,7 +2061,21 @@
     }
     clearTimeout(draftTimer);
     draftTimer = setTimeout(sendDraft, DRAFT_DELAY_MS);
+    updateMenu();
   });
+  // Lot P2f: moving the caret (arrows, a click) can enter or leave an @ word.
+  input.addEventListener("keyup", function (event) {
+    if (
+      event.key === "ArrowLeft" ||
+      event.key === "ArrowRight" ||
+      event.key === "Home" ||
+      event.key === "End"
+    ) {
+      updateMenu();
+    }
+  });
+  input.addEventListener("click", updateMenu);
+  input.addEventListener("blur", closeMentionMenu);
   input.addEventListener("paste", onPaste);
   attachButton.addEventListener("click", function () {
     if (state !== undefined && state.vision) {
@@ -1766,12 +2119,15 @@
       onAnswer(message);
     } else if (message.type === "images") {
       onImages(message.images);
+    } else if (message.type === "mentionResults") {
+      onMentionResults(message);
     }
   });
 
   showLocalError("");
   notice.hidden = true;
   attachmentsView.hidden = true;
+  mentionsView.hidden = true;
   toolsNote.hidden = true;
   memoryNote.hidden = true;
   historyView.hidden = true;

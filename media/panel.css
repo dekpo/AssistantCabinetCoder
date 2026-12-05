@@ -656,6 +656,135 @@ svg {
   cursor: default;
 }
 
+/* Lot P2f (D-062): the @ menu above the composer, the marks of the references. */
+.mention-menu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 4px);
+  left: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  max-height: 40vh;
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--vscode-menu-border, var(--vscode-widget-border, transparent));
+  border-radius: 6px;
+  color: var(--vscode-menu-foreground, var(--vscode-foreground));
+  background: var(--vscode-menu-background, var(--vscode-editorWidget-background));
+  box-shadow: 0 2px 8px var(--vscode-widget-shadow, transparent);
+  cursor: default;
+}
+
+.mention-menu[hidden] {
+  display: none;
+}
+
+.mention-menu-header {
+  padding: 4px 6px;
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.9em;
+}
+
+.mention-menu-title {
+  font-weight: 600;
+}
+
+.mention-item {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  padding: 4px 6px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.mention-item:hover,
+.mention-item.selected {
+  color: var(--vscode-menu-selectionForeground, inherit);
+  background: var(--vscode-menu-selectionBackground, var(--vscode-list-hoverBackground));
+}
+
+.mention-item-name {
+  flex: none;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mention-item-dir {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.9em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+}
+
+.mention-note {
+  padding: 4px 6px;
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.9em;
+}
+
+.mention-note.warning {
+  color: var(--vscode-editorWarning-foreground, inherit);
+}
+
+.mentions-line,
+.user-mentions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 0;
+}
+
+.mention-mark {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  max-width: 100%;
+  padding: 1px 6px;
+  color: inherit;
+  border: 1px solid var(--vscode-widget-border, var(--vscode-input-border, transparent));
+  border-radius: 10px;
+  background: transparent;
+  font: inherit;
+  font-size: 0.9em;
+}
+
+button.mention-mark {
+  cursor: pointer;
+}
+
+button.mention-mark:hover {
+  background: var(--vscode-list-hoverBackground);
+}
+
+.mention-mark-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mention-mark-state {
+  flex: none;
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.9em;
+}
+
+.mention-mark.pointer .mention-mark-state,
+.mention-mark.outside .mention-mark-state,
+.mention-mark.unsaved .mention-mark-state {
+  color: var(--vscode-editorWarning-foreground, var(--vscode-descriptionForeground));
+}
+
 .attachments {
   display: flex;
   flex-wrap: wrap;

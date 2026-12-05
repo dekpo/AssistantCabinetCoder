@@ -23,6 +23,7 @@ import {
   imagesOf,
   maskToFit,
   maskedAgentRequest,
+  MAX_IMAGES_PER_REQUEST,
   newConversation,
   nextImageName,
   noteOf,
@@ -36,6 +37,7 @@ import {
   type ChatBody,
   type CheckpointNote,
   type Conversation,
+  type MentionRecord,
   type RawToolCall,
   type RequestImages,
   type RequestShape,
@@ -46,9 +48,28 @@ import {
 import type { NoServerReason } from "./discovery";
 import { sortSummaries, summaryOf, type ConversationSummary } from "./history";
 import { LOG_RUNGS, toolNamesForLog, type CallRecord } from "./log";
+import { searchMenu, walkSource, type FileSource, type MenuRules } from "./fileindex";
+import {
+  MAX_MARKED,
+  gaveContent,
+  inspectMention,
+  instructionRecords,
+  markedRecords,
+  mentionBudget,
+  mentionCounts,
+  parseMentions,
+  planMentions,
+  uniqueMentions,
+  viewMentions,
+  type Inspected,
+  type MentionBudget,
+  type MentionPlan,
+  type PlannedImage,
+} from "./mentions";
 import {
   AGENT_PANEL,
   CHECKPOINT_PANEL,
+  MENTION_PANEL,
   MODE_PANEL,
   PANEL,
   PROGRESS_PANEL,
@@ -126,6 +147,8 @@ import {
   type ToolIcon,
   type ViewCall,
   type ViewImage,
+  type ViewMenuItem,
+  type ViewMention,
   type ViewRound,
   type ViewState,
   type ViewTurn,
@@ -215,6 +238,17 @@ export interface SessionWorkspace {
    * Absent: such a file is refused with a sentence that names the desktop application.
    */
   desktop?: DesktopBridge;
+  /**
+   * Lot P2f (D-062): the editor's file search for the `@` menu (`workspace.findFiles`, the
+   * reference's way). Absent (the tests, the bench): the tools' own walk answers.
+   */
+  fileSource?: FileSource;
+  /** Lot P2f: the files open in the editor (the menu lists them first). */
+  menuRules?(): MenuRules;
+  /** Lot P2f: whether the editor holds unsaved changes to the file (its saved text is read). */
+  isUnsaved?(absolute: string): boolean;
+  /** Lot P2f: opens a file at a line, or shows a folder, in the editor (a click on a mark). */
+  openPath?(absolute: string, folder: boolean, line?: number): Promise<void>;
 }
 
 /** A change waiting for the user's decision. */
@@ -445,6 +479,12 @@ export class ChatSession {
   private answerLanguage: string = DEFAULT_ANSWER_LANGUAGE;
   private agentsFeature = false;
   private rolesTicket = 0;
+  /**
+   * Lot P2f (D-062): the references of the draft, by metadata only (the line under the composer),
+   * and the ticket that drops the answer of a draft that has changed since.
+   */
+  private marks: ViewMention[] = [];
+  private marksTicket = 0;
 
   constructor(
     private readonly host: SessionHost,
@@ -716,6 +756,13 @@ export class ChatSession {
         return;
       case "draft":
         this.draft = message.text;
+        await this.markDraft(message.text);
+        return;
+      case "mentionQuery":
+        await this.menu(message.id, message.query);
+        return;
+      case "openMention":
+        await this.openMention(message.turn, message.mention);
         return;
       case "send":
         await this.sendMessage(message.text);
@@ -1245,6 +1292,8 @@ export class ChatSession {
       return;
     }
     this.draft = message.text;
+    // Lot P2f: the text put back has its references marked again, as if typed (the human test).
+    void this.markDraft(message.text).catch(() => undefined);
     this.pending = [];
     for (const image of (message.images ?? []).slice(0, MAX_ATTACHMENTS)) {
       const data = this.imageData.get(image.name);
@@ -1460,6 +1509,163 @@ export class ChatSession {
     return undefined;
   }
 
+  /**
+   * Lot P2f (D-062): what the references of a text name and what a message would carry for each,
+   * planned against the chosen model's window. `withBytes` keeps an attached image's bytes (the
+   * send); the editor is asked about unsaved changes (the saved file is what is read).
+   */
+  private async planReferences(
+    text: string,
+    withBytes: boolean,
+  ): Promise<{ plan: MentionPlan; items: Inspected[] } | undefined> {
+    const workspace = this.host.workspace;
+    if (workspace === undefined || workspace.availability() !== "on") {
+      return undefined;
+    }
+    const tokens = uniqueMentions(parseMentions(text)).slice(0, MAX_MARKED);
+    if (tokens.length === 0) {
+      return undefined;
+    }
+    const roots = workspace.roots();
+    const items: Inspected[] = [];
+    for (const token of tokens) {
+      items.push(await inspectMention(workspace.fs, roots, token, withBytes));
+    }
+    const model = this.model;
+    const unsaved = workspace.isUnsaved?.bind(workspace);
+    const plan = planMentions(items, {
+      budget: this.mentionBudgetOf(model),
+      vision: model !== undefined && this.visionModels.has(model),
+      imagesUsed: this.pending.length,
+      imagesMax: MAX_IMAGES_PER_REQUEST,
+      ...(unsaved === undefined ? {} : { unsaved }),
+    });
+    return { plan, items };
+  }
+
+  /** The characters the references of one message may take for `model` (D-062 (2)). */
+  private mentionBudgetOf(model: string | undefined): MentionBudget {
+    return mentionBudget(
+      model === undefined ? DEFAULT_WINDOW_TOKENS : this.windowOf(model),
+      GUARD_CHARS_PER_TOKEN,
+    );
+  }
+
+  /**
+   * Lot P2f: at the send, the references of the message with their content, the instruction files
+   * of their folders after them (inside the same share of the window), and the images they attach.
+   * `undefined` when the message refers to nothing that exists.
+   */
+  private async collectReferences(
+    text: string,
+  ): Promise<{ records: MentionRecord[]; images: PlannedImage[] } | undefined> {
+    const workspace = this.host.workspace;
+    const planned = await this.planReferences(text, true).catch(() => undefined);
+    if (planned === undefined || workspace === undefined || planned.plan.records.length === 0) {
+      return undefined;
+    }
+    const { plan, items } = planned;
+    const room = this.mentionBudgetOf(this.model).totalChars - plan.chars;
+    const places = items.flatMap((item) =>
+      item.absolute === undefined || (item.kind !== "file" && item.kind !== "folder")
+        ? []
+        : [{ display: item.display, folder: item.kind === "folder" }],
+    );
+    const instructions = await instructionRecords(
+      workspace.fs,
+      workspace.roots(),
+      places,
+      room,
+    ).catch(() => []);
+    return { records: [...plan.records, ...instructions], images: plan.images };
+  }
+
+  /**
+   * Lot P2f: the references of the draft, by their metadata only, shown under the composer. The
+   * draft is looked at a moment after typing; an answer for a draft that changed since is dropped.
+   */
+  private async markDraft(text: string): Promise<void> {
+    this.marksTicket += 1;
+    const ticket = this.marksTicket;
+    let marks: ViewMention[] = [];
+    if (text.includes("@")) {
+      const planned = await this.planReferences(text, false).catch(() => undefined);
+      if (ticket !== this.marksTicket) {
+        return;
+      }
+      marks = planned === undefined ? [] : viewMentions(planned.plan.records);
+    }
+    if (JSON.stringify(marks) !== JSON.stringify(this.marks)) {
+      this.marks = marks;
+      this.postState();
+    }
+  }
+
+  /**
+   * Lot P2f: the rows of the `@` menu for a query, from the editor's file search (the reference's
+   * way) or the tools' own walk. A search that fails gives no rows and says so; the message can
+   * still be sent. The log carries the number of rows and of files looked at, never the query.
+   */
+  private async menu(id: number, query: string): Promise<void> {
+    const workspace = this.host.workspace;
+    const started = this.host.clock();
+    let items: ViewMenuItem[] = [];
+    let complete = true;
+    let indexed = 0;
+    if (workspace !== undefined && workspace.availability() === "on") {
+      try {
+        const roots = workspace.roots();
+        const result = await searchMenu(
+          workspace.fileSource ?? walkSource(workspace.fs, roots),
+          workspace.fs,
+          roots,
+          query,
+          workspace.menuRules?.() ?? { open: [] },
+        );
+        items = result.items;
+        complete = result.complete;
+        indexed = result.indexed;
+      } catch {
+        complete = false;
+      }
+    }
+    this.host.post({ type: "mentionResults", id, items, complete });
+    this.host.log({
+      call: "mention_menu",
+      durationMs: Math.max(0, this.host.clock() - started),
+      results: items.length,
+      indexed,
+    });
+  }
+
+  /**
+   * Lot P2f: a click on a mark under a sent message opens the file there (or shows the folder).
+   * The webview names a turn and a place, never a path: the path is the extension's own record,
+   * checked again by the workspace rules.
+   */
+  private async openMention(turnIndex: number, mention: number): Promise<void> {
+    const turn = this.current.turns[turnIndex];
+    const workspace = this.host.workspace;
+    if (turn?.role !== "user" || workspace?.openPath === undefined) {
+      return;
+    }
+    const record = markedRecords(turn.mentions)[mention];
+    // Every reference inside the project opens (an image or a PDF in the editor's own viewer).
+    if (record?.path === undefined || record.kind === "outside" || record.kind === "instructions") {
+      return;
+    }
+    for (const root of workspace.roots()) {
+      try {
+        const target = await resolvePath(workspace.fs, [root], record.path);
+        const stat = await workspace.fs.stat(target.absolute);
+        await workspace.openPath(target.absolute, stat.kind === "folder", record.line);
+        return;
+      } catch {
+        // Not in this folder, or gone: the next folder, then nothing.
+      }
+    }
+  }
+
   /** Saves an image of the conversation in the background, before the conversation's file. */
   private saveImage(conversation: Conversation, name: string, data: string): void {
     const started = this.host.clock();
@@ -1560,6 +1766,23 @@ export class ChatSession {
     const roots = workspace.roots();
     const seen = new Set<string>();
     for (const turn of conversation.turns) {
+      // Lot P2f (D-062 (8)): a file whose content a reference gave the model counts as read.
+      for (const record of turn.role === "user" ? (turn.mentions ?? []) : []) {
+        if (!gaveContent(record) || record.path === undefined || seen.has(record.path)) {
+          continue;
+        }
+        seen.add(record.path);
+        for (const root of roots) {
+          try {
+            const target = await resolvePath(workspace.fs, [root], record.path);
+            if (target.absolute === proposal.absolute) {
+              return true;
+            }
+          } catch {
+            // A path that no longer resolves names no file of this change.
+          }
+        }
+      }
       for (const round of turn.role === "assistant" ? (turn.steps ?? []) : []) {
         for (const call of round.calls) {
           if (call.name !== "read_file" || call.status !== "done") {
@@ -1669,6 +1892,9 @@ export class ChatSession {
     this.pendingNotes = undefined;
     this.notice = undefined;
     this.draft = "";
+    // Lot P2f: an empty composer has no references to mark.
+    this.marks = [];
+    this.marksTicket += 1;
     this.pending = [];
     this.imageData = new Map();
     // Lot P2t, as the reference: the setting, else the last mode picked (Plan never carries over).
@@ -1801,13 +2027,22 @@ export class ChatSession {
       await (this.host.desktopLocale?.() ?? Promise.resolve(undefined)).catch(() => undefined),
     );
     const now = this.host.clock();
-    const added = pending.map((image) => ({ mediaType: image.mediaType, bytes: image.bytes }));
+    // Lot P2f (D-062): the files and folders the message refers to with @, read now; an image
+    // among them goes with the message, after the ones of the paper clip.
+    const referred = await this.collectReferences(text);
+    const attached = referred?.images ?? [];
+    const added = [
+      ...pending.map((image) => ({ mediaType: image.mediaType, bytes: image.bytes })),
+      ...attached.map((image) => ({ mediaType: image.mediaType, bytes: image.bytes.length })),
+    ];
     // Lot P2t: the mode goes with the message; without the tools there is no edit, so `manual`.
     const mode = this.toolsFor(model) ? this.mode : "manual";
-    if (!beginTurn(this.current, text, model, now, added, mode)) {
+    if (!beginTurn(this.current, text, model, now, added, mode, referred?.records ?? [])) {
       this.postState(text);
       return;
     }
+    this.marks = [];
+    this.marksTicket += 1;
     const conversation = this.current;
     const answer = pendingAnswer(conversation);
     const userTurn = conversation.turns[conversation.turns.length - 2];
@@ -1818,7 +2053,10 @@ export class ChatSession {
     }
     if (userTurn?.role === "user") {
       (userTurn.images ?? []).forEach((image, index) => {
-        const data = pending[index]?.data;
+        const mentioned = attached[index - pending.length];
+        const data =
+          pending[index]?.data ??
+          (mentioned === undefined ? undefined : Buffer.from(mentioned.bytes).toString("base64"));
         if (data !== undefined) {
           this.imageData.set(image.name, data);
           this.saveImage(conversation, image.name, data);
@@ -2197,7 +2435,21 @@ export class ChatSession {
     };
     let built = request(0, always);
     const rounds = roundCount(conversation);
-    if (requestChars(built.body) <= limit || rounds <= 1) {
+    // Lot P2f (D-062 (7)): the bodies of the references of the older messages are left out with the
+    // old results (the `results` rung); the newest message's are cut only by the last rung.
+    let newest = -1;
+    for (const [index, turn] of conversation.turns.entries()) {
+      if (turn.role === "user") {
+        newest = index;
+      }
+    }
+    const olderBodies = conversation.turns.some(
+      (turn, index) =>
+        index < newest &&
+        turn.role === "user" &&
+        (turn.mentions ?? []).some((m) => m.body !== undefined),
+    );
+    if (requestChars(built.body) <= limit || (rounds <= 1 && !olderBodies)) {
       return done(built, built.argumentsMasked > 0 ? "arguments" : undefined);
     }
     const older = rounds - 1;
@@ -2217,8 +2469,16 @@ export class ChatSession {
     if (requestChars(built.body) <= limit) {
       return done(built, "reasoning");
     }
-    const before = maskToFit(rounds, limit, (count) => request(count, quiet).body);
-    return done(request(before, quiet), before > 0 ? "results" : "reasoning");
+    let shaped = quiet;
+    if (olderBodies) {
+      shaped = { ...quiet, mentionsBefore: newest };
+      built = request(0, shaped);
+      if (requestChars(built.body) <= limit) {
+        return done(built, "results");
+      }
+    }
+    const before = maskToFit(rounds, limit, (count) => request(count, shaped).body);
+    return done(request(before, shaped), before > 0 || olderBodies ? "results" : "reasoning");
   }
 
   /**
@@ -2363,8 +2623,18 @@ export class ChatSession {
     const chars = requestChars(body);
     const given = reasoningChars(body);
     const mode = this.messageMode(conversation);
+    // Lot P2f: how many references of the newest message the request carries, as counts only.
+    const newestUser = [...conversation.turns].reverse().find((turn) => turn.role === "user");
+    const referred = mentionCounts(newestUser?.role === "user" ? newestUser.mentions : undefined);
     const extra = {
       ...(step === undefined ? {} : { step }),
+      ...(referred === undefined
+        ? {}
+        : {
+            mentions: referred.mentions,
+            mentionChars: referred.chars,
+            mentionPointers: referred.pointers,
+          }),
       // Lot P2t: the mode of the message, when it is not `manual`.
       ...(step === undefined || mode === "manual" ? {} : { mode }),
       ...(counts.images === 0 ? {} : { images: counts.images, imageBytes: counts.bytes }),
@@ -3010,6 +3280,10 @@ export class ChatSession {
     if (this.mode !== "manual") {
       state.mode = this.mode;
     }
+    // Lot P2f: the references of the draft, by their metadata only.
+    if (this.marks.length > 0) {
+      state.mentions = this.marks.map((mark) => ({ ...mark }));
+    }
     // Lot P3: the roles to choose from, and the open conversation's, when there are any.
     const roles = this.choosableRoles();
     if (roles.length > 0) {
@@ -3374,6 +3648,7 @@ export function labels(): Record<string, string> {
     ...Object.entries(PROGRESS_PANEL),
     ...Object.entries(CHECKPOINT_PANEL),
     ...Object.entries(ROLE_PANEL),
+    ...Object.entries(MENTION_PANEL),
   ]) {
     if (typeof value === "string") {
       out[key] = value;
@@ -3475,6 +3750,11 @@ export function viewTurn(turn: Turn, awaitingCallId?: string, context: ViewConte
         key: imageKeyOf(context.conversationId, image.name),
         mediaType: image.mediaType,
       }));
+    }
+    // Lot P2f: the references of the message as small marks (never their text).
+    const marks = viewMentions(turn.mentions);
+    if (marks.length > 0) {
+      user.mentions = marks;
     }
     return user;
   }

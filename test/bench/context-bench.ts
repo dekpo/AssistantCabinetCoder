@@ -43,6 +43,11 @@
  * `--model` again (a role may prefer another); each line then names the role. Without it no role
  * is chosen, the measure "without a role".
  *
+ * Lot P2f adds tasks 20 to 22 (`mention-task.ts`: a small file, a large file and a folder with a
+ * range of lines, in a project the bench writes for each run) and `--mentions`: the question then
+ * carries the `@` references (the content or a pointer comes with the message); without it the same
+ * question names the files in words, the measure "without" (steps and prompt tokens compared).
+ *
  * It drives the panel's own `ChatSession` without the editor: the real file system (read only),
  * an in-memory store, a proposed edit always rejected; the system prompt and the tools are the
  * panel's as it ships. Tasks 1 to 5 run in `--server-copy`, 6 to 11 in `--desktop-copy`
@@ -85,6 +90,12 @@ import {
   checkDocumentAnswer,
   writeDocumentProject,
 } from "./document-task";
+import {
+  MENTION_TASKS,
+  MENTION_TASK_NUMBERS,
+  checkMentionAnswer,
+  writeMentionProject,
+} from "./mention-task";
 import type { CallRecord } from "../../src/log";
 import { parseWebviewMessage, type HostMessage, type ViewState } from "../../src/protocol";
 import { ChatSession, type SessionHost } from "../../src/session";
@@ -332,6 +343,7 @@ async function main(): Promise<void> {
       desktop: { type: "boolean", default: false },
       role: { type: "string" },
       locale: { type: "string" },
+      mentions: { type: "boolean", default: false },
     },
   });
   // Lot P2w: the share of the limit that starts a summary of an answer's first steps, measured
@@ -708,6 +720,32 @@ async function main(): Promise<void> {
         );
         delete documents.bridge;
         await made.remove();
+        continue;
+      }
+      if (MENTION_TASK_NUMBERS.includes(number)) {
+        // Lot P2f: a fresh project each run; the question with `@` references or in words.
+        const folder = writeMentionProject();
+        roots.current = folder;
+        await startConversation();
+        const pair = MENTION_TASKS[number];
+        await measure(
+          () =>
+            session.receive({
+              type: "send",
+              text: (values.mentions ? pair?.with : pair?.without) ?? "",
+            }),
+          run,
+          number,
+          number,
+          undefined,
+          false,
+          () => {
+            const turn = session.conversation.turns.at(-1);
+            const checked = checkMentionAnswer(number, turn?.role === "assistant" ? turn.text : "");
+            return { ...checked, mentions: values.mentions };
+          },
+        );
+        rmSync(folder, { recursive: true, force: true });
         continue;
       }
       if (number === BIG_EDIT_TASK_NUMBER) {

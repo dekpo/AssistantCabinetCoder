@@ -19,6 +19,8 @@ export const CALL_NAMES = [
   "rewind",
   // Lot P3: the server's catalogue of roles (`GET /ide/v1/agents`).
   "agents",
+  // Lot P2f: one answer of the `@` menu (counts and a duration only, never a query or a name).
+  "mention_menu",
 ] as const;
 export type CallName = (typeof CALL_NAMES)[number];
 
@@ -187,6 +189,16 @@ export interface CallRecord {
   roles?: number | undefined;
   /** Lot P3 (D-061): the answers' language when it is not English (`LOG_LANGUAGES`). */
   language?: string | undefined;
+  /**
+   * Lot P2f (D-062): on a chat request, how many references of the message gave content, the
+   * characters of that content and how many were a pointer line; never a path or a text.
+   */
+  mentions?: number | undefined;
+  mentionChars?: number | undefined;
+  mentionPointers?: number | undefined;
+  /** Lot P2f: on `call=mention_menu`, the rows shown and the files the search looked at. */
+  results?: number | undefined;
+  indexed?: number | undefined;
 }
 
 /** Lot P3: the short codes of the answers' languages a log line may carry. */
@@ -246,6 +258,11 @@ export function formatCallLine(record: CallRecord, now: Date): string {
     ["fork", count(record.fork)],
     ["role", count(record.role)],
     ["roles", count(record.roles)],
+    ["mentions", count(record.mentions)],
+    ["mention_chars", count(record.mentionChars)],
+    ["mention_pointers", count(record.mentionPointers)],
+    ["results", count(record.results)],
+    ["indexed", count(record.indexed)],
   ];
   for (const [name, value] of tokens) {
     if (value !== undefined) {
