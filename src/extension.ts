@@ -243,6 +243,12 @@ function editorWorkspace(): { workspace: SessionWorkspace; registration: vscode.
         await vscode.commands.executeCommand("revealInExplorer", uri);
         return;
       }
+      // Lot P2f: a reference with no line (an image, a PDF, a file not read) opens in the editor's
+      // own viewer for its kind, as a double click in the Explorer would.
+      if (line === undefined) {
+        await vscode.commands.executeCommand("vscode.open", uri);
+        return;
+      }
       const document = await vscode.workspace.openTextDocument(uri);
       const place = new vscode.Position(Math.max(0, (line ?? 1) - 1), 0);
       await vscode.window.showTextDocument(document, {

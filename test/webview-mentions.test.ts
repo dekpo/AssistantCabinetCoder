@@ -329,6 +329,29 @@ describe("the @ menu in the panel", () => {
     assert.equal(row.textContent.includes("File src/a.ts:"), false, "a header is never drawn");
   });
 
+  it("lets a mark of a PDF or an image be opened too (the human test)", () => {
+    const page = start();
+    const turn = viewTurn({
+      role: "user",
+      text: "see @docs/a.pdf",
+      at: 1,
+      mentions: [
+        {
+          label: "docs/a.pdf",
+          kind: "document",
+          state: "pointer",
+          path: "docs/a.pdf",
+          header: "Document",
+        },
+      ],
+    });
+    page.receive({ type: "state", state: state({ turns: [turn] }) });
+    const mark = one(page, "user-mentions").byClass("mention-mark")[0];
+    assert.equal(mark?.tagName, "BUTTON");
+    mark?.dispatch("click");
+    assert.deepEqual(page.posted.at(-1), { type: "openMention", turn: 0, mention: 0 });
+  });
+
   it("draws a sent message without references as before", () => {
     const page = start();
     const turn = viewTurn({ role: "user", text: "hello", at: 1 });

@@ -622,7 +622,7 @@
   function userMentionsNode(turn, turnIndex) {
     const row = el("div", "user-mentions");
     turn.mentions.forEach(function (mark, markIndex) {
-      const openable = (mark.kind === "file" || mark.kind === "folder") && mark.state !== "outside";
+      const openable = mark.kind !== "outside" && mark.state !== "outside";
       const node = markNode(mark, openable ? "button" : "span");
       if (openable) {
         node.title = mark.unsaved ? label("stateUnsaved") : label("openMark");

@@ -452,6 +452,45 @@ describe("the draft and the menu", () => {
   });
 });
 
+describe("found in the human test (5 December 2026)", () => {
+  it("opens the mark of a PDF or an image in the editor's own viewer (no line)", async () => {
+    const { host, session, project } = await setup();
+    await session.receive({ type: "send", text: "see @report.pdf and @pic.png" });
+    await session.receive({ type: "openMention", turn: 0, mention: 0 });
+    await session.receive({ type: "openMention", turn: 0, mention: 1 });
+    assert.deepEqual(host.workspace.opened, [
+      { absolute: path.join(project, "report.pdf"), folder: false, line: undefined },
+      { absolute: path.join(project, "pic.png"), folder: false, line: undefined },
+    ]);
+  });
+
+  it("marks again the references of a message a fork puts back in the composer", async () => {
+    const { host, session } = await setup();
+    await session.receive({ type: "send", text: "see @report.pdf and @big.txt" });
+    await session.receive({ type: "draft", text: "@src/main.py" });
+    await session.receive({ type: "checkpoint", turn: 0, action: "fork" });
+    const started = Date.now();
+    while ((host.lastState().mentions ?? []).length !== 2) {
+      if (Date.now() - started > 5000) {
+        throw new Error("timed out");
+      }
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    assert.deepEqual(
+      host.lastState().mentions?.map((mark) => mark.label),
+      ["report.pdf", "big.txt"],
+    );
+  });
+
+  it("clears the draft's marks with a new conversation", async () => {
+    const { host, session } = await setup();
+    await session.receive({ type: "draft", text: "@src/main.py" });
+    assert.equal(host.lastState().mentions?.length, 1);
+    await session.receive({ type: "newConversation" });
+    assert.equal(host.lastState().mentions, undefined);
+  });
+});
+
 describe("a file given by a reference counts as read", () => {
   const edit = JSON.stringify({
     path: "src/main.py",

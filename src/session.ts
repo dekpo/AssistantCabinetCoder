@@ -1292,6 +1292,8 @@ export class ChatSession {
       return;
     }
     this.draft = message.text;
+    // Lot P2f: the text put back has its references marked again, as if typed (the human test).
+    void this.markDraft(message.text).catch(() => undefined);
     this.pending = [];
     for (const image of (message.images ?? []).slice(0, MAX_ATTACHMENTS)) {
       const data = this.imageData.get(image.name);
@@ -1648,7 +1650,8 @@ export class ChatSession {
       return;
     }
     const record = markedRecords(turn.mentions)[mention];
-    if (record?.path === undefined || (record.kind !== "file" && record.kind !== "folder")) {
+    // Every reference inside the project opens (an image or a PDF in the editor's own viewer).
+    if (record?.path === undefined || record.kind === "outside" || record.kind === "instructions") {
       return;
     }
     for (const root of workspace.roots()) {
@@ -1889,6 +1892,9 @@ export class ChatSession {
     this.pendingNotes = undefined;
     this.notice = undefined;
     this.draft = "";
+    // Lot P2f: an empty composer has no references to mark.
+    this.marks = [];
+    this.marksTicket += 1;
     this.pending = [];
     this.imageData = new Map();
     // Lot P2t, as the reference: the setting, else the last mode picked (Plan never carries over).
