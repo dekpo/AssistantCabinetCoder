@@ -34,7 +34,7 @@ describe("manifest", () => {
     assert.equal(manifest.name, "assistant-cabinet-coder");
     assert.equal(manifest.displayName, "Assistant Cabinet Coder");
     assert.equal(manifest.publisher, "assistantcabinet");
-    assert.equal(manifest.version, "0.17.0");
+    assert.equal(manifest.version, "0.18.0");
     assert.equal(manifest.main, "./out/src/extension.js");
     assert.deepEqual(manifest.categories, ["AI", "Chat"]);
   });
@@ -44,7 +44,7 @@ describe("manifest", () => {
     assert.deepEqual(manifest.extensionKind, ["ui"]);
   });
 
-  it("declares exactly the six commands, in the right category", () => {
+  it("declares exactly the eight commands, in the right category", () => {
     const ids = manifest.contributes.commands.map((command) => command.command).sort();
     assert.deepEqual(
       ids,
@@ -55,6 +55,9 @@ describe("manifest", () => {
         "assistantCabinetCoder.setKey",
         "assistantCabinetCoder.showOutput",
         "assistantCabinetCoder.testConnection",
+        // Lot P2g (the owner's go of 6 December 2026: the list lengthened, never weakened).
+        "assistantCabinetCoder.insertReference",
+        "assistantCabinetCoder.addToChat",
       ].sort(),
     );
     for (const command of manifest.contributes.commands) {
@@ -63,9 +66,12 @@ describe("manifest", () => {
     }
   });
 
-  it("declares exactly the six settings, every one machine-scoped", () => {
+  it("declares exactly the eight settings, every one machine-scoped", () => {
     const properties = manifest.contributes.configuration.properties;
     assert.deepEqual(Object.keys(properties).sort(), [
+      // Lot P2g (the owner's go of 6 December 2026: the list lengthened, never weakened).
+      "assistantCabinetCoder.attachOpenFile",
+      "assistantCabinetCoder.attachSelection",
       "assistantCabinetCoder.autoDiscover",
       "assistantCabinetCoder.caFile",
       "assistantCabinetCoder.initialMode",
@@ -82,6 +88,8 @@ describe("manifest", () => {
     assert.equal(properties["assistantCabinetCoder.requestTimeoutSeconds"]?.default, 900);
     assert.equal(properties["assistantCabinetCoder.initialMode"]?.default, "");
     assert.equal(properties["assistantCabinetCoder.progressDisplay"]?.default, "full");
+    assert.equal(properties["assistantCabinetCoder.attachOpenFile"]?.default, true);
+    assert.equal(properties["assistantCabinetCoder.attachSelection"]?.default, true);
   });
 
   it("never activates on everything, and has no tool or agent contribution yet", () => {

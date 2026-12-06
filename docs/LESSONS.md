@@ -367,3 +367,21 @@ One numbered entry per mistake already made, written the moment it is found: wha
 5 December 2026, Lot P2f, human test Part 5. The draft's references were marked when the webview posted the draft, that is when the user typed. A fork puts the message's text back in the composer from the extension's side: the text was right, the marks were those of the text typed before. The tests had played only typing; the fork came from Lot P2k and nobody joined the two.
 
 **Rule:** a state drawn from a text of the composer is computed in one place that every way of setting that text goes through (typing, a fork, a restore, a new conversation, later a drop or a command), and a test sets the text by each of those ways.
+
+## 62. A tracked file was changed by a script instead of the edit tools
+
+6 December 2026, Lot P2g. After a summary of the conversation, the agent wrote the README's many changes for 0.18.0 in one Python script (several replacements of long paragraphs), against the lot's rule that tracked files change only through the edit and write tools. The text was the one intended and was checked afterwards (the drift tests, the diff), but a replacement whose old text did not match would have been skipped without a word, where the edit tool refuses.
+
+**Rule:** a tracked file is changed with the edit or write tool, one replacement at a time, even for a long batch of changes; a script may only read. Where a script would be quicker, the agent writes the edits one by one anyway.
+
+## 63. A new test expected a reference text that the parser of the previous lot would not read
+
+6 December 2026, Lot P2g. The first session test of **Add to Chat** expected `@src` for a folder. The code wrote `@"src"`, because P2f's parser takes an unquoted word without `/`, `.` or `~` for plain text (`@Injectable`); the code was right and the test was wrong. A test written from the session prompt's wording, not from the rule already in the code, costs a round of doubt; the round-trip test of `referenceText` existed, but without a bare folder name.
+
+**Rule:** a test of a text the next stage will read (a reference the parser reads, a sentence the model reads) is written from that reader's rule, and checks the round trip: what is inserted is read back as the same reference.
+
+## 64. The human test gave the owner diagnostic steps and a wrong expectation
+
+6 December 2026, Lot P2g, human test. Three things cost the owner time. Part 2's protocol said "no mark" after a selection's X, although D-063 (2), written in the same session, says the X leaves the open file's sentence: the behaviour was right, the protocol wrong. When Option+K did nothing, the owner was given a diagnostic round (the editor's keyboard troubleshooting) before the agent had read its own log, which already showed the command returned early; the owner asked whether the work was drifting. And a Terminal command was given to open a Finder folder. Also: an editor command that returns early without a log line is invisible in a human test, and drag and drop was built from the documentation without a probe (answer 2), so a side-bar view's lack of drop events was only found by the owner.
+
+**Rule:** every "Expected" of a protocol is checked against the lot's decisions before the test; an action that can do nothing writes a log line saying so (`insert=0`), so the agent diagnoses from the log alone; diagnostic steps are asked of the owner only after the logs are exhausted, and are named as such; a plain gesture (open a folder, a file) is said in words, never as a command.

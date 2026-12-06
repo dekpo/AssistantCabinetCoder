@@ -12,6 +12,7 @@ import { newNonce, panelHtml } from "./page";
 import type { ProgressDisplay } from "./protocol";
 import {
   ChatSession,
+  type EditorSource,
   type PickedImage,
   type SessionResolution,
   type SessionWorkspace,
@@ -36,6 +37,11 @@ export interface PanelDeps {
   progressDisplay?(): ProgressDisplay | undefined;
   /** Lot P3 (D-061): the desktop application's language, read by `extension`. */
   desktopLocale?(): Promise<string | undefined>;
+  /** Lot P2g: the active editor and the settings of its context, read by `extension`. */
+  editor?: EditorSource;
+  /** Lot P2g: the editor's warning and information messages. */
+  notify?(kind: "warning" | "information", text: string): void;
+  platform?: NodeJS.Platform;
 }
 
 /** Where the conversations of this window are saved: the workspace's private storage. */
@@ -83,6 +89,13 @@ export function registerChatView(
     ...(deps.initialMode === undefined ? {} : { initialMode: deps.initialMode }),
     ...(deps.progressDisplay === undefined ? {} : { progressDisplay: deps.progressDisplay }),
     ...(deps.desktopLocale === undefined ? {} : { desktopLocale: deps.desktopLocale }),
+    ...(deps.editor === undefined ? {} : { editor: deps.editor }),
+    ...(deps.notify === undefined ? {} : { notify: deps.notify }),
+    ...(deps.platform === undefined ? {} : { platform: deps.platform }),
+    // Lot P2g: shows the view (its composer gets the references Alt+K and Add to Chat put in).
+    revealView: () => {
+      void vscode.commands.executeCommand(`${VIEW_ID}.focus`);
+    },
     showRoleInstructions: async (name, instructions) => {
       roleText = ROLE_PANEL.document(name, instructions);
       roleChanged.fire(roleUri);
@@ -110,8 +123,17 @@ export function registerChatView(
       const listener = view.webview.onDidReceiveMessage((message: unknown) => {
         void session.receive(message);
       });
+      // Lot P2g: a hidden view's page is gone until it is shown again and says it is ready.
+      session.viewHidden();
+      const visibility = view.onDidChangeVisibility(() => {
+        if (!view.visible) {
+          session.viewHidden();
+        }
+      });
       view.onDidDispose(() => {
         listener.dispose();
+        visibility.dispose();
+        session.viewHidden();
         if (current === view) {
           current = undefined;
         }

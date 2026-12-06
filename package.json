@@ -2,7 +2,7 @@
   "name": "assistant-cabinet-coder",
   "displayName": "Assistant Cabinet Coder",
   "description": "A chat panel with a coding agent for the models of an Assistant Cabinet server.",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "publisher": "assistantcabinet",
   "icon": "images/icon.png",
   "license": "MIT",
@@ -99,8 +99,48 @@
         "command": "assistantCabinetCoder.showOutput",
         "title": "Show Output",
         "category": "Assistant Cabinet Coder"
+      },
+      {
+        "command": "assistantCabinetCoder.insertReference",
+        "title": "Insert @-Mention Reference",
+        "category": "Assistant Cabinet Coder"
+      },
+      {
+        "command": "assistantCabinetCoder.addToChat",
+        "title": "Add to Chat",
+        "category": "Assistant Cabinet Coder"
       }
     ],
+    "keybindings": [
+      {
+        "command": "assistantCabinetCoder.insertReference",
+        "key": "alt+k",
+        "mac": "alt+k",
+        "when": "editorTextFocus"
+      }
+    ],
+    "menus": {
+      "explorer/context": [
+        {
+          "command": "assistantCabinetCoder.addToChat",
+          "when": "!explorerResourceIsRoot && resourceScheme == file",
+          "group": "5_chat@3"
+        }
+      ],
+      "scm/resourceState/context": [
+        {
+          "command": "assistantCabinetCoder.addToChat",
+          "when": "scmProviderRootUri =~ /^file:/",
+          "group": "z_chat@3"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "assistantCabinetCoder.addToChat",
+          "when": "false"
+        }
+      ]
+    },
     "configuration": {
       "title": "Assistant Cabinet Coder",
       "properties": {
@@ -165,6 +205,18 @@
           "default": "full",
           "scope": "machine",
           "markdownDescription": "How much of the agent's progress the chat panel shows while an answer is being made. It only changes what is drawn: nothing of it is sent to the model. A change applies at once, with no reload. VS Code's own reduced-motion choice is honoured in every mode. Machine-scoped, like the other settings."
+        },
+        "assistantCabinetCoder.attachOpenFile": {
+          "type": "boolean",
+          "default": true,
+          "scope": "machine",
+          "markdownDescription": "Send the path of the file open in the editor with each message of the chat panel (its path only, never its content). When off, the path goes only with text you select (see `#assistantCabinetCoder.attachSelection#`)."
+        },
+        "assistantCabinetCoder.attachSelection": {
+          "type": "boolean",
+          "default": true,
+          "scope": "machine",
+          "markdownDescription": "Send the text you select in the editor with each message of the chat panel, under a line that names the file and the lines. When off, you can still add a selection as a reference with Alt+K (Option+K on macOS)."
         }
       }
     }

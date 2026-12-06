@@ -48,10 +48,26 @@ import {
 import type { NoServerReason } from "./discovery";
 import { sortSummaries, summaryOf, type ConversationSummary } from "./history";
 import { LOG_RUNGS, toolNamesForLog, type CallRecord } from "./log";
-import { searchMenu, walkSource, type FileSource, type MenuRules } from "./fileindex";
+import {
+  contextFor,
+  contextRecord,
+  sameFile,
+  selectionLimitChars,
+  type ContextPlace,
+  type ContextSettings,
+  type EditorChoice,
+  type EditorFacts,
+} from "./editorcontext";
+import { isGitIgnored, searchMenu, walkSource, type FileSource, type MenuRules } from "./fileindex";
 import {
   MAX_MARKED,
+  appendToDraft,
+  contextCounts,
   gaveContent,
+  insideAny,
+  pathFromUri,
+  referencesFor,
+  workingPath,
   inspectMention,
   instructionRecords,
   markedRecords,
@@ -69,6 +85,7 @@ import {
 import {
   AGENT_PANEL,
   CHECKPOINT_PANEL,
+  EDITOR_PANEL,
   MENTION_PANEL,
   MODE_PANEL,
   PANEL,
@@ -138,6 +155,7 @@ import {
 } from "./summary";
 import {
   MAX_ATTACHMENTS,
+  MAX_DROPPED,
   MAX_MESSAGE_CHARS,
   parseWebviewMessage,
   type HostMessage,
@@ -146,6 +164,7 @@ import {
   type ProgressDisplay,
   type ToolIcon,
   type ViewCall,
+  type ViewEditorContext,
   type ViewImage,
   type ViewMenuItem,
   type ViewMention,
@@ -317,7 +336,36 @@ export interface SessionHost {
    * read again at every message; `undefined` without the desktop: the answers are then English.
    */
   desktopLocale?(): Promise<string | undefined>;
+  /** Lot P2g: the active text editor, its selection and the two settings; absent: no context. */
+  editor?: EditorSource;
+  /** Lot P2g: shows the panel's view (Alt+K and Add to Chat put a reference in its composer). */
+  revealView?(): void;
+  /** Lot P2g: a warning or an information message of the editor (a sentence of `messages.ts`). */
+  notify?(kind: "warning" | "information", text: string): void;
+  /** Lot P2g: the operating system, for the paths of dropped addresses (`process.platform`). */
+  platform?: NodeJS.Platform;
 }
+
+/** Lot P2g: what the adapter tells of the editor (read again at each look, never kept). */
+export interface EditorSource {
+  /**
+   * The active text editor's facts, or `undefined` when none is active. The selection's text is
+   * read only when `selectionChars` is given, and at most about that many characters of it.
+   */
+  facts(selectionChars?: number): EditorFacts | undefined;
+  /** `assistantCabinetCoder.attachOpenFile` and `.attachSelection`, read at each look. */
+  settings(): ContextSettings;
+  /**
+   * Whether the editor's `files.exclude` or `search.exclude` leaves out a path relative to its
+   * workspace folder (such a file gives its path only, never its text).
+   */
+  excluded?(relative: string): boolean;
+}
+
+/** Lot P2g: the most references kept for a composer that is hidden or not ready yet. */
+export const MAX_QUEUED_INSERTS = 100;
+/** Lot P2g: the hint to hold Shift while dragging is given at most once in this time. */
+export const DROP_HINT_EVERY_MS = 5000;
 
 export interface SessionOptions {
   /** The streamed call (the real one by default). */
@@ -485,6 +533,25 @@ export class ChatSession {
    */
   private marks: ViewMention[] = [];
   private marksTicket = 0;
+  /**
+   * Lot P2g: the editor's context the pill shows (never a path or a text), the key the user's X
+   * left out (until another selection, another file or the next message), and the ticket that
+   * drops a look at the editor that is no longer the last.
+   */
+  private editorView: ViewEditorContext | undefined;
+  private detached: string | undefined;
+  private editorTicket = 0;
+  /**
+   * Lot P2g, found in the human test: the editor's facts of the last look (what the pill shows,
+   * never a selected text). Alt+K falls back on them when the editor gives no active file at the
+   * moment of the key (seen on macOS 1.149.0: the key ran the command and nothing came).
+   */
+  private editorFacts: EditorFacts | undefined;
+  /** Lot P2g: the webview has said it is ready and has not been hidden since. */
+  private viewReady = false;
+  /** Lot P2g: references for a composer that is hidden or not ready yet, in the order asked. */
+  private pendingInserts: string[] = [];
+  private lastDropHint = Number.NEGATIVE_INFINITY;
 
   constructor(
     private readonly host: SessionHost,
@@ -535,6 +602,260 @@ export class ChatSession {
   /** Lot P2s: the setting `progressDisplay` changed: the panel is told at once, no reload. */
   progressChanged(): void {
     this.postState();
+  }
+
+  /** Lot P2g: the view was hidden or closed: what is put in its composer waits for its `ready`. */
+  viewHidden(): void {
+    this.viewReady = false;
+  }
+
+  /**
+   * Lot P2g: the active editor, its selection, its document or one of the two settings changed
+   * (the adapter calls this a moment after a burst of events): the pill is drawn again. A key the
+   * user's X left out is forgotten once another file is shown.
+   */
+  async editorChanged(): Promise<void> {
+    const editor = this.host.editor;
+    if (editor === undefined) {
+      return;
+    }
+    this.editorTicket += 1;
+    const ticket = this.editorTicket;
+    let view: ViewEditorContext | undefined;
+    try {
+      const facts = editor.facts();
+      this.editorFacts = facts;
+      if (this.detached !== undefined && !sameFile(this.detached, facts)) {
+        this.detached = undefined;
+      }
+      const choice = contextFor(facts, editor.settings(), this.detached);
+      if (choice !== undefined && facts !== undefined) {
+        const place = await this.placeOf(facts);
+        view = {
+          kind: choice.kind,
+          name: choice.name,
+          ...(choice.from === undefined ? {} : { from: choice.from }),
+          ...(choice.to === undefined ? {} : { to: choice.to }),
+          ...(place.pathOnly ? { pathOnly: true as const } : {}),
+        };
+      }
+    } catch {
+      view = undefined;
+    }
+    if (ticket !== this.editorTicket) {
+      return;
+    }
+    if (JSON.stringify(view) !== JSON.stringify(this.editorView)) {
+      this.editorView = view;
+      this.postState();
+    }
+  }
+
+  /**
+   * Lot P2g: where the editor's file stands: its path relative to its workspace folder when it
+   * lies in one (the real path, links followed), and whether the project's `.gitignore` or the
+   * editor's exclude settings leave it out (its path only then). A file outside every folder, or a
+   * new document, keeps the path or the name the editor gives. Never throws.
+   */
+  private async placeOf(facts: EditorFacts): Promise<ContextPlace> {
+    const absolute = facts.absolute;
+    if (absolute === undefined) {
+      return { display: facts.name, inside: false, pathOnly: false };
+    }
+    const workspace = this.host.workspace;
+    for (const root of workspace?.roots() ?? []) {
+      if (workspace === undefined) {
+        break;
+      }
+      let display: string;
+      try {
+        display = (await resolvePath(workspace.fs, [root], absolute)).display;
+      } catch {
+        continue;
+      }
+      let pathOnly = this.host.editor?.excluded?.(display) === true;
+      if (!pathOnly) {
+        pathOnly = await isGitIgnored(workspace.fs, root, display).catch(() => false);
+      }
+      return { display, inside: true, pathOnly };
+    }
+    return { display: absolute, inside: false, pathOnly: false };
+  }
+
+  /**
+   * Lot P2g: the editor's context for the message being sent, read now (the reference's way: the
+   * context of the moment of Send), as one record: the selection's text (bounded by its share of
+   * the window, with a note when cut) or the open file's sentence. `undefined` when nothing goes.
+   */
+  private async collectEditorContext(model: string): Promise<MentionRecord | undefined> {
+    const editor = this.host.editor;
+    if (editor === undefined) {
+      return undefined;
+    }
+    try {
+      const limit = selectionLimitChars(this.windowOf(model), GUARD_CHARS_PER_TOKEN);
+      const facts = editor.facts(limit + 1);
+      if (this.detached !== undefined && !sameFile(this.detached, facts)) {
+        this.detached = undefined;
+      }
+      const choice = contextFor(facts, editor.settings(), this.detached);
+      if (choice === undefined || facts === undefined) {
+        return undefined;
+      }
+      return contextRecord(choice, facts, await this.placeOf(facts), limit);
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Lot P2g: the pill's X: what it shows is left out of the next message. */
+  private async detachContext(what: "file" | "selection"): Promise<void> {
+    const editor = this.host.editor;
+    if (editor === undefined) {
+      return;
+    }
+    let choice: EditorChoice | undefined;
+    try {
+      choice = contextFor(editor.facts(), editor.settings(), this.detached);
+    } catch {
+      choice = undefined;
+    }
+    // A pill that no longer shows the same thing (the editor moved on) is not removed blindly.
+    if (choice !== undefined && choice.kind === what) {
+      this.detached = choice.key;
+    }
+    await this.editorChanged();
+  }
+
+  /**
+   * Lot P2g: puts references in the composer (Alt+K, Add to Chat): the view is revealed; a ready
+   * composer inserts each at its caret followed by a space, never twice; one that is hidden or
+   * still loading gets them in its draft at its `ready`, in the order asked (fixed here, before
+   * any wait), at most `MAX_QUEUED_INSERTS`.
+   */
+  insertIntoComposer(texts: readonly string[]): void {
+    if (texts.length === 0) {
+      return;
+    }
+    if (this.viewReady) {
+      this.host.post({ type: "insert", texts: [...texts] });
+    } else {
+      for (const text of texts) {
+        if (this.pendingInserts.length < MAX_QUEUED_INSERTS) {
+          this.pendingInserts.push(text);
+        }
+      }
+    }
+    this.host.revealView?.();
+  }
+
+  /**
+   * Lot P2g, Alt+K: a reference to the active editor's file and its selected lines
+   * (`@path#5-10`, the bare `@path` with nothing selected), the path relative to the first
+   * workspace folder when it lies in it. A path that cannot be a reference gives a warning.
+   */
+  insertReference(): void {
+    const started = this.host.clock();
+    let facts: EditorFacts | undefined;
+    try {
+      facts = this.host.editor?.facts();
+    } catch {
+      facts = undefined;
+    }
+    if (facts?.absolute === undefined) {
+      facts = this.editorFacts;
+    }
+    if (facts?.absolute === undefined) {
+      this.host.log({
+        call: "insert_reference",
+        durationMs: Math.max(0, this.host.clock() - started),
+        insert: 0,
+      });
+      return;
+    }
+    const place = workingPath(
+      facts.absolute,
+      this.host.workspace?.roots() ?? [],
+      this.host.platform ?? process.platform,
+    );
+    const range =
+      facts.selection === undefined
+        ? undefined
+        : { from: facts.selection.fromLine, to: facts.selection.toLine };
+    const { texts, refused } = referencesFor([place], range);
+    if (refused > 0) {
+      this.host.notify?.("warning", EDITOR_PANEL.cannotRefer(refused));
+    }
+    this.insertIntoComposer(texts);
+    this.host.log({
+      call: "insert_reference",
+      durationMs: Math.max(0, this.host.clock() - started),
+      insert: texts.length,
+    });
+  }
+
+  /**
+   * Lot P2g, Add to Chat: one reference per file or folder chosen in the Explorer or in Source
+   * Control (their addresses), as a drop gives them; a path that cannot be one gives a warning.
+   */
+  addToChat(uris: readonly string[]): void {
+    const started = this.host.clock();
+    const roots = this.host.workspace?.roots() ?? [];
+    const platform = this.host.platform ?? process.platform;
+    const { texts, refused } = referencesFor(
+      uris.slice(0, MAX_DROPPED).map((uri) => pathFromUri(uri, roots, platform)),
+    );
+    if (refused > 0) {
+      this.host.notify?.("warning", EDITOR_PANEL.cannotRefer(refused));
+    }
+    this.insertIntoComposer(texts);
+    this.host.log({
+      call: "add_to_chat",
+      durationMs: Math.max(0, this.host.clock() - started),
+      insert: texts.length,
+      ...(refused === 0 ? {} : { skipped: refused }),
+    });
+  }
+
+  /**
+   * Lot P2g: files dropped on the panel (the reference's way). Each `file:` or `vscode-remote:`
+   * address becomes a reference inserted at the caret; another address is dropped silently; a
+   * path that cannot be a reference gives a warning. A file of the system outside every workspace
+   * folder that the drop also carried as a file is attached as a paste is (the panel's tools do
+   * not read outside the project), and so are the files when no reference could be inserted.
+   */
+  private dropFiles(uris: readonly string[], files: boolean): void {
+    const started = this.host.clock();
+    const roots = this.host.workspace?.roots() ?? [];
+    const platform = this.host.platform ?? process.platform;
+    const paths: string[] = [];
+    let outside = 0;
+    for (const uri of uris) {
+      const found = pathFromUri(uri, roots, platform);
+      if (found === undefined) {
+        continue;
+      }
+      if (files && !insideAny(found, roots, platform)) {
+        outside += 1;
+        continue;
+      }
+      paths.push(found);
+    }
+    const { texts, refused } = referencesFor(paths);
+    if (refused > 0) {
+      this.host.notify?.("warning", EDITOR_PANEL.cannotRefer(refused));
+    }
+    const attach = files && (outside > 0 || texts.length === 0);
+    if (texts.length > 0 || attach) {
+      this.host.post({ type: "insert", texts, ...(attach ? { attachFiles: true as const } : {}) });
+    }
+    this.host.log({
+      call: "drop",
+      durationMs: Math.max(0, this.host.clock() - started),
+      drop: uris.length,
+      insert: texts.length,
+      ...(refused === 0 ? {} : { skipped: refused }),
+    });
   }
 
   /** Lot P2s: the display the user chose; `full` when the setting is unset or unknown. */
@@ -744,7 +1065,15 @@ export class ChatSession {
           tooLong: PANEL.tooLong(MAX_MESSAGE_CHARS),
           maxImageBytes: MAX_IMAGE_BYTES,
         });
+        // Lot P2g: the references asked while the composer was hidden or loading, in order.
+        this.viewReady = true;
+        if (this.pendingInserts.length > 0) {
+          this.draft = appendToDraft(this.draft, this.pendingInserts);
+          this.pendingInserts = [];
+          void this.markDraft(this.draft).catch(() => undefined);
+        }
         this.postState(this.draft);
+        await this.editorChanged();
         if (this.models.length === 0) {
           await (this.refreshing ?? this.refreshModels());
         }
@@ -764,6 +1093,20 @@ export class ChatSession {
       case "openMention":
         await this.openMention(message.turn, message.mention);
         return;
+      case "detachContext":
+        await this.detachContext(message.what);
+        return;
+      case "dropFiles":
+        this.dropFiles(message.uris, message.files);
+        return;
+      case "dropHint": {
+        const now = this.host.clock();
+        if (now - this.lastDropHint >= DROP_HINT_EVERY_MS) {
+          this.lastDropHint = now;
+          this.host.notify?.("information", EDITOR_PANEL.dropHint);
+        }
+        return;
+      }
       case "send":
         await this.sendMessage(message.text);
         return;
@@ -1517,6 +1860,7 @@ export class ChatSession {
   private async planReferences(
     text: string,
     withBytes: boolean,
+    reserved = 0,
   ): Promise<{ plan: MentionPlan; items: Inspected[] } | undefined> {
     const workspace = this.host.workspace;
     if (workspace === undefined || workspace.availability() !== "on") {
@@ -1533,8 +1877,16 @@ export class ChatSession {
     }
     const model = this.model;
     const unsaved = workspace.isUnsaved?.bind(workspace);
+    // Lot P2g: the editor's context of the message takes its share first.
+    const budget = this.mentionBudgetOf(model);
     const plan = planMentions(items, {
-      budget: this.mentionBudgetOf(model),
+      budget:
+        reserved === 0
+          ? budget
+          : {
+              totalChars: Math.max(0, budget.totalChars - reserved),
+              itemChars: budget.itemChars,
+            },
       vision: model !== undefined && this.visionModels.has(model),
       imagesUsed: this.pending.length,
       imagesMax: MAX_IMAGES_PER_REQUEST,
@@ -1558,14 +1910,15 @@ export class ChatSession {
    */
   private async collectReferences(
     text: string,
+    reserved = 0,
   ): Promise<{ records: MentionRecord[]; images: PlannedImage[] } | undefined> {
     const workspace = this.host.workspace;
-    const planned = await this.planReferences(text, true).catch(() => undefined);
+    const planned = await this.planReferences(text, true, reserved).catch(() => undefined);
     if (planned === undefined || workspace === undefined || planned.plan.records.length === 0) {
       return undefined;
     }
     const { plan, items } = planned;
-    const room = this.mentionBudgetOf(this.model).totalChars - plan.chars;
+    const room = Math.max(0, this.mentionBudgetOf(this.model).totalChars - reserved - plan.chars);
     const places = items.flatMap((item) =>
       item.absolute === undefined || (item.kind !== "file" && item.kind !== "folder")
         ? []
@@ -2029,7 +2382,18 @@ export class ChatSession {
     const now = this.host.clock();
     // Lot P2f (D-062): the files and folders the message refers to with @, read now; an image
     // among them goes with the message, after the ones of the paper clip.
-    const referred = await this.collectReferences(text);
+    // Lot P2g: the editor's context of this moment (the selection, or the open file's sentence),
+    // first in the block; the references share what is left of their part of the window.
+    const editorRecord = await this.collectEditorContext(model);
+    const reserved =
+      editorRecord === undefined
+        ? 0
+        : editorRecord.header.length + (editorRecord.body?.length ?? 0);
+    const referred = await this.collectReferences(text, reserved);
+    const records = [
+      ...(editorRecord === undefined ? [] : [editorRecord]),
+      ...(referred?.records ?? []),
+    ];
     const attached = referred?.images ?? [];
     const added = [
       ...pending.map((image) => ({ mediaType: image.mediaType, bytes: image.bytes })),
@@ -2037,12 +2401,17 @@ export class ChatSession {
     ];
     // Lot P2t: the mode goes with the message; without the tools there is no edit, so `manual`.
     const mode = this.toolsFor(model) ? this.mode : "manual";
-    if (!beginTurn(this.current, text, model, now, added, mode, referred?.records ?? [])) {
+    if (!beginTurn(this.current, text, model, now, added, mode, records)) {
       this.postState(text);
       return;
     }
     this.marks = [];
     this.marksTicket += 1;
+    // Lot P2g: the X left the context out of this message only.
+    if (this.detached !== undefined) {
+      this.detached = undefined;
+      void this.editorChanged().catch(() => undefined);
+    }
     const conversation = this.current;
     const answer = pendingAnswer(conversation);
     const userTurn = conversation.turns[conversation.turns.length - 2];
@@ -2626,6 +2995,8 @@ export class ChatSession {
     // Lot P2f: how many references of the newest message the request carries, as counts only.
     const newestUser = [...conversation.turns].reverse().find((turn) => turn.role === "user");
     const referred = mentionCounts(newestUser?.role === "user" ? newestUser.mentions : undefined);
+    // Lot P2g: the editor's context of the newest message, as counts only.
+    const context = contextCounts(newestUser?.role === "user" ? newestUser.mentions : undefined);
     const extra = {
       ...(step === undefined ? {} : { step }),
       ...(referred === undefined
@@ -2634,6 +3005,13 @@ export class ChatSession {
             mentions: referred.mentions,
             mentionChars: referred.chars,
             mentionPointers: referred.pointers,
+          }),
+      ...(context === undefined
+        ? {}
+        : {
+            ...(context.selection === 0 ? {} : { selection: context.selection }),
+            ...(context.openFile === 0 ? {} : { openFile: context.openFile }),
+            contextChars: context.chars,
           }),
       // Lot P2t: the mode of the message, when it is not `manual`.
       ...(step === undefined || mode === "manual" ? {} : { mode }),
@@ -3284,6 +3662,10 @@ export class ChatSession {
     if (this.marks.length > 0) {
       state.mentions = this.marks.map((mark) => ({ ...mark }));
     }
+    // Lot P2g: the pill of the editor's context that will go with the next message.
+    if (this.editorView !== undefined) {
+      state.editorContext = { ...this.editorView };
+    }
     // Lot P3: the roles to choose from, and the open conversation's, when there are any.
     const roles = this.choosableRoles();
     if (roles.length > 0) {
@@ -3649,6 +4031,7 @@ export function labels(): Record<string, string> {
     ...Object.entries(CHECKPOINT_PANEL),
     ...Object.entries(ROLE_PANEL),
     ...Object.entries(MENTION_PANEL),
+    ...Object.entries(EDITOR_PANEL),
   ]) {
     if (typeof value === "string") {
       out[key] = value;

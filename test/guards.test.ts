@@ -126,6 +126,11 @@ describe("no-network and no-risk guard", () => {
   it("changes no setting that is not its own", () => {
     for (const file of SOURCES) {
       for (const match of readText(file).matchAll(/getConfiguration\(([^)]*)\)/g)) {
+        // The one named exception (the owner, 6 December 2026, Lot P2g): the editor's sections
+        // `files` and `search` are read, by these two names only, for their `exclude`; never changed.
+        if (/^"(files|search)"$/.test(match[1] ?? "")) {
+          continue;
+        }
         assert.match(match[1] ?? "", /PREFIX|assistantCabinetCoder/, `${file}: ${match[0]}`);
       }
     }

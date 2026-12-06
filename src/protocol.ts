@@ -4,7 +4,7 @@
  * it; a message of any other shape is dropped and only counted, never echoed or logged.
  * The messages to the webview are typed only: the extension builds them itself.
  */
-import type { MentionKind, MentionState } from "./conversation";
+import type { EditorContextKind, MentionKind, MentionState } from "./conversation";
 import { isCheckpointAction, isMode, type CheckpointAction, type Mode } from "./modes";
 import type { Block } from "./render";
 import { MAX_IMAGE_BYTES, isImageMediaType, type ImageMediaType } from "./workspace";
@@ -64,7 +64,23 @@ export type WebviewMessage =
    */
   | { type: "mentionQuery"; id: number; query: string }
   /** Lot P2f: open the file or folder a sent message's reference names, by its turn and place. */
-  | { type: "openMention"; turn: number; mention: number };
+  | { type: "openMention"; turn: number; mention: number }
+  /**
+   * Lot P2g: the pill's X (or Backspace in an empty input): leave the editor's context out of the
+   * next message, the selection (`selection`) or the open file and its selection (`file`).
+   */
+  | { type: "detachContext"; what: "file" | "selection" }
+  /**
+   * Lot P2g: files dropped on the panel, as the addresses the drop carried (the editor's formats,
+   * at most `MAX_DROPPED`); `files` is true when the drop also carried files of the system.
+   */
+  | { type: "dropFiles"; uris: string[]; files: boolean }
+  /** Lot P2g: a drag of files left the panel at once without Shift: say to hold Shift. */
+  | { type: "dropHint" };
+
+/** Lot P2g: the most addresses one drop may carry, and the longest one. */
+export const MAX_DROPPED = 100;
+export const MAX_DROPPED_URI_CHARS = 4096;
 
 /** Lot P2f: the longest menu query, and the largest id the webview may use for one. */
 export const MAX_MENU_QUERY_CHARS = 256;
@@ -107,6 +123,7 @@ const NO_FIELDS = new Set([
   "continue",
   "refreshRoles",
   "showRole",
+  "dropHint",
 ]);
 
 function exactKeys(record: Record<string, unknown>, keys: readonly string[]): boolean {
@@ -247,6 +264,25 @@ export function parseWebviewMessage(value: unknown): WebviewMessage | undefined 
         ? { type, turn, mention }
         : undefined;
     }
+    case "detachContext": {
+      const what = record["what"];
+      return exactKeys(record, ["type", "what"]) && (what === "file" || what === "selection")
+        ? { type, what }
+        : undefined;
+    }
+    case "dropFiles": {
+      const uris = record["uris"];
+      const files = record["files"];
+      return exactKeys(record, ["type", "uris", "files"]) &&
+        typeof files === "boolean" &&
+        Array.isArray(uris) &&
+        uris.length <= MAX_DROPPED &&
+        uris.every(
+          (uri) => boundedText(uri, 1, MAX_DROPPED_URI_CHARS) && !(uri as string).includes("\0"),
+        )
+        ? { type, uris: [...(uris as string[])], files }
+        : undefined;
+    }
     case "removeAttachment": {
       const index = record["index"];
       return exactKeys(record, ["type", "index"]) &&
@@ -291,7 +327,8 @@ export interface ViewImage {
  */
 export interface ViewMention {
   label: string;
-  kind: Exclude<MentionKind, "missing">;
+  /** Lot P2g: `selection` and `open_file`, the editor's context the message was sent with. */
+  kind: Exclude<MentionKind, "missing"> | EditorContextKind;
   state: MentionState;
   /** The editor holds changes to the file that are not saved: the saved file is read. */
   unsaved?: true;
@@ -491,6 +528,22 @@ export interface ViewState {
    * message would carry for each), as the line beside the images waiting; absent when none.
    */
   mentions?: ViewMention[];
+  /**
+   * Lot P2g: the editor's context that will go with the next message, as the pill above the input
+   * shows it (the file's name, and the lines of a selection); never a path or a text. Absent: none.
+   */
+  editorContext?: ViewEditorContext;
+}
+
+/** Lot P2g: the pill of the editor's context. */
+export interface ViewEditorContext {
+  kind: "file" | "selection";
+  /** The file's own name. */
+  name: string;
+  from?: number;
+  to?: number;
+  /** The project's settings leave the file out: only its path will go. */
+  pathOnly?: true;
 }
 
 /** Lot P3: a role as the picker shows it (the administrator's words, drawn as text only). */
@@ -523,4 +576,10 @@ export type HostMessage =
   | { type: "answer"; index: number; turn: ViewTurn; phase: Phase }
   | { type: "images"; images: ImageData[] }
   /** Lot P2f: the rows for a menu query; `complete` false: the search could not look at everything. */
-  | { type: "mentionResults"; id: number; items: ViewMenuItem[]; complete: boolean };
+  | { type: "mentionResults"; id: number; items: ViewMenuItem[]; complete: boolean }
+  /**
+   * Lot P2g: references to put in the composer at the caret, each followed by a space and never
+   * twice (Alt+K, Add to Chat, a drop). `attachFiles` answers a drop: the webview attaches the
+   * system's files it carried (as a paste does) because no reference stood for them.
+   */
+  | { type: "insert"; texts: string[]; attachFiles?: true };

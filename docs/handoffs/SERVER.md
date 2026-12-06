@@ -315,3 +315,26 @@ The numbers agree with your D-126 (0.4 % against 12.5 %); on 0.9.0 the same task
 - an **empty list** (`granite4.2:30b`, `granite4.2:3b`: `"levels": []`), which the section does not describe (absent means the model cannot reason).
 
 Every model of your coding range uses the contract's words. Is the list of words open (the panel then shows any word it gets, in order), and does an empty list mean the same as an absent `reasoning`? The panel will treat both that way unless you answer otherwise.
+
+## 15. Lots P2f and P2g: file references and the editor's context, what the bench saw on Mac 0.1.17 (6 December 2026, extension D-062 and D-063)
+
+**Nothing is asked of you.** For your readers: since 0.17.0 a message may carry the text of files the user referred to with `@`, and since 0.18.0 the lines selected in the editor (or the open file's path), both **inside the user message, before its text**, never in the system message. A selection takes at most an eighth of the window and the references what is left of a quarter (at 2 characters per token), so a request stays well within your guard. Nothing new is sent besides that text.
+
+**Server state**, read before and after the sitting (`/health`, `/ide/v1/models`, the engine's process): 0.1.17 at 08:45:17 and 08:47:16 (Paris), 26 models at the engine, 20 on `/ide/v1/models`, default `cabinet-small`, no issue; the engine process (`ollama serve`, the same process number) running for 1 day 15 hours, never stopped. No setting was changed.
+
+**The measures** (bench `test/bench/context-bench.js`, two runs each, one warm-up per model; every answer read by the agent): tasks 20 to 22 with `--mentions` (a small file, a large file of 2 000 lines, a folder and a range of lines), task 23 with `--context` (the played editor has `src/pricing.ts` open with lines 10 to 14 selected, 309 characters sent) and without (the same question naming the file and the lines in words).
+
+| Model          | Task                | Right                          | Steps (per run) | Largest prompt (tokens) |
+| -------------- | ------------------- | ------------------------------ | --------------- | ----------------------- |
+| `coder-medium` | 20 `@`              | 2/2                            | 1, 1            | 1 320                   |
+| `coder-medium` | 21 `@`              | 2/2                            | 6, 5            | 11 008                  |
+| `coder-medium` | 22 `@`              | 2/2                            | 2, 3            | 1 458                   |
+| `coder-medium` | 23 with the context | 2/2                            | 4, 4            | 1 566                   |
+| `coder-medium` | 23 in words         | 1/2 (one partial: no quantity) | 4, 2            | 1 484                   |
+| `coder-large`  | 20 `@`              | 2/2                            | 1, 1            | 1 931                   |
+| `coder-large`  | 21 `@`              | 2/2                            | 2, 2            | 1 914                   |
+| `coder-large`  | 22 `@`              | 2/2                            | 2, 2            | 2 142                   |
+| `coder-large`  | 23 with the context | 2/2                            | 2, 2            | 2 129                   |
+| `coder-large`  | 23 in words         | 2/2                            | 3, 3            | 2 286                   |
+
+No engine failure, no resend, no refusal of the window. Once (`coder-medium`, task 23 in words, run 1) the model called a tool that does not exist, `open_file`; the panel refused it and the model went on with `read_file`. Task 21's large file is too large for a reference's share: the model got a pointer line and read it in parts (`coder-large` searched for the name at once; `coder-medium` read the file's pages, hence its 11 008 tokens). With the context, `coder-medium` still looked for the file with `find_files` or `list_files` before reading it, although the selection's sentence names its path: one or two needless steps, a point for the panel's own prompt, not for you.

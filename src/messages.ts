@@ -511,6 +511,31 @@ export const MENTION_PANEL = {
   folderMark: "folder",
 } as const;
 
+/**
+ * Lot P2g: the editor's context in the composer (the pill of the open file or the selection, the
+ * marks of a sent message), dragging files onto the panel, and the warnings of Alt+K and Add to
+ * Chat. Sent to the webview with the other labels, except the sentences the editor shows.
+ */
+export const EDITOR_PANEL = {
+  contextLabel: "Goes with the next message",
+  contextRemove: "Leave out of the next message",
+  contextPathOnly: "path only",
+  contextPathOnlyTitle: "The project's settings leave this file out: only its path goes.",
+  stateSelection: "selection",
+  stateOpenFile: "open file",
+  dropOverlay: "Drop to add the files to the message",
+  /** The editor's information message when a drag of files left the panel without Shift. */
+  dropHint: "To drop files on the chat, hold Shift while you drag them.",
+  /** A file dropped from outside the editor (the system's file manager) that is not a picture. */
+  dropNotReference:
+    "A file dragged from outside the editor cannot go with the message. Right-click it in the Explorer and choose Add to Chat.",
+  /** A path that holds a #, a quote, a space at an end, or starts with ~ (never the path itself). */
+  cannotRefer: (count: number): string =>
+    count === 1
+      ? "A file could not be added with @: its path would be read as another reference (it holds a # or a quote, a space at an end, or starts with ~)."
+      : `${count} files could not be added with @: their paths would be read as other references (they hold a # or a quote, a space at an end, or start with ~).`,
+} as const;
+
 /** The note beside an edit that waits for the user in a mode that applies edits at once. */
 export const RISK_NOTES: Record<EditRisk, string> = {
   secret_file: "Waiting for you: this file may hold secrets.",
