@@ -48,6 +48,11 @@
  * carries the `@` references (the content or a pointer comes with the message); without it the same
  * question names the files in words, the measure "without" (steps and prompt tokens compared).
  *
+ * Lot P2g adds task 23 (`context-task.ts`: the project of tasks 20 to 22, a played editor with
+ * `src/pricing.ts` open and lines 10 to 14 selected) and `--context`: the panel then gets that
+ * editor and sends its context with the message; without it the question names the file and the
+ * lines in words, the measure "without".
+ *
  * It drives the panel's own `ChatSession` without the editor: the real file system (read only),
  * an in-memory store, a proposed edit always rejected; the system prompt and the tools are the
  * panel's as it ships. Tasks 1 to 5 run in `--server-copy`, 6 to 11 in `--desktop-copy`
@@ -96,6 +101,13 @@ import {
   checkMentionAnswer,
   writeMentionProject,
 } from "./mention-task";
+import {
+  CONTEXT_TASK,
+  CONTEXT_TASK_NUMBER,
+  checkContextAnswer,
+  contextEditor,
+  type PlayedEditor,
+} from "./context-task";
 import type { CallRecord } from "../../src/log";
 import { parseWebviewMessage, type HostMessage, type ViewState } from "../../src/protocol";
 import { ChatSession, type SessionHost } from "../../src/session";
@@ -344,6 +356,7 @@ async function main(): Promise<void> {
       role: { type: "string" },
       locale: { type: "string" },
       mentions: { type: "boolean", default: false },
+      context: { type: "boolean", default: false },
     },
   });
   // Lot P2w: the share of the limit that starts a summary of an answer's first steps, measured
@@ -454,6 +467,10 @@ async function main(): Promise<void> {
       enumerable: true,
     });
   }
+  // Lot P2g: the played editor of task 23 (`--context`), set for each run's project; defined here
+  // rather than in the literal so that the bench also builds on the code before Lot P2g.
+  const played: { editor?: PlayedEditor } = {};
+  Object.defineProperty(host, "editor", { get: () => played.editor, enumerable: true });
   const session = new ChatSession(host, {
     send: (options, body, handlers, signal, log, clock) => {
       let sent = noReasoning ? withoutReasoning(body) : body;
@@ -745,6 +762,42 @@ async function main(): Promise<void> {
             return { ...checked, mentions: values.mentions };
           },
         );
+        rmSync(folder, { recursive: true, force: true });
+        continue;
+      }
+      if (number === CONTEXT_TASK_NUMBER) {
+        // Lot P2g: a fresh project each run; the editor's context, or the lines named in words.
+        const folder = writeMentionProject();
+        roots.current = folder;
+        if (values.context) {
+          played.editor = contextEditor(folder);
+        }
+        await startConversation();
+        await measure(
+          () =>
+            session.receive({
+              type: "send",
+              text: values.context ? CONTEXT_TASK.with : CONTEXT_TASK.without,
+            }),
+          run,
+          number,
+          number,
+          undefined,
+          false,
+          () => {
+            const turn = session.conversation.turns.at(-1);
+            const checked = checkContextAnswer(turn?.role === "assistant" ? turn.text : "");
+            const sent = logs.filter((record) => record.call === "chat").at(-1) as
+              | (CallRecord & { selection?: number; openFile?: number; contextChars?: number })
+              | undefined;
+            return {
+              ...checked,
+              context: values.context,
+              ...(sent?.contextChars === undefined ? {} : { contextChars: sent.contextChars }),
+            };
+          },
+        );
+        delete played.editor;
         rmSync(folder, { recursive: true, force: true });
         continue;
       }

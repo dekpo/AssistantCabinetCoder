@@ -265,6 +265,183 @@ export function insertText(pathText: string, kind: "file" | "folder"): string {
   return quoted ? `@"${pathText}" ` : `@${pathText} `;
 }
 
+// --- References put in the composer from the editor (Lot P2g) -------------------------------
+
+/**
+ * The reference for a path, as Alt+K, Add to Chat and a drop put it in the composer, or
+ * `undefined` when the path cannot be one because the typed rules would read it as another
+ * reference (a `#`, a quote, a space at either end, a home path; the reference's own refusals). A
+ * name with a space, or one the typed rules would not take for a path, is quoted; `range` adds the
+ * lines (`#5-10`, `#7` for one). No trailing space: the composer adds it.
+ */
+export function referenceText(
+  pathText: string,
+  range?: { from: number; to: number },
+): string | undefined {
+  if (!acceptablePath(pathText) || pathText.includes('"')) {
+    return undefined;
+  }
+  const quoted = /\s/.test(pathText) || !looksLikePath(pathText);
+  const base = quoted ? `@"${pathText}"` : `@${pathText}`;
+  if (range === undefined) {
+    return base;
+  }
+  return range.from === range.to ? `${base}#${range.from}` : `${base}#${range.from}-${range.to}`;
+}
+
+const FILE_SCHEME = "file://";
+const REMOTE_SCHEME = "vscode-remote://";
+const WINDOWS_DRIVE = /^\/[A-Za-z]:\//;
+
+/**
+ * The path a dropped address names (the reference's rules, in our own code): only `file:` and
+ * `vscode-remote:` addresses (any other, a new document's for example, gives `undefined`); a query
+ * or a fragment is cut; the rest is percent-decoded; a Windows address `/C:/dir/a.ts` becomes
+ * `c:/dir/a.ts`; a remote address keeps its path only. The path is made relative to the first
+ * workspace folder when it lies inside it (forward slashes), and stays absolute otherwise.
+ */
+export function pathFromUri(
+  uri: string,
+  roots: readonly string[],
+  platform: NodeJS.Platform,
+): string | undefined {
+  const trimmed = uri.trim().replace(/[?#][\s\S]*$/, "");
+  let rest: string;
+  if (trimmed.toLowerCase().startsWith(FILE_SCHEME)) {
+    rest = trimmed.slice(FILE_SCHEME.length);
+    if (rest !== "" && !rest.startsWith("/")) {
+      // A host before the path: a share of another machine.
+      rest = `//${rest}`;
+    }
+  } else if (trimmed.toLowerCase().startsWith(REMOTE_SCHEME)) {
+    const slash = trimmed.indexOf("/", REMOTE_SCHEME.length);
+    if (slash < 0) {
+      return undefined;
+    }
+    rest = trimmed.slice(slash);
+  } else {
+    return undefined;
+  }
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(rest);
+  } catch {
+    return undefined;
+  }
+  if (decoded === "" || decoded.includes("\0") || decoded.length > MAX_PATH_CHARS) {
+    return undefined;
+  }
+  const absolute = WINDOWS_DRIVE.test(decoded)
+    ? `${decoded.charAt(1).toLowerCase()}${decoded.slice(2)}`
+    : decoded;
+  return workingPath(absolute, roots, platform);
+}
+
+/** The path of `candidate` relative to `root` (forward slashes), or `undefined` when outside it. */
+function relativeInside(
+  root: string,
+  candidate: string,
+  platform: NodeJS.Platform,
+): string | undefined {
+  const windows = platform === "win32";
+  const flavour = windows ? path.win32 : path.posix;
+  const native = windows ? candidate.replace(/\//g, "\\") : candidate;
+  const base = windows ? root.replace(/\//g, "\\") : root;
+  if (!flavour.isAbsolute(native)) {
+    return undefined;
+  }
+  const relative = flavour.relative(base, native);
+  return relative !== "" && !relative.startsWith("..") && !flavour.isAbsolute(relative)
+    ? relative.split(flavour.sep).join("/")
+    : undefined;
+}
+
+/**
+ * An absolute path as a reference writes it: relative to the first workspace folder when it lies
+ * inside it (forward slashes), absolute otherwise (P2f: a path in another folder is written whole,
+ * and one outside every folder is written but not read).
+ */
+export function workingPath(
+  absolute: string,
+  roots: readonly string[],
+  platform: NodeJS.Platform,
+): string {
+  const first = roots[0];
+  return first === undefined ? absolute : (relativeInside(first, absolute, platform) ?? absolute);
+}
+
+/** Whether a path a reference writes (relative to the first folder, or absolute) lies in a folder. */
+export function insideAny(
+  candidate: string,
+  roots: readonly string[],
+  platform: NodeJS.Platform,
+): boolean {
+  const flavour = platform === "win32" ? path.win32 : path.posix;
+  if (!flavour.isAbsolute(candidate)) {
+    return roots.length > 0;
+  }
+  return roots.some((root) => relativeInside(root, candidate, platform) !== undefined);
+}
+
+/**
+ * The references for the paths given (a drop, Add to Chat, Alt+K with `range`), each once and in
+ * order, and how many paths could not be one (the composer says so in a warning).
+ */
+export function referencesFor(
+  paths: readonly (string | undefined)[],
+  range?: { from: number; to: number },
+): {
+  texts: string[];
+  refused: number;
+} {
+  const texts: string[] = [];
+  let refused = 0;
+  for (const candidate of paths) {
+    const text = candidate === undefined ? undefined : referenceText(candidate, range);
+    if (text === undefined) {
+      refused += 1;
+    } else if (!texts.includes(text)) {
+      texts.push(text);
+    }
+  }
+  return { texts, refused };
+}
+
+/** Whether the text already holds `token` as a whole word (the composer never inserts it twice). */
+export function holdsReference(text: string, token: string): boolean {
+  let from = 0;
+  for (;;) {
+    const found = text.indexOf(token, from);
+    if (found < 0) {
+      return false;
+    }
+    const before = found === 0 ? "" : text.charAt(found - 1);
+    const after = text.charAt(found + token.length);
+    if ((before === "" || /[\s([{]/.test(before)) && (after === "" || /[\s.,;:)!?]/.test(after))) {
+      return true;
+    }
+    from = found + 1;
+  }
+}
+
+/**
+ * The draft with the references added at its end, each followed by a space and never twice: what
+ * the session keeps for a composer that is hidden or not ready yet (Lot P2g).
+ */
+export function appendToDraft(draft: string, texts: readonly string[]): string {
+  let out = draft;
+  for (const text of texts) {
+    if (holdsReference(out, text)) {
+      continue;
+    }
+    if (out !== "" && !/\s$/.test(out)) {
+      out += " ";
+    }
+    out += `${text} `;
+  }
+  return out;
+}
+
 /** The part of a menu query before its last `/` (the folder) and after it (the name). */
 export function splitQuery(query: string): { folder: string; name: string } {
   const slash = query.lastIndexOf("/");
@@ -751,6 +928,7 @@ export function markedRecords(records: readonly MentionRecord[] | undefined): Me
 export function viewMentions(records: readonly MentionRecord[] | undefined): ViewMention[] {
   return markedRecords(records).map((record) => ({
     label: record.label,
+    // Every kind but `instructions` and `missing` (left out above) is a mark's kind.
     kind: record.kind as ViewMention["kind"],
     state: record.state,
     ...(record.unsaved === true ? { unsaved: true as const } : {}),
@@ -762,9 +940,13 @@ export function viewMentions(records: readonly MentionRecord[] | undefined): Vie
  * characters of the block's entries, how many are a pointer line. `undefined` when there are none.
  */
 export function mentionCounts(
-  records: readonly MentionRecord[] | undefined,
+  all: readonly MentionRecord[] | undefined,
 ): { mentions: number; chars: number; pointers: number } | undefined {
-  if (records === undefined || records.length === 0) {
+  // Lot P2g: the editor's context has its own counts (`contextCounts`).
+  const records = (all ?? []).filter(
+    (record) => record.kind !== "selection" && record.kind !== "open_file",
+  );
+  if (records.length === 0) {
     return undefined;
   }
   let mentions = 0;
@@ -784,7 +966,36 @@ export function mentionCounts(
   return { mentions, chars, pointers };
 }
 
-/** Whether a record gave the model a file's text (so the model has read that file). */
+/**
+ * Lot P2g: the counts a request's log line carries for the editor's context of a message: a
+ * selection, the open file's sentence, and their characters. `undefined` when there is none.
+ */
+export function contextCounts(
+  records: readonly MentionRecord[] | undefined,
+): { selection: number; openFile: number; chars: number } | undefined {
+  let selection = 0;
+  let openFile = 0;
+  let chars = 0;
+  for (const record of records ?? []) {
+    if (record.kind === "selection") {
+      selection += 1;
+    } else if (record.kind === "open_file") {
+      openFile += 1;
+    } else {
+      continue;
+    }
+    chars += record.header.length + (record.body?.length ?? 0);
+  }
+  return selection + openFile === 0 ? undefined : { selection, openFile, chars };
+}
+
+/**
+ * Whether a record gave the model a file's text (so the model has read that file). Lot P2g: a
+ * selection inside the project counts too, as a reference to some of its lines does.
+ */
 export function gaveContent(record: MentionRecord): boolean {
-  return record.kind === "file" && (record.state === "whole" || record.state === "excerpt");
+  return (
+    (record.kind === "file" || record.kind === "selection") &&
+    (record.state === "whole" || record.state === "excerpt")
+  );
 }

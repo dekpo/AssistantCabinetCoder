@@ -785,6 +785,69 @@ button.mention-mark:hover {
   color: var(--vscode-editorWarning-foreground, var(--vscode-descriptionForeground));
 }
 
+/* Lot P2g: the editor's context sent with the open file or the selection is not a warning. */
+.mention-mark.kind-open_file .mention-mark-state,
+.mention-mark.kind-selection .mention-mark-state {
+  color: var(--vscode-descriptionForeground);
+}
+
+/* Lot P2g: the pill of the editor's context that goes with the next message. */
+.context-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 0;
+}
+
+.context-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 0 2px 0 8px;
+  border: 1px solid var(--vscode-widget-border, var(--vscode-input-border, transparent));
+  border-radius: 10px;
+  background: var(--vscode-badge-background, transparent);
+  color: var(--vscode-badge-foreground, inherit);
+  font-size: 0.9em;
+}
+
+.context-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.context-note {
+  flex: none;
+  color: var(--vscode-editorWarning-foreground, var(--vscode-descriptionForeground));
+}
+
+.context-remove {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+
+/* Lot P2g: over the whole view while files are dragged over it; it takes no room and no click. */
+.drop-overlay {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  box-sizing: border-box;
+  border: 2px dashed var(--vscode-focusBorder);
+  background: var(--vscode-editor-background);
+  opacity: 0.92;
+  color: var(--vscode-foreground);
+  text-align: center;
+  pointer-events: none;
+  z-index: 10;
+}
+
 .attachments {
   display: flex;
   flex-wrap: wrap;

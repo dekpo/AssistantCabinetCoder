@@ -293,6 +293,10 @@ const MENTION_KINDS: readonly string[] = [
   "binary",
   "outside",
   "instructions",
+  // Lot P2g: the editor's context of the message (a version before 0.18.0 drops the message's
+  // records whole and sends it without them).
+  "selection",
+  "open_file",
 ];
 const MENTION_STATES: readonly string[] = ["whole", "excerpt", "pointer", "outside"];
 

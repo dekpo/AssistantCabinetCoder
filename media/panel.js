@@ -144,6 +144,12 @@
   // Lot P2f: the draft's references, as small marks, beside the images waiting.
   const mentionsView = el("div", "mentions-line");
   mentionsView.hidden = true;
+  // Lot P2g: the editor's context that goes with the next message, as a pill with its X.
+  const contextView = el("div", "context-line");
+  contextView.hidden = true;
+  // Lot P2g: over the whole view while a drag of files is over it; it takes no room.
+  const dropOverlay = el("div", "drop-overlay");
+  dropOverlay.hidden = true;
   const attachmentsView = el("div", "attachments");
   // Lot P2s: a live region, out of sight, that names the phase to screen readers when it changes.
   const statusView = el("div", "sr-status");
@@ -157,10 +163,12 @@
     toolsNote,
     memoryNote,
     localError,
+    contextView,
     mentionsView,
     attachmentsView,
     composer,
     statusView,
+    dropOverlay,
   );
 
   function busy() {
@@ -573,6 +581,13 @@
 
   /** The word under a mark: what the model gets for the reference (`whole`, a part, a pointer). */
   function markState(mark) {
+    // Lot P2g: the editor's context the message was sent with.
+    if (mark.kind === "selection") {
+      return label("stateSelection");
+    }
+    if (mark.kind === "open_file") {
+      return label("stateOpenFile");
+    }
     if (mark.kind === "image" && mark.state === "whole") {
       return label("stateAttached");
     }
@@ -586,7 +601,10 @@
   }
 
   function markNode(mark, tag) {
-    const node = el(tag, "mention-mark " + mark.state + (mark.unsaved ? " unsaved" : ""));
+    const node = el(
+      tag,
+      "mention-mark " + mark.state + " kind-" + mark.kind + (mark.unsaved ? " unsaved" : ""),
+    );
     node.append(
       el("span", "mention-mark-label", String(mark.label)),
       el("span", "mention-mark-state", markState(mark)),
@@ -616,6 +634,80 @@
     ) {
       mentionsView.append(el("span", "mention-note", label("stateUnsaved")));
     }
+  }
+
+  /**
+   * Lot P2g: the pill of the editor's context (the file's name, and the lines of a selection) with
+   * its X, which leaves it out of the next message. The extension never sends a path or a text.
+   */
+  function drawContext() {
+    const context = state ? state.editorContext : undefined;
+    contextView.replaceChildren();
+    contextView.hidden = !context;
+    if (!context) {
+      return;
+    }
+    let text = String(context.name);
+    if (context.kind === "selection" && typeof context.from === "number") {
+      text += "#" + context.from + (context.to !== context.from ? "-" + context.to : "");
+    }
+    const pill = el(
+      "span",
+      "context-pill " + context.kind + (context.pathOnly ? " path-only" : ""),
+    );
+    pill.title = label("contextLabel");
+    pill.setAttribute("aria-label", label("contextLabel") + ": " + text);
+    pill.append(el("span", "context-name", text));
+    if (context.pathOnly) {
+      const note = el("span", "context-note", label("contextPathOnly"));
+      note.title = label("contextPathOnlyTitle");
+      pill.append(note);
+    }
+    const remove = el("button", "icon-button context-remove");
+    setIcon(remove, "reject", "contextRemove");
+    remove.addEventListener("click", function () {
+      post({ type: "detachContext", what: context.kind });
+    });
+    pill.append(remove);
+    contextView.append(pill);
+  }
+
+  /**
+   * Lot P2g: references put in the composer from the editor (Alt+K, Add to Chat, a drop): each at
+   * the caret, followed by a space, never twice; a space before one that would touch a word.
+   */
+  function insertTexts(texts) {
+    const text = input.value;
+    const start = typeof input.selectionStart === "number" ? input.selectionStart : text.length;
+    const end = typeof input.selectionEnd === "number" ? input.selectionEnd : start;
+    let head = text.slice(0, start);
+    const tail = text.slice(end);
+    let inserted = 0;
+    for (const token of Array.isArray(texts) ? texts : []) {
+      if (typeof token !== "string" || token === "") {
+        continue;
+      }
+      if (alreadyMentioned(head + tail, token, head.length, head.length)) {
+        continue;
+      }
+      if (head !== "" && !/[\s([{]$/.test(head)) {
+        head += " ";
+      }
+      head += token + " ";
+      inserted += 1;
+    }
+    input.focus();
+    if (inserted === 0) {
+      return;
+    }
+    input.value = head + tail;
+    input.setSelectionRange(head.length, head.length);
+    fitInput();
+    if (state !== undefined) {
+      drawSendButton();
+    }
+    // The extension marks the references of the draft (lesson 61: every way in goes there).
+    sendDraft();
   }
 
   /** The marks under a sent message; a click opens the file (the extension knows the path). */
@@ -668,6 +760,11 @@
       return;
     }
     event.preventDefault();
+    attachFiles(files);
+  }
+
+  /** Files of the system (a paste, a drop): each image is checked, read and posted. */
+  function attachFiles(files) {
     if (state === undefined || !state.vision) {
       showLocalError(label("attachNeedsVision"));
       return;
@@ -690,6 +787,186 @@
         },
       );
     }
+  }
+
+  // Lot P2g: files dropped on the panel, as the reference reads them. The editor's own formats
+  // first (an address per line, then its JSON lists of resources and of editors), then the plain
+  // address list, and the system's files. The webview reads no name: it passes the addresses on.
+  const URI_LIST = "application/vnd.code.uri-list";
+  const DROP_TYPES = [URI_LIST, "resourceurls", "codeeditors", "text/uri-list", "Files"];
+  const MAX_DROPPED = 100;
+  const MAX_DROPPED_URI_CHARS = 4096;
+  const DRAG_HINT_MS = 500;
+  let dragStarted = 0;
+  let dragShift = false;
+  // The system's files of the last drop, attached if the extension says no reference stood for them.
+  let droppedFiles = [];
+
+  function listOf(value) {
+    return value && typeof value.length === "number" ? Array.prototype.slice.call(value) : [];
+  }
+
+  function carriesFiles(event) {
+    const types = listOf(event && event.dataTransfer ? event.dataTransfer.types : undefined);
+    return DROP_TYPES.some(function (type) {
+      return types.indexOf(type) >= 0;
+    });
+  }
+
+  function readData(transfer, type) {
+    try {
+      const value = transfer.getData(type);
+      return typeof value === "string" ? value : "";
+    } catch {
+      return "";
+    }
+  }
+
+  /** The address of one item of the editor's JSON lists: a text, or an object with its resource. */
+  function itemAddress(item) {
+    if (typeof item === "string") {
+      return item;
+    }
+    const resource = item && typeof item === "object" ? item.resource : undefined;
+    if (typeof resource === "string") {
+      return resource;
+    }
+    if (resource && typeof resource === "object") {
+      if (typeof resource.external === "string") {
+        return resource.external;
+      }
+      if (resource.scheme === "vscode-remote" && typeof resource.path === "string") {
+        return "vscode-remote://" + String(resource.authority || "") + resource.path;
+      }
+    }
+    return "";
+  }
+
+  function dropAddresses(transfer) {
+    let found = [];
+    const codeList = readData(transfer, URI_LIST);
+    if (codeList !== "") {
+      found = codeList.split(/\r?\n/);
+    } else {
+      for (const type of ["resourceurls", "codeeditors"]) {
+        const raw = readData(transfer, type);
+        if (raw === "") {
+          continue;
+        }
+        try {
+          listOf(JSON.parse(raw)).forEach(function (item) {
+            found.push(itemAddress(item));
+          });
+        } catch {
+          // A list that is not JSON gives nothing.
+        }
+      }
+      if (found.length === 0) {
+        found = readData(transfer, "text/uri-list")
+          .split(/\r?\n/)
+          .filter(function (line) {
+            return line.charAt(0) !== "#";
+          });
+      }
+    }
+    const out = [];
+    for (const raw of found) {
+      const address = String(raw).trim();
+      if (
+        address !== "" &&
+        address.length <= MAX_DROPPED_URI_CHARS &&
+        address.indexOf("\0") < 0 &&
+        out.indexOf(address) < 0 &&
+        out.length < MAX_DROPPED
+      ) {
+        out.push(address);
+      }
+    }
+    return out;
+  }
+
+  function stop(event) {
+    if (typeof event.preventDefault === "function") {
+      event.preventDefault();
+    }
+    if (typeof event.stopPropagation === "function") {
+      event.stopPropagation();
+    }
+  }
+
+  app.addEventListener("dragenter", function (event) {
+    if (!carriesFiles(event)) {
+      return;
+    }
+    stop(event);
+    if (dropOverlay.hidden) {
+      dragStarted = Date.now();
+      dragShift = event.shiftKey === true;
+    }
+    dropOverlay.textContent = label("dropOverlay");
+    dropOverlay.hidden = false;
+  });
+  app.addEventListener("dragover", function (event) {
+    if (!carriesFiles(event)) {
+      return;
+    }
+    stop(event);
+    if (event.shiftKey === true) {
+      dragShift = true;
+    }
+    if (event.dataTransfer) {
+      event.dataTransfer.dropEffect = "copy";
+    }
+    dropOverlay.textContent = label("dropOverlay");
+    dropOverlay.hidden = false;
+  });
+  app.addEventListener("dragleave", function (event) {
+    // Only a drag that leaves the panel itself (no element of it under the pointer) counts.
+    if (event.relatedTarget !== null && event.relatedTarget !== undefined) {
+      return;
+    }
+    const quick = !dropOverlay.hidden && !dragShift && Date.now() - dragStarted < DRAG_HINT_MS;
+    dropOverlay.hidden = true;
+    if (quick) {
+      post({ type: "dropHint" });
+    }
+  });
+  app.addEventListener("drop", function (event) {
+    if (!carriesFiles(event)) {
+      return;
+    }
+    stop(event);
+    dropOverlay.hidden = true;
+    input.focus();
+    const transfer = event.dataTransfer;
+    const addresses = dropAddresses(transfer);
+    droppedFiles = listOf(transfer.files);
+    if (addresses.length === 0) {
+      // Found in the human test: a drop from the system's file manager carries its files but no
+      // address the panel can read; only a picture can go (as the paper clip), never a file
+      // taken for one.
+      const pictures = droppedFiles.filter(function (file) {
+        return IMAGE_TYPES.indexOf(file.type) >= 0;
+      });
+      if (pictures.length < droppedFiles.length) {
+        showLocalError(label("dropNotReference"));
+      }
+      if (pictures.length > 0) {
+        attachFiles(pictures);
+      }
+      droppedFiles = [];
+      return;
+    }
+    post({ type: "dropFiles", uris: addresses, files: droppedFiles.length > 0 });
+  });
+
+  /** Lot P2g: the extension's references for the composer, and the files a drop left to attach. */
+  function onInsert(message) {
+    insertTexts(message.texts);
+    if (message.attachFiles === true && droppedFiles.length > 0) {
+      attachFiles(droppedFiles);
+    }
+    droppedFiles = [];
   }
 
   // Blocks of an answer, as the extension's renderer built them.
@@ -1904,6 +2181,7 @@
     drawModels();
     drawHistory();
     drawTurns();
+    drawContext();
     drawMentions();
     drawAttachments();
     drawTitle();
@@ -1982,6 +2260,18 @@
   input.addEventListener("keydown", function (event) {
     // Lot P2f: while the @ menu is open it takes the arrows, Enter, Tab and Escape: Enter never sends.
     if (mentionMenuOpen() && !event.isComposing && onMentionKey(event)) {
+      return;
+    }
+    // Lot P2g: Backspace in an empty input removes the pill, as its X does.
+    if (
+      event.key === "Backspace" &&
+      !event.isComposing &&
+      input.value === "" &&
+      state !== undefined &&
+      state.editorContext
+    ) {
+      event.preventDefault();
+      post({ type: "detachContext", what: state.editorContext.kind });
       return;
     }
     if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
@@ -2121,6 +2411,8 @@
       onImages(message.images);
     } else if (message.type === "mentionResults") {
       onMentionResults(message);
+    } else if (message.type === "insert") {
+      onInsert(message);
     }
   });
 
@@ -2128,6 +2420,8 @@
   notice.hidden = true;
   attachmentsView.hidden = true;
   mentionsView.hidden = true;
+  contextView.hidden = true;
+  dropOverlay.hidden = true;
   toolsNote.hidden = true;
   memoryNote.hidden = true;
   historyView.hidden = true;

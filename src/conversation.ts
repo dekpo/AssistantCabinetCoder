@@ -75,6 +75,8 @@ export type MentionKind =
   "file" | "folder" | "image" | "document" | "binary" | "missing" | "outside";
 /** What the model receives for a reference that is not missing. */
 export type MentionState = "whole" | "excerpt" | "pointer" | "outside";
+/** Lot P2g: the editor's context that goes with a message (the selection, or the open file). */
+export type EditorContextKind = "selection" | "open_file";
 
 /**
  * Lot P2f (D-062): one reference as kept on the user's turn: what the panel marks and what the
@@ -83,8 +85,11 @@ export type MentionState = "whole" | "excerpt" | "pointer" | "outside";
 export interface MentionRecord {
   /** The reference as typed (the path, then the lines): the mark's text. */
   label: string;
-  /** `instructions`: the instruction file of a referenced folder, added to the block, not marked. */
-  kind: MentionKind | "instructions";
+  /**
+   * `instructions`: the instruction file of a referenced folder, added to the block, not marked.
+   * Lot P2g: `selection` and `open_file`, the editor's context sent with the message.
+   */
+  kind: MentionKind | "instructions" | EditorContextKind;
   state: MentionState;
   /** The path relative to its workspace folder, to open it at the mark; absent when outside. */
   path?: string;
@@ -121,7 +126,7 @@ export function mentionBlock(
   if (records === undefined || records.length === 0) {
     return "";
   }
-  const entries = records.map((record) => {
+  const entry = (record: MentionRecord): string => {
     if (record.body === undefined) {
       return record.header;
     }
@@ -132,8 +137,20 @@ export function mentionBlock(
       return `${record.header}\n${record.body.slice(0, shape.cut)}\n${MENTION_CUT}`;
     }
     return `${record.header}\n${record.body}`;
-  });
-  return `${MENTION_LEAD}\n\n${entries.join("\n\n")}`;
+  };
+  // Lot P2g: the editor's context first, under its own sentences; the lead about @ only when the
+  // message referred to something with @.
+  const context = records.filter(
+    (record) => record.kind === "selection" || record.kind === "open_file",
+  );
+  const referred = records.filter(
+    (record) => record.kind !== "selection" && record.kind !== "open_file",
+  );
+  const parts = context.map(entry);
+  if (referred.length > 0) {
+    parts.push(`${MENTION_LEAD}\n\n${referred.map(entry).join("\n\n")}`);
+  }
+  return parts.join("\n\n");
 }
 
 /**

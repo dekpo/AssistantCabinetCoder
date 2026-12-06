@@ -14,6 +14,15 @@ import {
 import { codeOf } from "./codes";
 import { createDesktopBridge, nodeDesktopFiles, openDesktopIndex } from "./desktop";
 import { discoverServer, readTextFile, type NoServerReason, type Target } from "./discovery";
+import {
+  debounce,
+  excludePatterns,
+  isExcludedPath,
+  readEnd,
+  selectionLines,
+  type EditorFacts,
+} from "./editorcontext";
+import type { SafePattern } from "./patterns";
 import { MENU_EXCLUDE_GLOB } from "./fileindex";
 import { readKey, removeKey, saveKey } from "./keys";
 import { parseDesktopLocale } from "./language";
@@ -33,7 +42,7 @@ import { desktopPlaces } from "./platform";
 import { isProgressDisplay } from "./protocol";
 import type { LanguageService, ServiceLocation, ServiceSymbol } from "./navigation";
 import { registerChatView } from "./panel";
-import type { PickedImage, SessionResolution, SessionWorkspace } from "./session";
+import type { EditorSource, PickedImage, SessionResolution, SessionWorkspace } from "./session";
 import type { EditProposal } from "./tools";
 import { closeAgents, loadCaFile } from "./transport";
 import { IMAGE_EXTENSIONS, MAX_IMAGE_BYTES, nodeWorkspaceFs } from "./workspace";
@@ -72,6 +81,8 @@ async function pickImages(): Promise<PickedImage[]> {
 const PREFIX = "assistantCabinetCoder";
 /** The settings `resolve` reads: a change of one of them asks the server's model list again. */
 const SERVER_SETTINGS = ["serverUrl", "caFile", "autoDiscover", "requestTimeoutSeconds"];
+/** Lot P2g: the settings of the editor's context; a change draws the pill again. */
+const CONTEXT_SETTINGS = ["attachOpenFile", "attachSelection"];
 const COMMANDS = {
   manage: `${PREFIX}.manage`,
   setKey: `${PREFIX}.setKey`,
@@ -79,7 +90,101 @@ const COMMANDS = {
   selectCaFile: `${PREFIX}.selectCaFile`,
   testConnection: `${PREFIX}.testConnection`,
   showOutput: `${PREFIX}.showOutput`,
+  insertReference: `${PREFIX}.insertReference`,
+  addToChat: `${PREFIX}.addToChat`,
 } as const;
+
+/**
+ * Lot P2g: the patterns of the editor's `files.exclude` and `search.exclude`, read only (the
+ * owner's answer of 6 December 2026: the extension reads these two sections, never changes them).
+ */
+function readExcludes(): SafePattern[] {
+  return excludePatterns([
+    vscode.workspace.getConfiguration("files").get<unknown>("exclude"),
+    vscode.workspace.getConfiguration("search").get<unknown>("exclude"),
+  ]);
+}
+
+/**
+ * Lot P2g: the active text editor as the session needs it: a file on disk or a new document (an
+ * output pane, a diff's left side or another scheme gives nothing), its selection's lines and, only
+ * when asked, a bounded part of its text. Nothing of it is kept here.
+ */
+function editorSource(excluded: (relative: string) => boolean): EditorSource {
+  return {
+    facts: (selectionChars) => {
+      const editor = vscode.window.activeTextEditor;
+      const document = editor?.document;
+      if (editor === undefined || document === undefined) {
+        return undefined;
+      }
+      const scheme = document.uri.scheme;
+      if (scheme !== "file" && scheme !== "untitled") {
+        return undefined;
+      }
+      const selection = editor.selection;
+      const facts: EditorFacts = {
+        name: document.fileName,
+        untitled: document.isUntitled,
+        languageId: document.languageId,
+        lineCount: document.lineCount,
+        cursorLine: selection.active.line + 1,
+        dirty: document.isDirty,
+        ...(scheme === "file" ? { absolute: document.uri.fsPath } : {}),
+      };
+      if (!selection.isEmpty) {
+        const lines = selectionLines(selection.start, selection.end);
+        const end = readEnd(selection.start, selection.end);
+        facts.selection = {
+          ...lines,
+          ...(selectionChars === undefined
+            ? {}
+            : {
+                text: document
+                  .getText(
+                    new vscode.Range(selection.start, new vscode.Position(end.line, end.character)),
+                  )
+                  .slice(0, selectionChars),
+              }),
+        };
+      }
+      return facts;
+    },
+    settings: () => {
+      const config = vscode.workspace.getConfiguration(PREFIX);
+      return {
+        attachOpenFile: config.get<boolean>("attachOpenFile", true) !== false,
+        attachSelection: config.get<boolean>("attachSelection", true) !== false,
+      };
+    },
+    excluded,
+  };
+}
+
+/**
+ * Lot P2g, Add to Chat: the addresses of what was right-clicked. The Explorer gives the clicked
+ * item and the whole selection; Source Control gives the changed files chosen (each with its
+ * address). Only addresses leave here; the session reads none of them as a name to log.
+ */
+function urisOf(args: readonly unknown[]): string[] {
+  const [first, all] = args;
+  if (Array.isArray(all) && all.length > 0 && all.every((item) => item instanceof vscode.Uri)) {
+    return (all as vscode.Uri[]).map((uri) => uri.toString());
+  }
+  if (first instanceof vscode.Uri) {
+    return [first.toString()];
+  }
+  const found = new Set<string>();
+  for (const item of args.flat()) {
+    if (typeof item === "object" && item !== null && "resourceUri" in item) {
+      const uri = (item as { resourceUri: unknown }).resourceUri;
+      if (uri instanceof vscode.Uri) {
+        found.add(uri.toString());
+      }
+    }
+  }
+  return [...found];
+}
 
 type Resolved =
   { ok: true; target: Target; options: ClientOptions } | { ok: false; reason: NoServerReason };
@@ -172,7 +277,10 @@ function editorLanguage(): LanguageService {
  * right) and the edit itself, applied with `WorkspaceEdit` only after the user's click, so that the
  * editor's Undo reverts it, then saved so that the next read sees it.
  */
-function editorWorkspace(): { workspace: SessionWorkspace; registration: vscode.Disposable } {
+function editorWorkspace(excluded: (relative: string) => boolean): {
+  workspace: SessionWorkspace;
+  registration: vscode.Disposable;
+} {
   const contents = new Map<string, string>();
   const views = new WeakMap<EditProposal, { left: vscode.Uri; right: vscode.Uri }>();
   let counter = 0;
@@ -232,6 +340,8 @@ function editorWorkspace(): { workspace: SessionWorkspace; registration: vscode.
         .map((tab) => (tab.input as vscode.TabInputText).uri)
         .filter((uri) => uri.scheme === "file")
         .map((uri) => uri.fsPath),
+      // Lot P2g: the editor's exclude settings, as the reference's menu honours them.
+      excluded,
     }),
     isUnsaved: (absolute) =>
       vscode.workspace.textDocuments.some(
@@ -397,8 +507,18 @@ export function activate(context: vscode.ExtensionContext): void {
     return { ok: true, target: outcome.target, options };
   }
 
-  const tools = editorWorkspace();
+  // Lot P2g: the editor's exclude settings, read again when they change.
+  let excludes = readExcludes();
+  const excluded = (relative: string): boolean => isExcludedPath(excludes, relative);
+  const tools = editorWorkspace(excluded);
   const chatView = registerChatView(context, {
+    editor: editorSource(excluded),
+    platform: process.platform,
+    notify: (kind, text) => {
+      void (kind === "warning"
+        ? vscode.window.showWarningMessage(text)
+        : vscode.window.showInformationMessage(text));
+    },
     resolve: async (): Promise<SessionResolution> => {
       const resolved = await resolve();
       return resolved.ok ? { ok: true, options: resolved.options } : resolved;
@@ -432,6 +552,9 @@ export function activate(context: vscode.ExtensionContext): void {
       }
     },
   });
+
+  const editorChanged = debounce(() => void chatView.session.editorChanged());
+  const editorEvents = { dispose: () => editorChanged.cancel() };
 
   function showState(state: ConnectionState): void {
     status.text = STATUS_LABELS[state];
@@ -592,9 +715,36 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand(COMMANDS.selectCaFile, selectCaFile),
     vscode.commands.registerCommand(COMMANDS.testConnection, testConnection),
     vscode.commands.registerCommand(COMMANDS.showOutput, () => output.show()),
+    // Lot P2g: Alt+K and Add to Chat put references in the panel's composer.
+    vscode.commands.registerCommand(COMMANDS.insertReference, () =>
+      chatView.session.insertReference(),
+    ),
+    vscode.commands.registerCommand(COMMANDS.addToChat, (...args: unknown[]) =>
+      chatView.session.addToChat(urisOf(args)),
+    ),
+    // Lot P2g: the editor's context, looked at again a moment after a burst of events.
+    editorEvents,
+    vscode.window.onDidChangeActiveTextEditor(() => editorChanged()),
+    vscode.window.onDidChangeTextEditorSelection(() => editorChanged()),
+    vscode.workspace.onDidChangeTextDocument((event) => {
+      // An edit of the shown file (one the panel applied included) may move or replace the selection.
+      if (event.document === vscode.window.activeTextEditor?.document) {
+        editorChanged();
+      }
+    }),
     vscode.workspace.onDidChangeConfiguration((event) => {
       if (event.affectsConfiguration(`${PREFIX}.progressDisplay`)) {
         chatView.session.progressChanged();
+      }
+      if (
+        event.affectsConfiguration("files.exclude") ||
+        event.affectsConfiguration("search.exclude")
+      ) {
+        excludes = readExcludes();
+        editorChanged();
+      }
+      if (CONTEXT_SETTINGS.some((name) => event.affectsConfiguration(`${PREFIX}.${name}`))) {
+        editorChanged();
       }
       // Only the settings that name the server need its model list again; a display or mode
       // setting does not.

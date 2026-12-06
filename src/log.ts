@@ -21,6 +21,10 @@ export const CALL_NAMES = [
   "agents",
   // Lot P2f: one answer of the `@` menu (counts and a duration only, never a query or a name).
   "mention_menu",
+  // Lot P2g: a reference put in the composer by Alt+K, by Add to Chat, or by a drop (counts only).
+  "insert_reference",
+  "add_to_chat",
+  "drop",
 ] as const;
 export type CallName = (typeof CALL_NAMES)[number];
 
@@ -199,6 +203,16 @@ export interface CallRecord {
   /** Lot P2f: on `call=mention_menu`, the rows shown and the files the search looked at. */
   results?: number | undefined;
   indexed?: number | undefined;
+  /**
+   * Lot P2g: on a chat request, 1 when the message carried the editor's selection or the open
+   * file's sentence, and the characters of that context; never a path, a name or a text.
+   */
+  selection?: number | undefined;
+  openFile?: number | undefined;
+  contextChars?: number | undefined;
+  /** Lot P2g: on `call=drop`, the addresses a drop carried; on the three calls, the references put in. */
+  drop?: number | undefined;
+  insert?: number | undefined;
 }
 
 /** Lot P3: the short codes of the answers' languages a log line may carry. */
@@ -263,6 +277,11 @@ export function formatCallLine(record: CallRecord, now: Date): string {
     ["mention_pointers", count(record.mentionPointers)],
     ["results", count(record.results)],
     ["indexed", count(record.indexed)],
+    ["selection", count(record.selection)],
+    ["open_file", count(record.openFile)],
+    ["ctx_chars", count(record.contextChars)],
+    ["drop", count(record.drop)],
+    ["insert", count(record.insert)],
   ];
   for (const [name, value] of tokens) {
     if (value !== undefined) {

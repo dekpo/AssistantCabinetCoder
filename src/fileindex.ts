@@ -82,6 +82,11 @@ export type MenuItem = ViewMenuItem;
 export interface MenuRules {
   /** The files open in the editor, absolute, most recent first. */
   open: readonly string[];
+  /**
+   * Lot P2g (the owner's answer of 6 December 2026, closing D-062 deviation (c)): whether the
+   * editor's `files.exclude` or `search.exclude` leaves out a path relative to its folder.
+   */
+  excluded?(relative: string): boolean;
 }
 
 export interface MenuResult {
@@ -147,6 +152,29 @@ async function ignoreRules(fs: WorkspaceFs, root: string): Promise<IgnoreFile[]>
   return out;
 }
 
+/**
+ * Lot P2g: whether the `.gitignore` at the root of a workspace folder (or `.git/info/exclude`)
+ * leaves out a path relative to that folder: the path itself, or a folder above it (the rules the
+ * menu applies, D-062 (d)). Read only; a file that cannot be read excludes nothing.
+ */
+export async function isGitIgnored(
+  fs: WorkspaceFs,
+  root: string,
+  relative: string,
+): Promise<boolean> {
+  const ignores = await ignoreRules(fs, await fs.realpath(root));
+  if (ignores.length === 0) {
+    return false;
+  }
+  const parts = relative.split("/").filter((part) => part !== "");
+  for (let depth = 1; depth < parts.length; depth += 1) {
+    if (isIgnored(ignores, parts.slice(0, depth).join("/"), true)) {
+      return true;
+    }
+  }
+  return isIgnored(ignores, parts.join("/"), false);
+}
+
 function inside(root: string, candidate: string): boolean {
   return candidate.startsWith(root.endsWith(path.sep) ? root : root + path.sep);
 }
@@ -200,6 +228,9 @@ export async function searchMenu(
   const excluded = (index: number, rel: string, folder: boolean): boolean => {
     const parts = rel.split("/");
     if (parts.some((part) => isMenuExcludedName(part))) {
+      return true;
+    }
+    if (rules.excluded?.(rel) === true) {
       return true;
     }
     // A path is ignored when a folder above it is (the walk prunes such a folder), or it is itself.
