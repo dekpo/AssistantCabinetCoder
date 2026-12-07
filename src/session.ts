@@ -7,7 +7,15 @@
  */
 import { runAgent, type AgentEnd } from "./agent";
 import { streamChat, type ChatResult } from "./chat";
-import { getAgents, getModels, type ClientOptions, type ModelsResult } from "./client";
+import { getAgents, getHealth, getModels, type ClientOptions, type ModelsResult } from "./client";
+import {
+  choosableLevels,
+  modelMenu,
+  runtimeLooksDown,
+  startModel,
+  type RangeEntry,
+  type ReasoningCard,
+} from "./models";
 import { codeOf, type FailureReason } from "./codes";
 import type { DesktopBridge } from "./desktop";
 import {
@@ -88,6 +96,7 @@ import {
   EDITOR_PANEL,
   MENTION_PANEL,
   MODE_PANEL,
+  MODEL_PANEL,
   PANEL,
   PROGRESS_PANEL,
   RISK_NOTES,
@@ -475,6 +484,12 @@ export class ChatSession {
   private awaiting: Awaiting | undefined;
   /** The models that report vision (Lot P2a: images, and the tool `view_image`). */
   private visionModels = new Set<string>();
+  /** Lot P4a: the aliases of the tested range, in the menu's order (they come first). */
+  private range: RangeEntry[] = [];
+  /** Lot P4a: the reasoning levels of each model whose card has them. */
+  private reasoningCards = new Map<string, ReasoningCard>();
+  /** Lot P4a: the last model list said the server's engine is down. */
+  private runtimeDown = false;
   /** The images waiting in the composer, in order. */
   private pending: PendingImage[] = [];
   private pendingCount = 0;
@@ -934,7 +949,22 @@ export class ChatSession {
       if (ticket !== this.modelTicket) {
         return;
       }
-      this.models = result.models.map((model) => model.id);
+      // Lot P4a (D-064): the tested range first; a model the menu leaves out is not offered.
+      const menu = modelMenu(result.models);
+      let serverDefault: string | undefined;
+      if (menu.range.length > 0 && this.needsStartModel(menu.order)) {
+        serverDefault = await this.serverDefaultModel(resolved.options);
+        if (ticket !== this.modelTicket) {
+          return;
+        }
+      }
+      this.models = menu.order;
+      this.range = menu.range;
+      this.reasoningCards = new Map(
+        result.models.flatMap((model) =>
+          model.reasoning === undefined ? [] : [[model.id, model.reasoning] as const],
+        ),
+      );
       this.toolModels = new Set(
         result.models.filter((model) => model.tools).map((model) => model.id),
       );
@@ -957,8 +987,10 @@ export class ChatSession {
       if (result.features.reasoningRoundTrip !== undefined) {
         this.serverFacts.reasoningRoundTrip = result.features.reasoningRoundTrip;
       }
-      this.connectionNotice = undefined;
-      this.chooseModel(this.model);
+      // Lot P4a: an engine that is down is said as such, not as models without tools.
+      this.runtimeDown = runtimeLooksDown(result.models);
+      this.connectionNotice = this.runtimeDown ? PANEL.runtimeDown : undefined;
+      this.chooseModel(this.model, startModel(menu, serverDefault));
       // Lot P3: the catalogue of roles, when the server says it has one.
       this.agentsFeature = result.features.agents;
       await this.fetchRoles(resolved.options);
@@ -1041,9 +1073,11 @@ export class ChatSession {
     } else {
       this.current.role = role.id;
       if (role.model !== undefined && this.models.includes(role.model)) {
+        const before = this.model;
         this.model = role.model;
         this.host.rememberModel(role.model);
         this.notice = undefined;
+        this.modelChanged(before);
       }
     }
     if (this.current.turns.length > 0) {
@@ -1124,11 +1158,16 @@ export class ChatSession {
         return;
       case "selectModel":
         if (this.models.includes(message.model)) {
+          const before = this.model;
           this.model = message.model;
           this.host.rememberModel(message.model);
           this.notice = undefined;
+          this.modelChanged(before);
         }
         this.postState();
+        return;
+      case "selectEffort":
+        this.selectEffort(message.level);
         return;
       case "acceptEdit":
         await this.decide(true);
@@ -2222,14 +2261,82 @@ export class ChatSession {
     }
   }
 
-  private chooseModel(wanted: string | undefined): void {
+  /**
+   * The model in force: the one wanted, else the one last picked, else (Lot P4a, D-064 (1)) the
+   * start model the menu gives, else the first listed.
+   */
+  private chooseModel(wanted: string | undefined, start?: string): void {
     const preferred = this.host.preferredModel();
     this.model =
       wanted !== undefined && this.models.includes(wanted)
         ? wanted
         : preferred !== undefined && this.models.includes(preferred)
           ? preferred
-          : this.models[0];
+          : start !== undefined && this.models.includes(start)
+            ? start
+            : this.models[0];
+  }
+
+  /** Lot P4a: whether neither the model in force nor the one last picked is in `order`. */
+  private needsStartModel(order: readonly string[]): boolean {
+    const preferred = this.host.preferredModel();
+    return !(
+      (this.model !== undefined && order.includes(this.model)) ||
+      (preferred !== undefined && order.includes(preferred))
+    );
+  }
+
+  /**
+   * Lot P4a: the server's default model (`GET /health`), read only when a new profile needs a start
+   * model; any failure is no default, never a notice.
+   */
+  private async serverDefaultModel(options: ClientOptions): Promise<string | undefined> {
+    try {
+      return (await getHealth(options)).defaultModel;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * Lot P4a: the reasoning levels the Effort row offers for `model` (two or more), or `undefined`.
+   */
+  private levelsFor(model: string | undefined): string[] | undefined {
+    return model === undefined ? undefined : choosableLevels(this.reasoningCards.get(model));
+  }
+
+  /** Lot P4a: the level a request of `conversation` names for `model`, when it offers that level. */
+  private effortFor(conversation: Conversation, model: string): string | undefined {
+    const level = conversation.effort;
+    return level !== undefined && (this.levelsFor(model) ?? []).includes(level) ? level : undefined;
+  }
+
+  /**
+   * Lot P4a: the conversation's level goes back to Auto when its model changes (each model has its
+   * own levels); saved at once when the conversation already has messages.
+   */
+  private modelChanged(before: string | undefined): void {
+    if (this.model !== before && this.current.effort !== undefined) {
+      delete this.current.effort;
+      if (this.current.turns.length > 0) {
+        this.save(this.current);
+      }
+    }
+  }
+
+  /** Lot P4a: the user chose a level (`null`: Auto); ignored while an answer runs. */
+  private selectEffort(level: string | null): void {
+    if (!this.busy && !this.acting) {
+      if (level === null) {
+        delete this.current.effort;
+      } else if ((this.levelsFor(this.model) ?? []).includes(level)) {
+        this.current.effort = level;
+      }
+      if (this.current.turns.length > 0) {
+        this.save(this.current);
+      }
+    }
+    this.postState();
   }
 
   private openNew(): void {
@@ -2354,7 +2461,9 @@ export class ChatSession {
       return;
     }
     this.notice = undefined;
-    if (this.model === undefined) {
+    // Lot P4a: after the engine was down, the list is read again, so that a model's tools come
+    // back with it.
+    if (this.model === undefined || this.runtimeDown) {
       await this.refreshModels();
     }
     const model = this.model;
@@ -2524,9 +2633,11 @@ export class ChatSession {
     if (availability === "no_folder") {
       return AGENT_PANEL.toolsNoFolder;
     }
+    // Lot P4a: with the engine down no model reports its tools; the notice says why instead.
     return this.model !== undefined &&
       this.models.includes(this.model) &&
-      !this.toolModels.has(this.model)
+      !this.toolModels.has(this.model) &&
+      !this.runtimeDown
       ? AGENT_PANEL.toolsModel
       : undefined;
   }
@@ -3040,14 +3151,19 @@ export class ChatSession {
     const written = answer?.text ?? "";
     let resend = 0;
     let retry = 0;
+    // Lot P4a (D-064): the conversation's reasoning level, named on each request of a step (never
+    // on a summary) until the server refuses it.
+    let level = this.effortFor(conversation, model);
     for (;;) {
       let thinking = false;
       let texted = false;
       this.liveReasoning = "";
       const label = retry > 0 ? { retry } : resend > 0 ? { resend } : {};
+      const sentLevel = level;
+      const levelled = sentLevel === undefined ? body : { ...body, reasoning_effort: sentLevel };
       const result = await this.send(
         options,
-        resend === 0 ? body : { ...body, temperature: RESEND_TEMPERATURE },
+        resend === 0 ? levelled : { ...levelled, temperature: RESEND_TEMPERATURE },
         {
           onFirstEvent: () => {
             this.phase = "answering";
@@ -3081,10 +3197,32 @@ export class ChatSession {
           },
         },
         controller.signal,
-        (record) => this.host.log({ ...record, ...extra, ...label }),
+        (record) =>
+          this.host.log({
+            ...record,
+            ...extra,
+            ...label,
+            ...(sentLevel === undefined ? {} : { effort: sentLevel }),
+          }),
         () => this.host.clock(),
       );
-      const kind = resendKind(result);
+      // Lot P4a: a level the server refuses (`invalid_request`, its field `reasoning_effort`, which
+      // the stream's reader does not keep) is dropped from the conversation, said once, and the
+      // same request goes again without it, once; a second refusal is another failure.
+      if (
+        sentLevel !== undefined &&
+        result.outcome === "failed" &&
+        result.code === "invalid_request" &&
+        !controller.signal.aborted
+      ) {
+        level = undefined;
+        delete conversation.effort;
+        this.notice = MODEL_PANEL.effortRefused;
+        this.save(conversation);
+        this.postState();
+        continue;
+      }
+      const kind = resendKind(result, (answer?.steps?.length ?? 0) > 0);
       const exhausted = resend >= MAX_RESENDS;
       if (controller.signal.aborted || kind === "never" || (exhausted && retry >= MAX_RETRIES)) {
         this.noteUsage(conversation, model, chars, result.promptTokens);
@@ -3658,6 +3796,20 @@ export class ChatSession {
     if (this.mode !== "manual") {
       state.mode = this.mode;
     }
+    // Lot P4a: the tested range at the top of the model menu, and the chosen model's levels.
+    if (this.range.length > 0) {
+      state.range = this.range.map((entry) => ({ ...entry }));
+    }
+    const levels = this.levelsFor(this.model);
+    if (levels !== undefined && this.model !== undefined) {
+      const fallback = this.reasoningCards.get(this.model)?.default;
+      const chosen = this.effortFor(this.current, this.model);
+      state.effort = {
+        levels,
+        ...(fallback === undefined ? {} : { default: fallback }),
+        ...(chosen === undefined ? {} : { chosen }),
+      };
+    }
     // Lot P2f: the references of the draft, by their metadata only.
     if (this.marks.length > 0) {
       state.mentions = this.marks.map((mark) => ({ ...mark }));
@@ -3885,6 +4037,19 @@ export const PAUSED_REASONS: ReadonlySet<FailureReason> = new Set([
 ]);
 
 /**
+ * Lot P4a (D-064): a gateway restarted, or its engine starting again, in the middle of a turn. The
+ * stream cut before its end (`stream_truncated`) is sent again after a pause; a server that cannot
+ * be reached, or cannot reach its engine, only once the answer already took a step (a server that
+ * was down before the message is said at once, not waited for). No tool of a failed request ever
+ * ran, so nothing is done twice.
+ */
+export const RECONNECT_CODES: ReadonlySet<string> = new Set([
+  "stream_truncated",
+  "unreachable",
+  "provider_unreachable",
+]);
+
+/**
  * When the engine refused a request longer than its window (Lot P2r), the characters per token
  * are taken below what that refusal proves, by this factor.
  */
@@ -3951,8 +4116,19 @@ export const HANDOVER_SHARE = 10;
 /** Lot P2w: the last rung never cuts a newest result below this many characters. */
 const MIN_CUT_RESULT_CHARS = 500;
 
-/** Whether a request's result is sent again: never, at once, or after a pause. */
-function resendKind(result: ChatResult): "never" | "now" | "after_pause" {
+/**
+ * Whether a request's result is sent again: never, at once, or after a pause. `midAnswer`: the
+ * answer already took a step (Lot P4a, `RECONNECT_CODES`).
+ */
+export function resendKind(result: ChatResult, midAnswer = false): "never" | "now" | "after_pause" {
+  if (result.outcome === "failed" && result.code !== undefined) {
+    if (result.code === "stream_truncated") {
+      return "after_pause";
+    }
+    if (RECONNECT_CODES.has(result.code)) {
+      return midAnswer ? "after_pause" : "never";
+    }
+  }
   if (result.outcome !== "failed" || result.code === undefined || !RESENT_CODES.has(result.code)) {
     return "never";
   }
@@ -4032,6 +4208,7 @@ export function labels(): Record<string, string> {
     ...Object.entries(ROLE_PANEL),
     ...Object.entries(MENTION_PANEL),
     ...Object.entries(EDITOR_PANEL),
+    ...Object.entries(MODEL_PANEL),
   ]) {
     if (typeof value === "string") {
       out[key] = value;

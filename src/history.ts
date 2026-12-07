@@ -29,6 +29,7 @@ import {
   type UserTurn,
 } from "./conversation";
 import { isMode, type SavedEdit } from "./modes";
+import { LEVEL_PATTERN } from "./models";
 import { ALIAS_PATTERN, CONVERSATION_ID_PATTERN, ROLE_ID_PATTERN } from "./protocol";
 import { IMAGE_EXTENSIONS, MAX_IMAGE_BYTES, isImageMediaType } from "./workspace";
 
@@ -539,6 +540,11 @@ export function parseConversation(text: string): Conversation | undefined {
   if (typeof role === "string") {
     conversation.role = role;
   }
+  // Lot P4a: the reasoning level, one lower-case word; anything else is dropped, never refused.
+  const effort = record["effort"];
+  if (typeof effort === "string" && LEVEL_PATTERN.test(effort)) {
+    conversation.effort = effort;
+  }
   return formatOf(conversation) === record["format"] ||
     (record["format"] === 1 && imagesOf(conversation).length === 0)
     ? conversation
@@ -562,6 +568,8 @@ export function serializeConversation(conversation: Conversation): string {
     turns: conversation.turns,
     // Lot P3: written only when a role is chosen, so a file without one is as before.
     ...(conversation.role === undefined ? {} : { role: conversation.role }),
+    // Lot P4a: written only when a level is chosen.
+    ...(conversation.effort === undefined ? {} : { effort: conversation.effort }),
   });
 }
 

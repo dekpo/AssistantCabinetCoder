@@ -2,7 +2,8 @@
  * `npm run stub`: starts the stub gateway for a demonstration.
  *
  *   npm run stub -- --mode ok|version-mismatch|off|key-needed|oversize|redirect|small-model|newer-server
- *                   (or, since Lot P2r, reasoning-server)
+ *                   (or, since Lot P2r, reasoning-server; since Lot P4a, range-server,
+ *                   runtime-down, no-models)
  *                   [--port 8099] [--key SECRET] [--https FOLDER] [--agents FILE]
  *
  * With `--https FOLDER` the stub speaks HTTPS with a throw-away authority and writes the public
@@ -75,8 +76,13 @@ async function main(): Promise<void> {
       // Lot P2a: the count of image parts and their decoded bytes, never the bytes themselves.
       const images =
         event.images === undefined ? "" : ` images=${event.images} image_bytes=${event.imageBytes}`;
+      // Lot P4a: the reasoning level the request named (a word of the contract, never text).
+      const effort =
+        event.effort === undefined
+          ? ""
+          : ` effort=${/^[a-z]{1,16}$/.test(event.effort) ? event.effort : "other"}`;
       console.log(
-        `${time} chat#${event.id} ${event.phase} ${what} model=${event.model ?? "-"} tools=${event.tools}${images}${end}`,
+        `${time} chat#${event.id} ${event.phase} ${what} model=${event.model ?? "-"} tools=${event.tools}${effort}${images}${end}`,
       );
     },
   };

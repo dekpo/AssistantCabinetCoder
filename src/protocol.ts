@@ -6,6 +6,7 @@
  */
 import type { EditorContextKind, MentionKind, MentionState } from "./conversation";
 import { isCheckpointAction, isMode, type CheckpointAction, type Mode } from "./modes";
+import { LEVEL_PATTERN } from "./models";
 import type { Block } from "./render";
 import { MAX_IMAGE_BYTES, isImageMediaType, type ImageMediaType } from "./workspace";
 
@@ -76,7 +77,12 @@ export type WebviewMessage =
    */
   | { type: "dropFiles"; uris: string[]; files: boolean }
   /** Lot P2g: a drag of files left the panel at once without Shift: say to hold Shift. */
-  | { type: "dropHint" };
+  | { type: "dropHint" }
+  /**
+   * Lot P4a: the reasoning level of the open conversation, one word of the model card's levels;
+   * `null` for Auto (the administrator's level).
+   */
+  | { type: "selectEffort"; level: string | null };
 
 /** Lot P2g: the most addresses one drop may carry, and the longest one. */
 export const MAX_DROPPED = 100;
@@ -235,6 +241,13 @@ export function parseWebviewMessage(value: unknown): WebviewMessage | undefined 
         isIndex(turn) &&
         isCheckpointAction(action)
         ? { type, turn, action }
+        : undefined;
+    }
+    case "selectEffort": {
+      const level = record["level"];
+      return exactKeys(record, ["type", "level"]) &&
+        (level === null || (typeof level === "string" && LEVEL_PATTERN.test(level)))
+        ? { type, level }
         : undefined;
     }
     case "selectRole": {
@@ -533,6 +546,33 @@ export interface ViewState {
    * shows it (the file's name, and the lines of a selection); never a path or a text. Absent: none.
    */
   editorContext?: ViewEditorContext;
+  /**
+   * Lot P4a (D-064): the aliases of `models` that are of the tested range, in the menu's order
+   * (they come first), with the machine each is meant for; absent when the server marks none.
+   */
+  range?: ViewRangeModel[];
+  /**
+   * Lot P4a: the Effort row of the modes menu, for a model whose card offers two levels or more;
+   * absent otherwise.
+   */
+  effort?: ViewEffort;
+}
+
+/** Lot P4a: an alias of the tested range, as the model menu shows it. */
+export interface ViewRangeModel {
+  id: string;
+  profileGb: number;
+  rank: number;
+}
+
+/** Lot P4a: the reasoning levels of the chosen model and the conversation's choice. */
+export interface ViewEffort {
+  /** From the least reasoning to the most, as the card gives them. */
+  levels: string[];
+  /** The level Auto gives (the administrator's), when the card says it. */
+  default?: string;
+  /** The level chosen; absent for Auto. */
+  chosen?: string;
 }
 
 /** Lot P2g: the pill of the editor's context. */

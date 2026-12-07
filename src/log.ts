@@ -213,10 +213,21 @@ export interface CallRecord {
   /** Lot P2g: on `call=drop`, the addresses a drop carried; on the three calls, the references put in. */
   drop?: number | undefined;
   insert?: number | undefined;
+  /**
+   * Lot P4a: on a chat request, the reasoning level it named (`LOG_EFFORTS`, any other word
+   * `other`); absent when it named none.
+   */
+  effort?: string | undefined;
 }
 
 /** Lot P3: the short codes of the answers' languages a log line may carry. */
 export const LOG_LANGUAGES = ["en", "fr"] as const;
+
+/**
+ * Lot P4a: the reasoning levels a log line names as they are: the contract's words and the two
+ * other words the Mac's server published on 6 December 2026; any other word is `other`.
+ */
+export const LOG_EFFORTS = ["off", "low", "medium", "high", "on", "xhigh", "max"] as const;
 
 function oneOf(value: unknown, list: readonly string[]): string | undefined {
   return typeof value === "string" && list.includes(value) ? value : undefined;
@@ -315,6 +326,12 @@ export function formatCallLine(record: CallRecord, now: Date): string {
     ["rung", oneOf(record.rung, LOG_RUNGS)],
     ["action", oneOf(record.action, CHECKPOINT_ACTIONS)],
     ["lang", oneOf(record.language, LOG_LANGUAGES)],
+    [
+      "effort",
+      typeof record.effort === "string"
+        ? (oneOf(record.effort, LOG_EFFORTS) ?? "other")
+        : undefined,
+    ],
   ];
   for (const [name, value] of named) {
     if (value !== undefined) {

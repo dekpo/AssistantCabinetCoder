@@ -46,6 +46,12 @@
  * Lot P2t adds the agent scenario `agent-modes` (a read, then a safe edit of the file read and the
  * creation of `.env`, a risky one; with no edit tool offered, the mode `plan`, a plan after the
  * read).
+ * Lot P4a adds the modes `range-server` (a tested range with `coding_range` and reasoning levels,
+ * `STUB_RANGE_MODELS`, and `GET /health` naming `STUB_RANGE_DEFAULT`; a `reasoning_effort` a
+ * model does not offer is refused `invalid_request` 422, as the contract says), `runtime-down`
+ * (the list without the engine's facts, every chat request `provider_unreachable` 503) and
+ * `no-models` (an empty list, a server with no chat model). In every mode a request that names a
+ * level for a model without levels is refused the same way.
  */
 import * as http from "node:http";
 import * as https from "node:https";
@@ -59,7 +65,10 @@ export type StubMode =
   | "redirect"
   | "small-model"
   | "newer-server"
-  | "reasoning-server";
+  | "reasoning-server"
+  | "range-server"
+  | "runtime-down"
+  | "no-models";
 
 export const STUB_MODES: readonly StubMode[] = [
   "ok",
@@ -71,6 +80,9 @@ export const STUB_MODES: readonly StubMode[] = [
   "small-model",
   "newer-server",
   "reasoning-server",
+  "range-server",
+  "runtime-down",
+  "no-models",
 ];
 
 export type Scenario =
@@ -248,6 +260,8 @@ export interface ChatEvent {
   /** Lot P2f: the texts of the first and of the last real user message of the request. */
   firstUserText?: string;
   lastUserText?: string;
+  /** Lot P4a: the reasoning level the request named, when it named one. */
+  effort?: string;
 }
 
 export interface StubOptions {
@@ -385,6 +399,55 @@ export const STUB_SMALL_MODEL = {
   max_output_tokens: 16384,
   capabilities: { tools: true, vision: false },
 };
+
+/**
+ * Lot P4a: the list of mode `range-server`, in the server's order (sorted by alias): a tested range
+ * of three (an 8 GB first choice, a 16 GB first and second choice, one of them a qualified
+ * `cabinet-*` alias), a `cabinet-*` alias without the mark (an older server that still listed it:
+ * the panel hides it), and a model outside the range without reasoning levels. Every model calls
+ * tools.
+ */
+function rangeModel(
+  id: string,
+  codingRange: { profile_gb: number; rank: number } | null,
+  reasoning?: { levels: string[]; default: string; measured: boolean },
+) {
+  return {
+    id,
+    object: "model",
+    created: 1761500000,
+    owned_by: "assistant-cabinet",
+    context_window: 32768,
+    max_output_tokens: 8192,
+    max_context_window: 131072,
+    capabilities: { tools: true, vision: false },
+    coding_range: codingRange,
+    ...(reasoning === undefined ? {} : { reasoning }),
+  };
+}
+
+export const STUB_RANGE_MODELS = [
+  rangeModel("cabinet-hidden", null, { levels: ["off", "on"], default: "on", measured: false }),
+  rangeModel(
+    "cabinet-tested",
+    { profile_gb: 16, rank: 2 },
+    { levels: ["off", "on"], default: "on", measured: true },
+  ),
+  rangeModel(
+    "coder-mid",
+    { profile_gb: 16, rank: 1 },
+    { levels: ["low", "medium", "high"], default: "low", measured: true },
+  ),
+  rangeModel(
+    "coder-small",
+    { profile_gb: 8, rank: 1 },
+    { levels: ["off", "on"], default: "on", measured: true },
+  ),
+  rangeModel("other-model", null),
+];
+
+/** Lot P4a: the default model `GET /health` names in mode `range-server` (of the range). */
+export const STUB_RANGE_DEFAULT = "cabinet-tested";
 
 function envelope(code: string, data: Record<string, unknown> = {}): string {
   return JSON.stringify({ error: { code, message: "stub secret message", data } });
@@ -826,6 +889,8 @@ interface ChatRequest {
   /** Lot P2f: the text of the last real user message and of the first one (the references' block). */
   lastUserText: string;
   firstUserText: string;
+  /** Lot P4a: the request's `reasoning_effort` (an empty string when it is not a string). */
+  effort?: string;
 }
 
 /** Counts the image parts of one message's content, and notes a malformed one. */
@@ -901,6 +966,11 @@ function parseChatRequest(text: string): ChatRequest {
     body = asObject(JSON.parse(text));
   } catch {
     // An unreadable body is answered like a plain text request.
+  }
+  // Lot P4a: the reasoning level the request names, if any.
+  const effort = body?.["reasoning_effort"];
+  if (effort !== undefined) {
+    request.effort = typeof effort === "string" ? effort : "";
   }
   if (body === undefined) {
     return request;
@@ -1020,11 +1090,36 @@ async function chat(
       ...(request.images === 0 ? {} : { images: request.images, imageBytes: request.imageBytes }),
       firstUserText: request.firstUserText,
       lastUserText: request.lastUserText,
+      ...(request.effort === undefined ? {} : { effort: request.effort }),
     };
     notify(event);
     res.on("close", () =>
       notify({ ...event, phase: "end", ms: Date.now() - started, complete: res.writableFinished }),
     );
+  }
+  // Lot P4a: an engine that is down cannot answer; a level is checked as the contract says.
+  const mode = options.mode ?? "ok";
+  if (mode === "runtime-down") {
+    sendJson(res, 503, envelope("provider_unreachable"));
+    return;
+  }
+  if (request.effort !== undefined) {
+    if (!/^[a-z]+$/.test(request.effort)) {
+      sendJson(res, 422, envelope("invalid_request", { fields: ["body.reasoning_effort"] }));
+      return;
+    }
+    const levels =
+      mode === "range-server"
+        ? STUB_RANGE_MODELS.find((model) => model.id === request.model)?.reasoning?.levels
+        : undefined;
+    if (levels === undefined || !levels.includes(request.effort)) {
+      sendJson(
+        res,
+        422,
+        envelope("invalid_request", { fields: ["body.reasoning_effort"], levels: levels ?? [] }),
+      );
+      return;
+    }
   }
   if (request.hasImage && request.model === STUB_SMALL_MODEL.id) {
     sendJson(res, 400, envelope("provider_capability_unsupported", { capability: "vision" }));
@@ -1242,6 +1337,38 @@ function modelsBody(mode: StubMode, agents = false): string {
     body.features["agents"] = true;
     return JSON.stringify(body);
   }
+  // Lot P4a: a server that marks its tested range and publishes reasoning levels; one whose engine
+  // is down (the list from configuration, without the engine's facts); one with no chat model.
+  if (mode === "range-server" || mode === "runtime-down" || mode === "no-models") {
+    const down = mode === "runtime-down";
+    return JSON.stringify({
+      object: "list",
+      ide_api: 1,
+      features: {
+        agents: false,
+        document_analysis: false,
+        image_description: false,
+        stop_at_every_stage: true,
+        reasoning_round_trip: true,
+      },
+      data:
+        mode === "no-models"
+          ? []
+          : down
+            ? // As the contract says: every mark is gone, and so is every `cabinet-*` alias.
+              STUB_RANGE_MODELS.filter((model) => !model.id.startsWith("cabinet-")).map((model) => {
+                const copy: Record<string, unknown> = {
+                  ...model,
+                  capabilities: { tools: false, vision: false },
+                  max_context_window: null,
+                  coding_range: null,
+                };
+                delete copy["reasoning"];
+                return copy;
+              })
+            : STUB_RANGE_MODELS,
+    });
+  }
   if (mode === "newer-server" || mode === "reasoning-server") {
     return JSON.stringify({
       object: "list",
@@ -1277,7 +1404,15 @@ async function handle(
   record.push({ method: req.method ?? "", path, authorization: req.headers.authorization });
   const mode = options.mode ?? "ok";
   if (path === "/health") {
-    sendJson(res, 200, JSON.stringify({ status: "ok" }));
+    // Lot P4a: the server's default model (the server's `docs/CONTRACT.md`), an empty string when
+    // it has no chat model (server D-102 (4)).
+    const health =
+      mode === "range-server"
+        ? { status: "ok", default_model_alias: STUB_RANGE_DEFAULT }
+        : mode === "no-models"
+          ? { status: "ok", default_model_alias: "" }
+          : { status: "ok" };
+    sendJson(res, 200, JSON.stringify(health));
     return;
   }
   if (!path.startsWith("/ide/")) {

@@ -6,7 +6,7 @@ describe("platform", () => {
   it("names the three platform kinds", () => {
     assert.equal(platformKind("win32"), "windows");
     assert.equal(platformKind("darwin"), "macos");
-    assert.equal(platformKind("linux"), "other");
+    assert.equal(platformKind("linux"), "linux");
     assert.equal(platformKind("freebsd"), "other");
   });
 
@@ -45,8 +45,8 @@ describe("platform", () => {
   });
 
   it("has no folder on another platform", () => {
-    assert.equal(serverConfigFolder("linux", {}), undefined);
-    assert.equal(serverEnvFile("linux", {}), undefined);
-    assert.equal(publicCaFile("linux", {}), undefined);
+    assert.equal(serverConfigFolder("freebsd", {}), undefined);
+    assert.equal(serverEnvFile("freebsd", {}), undefined);
+    assert.equal(publicCaFile("freebsd", {}), undefined);
   });
 });

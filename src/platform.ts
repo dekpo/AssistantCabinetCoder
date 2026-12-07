@@ -1,17 +1,22 @@
 /**
  * The only module that names operating-system folders. The platform and the environment are
  * arguments, so every layout is tested on any machine. A new platform is an added branch here.
- * Both layouts follow the server's `paths.py` (checked on 27 October 2026).
+ * Both layouts follow the server's `paths.py` (checked on 27 October 2026). Lot P4a adds Linux, the
+ * server's third platform (its `paths.py` on `develop`, read on 6 December 2026: the configuration
+ * folder is `/etc/assistant-cabinet-server`, whatever the environment). The desktop application
+ * has no Linux layout (its bundles are Windows and macOS only), so `desktopPlaces` has none either.
  */
 import * as path from "node:path";
 
-export type PlatformKind = "windows" | "macos" | "other";
+export type PlatformKind = "windows" | "macos" | "linux" | "other";
 
 export type Environment = Readonly<Record<string, string | undefined>>;
 
 const PRODUCT_FOLDER = "AssistantCabinetServer";
 const WINDOWS_DEFAULT_PROGRAM_DATA = "C:\\ProgramData";
 const MACOS_SUPPORT_FOLDER = "/Library/Application Support";
+/** The server's configuration folder on Linux (server `paths.py`, `LINUX_NAME`). */
+const LINUX_CONFIG_FOLDER = "/etc/assistant-cabinet-server";
 
 export const SERVER_ENV_FILE_NAME = "server.env";
 /** The public copy of the authority certificate, kept beside `server.env` (never a key). */
@@ -24,6 +29,9 @@ export function platformKind(nodePlatform: string): PlatformKind {
   }
   if (nodePlatform === "darwin") {
     return "macos";
+  }
+  if (nodePlatform === "linux") {
+    return "linux";
   }
   return "other";
 }
@@ -40,6 +48,8 @@ export function serverConfigFolder(nodePlatform: string, env: Environment): stri
       return path.win32.join(programData(env), PRODUCT_FOLDER, "config");
     case "macos":
       return path.posix.join(MACOS_SUPPORT_FOLDER, PRODUCT_FOLDER, "config");
+    case "linux":
+      return LINUX_CONFIG_FOLDER;
     case "other":
       return undefined;
   }
@@ -118,6 +128,7 @@ export function desktopPlaces(nodePlatform: string, env: Environment): DesktopPl
         settingsFile: path.posix.join(folder, DESKTOP_SETTINGS_FILE_NAME),
       };
     }
+    case "linux":
     case "other":
       return undefined;
   }

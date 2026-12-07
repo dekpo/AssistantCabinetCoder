@@ -1069,6 +1069,66 @@ button.mention-mark:hover {
   width: 16px;
 }
 
+/* Lot P4a: the Effort row under the modes, as the reference: one choice per level of the model,
+   Auto first, side by side; they wrap in a narrow panel rather than being cut. */
+.effort-row {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--vscode-menu-separatorBackground, var(--vscode-panel-border));
+}
+
+.effort-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 6px;
+}
+
+.effort-title {
+  font-weight: 600;
+}
+
+.effort-hint {
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.9em;
+}
+
+.effort-levels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 2px 6px 6px;
+}
+
+.effort-level {
+  padding: 2px 8px;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--vscode-panel-border, transparent);
+  border-radius: 10px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.effort-level:hover,
+.effort-level:focus {
+  color: var(--vscode-menu-selectionForeground, inherit);
+  background: var(--vscode-menu-selectionBackground, var(--vscode-list-hoverBackground));
+  outline: none;
+}
+
+.effort-level.current {
+  color: var(--vscode-button-foreground);
+  background: var(--vscode-button-background);
+  border-color: var(--vscode-button-background);
+}
+
+.mode-chip .effort-name {
+  color: var(--vscode-descriptionForeground);
+  white-space: nowrap;
+}
+
 .user-mode {
   display: flex;
   align-items: center;
