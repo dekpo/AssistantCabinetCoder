@@ -756,3 +756,65 @@ The owner's rule for the lot is P2f's: as close to the reference extension as po
 (n) **fixed during the human test:** a drag from the Finder gives the webview files without an address; a file that is not a picture was attached as one and drew "This model cannot see images". Now only pictures are attached and any other file gets `EDITOR_PANEL.dropNotReference` (use Add to Chat). A drag from the Explorer or a tab delivered nothing to the side-bar view, with or without Shift (no drop event reached the webview); Add to Chat and Alt+K remain the ways.
 
 **Not built, named as candidates for a later lot** (the owner chooses): **Fix with** on a diagnostic and a `diagnostics` tool; the notebook cell; `@terminal`; the other open tabs sent to the model (only the active file goes, as the reference); a click that brings a removed pill back.
+
+## D-064 The code models' menu, the reasoning level, the server's hard cases and Linux (Lot P4a, 6 December 2026)
+
+6 December 2026, Lot P4a, on `develop` at `d217a00` (P2g merged). Baseline 1 060 of 1 060; at the end 1 093 of 1 093, then 1 094 of 1 094 after the human test's fix (10). **Named to the owner at the start (lesson 57):**
+
+- the desktop's way A and way B (`docs/handoffs/DESKTOP.md`), still unanswered;
+- the two remarks of `docs/handoffs/SERVER.md` section 14 on the server's D-133, unanswered, with the server's `CODER-EXTENSION.md` still ending at section 8.
+
+The owner chose the recommendation on each open question (question dialog):
+
+1. **The model a new profile starts on.** It is the server's default model (`/health` `default_model_alias`, the server's `docs/CONTRACT.md`) when it is in the coding range. Otherwise it is the first model of the range in the menu's order, and otherwise the first model listed. `/health` is read only when the range is not empty and no model was chosen yet; if it fails, that read is skipped. The panel's existing preference (the last model chosen) wins over all of these. On the Mac's server the default `cabinet-small` is in the range (16 GB, rank 2).
+2. **Where the level is chosen: an "Effort" row in the modes menu**, as the reference's.
+   - The row shows **Auto** and one choice per word of the card's `levels`, in the server's order; Auto names the card's `default` ("Auto (Low)"; each word is shown with a capital).
+   - The choice belongs to the conversation (`Conversation.effort`, optional, format 2 unchanged), is saved, is copied by a fork and is reset to Auto when the model changes (by the select or by a role's model).
+   - The row is hidden for a model with fewer than two levels. The mode chip shows the level chosen.
+   - Auto sends **no** `reasoning_effort`, so the request is the administrator's, byte for byte (the goldens did not change).
+   - The level goes with the agent's steps and the plain chat, never with a summary request.
+   - The choice cannot change while an answer runs.
+3. **The range in the menu: a group first, "Tested for coding"**, sorted by `profile_gb` then `rank`, each entry labelled by its alias alone; "Other models" follows. The first build added the memory size ("id · N GB") and a tooltip naming its place; the owner had them removed during the human test (7 December 2026): the group already says the model was tested, and a server only offers the range its own machine can run, so the size is redundant and only widens the menu.
+   - A `cabinet-*` alias that is outside the range (`null`, or no field while other models carry it) is the desktop's and is not offered.
+   - A server whose models carry no `coding_range` keeps the old flat list.
+4. **Task 6 on `coder-medium` and `coder-large`**, on the Mac only, with a warning about the desktop application before each model is loaded (the human test).
+
+**Within the lot:**
+
+5. **A refused level.** The contract answers a word it does not take with `422 invalid_request` (`data.fields` `["body.reasoning_effort"]`). `chat.ts` is untouchable and does not keep `data`, so the panel's rule is this: a request that carried a level and failed `invalid_request`, without a stop, is sent once more without the level. The conversation's choice goes back to Auto, with one sentence (`MODEL_PANEL.effortRefused`).
+6. **The words.** Any word of 1 to 16 lower-case letters is shown as it comes (`models.LEVEL_PATTERN`, at most 16 words, duplicates dropped), and an empty list is the same as an absent `reasoning`, as said in `SERVER.md` section 14. A saved `effort` that is not such a word is ignored, never refused. The log carries `effort=` with a word of `log.LOG_EFFORTS` (the contract's five, `xhigh`, `max`), anything else `other`.
+7. **The server's hard cases.**
+   - (a) **No chat model**: the existing "no model" sentence.
+   - (b) **The engine stopped**: the contract's shape is a non-empty list where every card has `tools` and `vision` false and `max_context_window` null, with no unmarked `cabinet-*` (`models.runtimeLooksDown`). It gives `PANEL.runtimeDown` instead of the "no tools" note, and the list is read again at the next message.
+   - (c) **`server_busy`**: unchanged.
+   - (d) **A gateway restarted mid-answer**: `stream_truncated` is now resent after the pause (it was shown at once). `unreachable` and `provider_unreachable` are resent after the pause too, but only once the answer has taken a step (`session.RECONNECT_CODES`, `resendKind(result, midAnswer)`); before the first step they are shown at once, as before, so a server that is simply off still answers fast. The sentence of `stream_truncated` now says that sending again did not help.
+8. **Linux** (task 5). `platform.platformKind("linux")` is `linux`, and the server's configuration folder there is `/etc/assistant-cabinet-server` (the server's `.deb`). The desktop has no Linux place, so its bridge is off there. The message `unsupported_platform` names Windows, macOS and Linux. It is tested by pure functions only; no Linux machine was used. Three existing tests used `"linux"` as the example of an unsupported platform; they now use `"freebsd"`, with the owner's go (lesson 65).
+9. **Measured before building the default** (lesson 17; the owner's go for each sitting).
+   - **Setting.** The bench with `--effort`, tasks 12 to 14, two runs each, on the server copy at `f6cf1ed`. Server state read before, between and after: 0.1.17, 26 models, engine process 30637 throughout, so every sitting is valid. Every answer was read (lesson 48).
+   - **`coder-medium`** (levels `low`, `medium`, `high`, default `low`):
+
+     | Level    | Right / partial / wrong | Engine failures                     | Time for the 16 answers |
+     | -------- | ----------------------- | ----------------------------------- | ----------------------- |
+     | `low`    | 11 / 3 / 2              | 0                                   | about 2 minutes         |
+     | `medium` | **12 / 1 / 3**          | 9, one message ended `empty_answer` | about 7 minutes 30      |
+     | `high`   | 10 / 3 / 3              | 7                                   | about 11 minutes        |
+
+     Task 13 fails at every level: at `low` the model gives up after 4 to 7 steps ("I can't read every file"); at `medium` and `high` it goes in circles (36 to 56 steps) and gives an empty answer.
+
+   - **`coder-mini`** (default `on`): `off` 9 / 4 / 3 without failure; `on` 10 / 4 / 2 with one failure.
+   - **Kept:** the panel offers no level of its own. Auto (the administrator's level) is the default, and the user raises it for a hard question. The model's reasoning leaked into the answer's text once at `low` and once at `medium`. Both findings went to `SERVER.md` section 16; the drop of task 13 since 0.1.15 (section 13) is the server's to look at.
+
+10. **The human test** (7 December 2026, `docs/human-tests/P4a-reliability-and-models.md`): passed, with two changes made during it and the full suite run again after each (1 094 of 1 094 at the end).
+    - **The labels without the memory size** (the owner, after Part 1): see (3).
+    - **The mode chip lost its word after a reload.** A `state` message that came before the `labels` message drew the chip's name empty, and the chip kept that drawing because it was redrawn only when the mode or the level changed. The chip's key now includes the word itself, so the `labels` message draws it. The cause dates from P2t; one test of `test/models.test.ts` plays the order state then labels, and it fails without the fix.
+    - **Task 6:** `coder-medium` and `coder-large` each passed the panel's three tasks on the Mac (read, search, an edit accepted by the owner), with no engine failure and no resend; `coder-medium`'s task 2 was played at Medium (right, about 2 s, every request `effort=medium`). Reported in `SERVER.md` section 16.
+
+**Not built, named as candidates for a later lot** (the owner chooses):
+
+- a resend of `server_busy` after its `Retry-After`;
+- a log count of the hidden `cabinet-*` aliases;
+- the Effort row for a model whose tools are off (the modes menu is not shown then, so neither is the row);
+- a measure on a real Linux machine;
+- the retry note of P2r says "The model engine failed once while writing this answer" also when it was the gateway that went away (seen in Part 4 of the human test); a sentence of its own for a lost connection;
+- the "no model" sentence shown as soon as the list is read empty, not only at the next message (Part 6 of the human test);
+- the mode chip cut ("Man…") in a narrow panel, seen in Parts 2 and 3 (cosmetic).

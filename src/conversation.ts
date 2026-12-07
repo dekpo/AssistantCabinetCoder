@@ -299,6 +299,12 @@ export interface Conversation {
    * copied by a fork.
    */
   role?: string;
+  /**
+   * Lot P4a (D-064): the reasoning level chosen for the conversation, one word of its model's
+   * card; absent for Auto (the administrator's level, nothing sent). Saved with it (format 2
+   * unchanged), copied by a fork, dropped when the model changes.
+   */
+  effort?: string;
 }
 
 /** The longest title kept, in characters. */
@@ -503,6 +509,11 @@ export interface ChatBody {
   tools?: readonly object[];
   /** Lot P2d: set only on a request sent again after the engine failed it. */
   temperature?: number;
+  /**
+   * Lot P4a (server D-133): the reasoning level the user chose for the conversation, one word of
+   * the model card's `reasoning.levels`; absent, the administrator's level, byte for byte.
+   */
+  reasoning_effort?: string;
 }
 
 /** Which images a request sends, and how it says the others were left out. */
@@ -1064,6 +1075,8 @@ export function forkConversation(
     turns: structuredClone(conversation.turns.slice(0, Math.max(0, at))),
     // Lot P3: the role chosen stays with the copy.
     ...(conversation.role === undefined ? {} : { role: conversation.role }),
+    // Lot P4a: and so does the reasoning level.
+    ...(conversation.effort === undefined ? {} : { effort: conversation.effort }),
   };
 }
 

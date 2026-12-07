@@ -53,6 +53,10 @@
  * editor and sends its context with the message; without it the question names the file and the
  * lines in words, the measure "without".
  *
+ * Lot P4a adds `--effort <level>` (server D-133): every agent step names that reasoning level in
+ * `reasoning_effort` (a summary never does); without it, none, the administrator's level. Each line
+ * then names the level (`effort`, `default` without one).
+ *
  * It drives the panel's own `ChatSession` without the editor: the real file system (read only),
  * an in-memory store, a proposed edit always rejected; the system prompt and the tools are the
  * panel's as it ships. Tasks 1 to 5 run in `--server-copy`, 6 to 11 in `--desktop-copy`
@@ -357,8 +361,15 @@ async function main(): Promise<void> {
       locale: { type: "string" },
       mentions: { type: "boolean", default: false },
       context: { type: "boolean", default: false },
+      effort: { type: "string" },
     },
   });
+  // Lot P4a: the reasoning level of every agent step (`reasoning_effort`, server D-133), measured
+  // before the panel offers it; without it, none (the administrator's level).
+  const effort = values.effort;
+  if (effort !== undefined && !/^[a-z]+$/.test(effort)) {
+    throw new Error("--effort takes one lower-case word of the model card's levels.");
+  }
   // Lot P2w: the share of the limit that starts a summary of an answer's first steps, measured
   // before it becomes the panel's default (`session.COMPACT_SHARE`).
   const compactShare =
@@ -476,6 +487,10 @@ async function main(): Promise<void> {
       let sent = noReasoning ? withoutReasoning(body) : body;
       sent = firstStep ? summaryInFirstStep(sent) : sent;
       sent = withLanguageTexts(sent, languageRule, carryOut);
+      // Lot P4a: the level goes on the agent's steps only, never on a summary (it has no tools).
+      if (effort !== undefined && sent.tools !== undefined) {
+        sent = { ...sent, reasoning_effort: effort };
+      }
       return streamChat(options, sent, handlers, signal, log, clock);
     },
     ...(compactShare === undefined ? {} : { compactShare }),
@@ -625,6 +640,7 @@ async function main(): Promise<void> {
     extra["withoutUser"] =
       note !== "stepLimit" && !(final?.role === "assistant" && final.code !== undefined);
     extra["reasoningBack"] = !noReasoning;
+    extra["effort"] = effort ?? "default";
     if (final?.role === "assistant" && final.code !== undefined) {
       line.code = final.code;
       line.failedStep = steps.length;

@@ -13,6 +13,7 @@ import {
   reasonFrom,
   type MachineCode,
 } from "./codes";
+import { parseCodingRange, parseReasoning, type CodingRange, type ReasoningCard } from "./models";
 import { parseRoles, type RoleCatalogue } from "./roles";
 import { open, type RequestSpec, type TransportOptions } from "./transport";
 
@@ -44,6 +45,16 @@ export interface ModelInfo {
    * `maxContextWindow ?? null`.
    */
   maxContextWindow?: number | null;
+  /**
+   * Lot P4a (server D-122, `data[].coding_range`): the alias's place in the tested range of code
+   * models, or `null` for an alias outside it. Absent when the server does not send the field.
+   */
+  codingRange?: CodingRange | null;
+  /**
+   * Lot P4a (server D-133, `data[].reasoning`): the levels a request may choose. Absent when the
+   * model cannot reason, the runtime is down, or the list is empty or unreadable.
+   */
+  reasoning?: ReasoningCard;
 }
 
 export interface ServerFeatures {
@@ -169,12 +180,28 @@ async function getJson(
   }
 }
 
+/** What the panel keeps of `GET /health`. */
+export interface HealthFacts {
+  /**
+   * Lot P4a: the server's default model (`default_model_alias` of the server's `docs/CONTRACT.md`,
+   * an empty string while the server has no chat model, server D-102 (4)); absent then.
+   */
+  defaultModel?: string;
+}
+
 /** `GET /health`: reachable and speaking the expected language. */
-export async function getHealth(options: ClientOptions, signal?: AbortSignal): Promise<void> {
+export async function getHealth(
+  options: ClientOptions,
+  signal?: AbortSignal,
+): Promise<HealthFacts> {
   const body = await getJson(options, "health", "/health", "other", signal);
   if ((body as { status?: unknown } | null)?.status !== "ok") {
     throw new CabinetError("bad_response");
   }
+  const alias = (body as { default_model_alias?: unknown }).default_model_alias;
+  return typeof alias === "string" && alias !== "" && alias.length <= 256
+    ? { defaultModel: alias }
+    : {};
 }
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
@@ -214,6 +241,13 @@ export function parseModels(body: unknown): ModelsResult {
     };
     if ("max_context_window" in entry) {
       model.maxContextWindow = positiveInteger(entry["max_context_window"]) ?? null;
+    }
+    if ("coding_range" in entry) {
+      model.codingRange = parseCodingRange(entry["coding_range"]);
+    }
+    const reasoning = parseReasoning(entry["reasoning"]);
+    if (reasoning !== undefined) {
+      model.reasoning = reasoning;
     }
     models.push(model);
   }

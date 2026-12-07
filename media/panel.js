@@ -1765,11 +1765,34 @@
       option.value = "";
       modelSelect.append(option);
     }
+    // Lot P4a (D-064 (3)): the tested range in a group of its own at the top, each with the size
+    // of the machine it is meant for; the other models after it, in a second group.
+    const range = Array.isArray(state.range) ? state.range : [];
+    const ranged = new Map(
+      range.map(function (entry) {
+        return [entry.id, entry];
+      }),
+    );
+    const rangeGroup = ranged.size > 0 ? el("optgroup") : undefined;
+    const otherGroup = ranged.size > 0 ? el("optgroup") : undefined;
+    if (rangeGroup !== undefined && otherGroup !== undefined) {
+      rangeGroup.label = label("rangeGroup");
+      otherGroup.label = label("otherGroup");
+      modelSelect.append(rangeGroup);
+    }
     for (const model of state.models) {
+      const entry = ranged.get(model);
+      // The alias alone (owner, P4a human test): the group says the model was tested, and a
+      // server offers only the range its machine can run, so the memory size would be noise.
       const option = el("option", undefined, model);
       option.value = model;
       option.selected = model === state.model;
-      modelSelect.append(option);
+      const parent =
+        entry !== undefined ? rangeGroup : otherGroup !== undefined ? otherGroup : modelSelect;
+      parent.append(option);
+    }
+    if (otherGroup !== undefined && otherGroup.children.length > 0) {
+      modelSelect.append(otherGroup);
     }
     modelSelect.disabled = busy() || state.models.length === 0;
     modelSelect.title = label("model");
@@ -1844,18 +1867,42 @@
   function drawModeChip() {
     const mode = currentMode();
     const off = modesOff();
-    if (modeChip.modeName !== mode) {
-      modeChip.replaceChildren(icon(mode), el("span", "mode-name", label(MODE_LABELS[mode])));
+    // Lot P4a: a level chosen (not Auto) shows after the mode's name.
+    const effort = effortState();
+    const chosen = effort !== undefined && effort.chosen ? levelName(effort.chosen) : "";
+    // The mode's word is part of the key: a state can come before the labels (after a reload,
+    // seen in the P4a run), and the labels' message must then draw the word.
+    const name = label(MODE_LABELS[mode]);
+    if (
+      modeChip.modeName !== mode ||
+      modeChip.effortName !== chosen ||
+      modeChip.nameText !== name
+    ) {
+      modeChip.replaceChildren(icon(mode), el("span", "mode-name", name));
+      if (chosen !== "") {
+        modeChip.append(el("span", "effort-name", chosen));
+      }
       modeChip.modeName = mode;
+      modeChip.effortName = chosen;
+      modeChip.nameText = name;
     }
     const title = off ? state.toolsNote : label("modeChip");
     modeChip.title = title;
-    modeChip.setAttribute("aria-label", label(MODE_LABELS[mode]) + ". " + title);
+    modeChip.setAttribute(
+      "aria-label",
+      label(MODE_LABELS[mode]) +
+        (chosen === "" ? "" : ". " + label("effortChip").replace("{level}", chosen)) +
+        ". " +
+        title,
+    );
     modeChip.setAttribute("aria-disabled", off ? "true" : "false");
     modeChip.classList.toggle("off", off);
     if (off) {
       closeModeMenu(false);
-    } else if (!modeMenu.hidden && modeMenu.shownMode !== mode) {
+    } else if (
+      !modeMenu.hidden &&
+      (modeMenu.shownMode !== mode || modeMenu.shownEffort !== effortKey())
+    ) {
       // Redrawn only when the mode changed: a redraw while an answer streams keeps the focus.
       fillModeMenu();
     }
@@ -1894,14 +1941,99 @@
     for (const item of items) {
       modeMenu.append(item);
     }
+    const effort = effortRow();
+    if (effort !== undefined) {
+      modeMenu.append(effort);
+    }
     modeMenu.shownMode = mode;
+    modeMenu.shownEffort = effortKey();
     return items;
   }
 
+  /** Lot P4a: the reasoning levels of the chosen model, when it offers two or more. */
+  function effortState() {
+    const effort = state !== undefined ? state.effort : undefined;
+    return effort && Array.isArray(effort.levels) && effort.levels.length >= 2 ? effort : undefined;
+  }
+
+  /** What the Effort row shows, so that the menu is redrawn when it changes. */
+  function effortKey() {
+    const effort = effortState();
+    return effort === undefined ? "" : effort.levels.join(",") + "|" + (effort.chosen || "");
+  }
+
+  /** A level word of the server, with a capital letter. */
+  function levelName(word) {
+    return word.charAt(0).toUpperCase() + word.slice(1);
+  }
+
+  /**
+   * Lot P4a (D-064 (2)), as the reference: the Effort row under the modes, one choice per level of
+   * the model's card from the least to the most, Auto first (the administrator's level, named when
+   * the card says it); the choice is the conversation's.
+   */
+  function effortRow() {
+    const effort = effortState();
+    if (effort === undefined) {
+      return undefined;
+    }
+    const row = el("div", "effort-row");
+    row.setAttribute("role", "group");
+    row.setAttribute("aria-label", label("effortTitle"));
+    const header = el("div", "effort-header");
+    header.append(
+      el("span", "effort-title", label("effortTitle")),
+      el("span", "effort-hint", label("effortHint")),
+    );
+    const levels = el("div", "effort-levels");
+    const choices = [""].concat(effort.levels);
+    for (const word of choices) {
+      const current = word === "" ? !effort.chosen : effort.chosen === word;
+      const text =
+        word !== ""
+          ? levelName(word)
+          : typeof effort.default === "string"
+            ? label("effortAutoDefault").replace("{level}", levelName(effort.default))
+            : label("effortAuto");
+      const item = el("button", "effort-level" + (current ? " current" : ""), text);
+      item.setAttribute("role", "menuitemradio");
+      item.setAttribute("aria-checked", current ? "true" : "false");
+      item.setAttribute("data-level", word);
+      if (word === "") {
+        item.title = label("effortAutoLine");
+      }
+      item.addEventListener("click", function () {
+        chooseEffort(word);
+      });
+      item.addEventListener("keydown", onMenuKey);
+      levels.append(item);
+    }
+    row.append(header, levels);
+    return row;
+  }
+
+  function chooseEffort(word) {
+    closeModeMenu(false);
+    if (effortState() !== undefined) {
+      post({ type: "selectEffort", level: word === "" ? null : word });
+    }
+    input.focus();
+  }
+
+  /** The menu's choices, the modes then the Effort row's levels, in their order. */
   function modeMenuItems() {
-    return Array.prototype.filter.call(modeMenu.children, function (child) {
-      return child.getAttribute && child.getAttribute("role") === "menuitemradio";
-    });
+    const found = [];
+    const walk = function (node) {
+      Array.prototype.forEach.call(node.children || [], function (child) {
+        if (child.getAttribute && child.getAttribute("role") === "menuitemradio") {
+          found.push(child);
+        } else {
+          walk(child);
+        }
+      });
+    };
+    walk(modeMenu);
+    return found;
   }
 
   function openModeMenu() {

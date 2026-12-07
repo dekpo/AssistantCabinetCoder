@@ -49,7 +49,8 @@ export const CODE_MESSAGES: Record<MachineCode, string> = {
   server_error: "The server reported an internal problem. Try again, or ask the administrator.",
   invalid_stream: "The server's answer stream was damaged and was stopped.",
   stream_error: "The server reported an error while answering.",
-  stream_truncated: "The server's answer stopped before it was complete.",
+  stream_truncated:
+    "The server's answer stopped before it was complete, and sending it again did not help. Try again in a moment; if it happens again, ask the administrator to check the server.",
   invalid_request: "The server refused the request as malformed.",
   model_alias_not_allowed: "The server does not offer this model.",
   model_not_permitted: "The server does not allow this model for this request.",
@@ -76,7 +77,7 @@ export const NO_SERVER_MESSAGES: Record<NoServerReason, string> = {
   autodiscover_off:
     "No server address is set and automatic discovery is off. Set the server address in the settings, or turn automatic discovery on.",
   unsupported_platform:
-    "Automatic discovery works only on Windows and macOS. Set the server address in the settings.",
+    "Automatic discovery works only on Windows, macOS and Linux. Set the server address in the settings.",
   no_installation:
     "No server is installed on this computer. Set the server address in the settings.",
   no_settings:
@@ -263,6 +264,9 @@ export const PANEL = {
   modelGone:
     "The model of this conversation is no longer offered by the server. Choose another one.",
   noModels: "The server offers no model. Ask the administrator to add one.",
+  /** Lot P4a: the model list says the server's engine is down (every model without its facts). */
+  runtimeDown:
+    "The server is running but its model engine is not, so no model can answer or use tools now. Ask the administrator to start the server again; the panel checks again at your next message.",
   // Images (Lot P2a): the attach button's tooltips, the file dialog, the notes about images.
   attach: "Attach an image",
   attachNeedsVision:
@@ -467,6 +471,25 @@ export const MODE_PANEL = {
   undoGone:
     "This edit can no longer be undone here (its file changed, or it was too old or too large to be kept). The editor's own Undo and git remain.",
   undoFailed: "The editor could not undo the edit.",
+} as const;
+
+/**
+ * Lot P4a (D-064): the model menu's groups (the tested range first) and the Effort row of the
+ * modes menu (the reasoning levels of server D-133). The level words are the server's, shown with
+ * a capital letter; these are the panel's own texts. Sent to the webview with the other labels.
+ */
+export const MODEL_PANEL = {
+  rangeGroup: "Tested for coding",
+  otherGroup: "Other models",
+  effortTitle: "Effort",
+  effortHint: "How long the model reasons before it answers",
+  effortAuto: "Auto",
+  effortAutoDefault: "Auto ({level})",
+  effortAutoLine: "The level your administrator set for this model; nothing is asked.",
+  effortChip: "Effort: {level}",
+  /** The notice when the server refused the level chosen and the request went without it. */
+  effortRefused:
+    "The server did not accept the reasoning level chosen for this model, so the message went with the model's own level. Choose another level in the Modes menu if you wish.",
 } as const;
 
 /**
