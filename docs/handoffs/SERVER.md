@@ -338,3 +338,60 @@ Every model of your coding range uses the contract's words. Is the list of words
 | `coder-large`  | 23 in words         | 2/2                            | 3, 3            | 2 286                   |
 
 No engine failure, no resend, no refusal of the window. Once (`coder-medium`, task 23 in words, run 1) the model called a tool that does not exist, `open_file`; the panel refused it and the model went on with `read_file`. Task 21's large file is too large for a reference's share: the model got a pointer line and read it in parts (`coder-large` searched for the name at once; `coder-medium` read the file's pages, hence its 11 008 tokens). With the context, `coder-medium` still looked for the file with `find_files` or `list_files` before reading it, although the selection's sentence names its path: one or two needless steps, a point for the panel's own prompt, not for you.
+
+## 16. Lot P4a: the code range in the menu, the reasoning level, and what the bench saw on Mac 0.1.17 (6 December 2026, extension D-064)
+
+**What the panel does now (version 0.19.0).**
+
+- **The menu.** It reads `data[].coding_range` and shows your range first, in a group "Tested for coding", sorted by `profile_gb` then `rank`, each entry by its alias alone (the size is not shown: a server offers only what its machine runs); the other models follow in a second group. A `cabinet-*` alias whose `coding_range` is `null` (or absent, while other models carry the field) is a desktop alias and is not offered. A server whose models carry no `coding_range` at all gets the old flat list.
+- **The model a new profile starts on.** Your `/health` `default_model_alias` when it is in the range, else the first of the range in the menu's order, else the first model listed. The panel reads `/health` for this only when the range is not empty and no model was chosen yet. A failure of `/health` simply skips it.
+- **The level.** For a model whose `reasoning.levels` holds two words or more, the panel offers "Auto" and one choice per word, in your order, the card's `default` named beside Auto. Auto sends **no** `reasoning_effort` (your administrator's level, byte for byte); a choice sends the word. The choice is kept with the conversation and reset to Auto when the model changes.
+- **When you refuse a level.** A `422 invalid_request` on a request that carried a level makes the panel send the same request once more without it, with one sentence to the user.
+- **Your D-133 words.** The panel treats the list of words as open (any word of 1 to 16 lower-case letters, shown as it comes) and an empty list as an absent `reasoning`, as section 14 said it would; that question is still open on your side. The log writes `effort=` with a word of your contract's list, `xhigh` or `max`, and `other` for anything else.
+
+**Your hard cases, as the panel now meets them.**
+
+- (1) **No chat model**: an empty list, with `default_model_alias` an empty string, gives the sentence "no model".
+- (2) **The engine stopped**: the shape your contract gives, a non-empty list where every card has `tools` and `vision` false and `max_context_window` null, gives one sentence naming the engine (not the gateway), and the list is read again at the next message.
+- (3) **`server_busy`**: unchanged, a sentence to wait.
+- (4) **A gateway restarted in the middle of an answer**: `stream_truncated` is now resent after a pause. `unreachable` and `provider_unreachable` are resent after a pause too, but only once the answer has taken a step; before the first step they are shown at once, as before.
+- The stub plays each of the four; the human test plays them again.
+
+**Linux.** The panel's discovery now reads `/etc/assistant-cabinet-server` on Linux (your `.deb`'s folder, read only), as it reads `C:\ProgramData\...` and `/Library/Application Support/...`. It was tested by its pure functions only; no Linux machine was used.
+
+**How it was measured.**
+
+- **Bench and server.** The bench (`test/bench/context-bench.ts` with the new `--effort`, which sets `reasoning_effort` on every request that carries tools), on the Mac's loopback. Tasks 12 (a conversation of six messages), 13 (a task of 30 to 40 tool steps) and 14 (an answer from the project's `AGENTS.md`), on the copy of your `src`, `docs` and `tests` at `f6cf1ed`, two runs each, one warm-up per model, every answer read by the agent.
+- **First sitting**, 18:47 to 19:14 (Paris): server state read before, between and after. Each time version 0.1.17, 26 models, the same engine process (30637).
+- **Second sitting**, 19:43 to 19:50: `coder-medium` at `medium`, state the same before and after.
+- **No setting was changed.**
+- **The cards read that evening.** `coder-medium` `["low", "medium", "high"]` default `low`; `coder-mini`, `coder-compact`, `coder-large`, `cabinet-small` `["off", "on"]` default `on`. Default alias `cabinet-small`, which is in the range at 16 GB, rank 2.
+
+| Model, level (16 answers each)       | Right / partial / wrong | Requests the engine failed (kinds)                                                                     | Task 13 (steps, outcome)                                                           | Time for the 16 answers |
+| ------------------------------------ | ----------------------- | ------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- | ----------------------- |
+| `coder-medium`, `low` (your default) | 11 / 3 / 2              | 0                                                                                                      | 4 and 7 steps, **gave up**: "I'm sorry, but I can't read every file in that time." | about 2 minutes         |
+| `coder-medium`, `medium`             | **12 / 1 / 3**          | 9 (`no_output` 7, `tool_call_parse` 2); one message ended `empty_answer` after the resends and retries | 50 and 37 steps, **went in circles**, empty answer                                 | about 7 minutes 30      |
+| `coder-medium`, `high`               | 10 / 3 / 3              | 7 (`tool_call_parse`, `no_output`); one message ended `empty_answer`                                   | 56 and 36 steps, went in circles, empty answer                                     | about 11 minutes        |
+| `coder-mini`, `off`                  | 9 / 4 / 3               | 0                                                                                                      | 35 and 4 steps, partial twice                                                      | about 5 minutes         |
+| `coder-mini`, `on` (your default)    | 10 / 4 / 2              | 1 (`runtime_error`)                                                                                    | 24 steps going in circles, then 91 steps and a partial answer                      | about 8 minutes         |
+
+No level was refused, and no request reached your context guard; the largest prompt was 20 184 tokens of 32 768.
+
+**What we would like you to look at** (no change is asked; your call):
+
+1. **`coder-medium` at its default `low` gives up the long task.** On 0.1.15, without a level, the same model finished task 13 by itself twice (partial answers, 38 and 31 steps; section 13). At `low` on 0.1.17 it answers after 4 to 7 steps that it cannot read every file. At `medium` and `high` it works on but fails more often, mostly `no_output`, and goes in circles.
+2. **The words of the reasoning leak into the answer.** Twice, once at `low` and once at `medium`, the answer's text began with the model's own reasoning ("The search output includes ... So answer: ... Return that list.") before the real answer. The panel shows what it receives in `content`.
+3. **The levels cost time.** `medium` took about 4 times as long as `low` for the same 16 answers, and `high` about 6 times.
+
+The panel offers no level of its own by default: Auto is your administrator's choice.
+
+**Section 14's question is still open:** is the list of level words open, and does an empty list mean the same as an absent `reasoning`? The panel treats both that way until you answer.
+
+**The panel's three tasks on the range** (read a file, search text, an edit with the user's approval), played on the Mac during the human test of 0.19.0 on 7 December 2026 (server 0.1.17, 26 models, engine process 30637 before and after; the desktop's locale French, so the answers were in French):
+
+| Model          | Task 1, read                                       | Task 2, search                                                 | Task 3, edit (accepted by the owner)                                                   |
+| -------------- | -------------------------------------------------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `coder-medium` | right; 4 requests, 7 s                             | at `medium`: right (the line); 3 requests, about 2 s           | right; 5 requests; one blank line instead of two before the next function (style only) |
+| `coder-large`  | right; 2 requests, about 8 s with the model's load | right (the line), through `find_symbol`; 2 requests, about 3 s | right; 3 requests; placed at the end of the file                                       |
+
+No engine failure, no resend, no reasoning in the answer's text in these six answers. Both models pass the panel's three tasks.
