@@ -395,3 +395,24 @@ The panel offers no level of its own by default: Auto is your administrator's ch
 | `coder-large`  | right; 2 requests, about 8 s with the model's load | right (the line), through `find_symbol`; 2 requests, about 3 s | right; 3 requests; placed at the end of the file                                       |
 
 No engine failure, no resend, no reasoning in the answer's text in these six answers. Both models pass the panel's three tasks.
+
+## 17. Conversation tabs: several requests from one editor at once (8 December 2026, extension D-065)
+
+**What is coming.** The owner placed a lot before the extension's 1.0: **several conversations as tabs** in the panel. Each tab can work at the same time, so one editor may send two or three requests together. Several developers share one server, so the editor gate may see many requests at once.
+
+**What the extension already knows from your contract** (section 3, "Concurrency"):
+
+- the editor gate is separate from the desktop's;
+- `IDE_MAX_CONCURRENT_GENERATIONS` has a default of 1;
+- requests beyond the gate wait in the queue (`MAX_QUEUED_GENERATIONS`, `QUEUE_WAIT_SECONDS`);
+- past that queue the answer is `server_busy` 503.
+
+**Our questions**, before the tabs are built:
+
+1. **The values a shared Mac should have** for 3 to 5 developers, each with two or three tabs: the gate, the queue size and the wait. Do the defaults hold?
+2. **The time spent waiting in the queue.** Does it count in `IDE_REQUEST_TIMEOUT_SECONDS` (900 s)? Does it count in the time before the first byte?
+3. **Fairness.** Is the queue first come, first served across clients? Can one editor with three busy tabs push another developer's request back?
+4. **Two tabs on two different models.** Does the engine keep both models loaded, or does each request unload the other model? If it unloads, the extension would rather run one tab at a time on a server with one slot.
+5. **A sign the extension can read.** The extension would like to read how full the queue is, for example a field in `/ide/v1/health` or in the busy answer. Then a tab could show "waiting for the server" instead of a silent wait.
+
+**Until you answer**, the extension keeps its current rule: a busy answer is shown and never resent (D-064).

@@ -19,7 +19,7 @@ Written on 7 December 2026 (Lot A1, extension 0.19.0, `develop` at `2284813`), a
 
 **The proposed lots** (section 5; the owner chooses, nothing is started): **P4c** "the editor's Problems and Fix with" (before P4b, about 6 hours), **P4d** "the composer as the reference's" (before P4b if the owner wants it, about 4 hours), then **P4b** (release 1.0.0), then for 1.1: **P5a** "commands: the safety design and the measure", **P5b** "commands in the editor's terminal", **P5c** "reviewing an edit change by change"; later, measured first: sub-agents, several conversations and P2p, memory files as the reference's, history and slash commands, MCP and hooks.
 
-**The owner's choices (7 December 2026, D-065):** P4c then P4d before P4b; P5a, P5b, then P5c after the release; for the bridge, way A kept and the read contract asked now (`docs/handoffs/DESKTOP.md` section 9).
+**The owner's choices (7 December 2026, D-065):** P4c then P4d before P4b; P5a, P5b, then P5c after the release; for the bridge, way A kept and the read contract asked now (`docs/handoffs/DESKTOP.md` section 9). **Added on 8 December 2026** (section 9 below): a guard against a long message being lost, placed in P4d, and **conversation tabs** in the panel, placed as **P4e** between P4d and P4b. The question on concurrent editor requests is `docs/handoffs/SERVER.md` section 17.
 
 ## 2. The comparison
 
@@ -186,16 +186,16 @@ Written on 7 December 2026 (Lot A1, extension 0.19.0, `develop` at `2284813`), a
 
 ### 2.J Models
 
-| ID  | Feature                        | Reference (page, read 2026-12-07)                                                                        | Ours                                                                              | Status                                                  |
-| --- | ------------------------------ | -------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| J1  | The model picker               | A model pill, `/model`, older models folded (`vs-code#use-the-prompt-box`, changelog 2.1.334)            | The server's code models, the tested range first (O25)                            | same                                                    |
-| J2  | The reasoning level            | An Effort row; in the new look moved to the model menu (`vs-code#use-the-prompt-box`, changelog 2.1.335) | An Effort row in the modes menu, Auto by default (O25)                            | same (placed as the reference's former look)            |
-| J3  | Thinking shown                 | A thinking switch, `showThinkingSummaries` (`vs-code#use-the-prompt-box`)                                | The reasoning live and folded behind Thought (O12)                                | same                                                    |
-| J4  | Fast mode, 1M windows, aliases | `fast-mode`, `model-config#extended-context`, `#model-aliases`                                           | None                                                                              | not applicable (Anthropic's models)                     |
-| J5  | A fallback model               | `fallbackModel` (`model-config#automatic-model-fallback`)                                                | None                                                                              | missing (later)                                         |
-| J6  | Which models may be chosen     | `availableModels`, `modelPicker` (`model-config#restrict-model-selection`)                               | The server lists the models; the desktop's aliases outside the range hidden (O25) | deviation on purpose: the server decides (D-035, D-064) |
-| J7  | A tested range of local models | Not applicable to the reference                                                                          | Six models measured through the panel, listed first (O25)                         | ours only                                               |
-| J8  | The answers' language          | The `language` setting (`settings-reference#language`)                                                   | The desktop application's language, else English, unless the user asks (O23)      | same purpose (ours follows the desktop)                 |
+| ID  | Feature                        | Reference (page, read 2026-12-07)                                                                                           | Ours                                                                              | Status                                                  |
+| --- | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| J1  | The model picker               | A model pill, `/model`, older models folded (`vs-code#use-the-prompt-box`, changelog 2.1.334)                               | The server's code models, the tested range first (O25)                            | same                                                    |
+| J2  | The reasoning level            | An Effort row in the mode menu and in the `/` menu (`vs-code#use-the-prompt-box`; the owner's screenshots, 8 December 2026) | An Effort row in the modes menu, Auto by default (O25)                            | same (the same place)                                   |
+| J3  | Thinking shown                 | A thinking switch, `showThinkingSummaries` (`vs-code#use-the-prompt-box`)                                                   | The reasoning live and folded behind Thought (O12)                                | same                                                    |
+| J4  | Fast mode, 1M windows, aliases | `fast-mode`, `model-config#extended-context`, `#model-aliases`                                                              | None                                                                              | not applicable (Anthropic's models)                     |
+| J5  | A fallback model               | `fallbackModel` (`model-config#automatic-model-fallback`)                                                                   | None                                                                              | missing (later)                                         |
+| J6  | Which models may be chosen     | `availableModels`, `modelPicker` (`model-config#restrict-model-selection`)                                                  | The server lists the models; the desktop's aliases outside the range hidden (O25) | deviation on purpose: the server decides (D-035, D-064) |
+| J7  | A tested range of local models | Not applicable to the reference                                                                                             | Six models measured through the panel, listed first (O25)                         | ours only                                               |
+| J8  | The answers' language          | The `language` setting (`settings-reference#language`)                                                                      | The desktop application's language, else English, unless the user asks (O23)      | same purpose (ours follows the desktop)                 |
 
 ### 2.K Git and review
 
@@ -336,7 +336,7 @@ The human tests are the run records of `docs/human-tests/<lot>.md`, played by th
 | O31 | Small windows as the design case (every share and bound from the window)                                                                                                                                                                                                  | `session`, `conversation`, `mentions`, `editorcontext`, `memory`, `roles`                            | `context.test.ts`, `window.test.ts`                                                                                                                                               | P2b, P2w                                                                                       | D-056 (4)                         |                                                                                                                                                                         |
 | O32 | A large task split into planned parts (P2p)                                                                                                                                                                                                                               | not built                                                                                            |                                                                                                                                                                                   |                                                                                                | D-056 (4), D-057 (4)              | Planned, not placed                                                                                                                                                     |
 
-## 5. Proposed lots (the owner chose on 7 December 2026: P4c, P4d, P4b, then P5a, P5b, P5c; D-065)
+## 5. Proposed lots (the owner chose on 7 December 2026: P4c, P4d, P4b, then P5a, P5b, P5c; on 8 December 2026 P4e, conversation tabs, was added before P4b and P4d grew, section 9; D-065)
 
 | Lot                       | Branch                               | Content                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | Estimate                                   | Needs first                                                                                                                            | Proposed place                                                                      |
 | ------------------------- | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
@@ -420,7 +420,7 @@ A desktop update can rename a column, raise the text version, move the index or 
 
 **The desktop**: its local `develop` at `67ff40c2`, read only.
 
-## 8. Points the documentation leaves unclear (screenshots wanted, at most ten)
+## 8. Points the documentation leaves unclear (screenshots wanted, at most ten; what the owner sent is in section 9)
 
 The owner uses the reference every day; a screenshot of each point below, sent as it is and without hurry, settles what the pages do not say.
 
@@ -434,3 +434,58 @@ The owner uses the reference every day; a screenshot of each point below, sent a
 8. The context indicator in the prompt box (above half of the window) and the prompt cache's clock.
 9. **Fix with Claude Code** on an error in the editor: what it puts in the prompt box.
 10. The panel while a long command runs: its live output and the Run in background button.
+
+## 9. What the owner's screenshots showed, and the owner's two requests (8 December 2026)
+
+The owner sent three screenshots of the reference (VS Code, the "Claude Code" view in the right side bar, Opus 5.5, mode Auto) and wrote what they saw in daily use. These facts come from the owner's screen, not the documentation.
+
+### 9.1 What the screenshots settle
+
+- **Point 1, the `/` menu.** It is a list in sections.
+  - Context: Attach file, Mention file from this project, Clear session, Rewind, Bookmarks, Export session.
+  - Model: Switch model (with the model's name), Effort (with the level and a slider of five stops), Ultracode (a switch).
+  - The list scrolls, so it holds more sections than the screenshot shows.
+- **The composer's bar** (the same screenshot), from left to right: `+`, a `/` button, a clock (it shows "60m" while the agent works; what it measures is not established), "0 agents", the model and its level ("Opus 5.5 High"), the mode ("Auto"), and the send button. There is a microphone in the input.
+- **The view's header.** The conversation's title, a count of the session's changed lines ("+523 -6", our line F5), then Bookmarks, History and New conversation.
+- **Point 2, a message sent while the agent works.**
+  - While it works, the input reads "Queue another message..." and the send button is a stop square.
+  - The working line reads "Inferring..." with coloured dots. The steps show as a thread: "Thought for 1s", a "Bash" card with IN and OUT, "Read AUDIT-FEATURES.md (lines 262-341)".
+  - A day separator reads "Tue, Dec 8".
+  - **The owner's observation:** the queued message is sometimes put into the thread at once, between two steps of the running answer, so the agent takes it into account. Other times it stays at the bottom until the agent takes it. When each happens is not known: **to be studied in P4d**, from the documentation first.
+- **Point 6, images.** An image dragged without Shift does nothing. An image sent without any text is read and answered; the owner does this often. Line C12 is therefore a real gap in ours.
+- **Point 7, the mode menu.** Its header reads "Mode" with "shift + tab to switch". The four modes and their descriptions:
+  - **Manual**: "Asks before edits and most commands";
+  - **Accept edits**: "Edits and deletes project files without asking";
+  - **Plan**: "Explores and presents a plan before editing";
+  - **Auto**: "Runs what it judges lower-risk, blocks the rest, rarely asks".
+
+  Then the Effort row and the Ultracode switch. So the rename to **Accept edits** is confirmed, and the Effort row sits in the mode menu as in ours (line J2 corrected).
+
+- **Point 8, the context indicator.** The owner has never seen it. **The owner's observation:** a message that is too long is cut without any warning, and the user loses the text that took time to type.
+
+### 9.2 The owner's two requests
+
+1. **No long message lost** (placed in P4d).
+   - Before sending, the panel warns when the message, with its attachments and references, is too long for the model's window. It holds the message and proposes to shorten it.
+   - If the user sends it anyway and part of it was not taken into account, the panel says so and gives the user a way to get the whole text back.
+   - What ours does today: the panel never cuts a message itself. The server refuses a conversation that is too long, and the panel shows the overflow sentence (`messages.describeOverflow`). Nothing warns before sending. Whether the typed text survives the refusal is for P4d to check.
+   - This would be better than the reference, as the owner observed it.
+2. **Conversation tabs in the panel** (placed as **P4e**, before the release).
+   - Several conversations as tabs along the top of the panel, above the active conversation.
+   - New makes a new tab and keeps the earlier conversation in its own tab.
+   - Closing a tab sends its conversation to History. Reopening it from History puts it back in a tab.
+   - A double click on a tab renames the conversation.
+   - The owner observed that the reference does not offer this inside its view, at least not by default. The reference's "Open in New Tab" opens a separate editor tab, not tabs inside the panel (line B2).
+   - This goes beyond line B2 and is beyond the reference.
+   - **Its needs:** several sessions in one webview, each with its own answer, modes and context; a rename stored with the conversation; and the server's answer on several requests at once (`docs/handoffs/SERVER.md` section 17). Until that answer, one tab at a time may work.
+   - **A feasibility study comes first, in the planning session.**
+
+### 9.3 Screenshots still to take (the agent asks for each at the lot that needs it)
+
+| Point | What                                                                                | Asked at the start of                 |
+| ----- | ----------------------------------------------------------------------------------- | ------------------------------------- |
+| 9     | **Fix with Claude Code** on an error in the editor: what it puts in the prompt box  | P4c                                   |
+| 4     | Plan mode: the plan opened as a document with comments, and the choices to start it | the lot that takes up line D6 (later) |
+| 10    | A long command running: its live output and the Run in background button            | P5a                                   |
+| 3     | A proposed edit in Manual: the Accept and Reject buttons under each change          | P5c                                   |
+| 5     | The rewind button on a message: its menu                                            | P5c                                   |
