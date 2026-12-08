@@ -101,7 +101,7 @@ describe("the log's closed lists", () => {
   it("name the four tools, the image tool and every reason a tool gives", () => {
     assert.deepEqual(
       LOG_TOOL_NAMES.filter((name) => name !== "other"),
-      [...TOOL_NAMES, "view_image"],
+      [...TOOL_NAMES, "view_image", "list_problems"],
     );
     const tools = readText("src/tools.ts");
     const reasons = /export type ToolReason =([\s\S]*?);/.exec(tools)?.[1] ?? "";

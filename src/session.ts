@@ -183,6 +183,7 @@ import {
   type WebviewMessage,
 } from "./protocol";
 import type { LanguageService } from "./navigation";
+import { fixComposerText, problemToFix, type EditorProblem, type ProblemSource } from "./problems";
 import { renderBlocks } from "./render";
 import { StoreError, type ConversationStore } from "./store";
 import {
@@ -277,6 +278,11 @@ export interface SessionWorkspace {
   isUnsaved?(absolute: string): boolean;
   /** Lot P2f: opens a file at a line, or shows a folder, in the editor (a click on a mark). */
   openPath?(absolute: string, folder: boolean, line?: number): Promise<void>;
+  /**
+   * Lot P4c (D-067): the editor's problems, read only (`languages.getDiagnostics`). Absent (the
+   * tests, the bench unless played): no `list_problems`, and an edit's result says nothing of them.
+   */
+  problems?: ProblemSource;
 }
 
 /** A change waiting for the user's decision. */
@@ -829,6 +835,42 @@ export class ChatSession {
       durationMs: Math.max(0, this.host.clock() - started),
       insert: texts.length,
       ...(refused === 0 ? {} : { skipped: refused }),
+    });
+  }
+
+  /**
+   * Lot P4c, **Fix with Cabinet Coder** (the quick fix on an error or a warning): the reference's
+   * sentence, `Fix this problem in @path#line`, and the problem on its own line go into the
+   * composer, as Alt+K's references do (`problems.fixComposerText`); nothing is sent. The message is content: the log gets counts only. In a workspace that is
+   * not trusted the composer is filled all the same; the tools stay off as they are.
+   */
+  fixWith(problems: readonly EditorProblem[]): void {
+    const started = this.host.clock();
+    const chosen = problemToFix(problems);
+    const texts: string[] = [];
+    if (chosen !== undefined) {
+      const place = workingPath(
+        chosen.absolute,
+        this.host.workspace?.roots() ?? [],
+        this.host.platform ?? process.platform,
+      );
+      const line = chosen.line + 1;
+      const reference = referencesFor([place], { from: line, to: line });
+      if (reference.refused > 0) {
+        this.host.notify?.("warning", EDITOR_PANEL.cannotRefer(reference.refused));
+      }
+      const text = fixComposerText(reference.texts[0], chosen);
+      if (text !== "") {
+        texts.push(text);
+      }
+    }
+    this.insertIntoComposer(texts);
+    this.host.log({
+      call: "fix_with",
+      durationMs: Math.max(0, this.host.clock() - started),
+      insert: texts.length,
+      problems: problems.length,
+      errors: problems.filter((problem) => problem.severity === "error").length,
     });
   }
 
@@ -2707,9 +2749,15 @@ export class ChatSession {
       return undefined;
     }
     const mode = this.messageMode(conversation);
-    return filterTools(toolDefinitionsFor(this.visionModels.has(model), mode), allowed).map(
-      (tool) => tool.function.name,
-    );
+    return filterTools(
+      toolDefinitionsFor(this.visionModels.has(model), mode, this.problemsTool()),
+      allowed,
+    ).map((tool) => tool.function.name);
+  }
+
+  /** Lot P4c: whether the editor gives its problems, so that `list_problems` is offered. */
+  private problemsTool(): boolean {
+    return this.host.workspace?.problems !== undefined;
   }
 
   /**
@@ -2766,11 +2814,21 @@ export class ChatSession {
     const memory = await this.readMemory(model);
     // Lot P2t: the message's mode chooses the system prompt's sentences and the tools.
     const mode = this.messageMode(conversation);
-    const modeTools = toolDefinitionsFor(imageTool, mode);
+    // Lot P4c: `list_problems`, and its sentence, only when the editor gives its problems.
+    const problemsTool = this.problemsTool();
+    const modeTools = toolDefinitionsFor(imageTool, mode, problemsTool);
     // Lot P3 (D-060): a role filters the mode's tools and adds its part after the memory.
     const tools = filterTools(modeTools, this.roleAllowed(conversation));
     const system = withRole(
-      withMemory(systemPromptFor(imageTool, mode, this.answerLanguage), memory),
+      withMemory(
+        systemPromptFor(
+          imageTool,
+          mode,
+          this.answerLanguage,
+          problemsTool && tools.some((tool) => tool.function.name === "list_problems"),
+        ),
+        memory,
+      ),
       this.rolePartOf(
         conversation,
         model,
@@ -3590,6 +3648,9 @@ export class ChatSession {
                       maxResultChars: this.stepResultLimitChars(model, current.length),
                       ...(workspace.language === undefined ? {} : { language: workspace.language }),
                       ...(workspace.desktop === undefined ? {} : { desktop: workspace.desktop }),
+                      ...(workspace.problems === undefined
+                        ? {}
+                        : { problems: workspace.problems, signal }),
                     });
           // Lot P2s: the tool's time (without the user's wait) joins its step's time.
           addRoundTime(conversation, this.host.clock() - started - (this.waited - waitedBefore));
@@ -3602,6 +3663,9 @@ export class ChatSession {
             via: outcome.source,
             ...(mode === "manual" ? {} : { mode }),
             ...(risks.has(call.id) ? { risk: risks.get(call.id) } : {}),
+            ...(outcome.problems === undefined
+              ? {}
+              : { problems: outcome.problems.problems, errors: outcome.problems.errors }),
           });
           return outcome;
         },
@@ -4481,6 +4545,13 @@ const TOOL_VIEWS: Record<
     label: AGENT_PANEL.toolSymbol,
     doing: PROGRESS_PANEL.doingSymbol,
     group: "groupSymbol",
+  },
+  // Lot P4c: an existing icon, so the pinned icon sets do not change.
+  list_problems: {
+    icon: "read",
+    label: AGENT_PANEL.toolProblems,
+    doing: PROGRESS_PANEL.doingProblems,
+    group: "groupProblems",
   },
 };
 

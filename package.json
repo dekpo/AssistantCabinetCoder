@@ -2,7 +2,7 @@
   "name": "assistant-cabinet-coder",
   "displayName": "Assistant Cabinet Coder",
   "description": "A chat panel with a coding agent for the models of an Assistant Cabinet server.",
-  "version": "0.19.0",
+  "version": "0.20.0",
   "publisher": "assistantcabinet",
   "icon": "images/icon.png",
   "license": "MIT",
@@ -109,6 +109,11 @@
         "command": "assistantCabinetCoder.addToChat",
         "title": "Add to Chat",
         "category": "Assistant Cabinet Coder"
+      },
+      {
+        "command": "assistantCabinetCoder.fixWith",
+        "title": "Fix with Cabinet Coder",
+        "category": "Assistant Cabinet Coder"
       }
     ],
     "keybindings": [
@@ -137,6 +142,10 @@
       "commandPalette": [
         {
           "command": "assistantCabinetCoder.addToChat",
+          "when": "false"
+        },
+        {
+          "command": "assistantCabinetCoder.fixWith",
           "when": "false"
         }
       ]
@@ -217,6 +226,12 @@
           "default": true,
           "scope": "machine",
           "markdownDescription": "Send the text you select in the editor with each message of the chat panel, under a line that names the file and the lines. When off, you can still add a selection as a reference with Alt+K (Option+K on macOS)."
+        },
+        "assistantCabinetCoder.showFixActions": {
+          "type": "boolean",
+          "default": true,
+          "scope": "machine",
+          "markdownDescription": "Offer **Fix with Cabinet Coder** in the quick fixes (the light bulb) of an error or a warning in a file. It puts `Fix this problem in @path#line` and the problem in the chat panel's message box, and sends nothing. Takes effect at once."
         }
       }
     }

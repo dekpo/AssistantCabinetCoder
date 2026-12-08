@@ -25,6 +25,19 @@ import { DEFAULT_ANSWER_LANGUAGE, languageSentence } from "./language";
 import { TOOL_NOTES } from "./messages";
 import { appliesAtOnce, type Mode } from "./modes";
 import {
+  PROBLEMS_SETTLE_MS,
+  PROBLEMS_WAIT_MS,
+  afterEditText,
+  inWorkspace,
+  isProblemFilter,
+  isUnder,
+  keeps,
+  listingText,
+  problemCounts,
+  type ProblemFilter,
+  type ProblemSource,
+} from "./problems";
+import {
   MAX_SYMBOL_CHARS,
   findSymbol,
   outlineFile,
@@ -74,7 +87,18 @@ export const TOOL_NAMES = [
 ] as const;
 /** The image tool (Lot P2a), offered only to a model that reports vision. */
 export const VIEW_IMAGE = "view_image";
-export type ToolName = (typeof TOOL_NAMES)[number] | typeof VIEW_IMAGE;
+/**
+ * Lot P4c (D-067): the editor's problems, read only, offered only when the editor gives them (the
+ * adapter's `ProblemSource`; never in the bench or the tests unless played).
+ */
+export const LIST_PROBLEMS = "list_problems";
+export type ToolName = (typeof TOOL_NAMES)[number] | typeof VIEW_IMAGE | typeof LIST_PROBLEMS;
+
+/** Which of the tools offered only sometimes a request offers (Lot P2a, Lot P4c). */
+export interface OptionalTools {
+  imageTool?: boolean;
+  problemsTool?: boolean;
+}
 
 /** The longest `old_text` or `new_text` of one edit, in characters. */
 export const MAX_EDIT_CHARS = 200_000;
@@ -139,19 +163,32 @@ export const SYSTEM_PROMPT_PLAN = [...PROMPT_PLAN, ...promptEnd(DEFAULT_ANSWER_L
 /** The sentence added to the system prompt when `view_image` is offered (Lot P2a). */
 export const VIEW_IMAGE_PROMPT = "To look at an image file of the project, call view_image.";
 
+/** Lot P4c: the sentence added to the system prompt when `list_problems` is offered. */
+export const LIST_PROBLEMS_PROMPT =
+  "An edit's result lists the errors the editor then reports in its file: fix them before you finish; list_problems shows the errors and warnings of other files.";
+/** Lot P4c: the same sentence in Plan, which edits nothing. */
+export const LIST_PROBLEMS_PROMPT_PLAN =
+  "list_problems shows the errors and warnings the editor reports.";
+
 /**
  * The system prompt for one request: the mode's (Lot P2t), with the image sentence only when the
- * image tool is offered, answering in `language` (Lot P3; English by default, `SYSTEM_PROMPT`).
+ * image tool is offered, answering in `language` (Lot P3; English by default, `SYSTEM_PROMPT`),
+ * and the problems' sentence only when `list_problems` is offered (Lot P4c).
  */
 export function systemPromptFor(
   imageTool: boolean,
   mode: Mode = "manual",
   language: string = DEFAULT_ANSWER_LANGUAGE,
+  problemsTool = false,
 ): string {
   const start =
     mode === "plan" ? PROMPT_PLAN : appliesAtOnce(mode) ? PROMPT_AT_ONCE : PROMPT_MANUAL;
   const prompt = [...start, ...promptEnd(language)].join(" ");
-  return imageTool ? `${prompt} ${VIEW_IMAGE_PROMPT}` : prompt;
+  const withImage = imageTool ? `${prompt} ${VIEW_IMAGE_PROMPT}` : prompt;
+  if (!problemsTool) {
+    return withImage;
+  }
+  return `${withImage} ${mode === "plan" ? LIST_PROBLEMS_PROMPT_PLAN : LIST_PROBLEMS_PROMPT}`;
 }
 
 /**
@@ -359,6 +396,32 @@ export const VIEW_IMAGE_DEFINITION: ToolDefinition = {
   },
 };
 
+/** Lot P4c: the editor's problems, read only, offered only when the editor gives them. */
+export const LIST_PROBLEMS_DEFINITION: ToolDefinition = {
+  type: "function",
+  function: {
+    name: LIST_PROBLEMS,
+    description:
+      "List the problems the editor reports (errors, warnings) for a file, a folder or the whole project, errors first, each with its file, line and column. The editor checks the files it has open.",
+    parameters: {
+      type: "object",
+      properties: {
+        path: {
+          type: "string",
+          description:
+            "A file or folder relative to the project folder; empty for the whole project.",
+        },
+        severity: {
+          type: "string",
+          enum: ["error", "warning", "all"],
+          description:
+            "error for errors only, warning for errors and warnings (the default), all to add information and hints.",
+        },
+      },
+    },
+  },
+};
+
 /** The last sentence of `propose_edit`'s description, in the manual mode and in the others. */
 const EDIT_DECIDED_BY_USER =
   "The user sees the change and accepts or rejects it; the result says which.";
@@ -387,12 +450,14 @@ const TOOL_DEFINITIONS_PLAN: readonly ToolDefinition[] = TOOL_DEFINITIONS.filter
 );
 
 /**
- * The tools of one request: the mode's (Lot P2t; the manual mode's are `TOOL_DEFINITIONS`), and the
- * image tool when the model can see.
+ * The tools of one request: the mode's (Lot P2t; the manual mode's are `TOOL_DEFINITIONS`), the
+ * image tool when the model can see, and `list_problems` when the editor gives its problems (Lot
+ * P4c; read only, so in Plan too).
  */
 export function toolDefinitionsFor(
   imageTool: boolean,
   mode: Mode = "manual",
+  problemsTool = false,
 ): readonly ToolDefinition[] {
   const tools =
     mode === "plan"
@@ -400,7 +465,14 @@ export function toolDefinitionsFor(
       : appliesAtOnce(mode)
         ? TOOL_DEFINITIONS_AT_ONCE
         : TOOL_DEFINITIONS;
-  return imageTool ? [...tools, VIEW_IMAGE_DEFINITION] : tools;
+  if (!imageTool && !problemsTool) {
+    return tools;
+  }
+  return [
+    ...tools,
+    ...(imageTool ? [VIEW_IMAGE_DEFINITION] : []),
+    ...(problemsTool ? [LIST_PROBLEMS_DEFINITION] : []),
+  ];
 }
 
 export type ToolRequest =
@@ -411,7 +483,8 @@ export type ToolRequest =
   | { tool: "find_files"; pattern: string; path: string }
   | { tool: "outline"; path: string }
   | { tool: "find_symbol"; name: string; references: boolean }
-  | { tool: "view_image"; path: string };
+  | { tool: "view_image"; path: string }
+  | { tool: "list_problems"; path: string; filter: ProblemFilter };
 
 /** Why a call was not run, or how it failed: a closed list, so it can be logged. */
 export type ToolReason =
@@ -436,9 +509,20 @@ export type ParsedCall =
   | { ok: true; request: ToolRequest }
   | { ok: false; reason: "unknown_tool" | "invalid_arguments"; result: string };
 
-/** Whether a name is one of the tools offered: the four, and `view_image` when `imageTool`. */
-export function isToolName(name: string, imageTool = false): name is ToolName {
-  return (TOOL_NAMES as readonly string[]).includes(name) || (imageTool && name === VIEW_IMAGE);
+/**
+ * Whether a name is one of the tools offered: the seven, `view_image` when `imageTool`, and
+ * `list_problems` when `problemsTool` (Lot P4c).
+ */
+export function isToolName(
+  name: string,
+  imageTool = false,
+  problemsTool = false,
+): name is ToolName {
+  return (
+    (TOOL_NAMES as readonly string[]).includes(name) ||
+    (imageTool && name === VIEW_IMAGE) ||
+    (problemsTool && name === LIST_PROBLEMS)
+  );
 }
 
 function invalid(detail: string): ParsedCall {
@@ -496,9 +580,18 @@ export function parseArguments(text: string): Record<string, unknown> | undefine
  * Checks a call's name and arguments (the JSON text the model sent). `imageTool` says whether
  * `view_image` was offered; a call to it otherwise is an unknown tool.
  */
-export function parseToolCall(name: string, argumentsText: string, imageTool = false): ParsedCall {
-  if (!isToolName(name, imageTool)) {
-    const offered = imageTool ? [...TOOL_NAMES, VIEW_IMAGE] : TOOL_NAMES;
+export function parseToolCall(
+  name: string,
+  argumentsText: string,
+  imageTool = false,
+  problemsTool = false,
+): ParsedCall {
+  if (!isToolName(name, imageTool, problemsTool)) {
+    const offered = [
+      ...TOOL_NAMES,
+      ...(imageTool ? [VIEW_IMAGE] : []),
+      ...(problemsTool ? [LIST_PROBLEMS] : []),
+    ];
     return {
       ok: false,
       reason: "unknown_tool",
@@ -632,12 +725,31 @@ export function parseToolCall(name: string, argumentsText: string, imageTool = f
       }
       return { ok: true, request: { tool: name, path } };
     }
+    case "list_problems": {
+      const path = optionalPath(args["path"]);
+      const severity = args["severity"];
+      if (path === null) {
+        return invalid("path must be a string");
+      }
+      if (
+        severity !== undefined &&
+        severity !== null &&
+        severity !== "" &&
+        !isProblemFilter(severity)
+      ) {
+        return invalid("severity must be error, warning or all");
+      }
+      return {
+        ok: true,
+        request: { tool: name, path, filter: isProblemFilter(severity) ? severity : "warning" },
+      };
+    }
   }
 }
 
 /** What the panel shows of a call: its target (a path or a query), never a file's content. */
 export function targetOf(name: string, argumentsText: string): string {
-  const parsed = parseToolCall(name, argumentsText, true);
+  const parsed = parseToolCall(name, argumentsText, true, true);
   if (!parsed.ok) {
     return "";
   }
@@ -715,6 +827,13 @@ export interface ToolDeps {
    * `read_file` and `outline`. Absent (the bench without it, most tests): such a file is refused.
    */
   desktop?: DesktopBridge;
+  /**
+   * Lot P4c (D-067): the editor's problems, read only, for `list_problems` and for what an applied
+   * edit's result says of its file. Absent (the bench without it, most tests): neither.
+   */
+  problems?: ProblemSource;
+  /** Lot P4c: the request's Stop, which ends the wait for the editor's report at once. */
+  signal?: AbortSignal;
 }
 
 /** The fewest characters a result may be bounded to, so that a tiny window still reads a line. */
@@ -826,7 +945,7 @@ export function maskedArguments(name: string, text: string, limit: number): stri
  * (Lot P2b): the call itself stays, so the model knows what it asked.
  */
 export function maskedResult(name: string): string {
-  const tool = isToolName(name, true) ? name : "the tool";
+  const tool = isToolName(name, true, true) ? name : "the tool";
   return `[Earlier result of ${tool} removed to save room. Call it again if you still need it.]`;
 }
 
@@ -850,6 +969,11 @@ export interface ToolOutcome {
   image?: ToolImage | undefined;
   /** Where `outline` and `find_symbol` found their answer (Lot P2c, logged as a code). */
   source?: Source | undefined;
+  /**
+   * Lot P4c: how many problems the result listed and how many were errors (logged as counts,
+   * never a path or a message): `list_problems`, and an applied edit when the editor gives them.
+   */
+  problems?: { problems: number; errors: number } | undefined;
 }
 
 /** The result the model reads for a refusal of the workspace rules. */
@@ -904,18 +1028,32 @@ const DESKTOP_REFUSALS: Record<DesktopReason, string> = {
 /** The columns of one sheet listed, at most. */
 const MAX_WORKBOOK_COLUMNS = 60;
 
+/**
+ * Lot P4c: the origins of a page without text that the desktop's read contract (section 2.2) names,
+ * in plain words a model understands; any other origin is shown by its word.
+ */
+const ORIGIN_NOTES: Readonly<Record<string, string>> = {
+  engine_error: "the desktop application could not read this page",
+  too_long: "the desktop application ran out of time reading this page",
+};
+
 /** The marker line that starts each page of a document's text. */
-function pageMarker(page: DesktopPage): string {
+export function pageMarker(page: DesktopPage): string {
   const notes: string[] = [];
   if (page.printed !== undefined) {
     notes.push(`printed ${page.printed}`);
   }
-  if (page.origin === "ocr" || page.origin === "other_ocr_layer") {
+  const plain = Object.prototype.hasOwnProperty.call(ORIGIN_NOTES, page.origin)
+    ? ORIGIN_NOTES[page.origin]
+    : undefined;
+  if (page.origin === "ocr") {
     notes.push(
       page.confidence !== undefined && page.confidence < UNCERTAIN_BELOW
         ? "text recognised from a scan, uncertain"
         : "text recognised from a scan",
     );
+  } else if (plain !== undefined) {
+    notes.push(plain);
   } else if (page.origin !== "text_layer" && page.origin !== "") {
     notes.push(page.origin.replace(/_/g, " "));
   }
@@ -1300,7 +1438,12 @@ export async function runToolCall(
   argumentsText: string,
   deps: ToolDeps,
 ): Promise<ToolOutcome> {
-  const parsed = parseToolCall(name, argumentsText, deps.imageTool === true);
+  const parsed = parseToolCall(
+    name,
+    argumentsText,
+    deps.imageTool === true,
+    deps.problems !== undefined,
+  );
   if (!parsed.ok) {
     return failure(parsed.reason, parsed.result);
   }
@@ -1425,7 +1568,56 @@ async function run(request: ToolRequest, deps: ToolDeps): Promise<ToolOutcome> {
         image: { mediaType: image.mediaType, bytes: image.bytes },
       };
     }
+    case "list_problems":
+      return listProblems(request, deps);
   }
+}
+
+/** Lot P4c: `list_problems` of a file, a folder or the whole project. */
+async function listProblems(
+  request: Extract<ToolRequest, { tool: "list_problems" }>,
+  deps: ToolDeps,
+): Promise<ToolOutcome> {
+  const source = deps.problems;
+  if (source === undefined) {
+    return failure("unknown_tool", "Error: the editor gives no problems here.");
+  }
+  const wanted = request.path.trim();
+  const target = wanted === "" ? undefined : await resolvePath(deps.fs, deps.roots, wanted);
+  const isFile = target !== undefined && (await deps.fs.stat(target.absolute)).kind === "file";
+  const raw = isFile ? source.ofFile(target.absolute) : source.all();
+  const where = target === undefined ? "." : target.display;
+  // The note and the log count what the model reads: the problems the filter keeps.
+  const found = (await inWorkspace(deps.fs, deps.roots, raw)).filter(
+    (problem) =>
+      (isFile || isUnder(problem.display, where)) && keeps(request.filter, problem.severity),
+  );
+  const counts = problemCounts(found);
+  return {
+    status: "done",
+    result: listingText(where, found, request.filter, deps.maxResultChars),
+    note: TOOL_NOTES.problems(counts.errors, counts.problems),
+    problems: counts,
+  };
+}
+
+/**
+ * Lot P4c: what an applied edit's result adds of the editor's problems in its file, after the
+ * editor's next report (bounded wait, cut short by Stop); empty without a source or a problem.
+ */
+async function problemsAfterEdit(
+  absolute: string,
+  display: string,
+  deps: ToolDeps,
+): Promise<{ text: string; counts?: { problems: number; errors: number } }> {
+  const source = deps.problems;
+  if (source === undefined) {
+    return { text: "" };
+  }
+  await source.nextReport(absolute, PROBLEMS_SETTLE_MS, PROBLEMS_WAIT_MS, deps.signal);
+  const found = await inWorkspace(deps.fs, deps.roots, source.ofFile(absolute));
+  const text = afterEditText(display, found);
+  return { text, counts: problemCounts(found) };
 }
 
 async function proposeEdit(
@@ -1455,17 +1647,20 @@ async function proposeEdit(
   });
   switch (decision) {
     case "applied":
+    case "applied_at_once": {
+      // Lot P4c: the errors the editor then reports in the file follow, when it gives them.
+      const after = await problemsAfterEdit(target.absolute, target.display, deps);
+      const applied =
+        decision === "applied"
+          ? `The user accepted the edit: it was applied to ${target.display}.`
+          : `The edit was applied to ${target.display}.`;
       return {
         status: "accepted",
-        result: `The user accepted the edit: it was applied to ${target.display}.`,
-        note: TOOL_NOTES.accepted,
+        result: after.text === "" ? applied : `${applied}\n${after.text}`,
+        note: decision === "applied" ? TOOL_NOTES.accepted : TOOL_NOTES.appliedAtOnce,
+        ...(after.counts === undefined ? {} : { problems: after.counts }),
       };
-    case "applied_at_once":
-      return {
-        status: "accepted",
-        result: `The edit was applied to ${target.display}.`,
-        note: TOOL_NOTES.appliedAtOnce,
-      };
+    }
     case "rejected":
       return {
         status: "rejected",

@@ -51,6 +51,13 @@ export const DESKTOP_WORKBOOK_EXTENSIONS: readonly string[] = ["xlsx", "xls", "x
 /** The text version of `doc_text` this module reads (desktop `reference_text::TEXT_VERSION`). */
 export const DESKTOP_TEXT_VERSION = 1;
 
+/**
+ * Lot P4c (D-066 (7)): the version of the desktop's read contract this module reads (the desktop's
+ * `read_contract` table, `index_store::READ_CONTRACT_VERSION`, agreed on 8 December 2026). A higher
+ * `revision` is additive and read as usual; a higher `version` is refused.
+ */
+export const READ_CONTRACT_VERSION = 1;
+
 /** Under this OCR confidence a page is uncertain (desktop `reference_text::UNCERTAIN_BELOW`). */
 export const UNCERTAIN_BELOW = 0.9;
 
@@ -88,7 +95,10 @@ export interface DesktopPage {
   page: number;
   /** The page number printed on the page, when the desktop found one that differs. */
   printed?: string;
-  /** How the text was obtained: `text_layer`, `ocr`, `other_ocr_layer`, `drawing`, `empty`... */
+  /**
+   * How the text was obtained (the desktop's read contract, section 2.2): `text_layer`, `ocr`,
+   * `drawing`, `empty`, `too_long`, `engine_error`; any other value is read from its text.
+   */
   origin: string;
   /** The OCR's mean word confidence (0 to 1), when the desktop's engine read the page. */
   confidence?: number;
@@ -305,6 +315,39 @@ const NEEDED_TABLES: Readonly<Record<DesktopFamily, readonly string[]>> = {
   documents: ["documents", "doc_text"],
   data: ["tabular_inventories"],
 };
+
+/**
+ * Lot P4c: whether the index holds no such table at all. The desktop's read contract (section 2.1)
+ * says an index last opened by an application older than a table has none, which means "not
+ * analysed by a recent enough application", not a layout these tools cannot read.
+ */
+export function isMissingTable(database: DesktopDatabase, table: string): boolean {
+  return database.all(`PRAGMA table_info(${table})`).length === 0;
+}
+
+/**
+ * Lot P4c: whether the index's read contract marker (the desktop's contract, section 3) allows the
+ * read: no `read_contract` table (an index from before the marker) or no row, yes, as before; a
+ * `version` this module knows, yes, whatever the `revision`; a higher one, or a table it cannot
+ * read, no.
+ */
+export function readsContract(database: DesktopDatabase): boolean {
+  if (isMissingTable(database, "read_contract")) {
+    return true;
+  }
+  const columns = new Set(
+    database.all("PRAGMA table_info(read_contract)").map((row) => row["name"]),
+  );
+  if (!columns.has("id") || !columns.has("version")) {
+    return false;
+  }
+  const row = database.all("SELECT version FROM read_contract WHERE id = 1")[0];
+  if (row === undefined) {
+    return true;
+  }
+  const version = row["version"];
+  return typeof version === "number" && version === READ_CONTRACT_VERSION;
+}
 
 /** Which known tables hold every column this module reads; a table that lacks one is left out. */
 export function knownTables(database: DesktopDatabase): Set<string> {
@@ -669,7 +712,19 @@ export function createDesktopBridge(options: DesktopBridgeOptions): DesktopBridg
       }
       try {
         const tables = knownTables(database);
-        if (!NEEDED_TABLES[family].every((table) => tables.has(table))) {
+        const unknown = NEEDED_TABLES[family].filter((table) => !tables.has(table));
+        if (unknown.length > 0) {
+          // Lot P4c: a table the index lacks entirely is "not analysed"; one that lacks a column
+          // is a layout these tools do not read.
+          return {
+            kind: "refused",
+            reason: unknown.every((table) => isMissingTable(database, table))
+              ? "desktop_not_analysed"
+              : "desktop_layout",
+          };
+        }
+        // Lot P4c: the desktop's marker, behind the check of the tables (D-066 (7)).
+        if (!readsContract(database)) {
           return { kind: "refused", reason: "desktop_layout" };
         }
         return family === "documents"

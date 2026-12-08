@@ -19,8 +19,11 @@ export interface ReasoningCard {
   default?: string;
 }
 
-/** A level is one lower-case word (the contract's `reasoning_effort` refuses anything else). */
-export const LEVEL_PATTERN = /^[a-z]{1,16}$/;
+/**
+ * A level is one word of the server's shape (Lot P4c, server `CODER-EXTENSION.md` section 9.1 point
+ * 5, D-066 (8)): a lower-case letter, then up to 31 lower-case letters, digits, `_` or `-`.
+ */
+export const LEVEL_PATTERN = /^[a-z][a-z0-9_-]{0,31}$/;
 /** More levels than this in one card is not a card the panel can show: it is read as absent. */
 export const MAX_LEVELS = 16;
 /** The prefix of the desktop catalogue's aliases (server D-120, D-123). */
@@ -48,7 +51,7 @@ export function parseCodingRange(value: unknown): CodingRange | null {
  * The `reasoning` of one card, or `undefined` when the model cannot reason. An empty list of
  * levels is read as absent (asked to the server, `docs/handoffs/SERVER.md` section 14); the words
  * are kept as they come, in order, whatever they are (`xhigh`, `max`), once each; a card with a
- * word that is not a lower-case word, or with too many, is read as absent.
+ * word that does not have the shape of `LEVEL_PATTERN`, or with too many, is read as absent.
  */
 export function parseReasoning(value: unknown): ReasoningCard | undefined {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {

@@ -33,6 +33,7 @@ import {
   describeProposalTitle,
   formatReport,
   PANEL,
+  PROBLEMS_PANEL,
   STATUS_LABELS,
   STATUS_TOOLTIP,
   UI,
@@ -42,6 +43,13 @@ import { desktopPlaces } from "./platform";
 import { isProgressDisplay } from "./protocol";
 import type { LanguageService, ServiceLocation, ServiceSymbol } from "./navigation";
 import { registerChatView } from "./panel";
+import {
+  PROBLEM_SEVERITIES,
+  fixArguments,
+  waitForQuiet,
+  type EditorProblem,
+  type ProblemSource,
+} from "./problems";
 import type { EditorSource, PickedImage, SessionResolution, SessionWorkspace } from "./session";
 import type { EditProposal } from "./tools";
 import { closeAgents, loadCaFile } from "./transport";
@@ -92,6 +100,7 @@ const COMMANDS = {
   showOutput: `${PREFIX}.showOutput`,
   insertReference: `${PREFIX}.insertReference`,
   addToChat: `${PREFIX}.addToChat`,
+  fixWith: `${PREFIX}.fixWith`,
 } as const;
 
 /**
@@ -103,6 +112,94 @@ function readExcludes(): SafePattern[] {
     vscode.workspace.getConfiguration("files").get<unknown>("exclude"),
     vscode.workspace.getConfiguration("search").get<unknown>("exclude"),
   ]);
+}
+
+/** Lot P4c: a diagnostic's code as text (a number, a word, or a code with a link). */
+function codeText(code: vscode.Diagnostic["code"]): string | undefined {
+  const value = typeof code === "object" && code !== null ? code.value : code;
+  return value === undefined ? undefined : String(value);
+}
+
+/** Lot P4c: one of the editor's diagnostics as the module `problems` reads it. */
+function toProblem(absolute: string, diagnostic: vscode.Diagnostic): EditorProblem {
+  return {
+    absolute,
+    line: diagnostic.range.start.line,
+    character: diagnostic.range.start.character,
+    severity: PROBLEM_SEVERITIES[diagnostic.severity] ?? "information",
+    source: diagnostic.source,
+    code: codeText(diagnostic.code),
+    message: diagnostic.message,
+  };
+}
+
+/**
+ * Lot P4c (D-067): the editor's problems, read only (`languages.getDiagnostics`), of files on disk;
+ * the wait for its next report on a file follows `onDidChangeDiagnostics`.
+ */
+function editorProblems(): ProblemSource {
+  return {
+    ofFile: (absolute) =>
+      vscode.languages
+        .getDiagnostics(vscode.Uri.file(absolute))
+        .map((diagnostic) => toProblem(absolute, diagnostic)),
+    all: () =>
+      vscode.languages
+        .getDiagnostics()
+        .filter(([uri]) => uri.scheme === "file")
+        .flatMap(([uri, diagnostics]) =>
+          diagnostics.map((diagnostic) => toProblem(uri.fsPath, diagnostic)),
+        ),
+    nextReport: (absolute, settleMs, maxMs, signal) =>
+      waitForQuiet(
+        (listener) => {
+          const subscription = vscode.languages.onDidChangeDiagnostics((event) => {
+            if (event.uris.some((uri) => uri.scheme === "file" && uri.fsPath === absolute)) {
+              listener();
+            }
+          });
+          return () => subscription.dispose();
+        },
+        settleMs,
+        maxMs,
+        signal,
+      ),
+  };
+}
+
+/**
+ * Lot P4c, **Fix with Cabinet Coder**: one quick fix (the light bulb) on the errors and warnings
+ * of a file on disk under the cursor, unless `showFixActions` is off (read at each request, so the
+ * setting takes effect at once). Its command carries the problems; it fills the composer and
+ * sends nothing.
+ */
+function fixActions(): vscode.CodeActionProvider {
+  return {
+    provideCodeActions: (document, _range, context) => {
+      if (
+        document.uri.scheme !== "file" ||
+        !vscode.workspace.getConfiguration(PREFIX).get<boolean>("showFixActions", true)
+      ) {
+        return [];
+      }
+      const chosen = context.diagnostics.filter(
+        (diagnostic) =>
+          diagnostic.severity === vscode.DiagnosticSeverity.Error ||
+          diagnostic.severity === vscode.DiagnosticSeverity.Warning,
+      );
+      if (chosen.length === 0) {
+        return [];
+      }
+      const action = new vscode.CodeAction(PROBLEMS_PANEL.fixWith, vscode.CodeActionKind.QuickFix);
+      action.diagnostics = chosen;
+      action.command = {
+        command: COMMANDS.fixWith,
+        title: PROBLEMS_PANEL.fixWith,
+        arguments: [chosen.map((diagnostic) => toProblem(document.uri.fsPath, diagnostic))],
+      };
+      return [action];
+    },
+  };
 }
 
 /**
@@ -323,6 +420,8 @@ function editorWorkspace(excluded: (relative: string) => boolean): {
         .map((folder) => folder.uri.fsPath),
     fs: nodeWorkspaceFs,
     language: editorLanguage(),
+    // Lot P4c: the editor's problems, for `list_problems` and an applied edit's result.
+    problems: editorProblems(),
     // Lot P2f (D-062): the `@` menu asks the editor, as the reference's extension does.
     fileSource: {
       find: async (search, limit) => {
@@ -722,6 +821,16 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand(COMMANDS.addToChat, (...args: unknown[]) =>
       chatView.session.addToChat(urisOf(args)),
     ),
+    // Lot P4c: Fix with Cabinet Coder, the quick fix on an error or a warning.
+    vscode.languages.registerCodeActionsProvider({ scheme: "file" }, fixActions(), {
+      providedCodeActionKinds: [vscode.CodeActionKind.QuickFix],
+    }),
+    vscode.commands.registerCommand(COMMANDS.fixWith, (problems: unknown) => {
+      const taken = fixArguments(problems);
+      if (taken.length > 0) {
+        chatView.session.fixWith(taken);
+      }
+    }),
     // Lot P2g: the editor's context, looked at again a moment after a burst of events.
     editorEvents,
     vscode.window.onDidChangeActiveTextEditor(() => editorChanged()),

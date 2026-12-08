@@ -25,13 +25,15 @@ export const CALL_NAMES = [
   "insert_reference",
   "add_to_chat",
   "drop",
+  // Lot P4c: Fix with Cabinet Coder put a problem in the composer (counts only, never its text).
+  "fix_with",
 ] as const;
 export type CallName = (typeof CALL_NAMES)[number];
 
 /**
  * The names a log line may carry for a tool of the panel (Lot P0b): the extension's own four, the
- * three of Lot P2c, the image tool of Lot P2a, and `other` for any name a model invents (that
- * name is never written).
+ * three of Lot P2c, the image tool of Lot P2a, the problems' tool of Lot P4c, and `other` for any
+ * name a model invents (that name is never written).
  */
 export const LOG_TOOL_NAMES = [
   "read_file",
@@ -42,6 +44,7 @@ export const LOG_TOOL_NAMES = [
   "outline",
   "find_symbol",
   "view_image",
+  "list_problems",
   "other",
 ] as const;
 /**
@@ -218,6 +221,13 @@ export interface CallRecord {
    * `other`); absent when it named none.
    */
   effort?: string | undefined;
+  /**
+   * Lot P4c: on `call=tool` of `list_problems` and of an applied edit, how many problems of the
+   * editor the result held and how many were errors; on `call=fix_with`, the problems put in the
+   * composer. Never a path, a message or a code.
+   */
+  problems?: number | undefined;
+  errors?: number | undefined;
 }
 
 /** Lot P3: the short codes of the answers' languages a log line may carry. */
@@ -293,6 +303,8 @@ export function formatCallLine(record: CallRecord, now: Date): string {
     ["ctx_chars", count(record.contextChars)],
     ["drop", count(record.drop)],
     ["insert", count(record.insert)],
+    ["problems", count(record.problems)],
+    ["errors", count(record.errors)],
   ];
   for (const [name, value] of tokens) {
     if (value !== undefined) {
