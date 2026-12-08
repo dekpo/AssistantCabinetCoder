@@ -28,7 +28,8 @@ Every **chat alias** the gateway serves (`MODEL_ALIASES` minus the embedding ali
     "stop_at_every_stage": true,
     "reasoning_round_trip": true,
     "caller_fairness": true,
-    "queue_status": true
+    "queue_status": true,
+    "phases": true
   },
   "data": [
     {
@@ -56,6 +57,7 @@ Every **chat alias** the gateway serves (`MODEL_ALIASES` minus the embedding ali
 | `features.reasoning_round_trip` | Always `true` from lot 46c (D-126): answers carry the model's reasoning (`reasoning`, section 3) and an assistant message may give it back. A server without the flag neither sends nor reads it. |
 | `features.caller_fairness` | Always `true` from lot 61 (D-140): the editor gate counts each workstation (section 3, **Concurrency**) and may answer `user_busy` 429. A server without the flag counts every request alike and never answers `user_busy` on this door. |
 | `features.queue_status` | Always `true` from lot 61 (D-140): `GET /ide/v1/status` exists (section 8) and `server_busy` carries the counts of the line (section 3, **Errors**). |
+| `features.phases` | Always `true` from lot 46e (D-141): a streamed request may ask for the phases of its processing with `stream_options.include_phases` (section 3, **Phases**). A server without the flag ignores that option and streams as before. |
 | `features.stop_at_every_stage` | Always `true` from Lot 45 (D-101): the server stops a request whose client closes the connection, at every stage (waiting for a slot, prompt evaluation, answer, streamed or not; section 3, **Stop**, D-100). A server without the flag may keep a request it no longer needs until its first token. |
 | `data[].id` | The alias, sorted ascending. |
 | `data[].context_window` | Tokens one request may hold (prompt + answer): `min(configured window, the model's own maximum)` (`effective_context_window`). The gateway sends exactly this value to the runtime as `num_ctx` on every request and **never varies it for an alias**, because a runtime reloads a model whose context size changes between requests. |
@@ -69,7 +71,7 @@ Every **chat alias** the gateway serves (`MODEL_ALIASES` minus the embedding ali
 
 Errors: the usual envelope (`unauthorized` 401, `rate_limited` 429). If the runtime is down the list is still returned (aliases come from configuration) with `tools: false`, `vision: false`, the configured window and `max_context_window: null` and `coding_range: null`.
 
-A client reads only the fields it knows: Lot 45 added `max_context_window` and `features.stop_at_every_stage`, lot 61 `features.caller_fairness` and `features.queue_status`, and an older extension ignores them.
+A client reads only the fields it knows: Lot 45 added `max_context_window` and `features.stop_at_every_stage`, lot 61 `features.caller_fairness` and `features.queue_status`, lot 46e `features.phases`, and an older extension ignores them.
 
 ## 3. `POST /ide/v1/chat/completions` (Lot 15)
 
@@ -90,6 +92,7 @@ OpenAI Chat Completions shape, with tool calling and images. **No output-languag
 | `tool_choice` | `"auto"`, `"none"`, `"required"`, `{"type":"function",...}` | `"none"` drops the tools from the request. The other values are **accepted and ignored**: the runtime cannot force a call. Documented limit. |
 | `stream` | bool | Default `false`. |
 | `stream_options.include_usage` | bool | Streaming only. |
+| `stream_options.include_phases` | bool | Streaming only, from lot 46e (D-141): the stream opens at once and says the phases of the request (below, **Phases**). Absent or `false`: the stream is what it was, byte for byte. Ignored by a whole answer. |
 | `temperature`, `top_p`, `stop` (string or list), `seed` | optional | Passed to the runtime as options. |
 | `max_tokens`, `max_completion_tokens` | optional | A ceiling, clamped: `min(requested or ceiling, IDE_MAX_OUTPUT_TOKENS, max_output_tokens)`. Out of range (`<1`, `-1`, too large) is read as "not asked". The VS Code extension sends none. |
 | `n` | `1` or absent | Other values: `invalid_request` 422 with field `n`. |
@@ -100,7 +103,7 @@ Limits (on top of the existing ones, only for `/ide/`): body at most `IDE_MAX_RE
 
 **Concurrency.** A gate separate from the desktop's: at most `IDE_MAX_CONCURRENT_GENERATIONS` (default 1) editor requests run at once, and at most `MAX_QUEUED_GENERATIONS` (16, shared setting, a line of its own) wait. IDE traffic can never take a desktop slot, and the reverse. The file analysis (section 5) takes a place in the same line.
 
-- **The wait.** A request waits at most `IDE_QUEUE_WAIT_SECONDS`, counted from its arrival (from lot 61, D-140; unset: the shared `QUEUE_WAIT_SECONDS`, 120), then `server_busy` 503 with `data.reason: "queue_timeout"`; a full line refuses at once with `queue_full`. The editor door is silent while a request waits: no header and no byte until the runtime's first piece. The wait does not count in `IDE_REQUEST_TIMEOUT_SECONDS` (default 900), which is the longest silence of the runtime once the request runs (loading the model and reading the prompt, then between two pieces), not the desktop's `LLM_REQUEST_TIMEOUT_SECONDS`. So the first byte can come up to the wait plus that timeout after the request was sent; `wait_seconds` of `GET /ide/v1/status` (section 8) gives the wait.
+- **The wait.** A request waits at most `IDE_QUEUE_WAIT_SECONDS`, counted from its arrival (from lot 61, D-140; unset: the shared `QUEUE_WAIT_SECONDS`, 120), then `server_busy` 503 with `data.reason: "queue_timeout"`; a full line refuses at once with `queue_full`. The editor door is silent while a request waits: no header and no byte until the runtime's first piece, unless the request asked for its phases (below, **Phases**): its stream then opens at once and says its place in the line. The wait does not count in `IDE_REQUEST_TIMEOUT_SECONDS` (default 900), which is the longest silence of the runtime once the request runs (loading the model and reading the prompt, then between two pieces), not the desktop's `LLM_REQUEST_TIMEOUT_SECONDS`. So the first byte can come up to the wait plus that timeout after the request was sent; `wait_seconds` of `GET /ide/v1/status` (section 8) gives the wait.
 - **Fairness per workstation** (from lot 61, D-140, `features.caller_fairness`; the desktop gate's rule, D-069). One workstation runs at most `IDE_PER_CALLER_CONCURRENCY` requests at once (unset: the gate's size less one, at least 1); its next request waits behind its own while the other workstations go ahead. One workstation keeps at most `IDE_PER_CALLER_QUEUE` requests waiting (default 4); one more is refused at once with **`user_busy` 429, `data.limit`** (that number). Inside those limits the order is first come, first served, per request: an agent step that ends gives its slot back and the tab's next step enters at the back of the line.
 - **What identifies a workstation**, never a tab: with `AUTH_MODE=required`, the name of the key (one key per workstation; the header is ignored); otherwise the header **`X-Assistant-Cabinet-Actor`**, a stable label per workstation reduced to ASCII letters, digits and `-_.`, 40 characters at most (a random identifier kept by the client; never a person's or a machine's name); **without a usable label, the client's address**, so that developers without a label never share one limit. The address is used by the gate only, in memory: it is never published, logged or registered (the register keeps the label, or `anonymous`, as before). A label can be forged: this is fairness between colleagues, not a protection; keys are.
 
@@ -144,6 +147,33 @@ Limits (on top of the existing ones, only for `/ide/`): body at most `IDE_MAX_RE
 6. `data: [DONE]`.
 
 The status code and headers are sent after the first chunk of the runtime is received (an unreachable runtime is an HTTP error with a code, not a broken stream), exactly as the desktop route does. A long prompt therefore delays the headers: clients use a generous first-byte timeout (the extension's default is 900 seconds). An error after the stream started is one `data: {"error": {"code","message","data"}}` event followed by `data: [DONE]`.
+
+**Phases** (from lot 46e, D-141, `features.phases`; asked with `stream_options.include_phases: true`). The stream opens at once (200, `text/event-stream`), before any wait, and carries, besides the chunks above, objects with an `event` key and no `choices`:
+
+- `{"event": "phase", "phase": "<word>", "elapsed_ms": n, "phase_ms": n, ...}`: where the request stands. `elapsed_ms` counts from its arrival, `phase_ms` from the start of this phase. The words, in the order a request meets them: `queued` (waiting for a place at the editor gate; with `position`, 1-based, and the line's `running`, `waiting` and `limit`, as `GET /ide/v1/status` counts them), `loading` (the model is not in the engine's memory with this request's window; the engine loads it), `reading` (the engine has the request and has not written yet: it reads the prompt, or serves first the requests ahead on the same model), `reasoning` (reasoning pieces come), `writing` (text comes) and `calling` (the model writes a tool call, which the engine holds until it is whole; with `pieces`, the pieces written so far). `loading` and `reading` carry `model_ahead`: how many requests of this server, on either door, run on the same model and reached it before this one; the engine serves one request of a model at a time unless its administrator gave it more slots, so a `reading` with `model_ahead` above 0 is mostly a wait for the model, not a reading. A phase comes before the piece that opened it. The engine gives no progress of a load or of the reading of a prompt: nothing is guessed.
+- **A beat:** with nothing else to send for 5 seconds, the current phase is sent again with its numbers updated (`phase_ms`, `position`, `model_ahead`, `pieces`). A client may use it as a sign of life: a silence of more than 15 seconds is a lost connection.
+- **The end:** before the chunk that carries `finish_reason`, `{"event": "end", "reason": "<finish_reason>", "timings": {...}}`, the durations of the request, numbers only: `queued_ms`, `reasoning_ms` and `total_ms` on the gateway's clock; `load_ms`, `prompt_ms` (the reading of the prompt) and `output_ms` (all the writing, reasoning included) on the engine's; `prompt_tokens` and `output_tokens`. A value the engine did not give is `null`. An answer that fails has no `end`.
+- **Errors:** a refusal decided at once (`user_busy`, `server_busy` with `queue_full`, any validation) stays an HTTP error. Anything after the stream opened is the in-stream error event followed by `data: [DONE]`: `server_busy` with `queue_timeout` and the same `data` as the HTTP answer (reason and counts), an unreachable runtime, and every failure of section **Errors**.
+- **The cost:** with tools in the request, the gateway asks the engine for a sign of every piece (Ollama's `logprobs`) to see a call being written; it reads only their number. Measured on the Mac AI server (8 December 2026, Ollama 0.40.12): the same answer, byte for byte, 1 to 4.5 % slower (`coder-mini` 1 %, `coder-medium` 2 to 3 %, `coder-compact` 4.5 %); without it, a call of 500 to 1 100 pieces was 5.8 to 9.8 seconds of silence. A request without tools is not changed.
+
+A stream with phases, read on the branch's gateway on 8 December 2026 (`coder-medium`, not loaded, one tool; the texts shortened, the repeated chunks left out):
+
+```text
+data: {"event":"phase","phase":"loading","elapsed_ms":1,"phase_ms":0,"model_ahead":0}
+data: {"id":"chatcmpl-...","object":"chat.completion.chunk",...,"delta":{"role":"assistant","content":""},...}
+data: {"event":"phase","phase":"loading","elapsed_ms":5020,"phase_ms":5020,"model_ahead":0}
+data: {"event":"phase","phase":"reading","elapsed_ms":6022,"phase_ms":0,"model_ahead":0}
+data: {"event":"phase","phase":"reasoning","elapsed_ms":6028,"phase_ms":0}
+data: {...,"delta":{"reasoning":"..."},...}
+data: {"event":"phase","phase":"calling","elapsed_ms":6352,"phase_ms":0,"pieces":16}
+data: {"event":"phase","phase":"calling","elapsed_ms":11354,"phase_ms":5002,"pieces":566}
+data: {...,"delta":{"tool_calls":[{"index":0,"id":"call_p9kn9ci4","type":"function","function":{"name":"write_file","arguments":"{...}"}}]},...}
+data: {"event":"end","reason":"tool_calls","timings":{"queued_ms":0,"load_ms":5587,"prompt_ms":410,"prompt_tokens":166,"reasoning_ms":323,"output_ms":8650,"output_tokens":952,"total_ms":14651}}
+data: {...,"delta":{},"finish_reason":"tool_calls"}
+data: [DONE]
+```
+
+A request that waited behind another (same day, `coder-medium`, gate of one): `{"event":"phase","phase":"queued","elapsed_ms":0,"phase_ms":0,"position":1,"running":1,"waiting":1,"limit":1}` every 5 seconds, then `reading` at 13.4 s, `reasoning`, `writing`, and `timings.queued_ms` 13 374.
 
 **Stop** (D-100). A client that closes the connection before the answer ends (an editor's Stop button) ends the request at once, at every stage, streamed or not: a request still waiting for a slot gives its place back and never reaches the runtime; during the prompt evaluation or the answer, the gateway closes its request to the runtime, which stops generating, and the slot is free for the next request at once. Nothing more is sent to the closed connection, and the register records the outcome `client_closed`. No error code is involved.
 
