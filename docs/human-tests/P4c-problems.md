@@ -235,4 +235,36 @@ rm -rf /Users/ydekpo/p4c-test-workspace /Users/ydekpo/p4c-vscode-data /Users/yde
 
 ## Run record
 
-To be written during the test.
+8 December 2026, on the owner's Mac (macOS, VS Code 1.149.0), package 0.20.0 in the test profile; server 0.1.17, 26 models, engine process 30637 at Part 0 and at every bench reading. Screenshots sent as they were (never renamed); the step each shows is named below. Times of the log are UTC.
+
+**Before the test, the same day:** the desktop confirmed its `read_contract` marker merged (tag `index-read-contract`), and the server merged its lot 61 and then, during the test (20:56 Paris), its lot 46e; the owner copied the contract twice, each in a commit of its own (`5ac57e4`, `e38828f`). D-067, "The partners' answers".
+
+**Part 0 (agent):** as written; the project compiled (`exit 0`), the package installed, the stub listening on 8099; the hash of the owner's own settings kept.
+
+**Part 1 (stub), passed.**
+
+- First run (screenshots 1 and 2): the mode chip stayed **Manual** (the owner's choice of Edit automatically was not taken, or not made; not investigated, a single occurrence), so the first edit waited for a decision; the owner accepted both edits. The log: the first `propose_edit` `problems=2 errors=1` (the type error and a hint), the second `problems=1 errors=0`, then `list_problems` `problems=0`; `src/price.ts` line 2 `const stubProblem: number = 0;`. An accepted edit gets the problems as an edit applied at once does (`tools.proposeEdit`, `applied`). Its `ms=` (198 462) held the owner's decision, so the wait could not be read.
+- Second run in **Edit automatically** (screenshot 3, the chip reading so): the same four steps; **the editor's wait measured: 834 ms and 825 ms** from the apply to the result, the report included.
+
+**Part 2 (real models), passed, with one finding that was fixed in the lot.**
+
+- **`coder-medium`** (screenshots 4 and 5): 9 steps, 13 s; it changed `src/price.ts` right (the parameter, the formula, `orderTotal` passing `0.2`) and never looked for the other callers. The checker: `src/cart.ts(18,37)` and `src/report.ts(5,22)`, `TS2554` "Expected 3 arguments, but got 2". Its edit's result was clean (`problems=0`); asked "Which problems does the editor report in this project?", it called `list_problems`, got nothing (neither file was open; the editor's own status bar read 0 errors) and answered "the checker reports no problem in the project". Two failed calls on the way (`text_not_found`, `repeated_call` twice). **The finding:** faithful to the editor, misleading to the user. The owner chose "tell the truth, in this lot" (D-067 (14)).
+- **`coder-large`** (screenshots 6 and 7): 6 steps, 28 s; it searched the uses, read `cart.ts` and `report.ts`, changed all three files; its first edit's result reported the error it left in `price.ts` (`problems=1 errors=1`) and the next edit fixed it. The checker: `exit 0`. Then `list_problems` three times, nothing. **Two of its four edits waited the whole 3 000 ms** (3 051 and 3 042 ms, files the editor had just opened and found clean: VS Code sends no report for a file with nothing to say); the two others 864 and 823 ms.
+- No diff waited for the owner (every file was read first).
+
+**Part 3 (Fix with), passed.**
+
+- Screenshot 8: **Fix with Cabinet Coder** is the **first** entry of the group Quick Fix, as in the reference.
+- Screenshot 9: the message box holds `Fix this problem in @src/fix.ts#1` and `Problem: Type 'string' is not assignable to type 'number'.`, nothing sent; the log `call=fix_with ms=0 insert=1 problems=1 errors=1`, no `call=chat` after it.
+- Screenshot 10, with `showFixActions` false: the entry is gone at once, without a reload.
+
+**The fix, then a short run of it (8 December 2026, evening).** Built in the lot (D-067 (14)): the listing names the open files it checked and says the others are unknown; the panel's line counts the open files; the system prompt's sentence asks to search the uses of a changed name or signature. Bench after the change: `coder-medium` 6 of 10 with both (before 8 of 10, within the spread of the earlier sittings), 3 of 4 with the tool alone, `coder-large` 4 of 4. The package rebuilt and reinstalled in the same profile; the project put back as `coder-medium` had left it (`cart.ts` and `report.ts` broken):
+
+- Screenshot 11, only `src/price.ts` open, `coder-medium`: the tool line **"no problem in 1 open file"**; the answer: the checker reports nothing, **it examined only the open file `src/price.ts`; the other files were not checked**. Log `list_problems problems=0 errors=0`.
+- Screenshot 12, `src/cart.ts` opened (a single click: a preview tab, which replaced `price.ts`, so one open file again): the tool line "1 error, 0 others in 1 open file"; the answer gives `src/cart.ts:18:37 error: Expected 3 arguments, but got 2` and says the other files were not examined. Log `problems=1 errors=1`.
+
+**Noted, not fixed (the owner's rule: no cosmetic fix during a test):** the tool line writes "1 error, 0 others" where "1 error" would do; the tool line's target reads `.` for the whole project. A blue **Update** button appeared in the test window during Part 2; nobody clicked it.
+
+**Result: passed.** The full suite 1 144 of 1 144 after the second contract copy; `npm run lint` and `npm run format` clean.
+
+**Part 4 (clean up), done:** no test process, nothing listening on 8099; the owner's settings hash the same as at Part 0 (`b73ff1fc…`); the server 0.1.17, 26 models, default `cabinet-small`, engine process 30637, as at Part 0; the three test folders removed.

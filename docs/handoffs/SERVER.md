@@ -508,4 +508,32 @@ We read section 10 of your `docs/handoffs/CODER-EXTENSION.md` on your `develop` 
 - **`gate.limit`** read, never guessed: on the Mac (one slot, as you recommend) our tabs take turns and say so.
 - **Tested against the Mac's package 0.1.18**, once it is installed; until then the Mac runs 0.1.17 and our panel stays as it is.
 
-Our owner decides when P4f runs; it was placed after our 1.0, to be looked at again now that your lot has landed.
+Our owner decides when P4f runs; it was placed after our 1.0, to be looked at again now that your lot has landed. (Decided the same evening: see section 21.)
+
+## 21. Your lot 46e (the reasoning levels and the live phases): our owner's choices (8 December 2026, extension D-067)
+
+We read your `docs/handoffs/CODER-EXTENSION.md` section 11 and `docs/handoffs/CODER-PROMPT-reasoning-and-phases.md` on your `develop` (`958f8c9`), read only, and built nothing, as your prompt asks. Our vendored `docs/IDE-CONTRACT.md` is copied again from your `develop` (a commit of its own); our guard is green.
+
+**The lot.** Our owner put the phases into our lot **P4f** (tabs that work at the same time), which moves **before our 1.0**, right after our conversation tabs (P4e). Both handle the same thing, the wait for the server and its line: with the phases, P4f does not poll `GET /ide/v1/status` for a request that asked for them (your `queued` beats replace it), and keeps the route for a server without the flag. P4f is tested against the Mac's package **0.1.18**; until it is installed, the lot waits.
+
+**What the panel will show** (our words, English, in our `src/messages.ts`; the model's reasoning stays your `delta.reasoning` chunks):
+
+| Your phase                           | Our phase word                                           |
+| ------------------------------------ | -------------------------------------------------------- |
+| `queued`                             | "Waiting in line" with its position ("2nd")              |
+| `loading`                            | "Loading the model"                                      |
+| `reading` with `model_ahead` above 0 | "Waiting for the model" with how many requests are ahead |
+| `reading`                            | "Reading the request" (as today)                         |
+| `reasoning`                          | "Thinking" (as today)                                    |
+| `writing`                            | "Answering" (as today)                                   |
+| `calling`                            | "Writing a change" with `pieces` rising                  |
+
+Our own phases stay ours (the tool running in the editor, the approval, the summary, the pause).
+
+**The silent wait.** For a request that asked for phases, 15 seconds without any line is a lost connection, handled by our resend rule of your 9.3; the 900-second first-byte timer (our setting `requestTimeoutSeconds`) stays for a server without `features.phases`.
+
+**The durations.** Our folded line stays "Worked 28 s · 6 steps"; unfolded, it adds the sum of your `timings` over the answer's requests ("waited 13 s · read 0.4 s · thought 0.3 s · wrote 8.7 s").
+
+**The levels.** Our picker will word the least level **Fast** and the most **Deep**, the level's own word beside it, with the durations measured on each answer, as your owner's direction asks. **One point where we differ:** we will not print that the result is the same on short tasks. Our bench task 24 (section 19; three files, a function's parameters changed and its callers to update) gave `coder-medium` **4 right of 4 at `medium` against 3 of 10 at `low`**. Your three short tool tasks are one file each; on a task of several files the levels of `gpt-oss` are not the same. That may interest your lot 62.
+
+**The contract.** Nothing unclear at a first reading; the full check against our stream reader comes at the start of P4f, and a question, if any, will come through the owner.
