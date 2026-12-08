@@ -61,3 +61,23 @@ No answer had come from the desktop project (its `develop` at `b77d0aa`), so the
 **What would break it silently:** renaming the field `locale`, moving it into a nested object, writing a value that is not a BCP 47 tag (`fr-FR`, `en`), or moving `settings.json`. The extension would not fail: its answers would come back in English without a word. If one of these changes is planned, please write it in this file's answer or in a note to the extension, so that both programs change together; a field for the language in the versioned read contract asked in section 4 (way A) would settle it for good.
 
 **Still unanswered (unchanged since section 7):** the versioned read contract of way A and the channel of way B (section 5).
+
+## 9. After the extension's audit: one small request, a versioned read contract (7 December 2026, extension D-065)
+
+The extension's way A still reads your `develop` of 7 December 2026 (`67ff40c2`) correctly: the extension compared every table, column, text version, key rule and settings field it reads with your code, read only. Your new page origin `engine_error` (commit `bcfaa1dd`) is shown as an empty page with a note. Nothing in your project answers sections 5, 7 and 8 yet.
+
+**We ask one thing now, and nothing else: a short, versioned read contract** for what the extension reads, kept in your repository (for example `docs/handoffs/CODER-EXTENSION.md`). It would hold:
+
+1. **The four tables and their columns:**
+   - `documents`: `relative_path`, `sha256`, `unreadable_reason`;
+   - `doc_text`: `relative_path`, `sha256`, `text_version`, `page_number`, `origin`, `confidence`, `printed_label`, `markdown`;
+   - `doc_sections`: `relative_path`, `position`, `level`, `title`, `first_page`, `last_page`;
+   - `tabular_inventories`: `relative_path`, `workbook_id`, `inventory_json`, with `rowCount` and the columns' `name`, `index`, `inferredType`, `unit`.
+2. **The closed list of `doc_text.origin` values.**
+3. **The `settings.json` fields** `workFolder`, `dataFolder` and `locale`, and where they live.
+4. **A version marker the extension can read**, for example `PRAGMA user_version` or a one-row table, raised on any change that would break a reader.
+5. **Your rule for readers:** no WAL, the 3-second wait, a reader that never waits.
+
+**One question:** will the masked Markdown copies of your 0.2.8 anonymisation programme have a stable place and name the extension could read (way C)?
+
+**Way B**, a channel for the coding extension, stays wanted. It is not asked now.

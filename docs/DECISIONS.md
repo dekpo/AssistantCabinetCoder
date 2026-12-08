@@ -818,3 +818,45 @@ The owner chose the recommendation on each open question (question dialog):
 - the retry note of P2r says "The model engine failed once while writing this answer" also when it was the gateway that went away (seen in Part 4 of the human test); a sentence of its own for a lost connection;
 - the "no model" sentence shown as soon as the list is read empty, not only at the next message (Part 6 of the human test);
 - the mode chip cut ("Man…") in a narrow panel, seen in Parts 2 and 3 (cosmetic).
+
+## D-065 The feature audit against the reference and the desktop bridge's state: the owner's choices (Lot A1, 7 December 2026)
+
+7 December 2026, Lot A1, on `develop` at `2284813` (P4a merged at `2108e5a`), baseline 1 094 of 1 094. Documents only; the version stays 0.19.0. The report is `docs/AUDIT-FEATURES.md`.
+
+1. **The owner's answers to the lot's three questions** (all three the recommended option):
+   - **Scope:** everything a user can do from the reference's VS Code extension, plus the command line's features the extension gives access to; the cloud-only services in one short "not applicable" table (the report's section 2.P).
+   - **Method:** the documentation first, every line with its page and the date read (7 December 2026); at the end, at most ten unclear points for the owner to send screenshots of, without hurry and never renamed (the report's section 8).
+   - **The desktop project:** read only, `git log` and `git show` on its local `develop`, no fetch.
+
+2. **What the audit found** (the report's section 1):
+   - The comparison has 139 lines: 43 the same, 21 partial, 45 missing, 11 deviations on purpose, 9 not applicable, 10 ours only or stricter.
+   - On the work with files the extension is at the reference's level. What it lacks is everything that runs something: commands and tests, the editor's diagnostics, git, sub-agents, MCP, hooks and skills.
+   - The reference renamed its mode "Edit automatically" to **Accept edits** on 3 December 2026 (its changelog 2.1.335). Ours still uses the old name.
+   - The reference reads `CLAUDE.md` first and `AGENTS.md` only when there is no `CLAUDE.md`. Ours reads them in the reverse order (D-046). This is not changed now; it is a choice for a later lot.
+
+3. **The desktop bridge** (the report's section 6):
+   - **Way A still reads the desktop's current `develop`** (`67ff40c2`, 7 December 2026). Every table, column, text version, key rule and `settings.json` field the extension reads is unchanged since `b77d0aa`.
+   - **One new page origin, `engine_error`** (desktop commit `bcfaa1dd`, 4 December 2026). It is tolerated: the extension shows an empty page with a note.
+   - **A dead branch in our code:** `src/tools.ts` tests `origin === "other_ocr_layer"`, but in the desktop that word is a value of the `reader` column.
+   - **No answer from the desktop** to `docs/handoffs/DESKTOP.md` sections 5, 7 and 8 (lesson 57).
+   - **The owner chose option 1 with option 2:** way A stays as it is for the release, and a small versioned read contract is asked of the desktop now. The request is `docs/handoffs/DESKTOP.md` section 9, for the owner to carry.
+   - **Way B, a channel, stays wanted but is not asked.** Its value for a developer is to be measured first (a bench task on a workbook or a CSV beside code).
+
+4. **The owner's choice of lots** (the report's section 5; the plan's section 4):
+   - **Before the release, in this order:**
+     - **P4c** "the editor's Problems and Fix with" (`feat/p4c-problems`, 0.20.0). It includes the bridge's upkeep: the `engine_error` wording, removing the dead branch, a drift test of the desktop's index layout.
+     - **P4d** "the composer as the reference's" (`feat/p4d-composer`, 0.21.0). It includes the mode renamed **Accept edits**.
+     - Then **P4b** (1.0.0).
+   - **After the release, in this order:**
+     - **P5a**, the commands' safety design and their measure. It needs the owner's change of the rule "the extension starts no process".
+     - **P5b**, commands in the editor's terminal.
+     - **P5c**, reviewing an edit change by change.
+   - **Later and not placed:** sub-agents, several conversations and P2p; memory files as the reference's; history and `/` commands; MCP and hooks (only with the owner's change of the network and process rules). Each needs its own measure first.
+
+5. **What this changes:**
+   - `docs/SESSION/SESSION-P4b-release.md` is not launched until P4c and P4d are merged. Its baseline becomes P4d's final count.
+   - **P4c's prompt file is written in a planning session of its own**, launched in a new tab, before P4c runs. The lot forbade writing a new lot's prompt here.
+   - Renaming the mode in P4d changes a label that tests pin. It needs named exceptions, said before the code (lesson 30).
+   - **When parallel work is placed**, a question goes to `docs/handoffs/SERVER.md` first: how many editor requests the server serves at once, and how it queues the others. Not asked now.
+
+6. **Screenshots wanted from the owner:** the ten points of the report's section 8. They are taken from the reference on the owner's own machine, sent without hurry, and never renamed. They correct the report's lines where the documentation says too little. They do not hold P4c back.

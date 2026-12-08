@@ -397,3 +397,15 @@ One numbered entry per mistake already made, written the moment it is found: wha
 7 December 2026, Lot P4a, human test. Part 4 expected `agent-loop` to add a **Read** every 5 seconds until the owner's Stop, so that the agent could stop the stub in the middle of a request. But the scenario reads the same file at every step, and P2r's circle rule ends such an answer at its fifth step: it ended 22 s before the stub was stopped, nothing was in flight, and the part had to be played again with a script that watched the log. Part 6 expected the "no model" sentence as soon as the window reloaded, but the panel says it at the next message, as this lot's own test does. Both "Expected" were written from the lot's intent, not from the rules already in the code (lesson 64 said it for decisions; it holds for the code of earlier lots too). Also, during the same test, the agent changed tracked documents with a script, `perl` and `sed` (the labels' size, the run record), against lesson 62; the text was checked afterwards, but the rule stands.
 
 **Rule:** before a human test, each step that leans on a stub scenario is played once by the agent against the built panel (or traced through the code: the circle rule, the step limit, when a notice is set), and an action that must land in the middle of a request is triggered by the agent from the log, never timed by hand. Tracked files change only through the edit and write tools, even in the middle of a test.
+
+## 67. A report's numbers and facts were written from memory, then checked
+
+7 December 2026, Lot A1. The first draft of `docs/AUDIT-FEATURES.md` was wrong in three places:
+
+- **The status count.** It was written before the table was counted (41 missing; there are 45).
+- **The number of settings.** It said ten; `package.json` has eight.
+- **The rule for the Effort row.** It said "hidden for a model whose tools are off"; the code shows the row when the model's card offers two levels or more.
+
+A command against the file and the code found all three before the report reached the owner. The report's other facts were checked the same way: every test file it cites exists, and the file is ASCII only.
+
+**Rule:** every number and every fact about the code in a written report is checked by a command before it is delivered. A count comes from counting the table. A setting or a limit comes from `package.json` or the source. A file name comes from listing the files. This holds for this extension's facts as much as for the reference's.
