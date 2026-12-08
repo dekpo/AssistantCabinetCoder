@@ -53,6 +53,11 @@ export interface ProblemSource {
   /** The problems the editor reports now for every file it has checked. */
   all(): readonly EditorProblem[];
   /**
+   * The real absolute paths of the files the editor has open, the only ones it is sure to check
+   * (the human test of 8 December 2026: a file not open shows no problem, whatever it holds).
+   */
+  checked(): readonly string[];
+  /**
    * Resolves once the editor has reported on this file and then stayed quiet for `settleMs`, or
    * after `maxMs`, or at once when `signal` aborts: `reported` when a report came, else `quiet`.
    */
@@ -254,29 +259,91 @@ export function isUnder(display: string, folder: string): boolean {
   return folder === "." || display === folder || display.startsWith(`${folder}/`);
 }
 
-/** The text where it comes from, said in every result: the editor checks only what it has open. */
+/**
+ * What a listing of a folder says of the files the editor did not check, after naming the ones it
+ * did (the human test of 8 December 2026: `coder-medium` read "no problem" as "nothing is wrong"
+ * while two files it never opened no longer compiled).
+ */
 export const PROBLEMS_SCOPE_NOTE =
-  "The editor checks the files it has open, with the checkers installed for their language; a file it has not checked shows no problem here.";
+  "Files that are not open were not checked: their problems are unknown, not absent. To find what uses a name or a signature you changed, search it with search_text and read those files.";
+
+/** The most open files a listing names; the others are counted. */
+export const MAX_CHECKED_NAMES = 20;
+
+/** Where a listing looked: one file or a folder, and the open files there (their displays). */
+export interface CheckedScope {
+  readonly file: boolean;
+  readonly checked: readonly string[];
+}
+
+/** The displays of the open files that lie inside the workspace, sorted, each once. */
+export async function checkedIn(
+  fs: WorkspaceFs,
+  roots: readonly string[],
+  absolutes: readonly string[],
+): Promise<string[]> {
+  const found = await inWorkspace(
+    fs,
+    roots,
+    [...new Set(absolutes)].map((absolute) => ({
+      absolute,
+      line: 0,
+      character: 0,
+      severity: "hint" as const,
+      message: "",
+    })),
+  );
+  return [...new Set(found.map((problem) => problem.display))].sort();
+}
+
+/** What a listing says of the files the editor checked in `where`; empty for an open file. */
+export function scopeText(where: string, scope: CheckedScope): string {
+  if (scope.file) {
+    return scope.checked.includes(where)
+      ? ""
+      : `The editor has not checked ${where}: it is not open, so its problems are unknown, not absent.`;
+  }
+  const place = where === "." ? "the project" : where;
+  const count = scope.checked.length;
+  if (count === 0) {
+    return `The editor has no file of ${place} open, so it checked none. ${PROBLEMS_SCOPE_NOTE}`;
+  }
+  const named = scope.checked.slice(0, MAX_CHECKED_NAMES).join(", ");
+  const rest = count - MAX_CHECKED_NAMES;
+  const names = rest > 0 ? `${named} and ${rest} more` : named;
+  const files = count === 1 ? "the 1 file" : `the ${count} files`;
+  return `The editor checked only ${files} of ${place} it has open: ${names}. ${PROBLEMS_SCOPE_NOTE}`;
+}
 
 /**
  * The result of `list_problems`: the problems of `where` (a file, a folder or `.`) the filter
- * keeps, errors first, bounded.
+ * keeps, errors first, bounded, then which files the editor checked there.
  */
 export function listingText(
   where: string,
   problems: readonly Problem[],
   filter: ProblemFilter,
   maxChars: number | undefined,
+  scope: CheckedScope,
 ): string {
   const kept = sortProblems(problems.filter((problem) => keeps(filter, problem.severity)));
   const place = where === "." ? "the project" : where;
   const which =
     filter === "error" ? "errors" : filter === "warning" ? "errors and warnings" : "problems";
+  const checked = scopeText(where, scope);
   if (kept.length === 0) {
-    return `The editor reports no ${which} in ${place}. ${PROBLEMS_SCOPE_NOTE}`;
+    if (scope.file && checked !== "") {
+      return checked;
+    }
+    return checked === ""
+      ? `The editor reports no ${which} in ${place}.`
+      : `The editor reports no ${which} in ${place}. ${checked}`;
   }
   const header = `Problems reported by the editor in ${place} (${countText(kept)}):`;
-  const room = maxChars === undefined ? undefined : Math.max(0, maxChars - header.length - 400);
+  const room =
+    maxChars === undefined
+      ? undefined
+      : Math.max(0, maxChars - header.length - checked.length - 400);
   return [
     header,
     ...boundedLines(
@@ -285,7 +352,7 @@ export function listingText(
       room,
       "call list_problems for one file or folder, or with severity error.",
     ),
-    `[${PROBLEMS_SCOPE_NOTE}]`,
+    ...(checked === "" ? [] : [`[${checked}]`]),
   ].join("\n");
 }
 

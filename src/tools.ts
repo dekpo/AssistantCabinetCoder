@@ -28,6 +28,7 @@ import {
   PROBLEMS_SETTLE_MS,
   PROBLEMS_WAIT_MS,
   afterEditText,
+  checkedIn,
   inWorkspace,
   isProblemFilter,
   isUnder,
@@ -165,10 +166,10 @@ export const VIEW_IMAGE_PROMPT = "To look at an image file of the project, call 
 
 /** Lot P4c: the sentence added to the system prompt when `list_problems` is offered. */
 export const LIST_PROBLEMS_PROMPT =
-  "An edit's result lists the errors the editor then reports in its file: fix them before you finish; list_problems shows the errors and warnings of other files.";
+  "An edit's result lists the errors the editor then reports in its file: fix them before you finish. The editor checks only the files it has open: when you change a name or a signature, search its uses with search_text and update them; list_problems shows the errors and warnings of the open files.";
 /** Lot P4c: the same sentence in Plan, which edits nothing. */
 export const LIST_PROBLEMS_PROMPT_PLAN =
-  "list_problems shows the errors and warnings the editor reports.";
+  "list_problems shows the errors and warnings the editor reports in the files it has open; it does not check the others.";
 
 /**
  * The system prompt for one request: the mode's (Lot P2t), with the image sentence only when the
@@ -402,7 +403,7 @@ export const LIST_PROBLEMS_DEFINITION: ToolDefinition = {
   function: {
     name: LIST_PROBLEMS,
     description:
-      "List the problems the editor reports (errors, warnings) for a file, a folder or the whole project, errors first, each with its file, line and column. The editor checks the files it has open.",
+      "List the problems the editor reports (errors, warnings) for a file, a folder or the whole project, errors first, each with its file, line and column. The editor checks only the files it has open: a file that is not open shows nothing, whatever it holds.",
     parameters: {
       type: "object",
       properties: {
@@ -1593,10 +1594,17 @@ async function listProblems(
       (isFile || isUnder(problem.display, where)) && keeps(request.filter, problem.severity),
   );
   const counts = problemCounts(found);
+  // Which open files the editor checked here: the listing names them, the others are unknown.
+  const checked = (await checkedIn(deps.fs, deps.roots, source.checked())).filter((display) =>
+    isFile ? display === where : isUnder(display, where),
+  );
   return {
     status: "done",
-    result: listingText(where, found, request.filter, deps.maxResultChars),
-    note: TOOL_NOTES.problems(counts.errors, counts.problems),
+    result: listingText(where, found, request.filter, deps.maxResultChars, {
+      file: isFile,
+      checked,
+    }),
+    note: TOOL_NOTES.problems(counts.errors, counts.problems, checked.length),
     problems: counts,
   };
 }

@@ -150,6 +150,19 @@ function editorProblems(): ProblemSource {
         .flatMap(([uri, diagnostics]) =>
           diagnostics.map((diagnostic) => toProblem(uri.fsPath, diagnostic)),
         ),
+    // The files open in a tab (a diff shows its modified side), the ones the editor checks.
+    checked: () =>
+      vscode.window.tabGroups.all
+        .flatMap((group) => group.tabs)
+        .flatMap((tab) =>
+          tab.input instanceof vscode.TabInputText
+            ? [tab.input.uri]
+            : tab.input instanceof vscode.TabInputTextDiff
+              ? [tab.input.modified]
+              : [],
+        )
+        .filter((uri) => uri.scheme === "file")
+        .map((uri) => uri.fsPath),
     nextReport: (absolute, settleMs, maxMs, signal) =>
       waitForQuiet(
         (listener) => {

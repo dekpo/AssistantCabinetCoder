@@ -165,6 +165,7 @@ export function benchProblemSource(
         ? checkerProblems(folder).filter((problem) => problem.absolute === absolute)
         : [],
     all: () => checkerProblems(folder).filter((problem) => checked(problem.absolute)),
+    checked: () => (scope === "project" ? sourceFiles(folder) : [...opened]),
     nextReport: () => Promise.resolve("reported"),
   };
 }

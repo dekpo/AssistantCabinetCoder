@@ -775,10 +775,14 @@ export const TOOL_NOTES = {
   imageShown: "shown to the model",
   // Lot P2e: a workbook's structure read from the desktop application.
   sheets: (count: number): string => (count === 1 ? "1 sheet" : `${count} sheets`),
-  // Lot P4c: the editor's problems a `list_problems` call listed.
-  problems: (errors: number, total: number): string =>
-    total === 0
-      ? "no problem"
-      : `${errors === 1 ? "1 error" : `${errors} errors`}, ${total - errors === 1 ? "1 other" : `${total - errors} others`}`,
+  // Lot P4c: the editor's problems a `list_problems` call listed, in how many open files it
+  // checked there (the human test: "no problem" alone read as "nothing is wrong").
+  problems: (errors: number, total: number, openFiles: number): string => {
+    const open = openFiles === 1 ? "1 open file" : `${openFiles} open files`;
+    if (total === 0) {
+      return openFiles === 0 ? "not checked: no file open" : `no problem in ${open}`;
+    }
+    return `${errors === 1 ? "1 error" : `${errors} errors`}, ${total - errors === 1 ? "1 other" : `${total - errors} others`} in ${open}`;
+  },
   reason: (reason: ToolReason): string => TOOL_REASON_NOTES[reason],
 } as const;

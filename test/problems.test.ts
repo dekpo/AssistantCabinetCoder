@@ -17,6 +17,7 @@ import { CALL_NAMES, LOG_TOOL_NAMES, formatCallLine, type CallRecord } from "../
 import { parseMentions } from "../src/mentions";
 import { AGENT_PANEL, EDITOR_PANEL, PROBLEMS_PANEL, TOOL_NOTES } from "../src/messages";
 import {
+  MAX_CHECKED_NAMES,
   MAX_EDIT_PROBLEMS,
   MAX_PROBLEMS,
   MAX_PROBLEM_MESSAGE_CHARS,
@@ -37,6 +38,7 @@ import {
   problemCounts,
   problemLine,
   problemToFix,
+  scopeText,
   sortProblems,
   waitForQuiet,
   type EditorProblem,
@@ -121,7 +123,10 @@ function editorProblem(file: string, extra: Partial<EditorProblem> = {}): Editor
 }
 
 /** A problems source played by the test: fixed problems, and a report counted at each wait. */
-function playedSource(problems: () => readonly EditorProblem[]): ProblemSource & {
+function playedSource(
+  problems: () => readonly EditorProblem[],
+  open?: readonly string[],
+): ProblemSource & {
   waits: string[];
 } {
   const waits: string[] = [];
@@ -129,6 +134,11 @@ function playedSource(problems: () => readonly EditorProblem[]): ProblemSource &
     waits,
     ofFile: (absolute) => problems().filter((entry) => entry.absolute === absolute),
     all: () => problems(),
+    // By default the files with a problem are the open ones.
+    checked: () =>
+      open === undefined
+        ? problems().map((entry) => entry.absolute)
+        : open.map((file) => path.join(root, file)),
     nextReport: (absolute) => {
       waits.push(path.relative(root, absolute));
       return Promise.resolve("reported");
@@ -278,6 +288,7 @@ describe("the problems module", () => {
       ],
       "warning",
       undefined,
+      { file: false, checked: ["src/a.ts", "src/b.ts"] },
     );
     assert.equal(
       listed,
@@ -285,26 +296,42 @@ describe("the problems module", () => {
         "Problems reported by the editor in src (1 error, 1 warning):",
         "src/b.ts:3:1 error: Wrong type.",
         "src/a.ts:1:1 warning: Unused.",
-        `[${PROBLEMS_SCOPE_NOTE}]`,
+        `[The editor checked only the 2 files of src it has open: src/a.ts, src/b.ts. ${PROBLEMS_SCOPE_NOTE}]`,
       ].join("\n"),
     );
     assert.equal(
-      listingText(".", [problem({ severity: "warning" })], "error", undefined),
-      `The editor reports no errors in the project. ${PROBLEMS_SCOPE_NOTE}`,
+      listingText(".", [problem({ severity: "warning" })], "error", undefined, {
+        file: false,
+        checked: ["src/a.ts"],
+      }),
+      `The editor reports no errors in the project. The editor checked only the 1 file of the project it has open: src/a.ts. ${PROBLEMS_SCOPE_NOTE}`,
     );
     assert.equal(
-      listingText("src/a.ts", [], "warning", undefined),
-      `The editor reports no errors and warnings in src/a.ts. ${PROBLEMS_SCOPE_NOTE}`,
+      listingText(".", [], "warning", undefined, { file: false, checked: [] }),
+      `The editor reports no errors and warnings in the project. The editor has no file of the project open, so it checked none. ${PROBLEMS_SCOPE_NOTE}`,
     );
     assert.equal(
-      listingText("src/a.ts", [], "all", undefined),
-      `The editor reports no problems in src/a.ts. ${PROBLEMS_SCOPE_NOTE}`,
+      listingText("src/a.ts", [], "warning", undefined, { file: true, checked: ["src/a.ts"] }),
+      "The editor reports no errors and warnings in src/a.ts.",
+    );
+    assert.equal(
+      listingText("src/a.ts", [], "all", undefined, { file: true, checked: ["src/b.ts"] }),
+      "The editor has not checked src/a.ts: it is not open, so its problems are unknown, not absent.",
+    );
+    const many = Array.from(
+      { length: MAX_CHECKED_NAMES + 3 },
+      (_, index) => `src/f${String(index).padStart(2, "0")}.ts`,
+    );
+    assert.match(
+      scopeText("src", { file: false, checked: many }),
+      /^The editor checked only the 23 files of src it has open: src\/f00\.ts, .*src\/f19\.ts and 3 more\. Files that are not open/,
     );
     const crowded = listingText(
       ".",
       Array.from({ length: MAX_PROBLEMS + 3 }, (_, index) => problem({ line: index + 1 })),
       "all",
       undefined,
+      { file: false, checked: ["src/a.ts"] },
     ).split("\n");
     assert.equal(crowded.length, MAX_PROBLEMS + 3);
     assert.equal(
@@ -321,6 +348,7 @@ describe("the problems module", () => {
       ),
       "all",
       2000,
+      { file: false, checked: ["src/a.ts"] },
     );
     assert.ok(text.length <= 2000, String(text.length));
     assert.match(text, /more problems are not listed/);
@@ -484,10 +512,10 @@ describe("the tool list_problems", () => {
         "Problems reported by the editor in the project (1 error, 1 warning):",
         "src/main.ts:1:1 error: Main is wrong.",
         "src/lib/util.ts:1:1 warning: Util is odd.",
-        `[${PROBLEMS_SCOPE_NOTE}]`,
+        `[The editor checked only the 3 files of the project it has open: notes.md, src/lib/util.ts, src/main.ts. ${PROBLEMS_SCOPE_NOTE}]`,
       ].join("\n"),
     );
-    assert.equal(project.note, TOOL_NOTES.problems(1, 2));
+    assert.equal(project.note, TOOL_NOTES.problems(1, 2, 3));
     assert.deepEqual(project.problems, { problems: 2, errors: 1 });
     const folder = await runToolCall(
       "list_problems",
@@ -503,11 +531,39 @@ describe("the tool list_problems", () => {
       '{"path":"notes.md","severity":"error"}',
       deps({ problems: source }),
     );
-    assert.equal(file.result, `The editor reports no errors in notes.md. ${PROBLEMS_SCOPE_NOTE}`);
-    assert.equal(file.note, TOOL_NOTES.problems(0, 0));
-    assert.equal(TOOL_NOTES.problems(0, 0), "no problem");
-    assert.equal(TOOL_NOTES.problems(1, 2), "1 error, 1 other");
-    assert.equal(TOOL_NOTES.problems(2, 5), "2 errors, 3 others");
+    assert.equal(file.result, "The editor reports no errors in notes.md.");
+    assert.equal(file.note, TOOL_NOTES.problems(0, 0, 1));
+    assert.equal(TOOL_NOTES.problems(0, 0, 1), "no problem in 1 open file");
+    assert.equal(TOOL_NOTES.problems(0, 0, 0), "not checked: no file open");
+    assert.equal(TOOL_NOTES.problems(1, 2, 1), "1 error, 1 other in 1 open file");
+    assert.equal(TOOL_NOTES.problems(2, 5, 4), "2 errors, 3 others in 4 open files");
+  });
+
+  it("names the open files it checked, and says the others are unknown (the human test)", async () => {
+    // As on 8 December 2026: the edited file open and clean, its callers broken but not open.
+    const source = playedSource(() => [], ["src/main.ts"]);
+    const project = await runToolCall("list_problems", "{}", deps({ problems: source }));
+    assert.equal(
+      project.result,
+      `The editor reports no errors and warnings in the project. The editor checked only the 1 file of the project it has open: src/main.ts. ${PROBLEMS_SCOPE_NOTE}`,
+    );
+    assert.equal(project.note, "no problem in 1 open file");
+    const closed = await runToolCall(
+      "list_problems",
+      '{"path":"src/lib/util.ts"}',
+      deps({ problems: source }),
+    );
+    assert.equal(
+      closed.result,
+      "The editor has not checked src/lib/util.ts: it is not open, so its problems are unknown, not absent.",
+    );
+    assert.equal(closed.note, "not checked: no file open");
+    const none = await runToolCall(
+      "list_problems",
+      '{"path":"src/lib"}',
+      deps({ problems: playedSource(() => [], []) }),
+    );
+    assert.match(none.result, /The editor has no file of src\/lib open, so it checked none\./);
   });
 
   it("refuses a path outside the project like every tool, and runs in Plan", async () => {
@@ -780,6 +836,7 @@ describe("the panel's loop with the editor's problems", () => {
     const readFileNow = (wanted: string): string => cache.get(wanted) ?? "";
     const source: ProblemSource = {
       nextReport: () => Promise.resolve("reported"),
+      checked: () => [absolute],
       ofFile: (wanted) => {
         if (!reports || wanted !== absolute) {
           return [];
