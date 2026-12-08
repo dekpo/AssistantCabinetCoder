@@ -26,7 +26,9 @@ Every **chat alias** the gateway serves (`MODEL_ALIASES` minus the embedding ali
     "document_analysis": false,
     "image_description": false,
     "stop_at_every_stage": true,
-    "reasoning_round_trip": true
+    "reasoning_round_trip": true,
+    "caller_fairness": true,
+    "queue_status": true
   },
   "data": [
     {
@@ -52,6 +54,8 @@ Every **chat alias** the gateway serves (`MODEL_ALIASES` minus the embedding ali
 | `features.document_analysis` | `true` from Lot 17 when `IDE_DOCUMENT_ANALYSIS=on` and `POST /ide/v1/files/analyze` is mounted. |
 | `features.image_description` | `true` from Lot 17 when `IDE_VISION_ALIAS` names a vision-capable alias (so the analysis route can describe images and scanned pages) **and `features.document_analysis` is also `true`**: the flag says what the route can do, so it is `false` while the route is not mounted. Asked again at each call of this route: the runtime must report `vision` for the weight now. |
 | `features.reasoning_round_trip` | Always `true` from lot 46c (D-126): answers carry the model's reasoning (`reasoning`, section 3) and an assistant message may give it back. A server without the flag neither sends nor reads it. |
+| `features.caller_fairness` | Always `true` from lot 61 (D-140): the editor gate counts each workstation (section 3, **Concurrency**) and may answer `user_busy` 429. A server without the flag counts every request alike and never answers `user_busy` on this door. |
+| `features.queue_status` | Always `true` from lot 61 (D-140): `GET /ide/v1/status` exists (section 8) and `server_busy` carries the counts of the line (section 3, **Errors**). |
 | `features.stop_at_every_stage` | Always `true` from Lot 45 (D-101): the server stops a request whose client closes the connection, at every stage (waiting for a slot, prompt evaluation, answer, streamed or not; section 3, **Stop**, D-100). A server without the flag may keep a request it no longer needs until its first token. |
 | `data[].id` | The alias, sorted ascending. |
 | `data[].context_window` | Tokens one request may hold (prompt + answer): `min(configured window, the model's own maximum)` (`effective_context_window`). The gateway sends exactly this value to the runtime as `num_ctx` on every request and **never varies it for an alias**, because a runtime reloads a model whose context size changes between requests. |
@@ -61,15 +65,15 @@ Every **chat alias** the gateway serves (`MODEL_ALIASES` minus the embedding ali
 | `data[].capabilities.vision` | `true` when the runtime reports the `vision` capability for the weight; `false` otherwise. |
 | `data[].coding_range` | `{"profile_gb": 8 \| 16 \| 32 \| 128, "rank": 1 \| 2}` for an alias of the tested range of code models (D-122), `null` for every other alias. `profile_gb` is the machine the model is meant for, `rank` 1 the first choice of a profile: a client lists the marked aliases first, by profile then rank. An alias is marked only while the runtime serves exactly the tested files for it and its `context_window` is at least 32 768; so also `null` while the runtime is down (and an unmarked `cabinet-...` alias is then absent). Additive: `ide_api` stays 1. |
 
-| `data[].reasoning` | From D-133, only for a model that can reason: `levels`, the reasoning levels a request may choose in `reasoning_effort` (section 3), from the least reasoning to the most, in the words `"off"`, `"low"`, `"medium"`, `"high"`, `"on"`; `default`, the level a request that names none gets (`IDE_MODEL_THINK`, `IDE_THINK`, else the engine's own default; `"default"` when it cannot be told); `measured`, `true` when the levels were measured on the engine by us (every `coder-*` and the qualified `cabinet-small` and `cabinet-xxl`), `false` when they are what the model declares, which the engine may not honour. A model without a switch has two levels (`["off", "on"]`), a `gpt-oss` model three (`["low", "medium", "high"]`, it cannot turn its reasoning off). With `IDE_REASONING_CHOICE=off` the administrator has locked the choice: `levels` holds the default alone. Absent: the model cannot reason, or the runtime is down. A client shows a level picker filled from `levels` only. Additive: `ide_api` stays 1. |
+| `data[].reasoning` | From D-133, only for a model that can reason: `levels`, the reasoning levels a request may choose in `reasoning_effort` (section 3), from the least reasoning to the most, in the words `"off"`, `"low"`, `"medium"`, `"high"`, `"on"`; `default`, the level a request that names none gets (`IDE_MODEL_THINK`, `IDE_THINK`, else the engine's own default; `"default"` when it cannot be told); `measured`, `true` when the levels were measured on the engine by us (every `coder-*` and the qualified `cabinet-small` and `cabinet-xxl`), `false` when they are what the model declares, which the engine may not honour. A model without a switch has two levels (`["off", "on"]`), a `gpt-oss` model three (`["low", "medium", "high"]`, it cannot turn its reasoning off). With `IDE_REASONING_CHOICE=off` the administrator has locked the choice: `levels` holds the default alone. Absent: the model cannot reason, or the runtime is down. A client shows a level picker filled from `levels` only. **An empty `levels` offers no choice, like an absent `reasoning`; the one difference is that such a model may still reason by itself, so a `reasoning` field can arrive with its answers** (a model of Ollama's library that reports the capability and declares no value, `measured: false`; any `reasoning_effort` sent to it is refused 422 with `data.levels: []`). **The words are open for a model with `measured: false`**: it carries the words the model itself declares (`xhigh`, `max`...), in the model's order; the five words above are those of our measured models. A client shows any word as it comes, in the order given. Additive: `ide_api` stays 1. |
 
 Errors: the usual envelope (`unauthorized` 401, `rate_limited` 429). If the runtime is down the list is still returned (aliases come from configuration) with `tools: false`, `vision: false`, the configured window and `max_context_window: null` and `coding_range: null`.
 
-A client reads only the fields it knows: Lot 45 added `max_context_window` and `features.stop_at_every_stage`, and an older extension ignores them.
+A client reads only the fields it knows: Lot 45 added `max_context_window` and `features.stop_at_every_stage`, lot 61 `features.caller_fairness` and `features.queue_status`, and an older extension ignores them.
 
 ## 3. `POST /ide/v1/chat/completions` (Lot 15)
 
-OpenAI Chat Completions shape, with tool calling and images. **No output-language directive, no `output_locale`, and no system prompt of the server's own, with one additive exception (D-132, lot 57): for an alias of ours (`coder-*`, `cabinet-small`, `cabinet-xxl`) the server puts one short system message in front of the conversation, saying the alias's name and the family it is based on (« coder-medium, based on gpt-oss »), so that the model answers truthfully when asked which model it is. The client's own messages, system messages included, follow it unchanged; an alias that is not ours (a model installed with `models pull`) gets nothing.** Beyond that message the client's messages are the whole conversation. Unknown request fields are ignored.
+OpenAI Chat Completions shape, with tool calling and images. **No output-language directive, no `output_locale`, and no system prompt of the server's own, with one additive exception (D-132, lot 57): for an alias of ours (`coder-*`, `cabinet-small`, `cabinet-xxl`), **and only when the last user message asks who or which model it is** (« who are you », « which model are you », « what are you based on », « qui es-tu »..., D-139), the server puts one short system message in front of the conversation, saying the alias's name and the family it is based on (« coder-medium, based on gpt-oss »), so that the model answers truthfully. Any other request gets no such message. The client's own messages, system messages included, follow it unchanged; an alias that is not ours (a model installed with `models pull`) gets nothing.** Beyond that message the client's messages are the whole conversation. Unknown request fields are ignored.
 
 ### Request
 
@@ -94,7 +98,11 @@ OpenAI Chat Completions shape, with tool calling and images. **No output-languag
 
 Limits (on top of the existing ones, only for `/ide/`): body at most `IDE_MAX_REQUEST_BODY_BYTES`; the characters of all text contents, of the `reasoning` given back on assistant messages, of the `arguments` of the tool calls of earlier messages and of the JSON of `tools` at most `IDE_MAX_CONTEXT_CHARS` (`context_too_large` 413 with `chars` and `limit`); a request whose characters (the same count: every text content, **the arguments of earlier tool calls, as compact JSON,** and the JSON of `tools`) divided by `IDE_OVERFLOW_CHARS_PER_TOKEN` (default `2`, from Lot 45, D-101) already exceed the alias's `context_window` is refused `context_too_large` 413 with `estimated_tokens` (those characters divided by the ratio, rounded up) and `context_window` (a certain overflow only: the runtime would silently cut the oldest messages otherwise). The ratio 2 is cautious for every language; English, JSON and code measured about 3.5 characters per token, so an administrator whose editors send those may raise it. Passing the guard does not guarantee fit: the client budgets with the `context_window` it was given and reads `usage.prompt_tokens` back.
 
-Concurrency: a gate separate from the desktop's (`IDE_MAX_CONCURRENT_GENERATIONS`, default 1), with the existing queue size and wait (`MAX_QUEUED_GENERATIONS`, `QUEUE_WAIT_SECONDS`); beyond that `server_busy` 503. IDE traffic can never take a desktop slot, and the reverse. The time the runtime may take (prompt evaluation of a very long context included) is `IDE_REQUEST_TIMEOUT_SECONDS` (default 900), not the desktop's `LLM_REQUEST_TIMEOUT_SECONDS`.
+**Concurrency.** A gate separate from the desktop's: at most `IDE_MAX_CONCURRENT_GENERATIONS` (default 1) editor requests run at once, and at most `MAX_QUEUED_GENERATIONS` (16, shared setting, a line of its own) wait. IDE traffic can never take a desktop slot, and the reverse. The file analysis (section 5) takes a place in the same line.
+
+- **The wait.** A request waits at most `IDE_QUEUE_WAIT_SECONDS`, counted from its arrival (from lot 61, D-140; unset: the shared `QUEUE_WAIT_SECONDS`, 120), then `server_busy` 503 with `data.reason: "queue_timeout"`; a full line refuses at once with `queue_full`. The editor door is silent while a request waits: no header and no byte until the runtime's first piece. The wait does not count in `IDE_REQUEST_TIMEOUT_SECONDS` (default 900), which is the longest silence of the runtime once the request runs (loading the model and reading the prompt, then between two pieces), not the desktop's `LLM_REQUEST_TIMEOUT_SECONDS`. So the first byte can come up to the wait plus that timeout after the request was sent; `wait_seconds` of `GET /ide/v1/status` (section 8) gives the wait.
+- **Fairness per workstation** (from lot 61, D-140, `features.caller_fairness`; the desktop gate's rule, D-069). One workstation runs at most `IDE_PER_CALLER_CONCURRENCY` requests at once (unset: the gate's size less one, at least 1); its next request waits behind its own while the other workstations go ahead. One workstation keeps at most `IDE_PER_CALLER_QUEUE` requests waiting (default 4); one more is refused at once with **`user_busy` 429, `data.limit`** (that number). Inside those limits the order is first come, first served, per request: an agent step that ends gives its slot back and the tab's next step enters at the back of the line.
+- **What identifies a workstation**, never a tab: with `AUTH_MODE=required`, the name of the key (one key per workstation; the header is ignored); otherwise the header **`X-Assistant-Cabinet-Actor`**, a stable label per workstation reduced to ASCII letters, digits and `-_.`, 40 characters at most (a random identifier kept by the client; never a person's or a machine's name); **without a usable label, the client's address**, so that developers without a label never share one limit. The address is used by the gate only, in memory: it is never published, logged or registered (the register keeps the label, or `anonymous`, as before). A label can be forged: this is fairness between colleagues, not a protection; keys are.
 
 ### Response, `stream: false`
 
@@ -141,7 +149,12 @@ The status code and headers are sent after the first chunk of the runtime is rec
 
 ### Errors
 
-The usual envelope `{"error":{"code","message","data"}}`. Codes used: `invalid_request` (422, field names only), `model_alias_not_allowed` 400, `model_not_permitted` 400, `context_too_large` 413, `payload_too_large` 413, `provider_capability_unsupported` 400, `provider_unreachable` 503, `provider_error` 502/504, `empty_answer` 502, `server_busy` 503, `rate_limited` 429, `unauthorized` 401. **No new error code is added anywhere in this contract.**
+The usual envelope `{"error":{"code","message","data"}}`. Codes used: `invalid_request` (422, field names only), `model_alias_not_allowed` 400, `model_not_permitted` 400, `context_too_large` 413, `payload_too_large` 413, `provider_capability_unsupported` 400, `provider_unreachable` 503, `provider_error` 502/504, `empty_answer` 502, `server_busy` 503, `user_busy` 429 (from lot 61), `rate_limited` 429, `unauthorized` 401. **No error code of this contract is new to the gateway**: each one also exists on the desktop door (`docs/CONTRACT.md`); `user_busy` is the desktop's own code since D-069, used on this door from lot 61 (D-140).
+
+What `data` says of a refusal of the gate (from lot 61, D-140), numbers only, never a model, a label or a text:
+
+- `server_busy` 503: `data.reason` (`queue_full` or `queue_timeout`), and the line as it stands at the refusal, the refused request left out: `data.running` (requests running), `data.waiting` (requests waiting) and `data.limit` (the gate's size, `IDE_MAX_CONCURRENT_GENERATIONS`). A client that resends waits for a random pause first: after `queue_timeout` 1 to 3 seconds, three times at most; after `queue_full` 15, then 30, then 60 seconds, each with a random part.
+- `user_busy` 429: `data.limit`, the workstation's `IDE_PER_CALLER_QUEUE`; this workstation already has that many requests waiting. Resend once one of its own requests has ended.
 
 What `data` says of a failure of the runtime (from lot 46c, D-127 and D-128), machine words only, never a text of the runtime or of the model:
 
@@ -222,7 +235,7 @@ These fix what the text above leaves open. Nothing here adds an error code.
   - a PDF: the pages that have text are read as in `"extract"`, and up to `min(8, IDE_MAX_IMAGES_PER_REQUEST)` scanned pages are drawn and described, one model call per page; each description is written in `text` under its `--- Page N ---` line, after the line `[Image description]`, and is an entry of `images` (`index` counts from 0, `page` is the PDF page); a model failure on a page leaves the page as it was and is counted; a runtime that is unreachable or times out is asked once, not once per page;
   - any other supported format (Word, Excel, PowerPoint, text): `invalid_request` 422, field `mode`.
 - **Warning codes**, each `code` or `code:N`: `pages_truncated:N` (pages beyond `IDE_MAX_FILE_PAGES` or slides, left out; `truncated` is `true`), `sheets_truncated:N`, `sheet_truncated`, `decoded_as_cp1252`, `scanned_pages:N`, `scanned_pages_described:N`, `scanned_pages_skipped:N` (scanned pages beyond the ceiling above), `description_failed:N` (pages whose description failed or was empty), `image_not_described`. Text longer than `IDE_MAX_ANALYSIS_CHARS` (descriptions included) is cut and `truncated` is `true`.
-- **Which refusal gives which error.** The declared `media_type` is not one of the twelve: `provider_capability_unsupported` 400, `data.media_type`. An old Office file (`.doc`, `.xls`, `.ppt`) under any declared type: the same. The content contradicts the declared type, or a text type holds binary data: `invalid_request` 422, field `media_type`. Bad base64, an empty file, a damaged, encrypted, protected or booby-trapped file: `invalid_request` 422, field `content_base64`. Larger than `IDE_MAX_FILE_BYTES`: `payload_too_large` 413, `data.limit`. A worker that fails, is killed or times out: `provider_error` 502, `data.reason: "analysis_failed"`. A full editor gate: `server_busy` 503.
+- **Which refusal gives which error.** The declared `media_type` is not one of the twelve: `provider_capability_unsupported` 400, `data.media_type`. An old Office file (`.doc`, `.xls`, `.ppt`) under any declared type: the same. The content contradicts the declared type, or a text type holds binary data: `invalid_request` 422, field `media_type`. Bad base64, an empty file, a damaged, encrypted, protected or booby-trapped file: `invalid_request` 422, field `content_base64`. Larger than `IDE_MAX_FILE_BYTES`: `payload_too_large` 413, `data.limit`. A worker that fails, is killed or times out: `provider_error` 502, `data.reason: "analysis_failed"`. A full editor gate: `server_busy` 503 or `user_busy` 429, as in section 3.
 - **One slot of the editor gate** is held for the whole request, the reading and every description included.
 
 ## 6. What the surface deliberately does not do
@@ -244,6 +257,9 @@ All optional, documented in `docs/CONFIGURATION.md` and `docs/USER-GUIDE.md`, ed
 | `IDE_MAX_IMAGES_PER_REQUEST` | `8` | 15 | |
 | `IDE_MAX_IMAGE_BYTES` | `8388608` | 15 | Per image, decoded. |
 | `IDE_MAX_CONCURRENT_GENERATIONS` | `1` | 15 | Separate gate for IDE generations. |
+| `IDE_QUEUE_WAIT_SECONDS` | unset | 61 | The editor gate's longest wait, in seconds, above 0 (`config check`). Unset: `QUEUE_WAIT_SECONDS`, so the desktop's wait can stay short while the editor's is longer. |
+| `IDE_PER_CALLER_CONCURRENCY` | unset | 61 | Editor requests one workstation runs at once, at least 1. Unset: `IDE_MAX_CONCURRENT_GENERATIONS` less one, at least 1. |
+| `IDE_PER_CALLER_QUEUE` | `4` | 61 | Editor requests one workstation keeps waiting, 0 or more; one more is `user_busy` 429. |
 | `IDE_REQUEST_TIMEOUT_SECONDS` | `900` | 15 | Runtime time limit for IDE generations. |
 | `IDE_THINK`, `IDE_MODEL_THINK` | unset, empty | 15c | The editor's default reasoning, for every model and per alias (D-052). |
 | `IDE_REASONING_CHOICE` | `on` | 46d | `off` locks each model to the level above: its card publishes that level alone and `reasoning_effort` may name no other (D-133). |
@@ -256,3 +272,24 @@ All optional, documented in `docs/CONFIGURATION.md` and `docs/USER-GUIDE.md`, ed
 | `OLLAMA_FLASH_ATTENTION`, `OLLAMA_KV_CACHE_TYPE`, `OLLAMA_NUM_PARALLEL` | unset | 18 | Runtime tuning for large contexts, passed by the launcher only when set (verified against the pinned Ollama release). |
 
 Windows per alias stay in `MODEL_CONTEXT_WINDOWS` / `DEFAULT_CONTEXT_WINDOW` (`cabinet models context`). An alias meant for Agent or Plan should get 32 768 tokens or more; a professional code model on a large machine, 131 072 or more.
+
+## 8. `GET /ide/v1/status` (lot 61)
+
+The editor gate's line, read from the gateway's memory: the runtime is not asked, so the answer is immediate whatever the runtime does. Announced by `features.queue_status` (section 2). Same transport, key, rate limit and refusals as the other `/ide/v1` routes (section 1); absent with `IDE_ENABLED=off` like them. Placed after the settings so that the numbers of sections 4 to 7 stay.
+
+```json
+{
+  "gate": { "limit": 1, "running": 1, "waiting": 3, "max_waiting": 16, "wait_seconds": 600 },
+  "caller": { "running": 0, "waiting": 2, "concurrency": 1, "queue": 4 }
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `gate.limit` | Requests the editor gate runs at once (`IDE_MAX_CONCURRENT_GENERATIONS`). |
+| `gate.running`, `gate.waiting` | Editor requests running and waiting now, every workstation together (chat and file analysis). |
+| `gate.max_waiting` | Places in the line (`MAX_QUEUED_GENERATIONS`); past it, `server_busy` `queue_full`. |
+| `gate.wait_seconds` | The longest wait in the line, in whole seconds, rounded up (`IDE_QUEUE_WAIT_SECONDS`, else `QUEUE_WAIT_SECONDS`). A client adds it to its own silence timer (section 3, **Concurrency**). |
+| `caller` | The workstation that asks (section 3, **What identifies a workstation**): `running` and `waiting` are its own requests; `concurrency` and `queue` are its two limits (`IDE_PER_CALLER_CONCURRENCY` as applied, `IDE_PER_CALLER_QUEUE`). |
+
+Numbers only: never a model, a label, an address or a text. A client reads it while one of its requests waits, at most every 5 seconds, not in a loop of its own: each read counts against `RATE_LIMIT_PER_MINUTE` when that limit is on. The live place of one request inside a waiting stream is another feature (server lot 46e).
