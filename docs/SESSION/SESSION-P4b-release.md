@@ -1,6 +1,6 @@
 # Lot P4b: security review, release 1.0.0 and the full human test
 
-> **Not to be launched yet (the owner, 7 December 2026):** the audit lot `SESSION-A1-feature-audit.md` runs first, and the owner may place other lots before the release from its findings. This file is aligned again at the end of the lot that precedes it. If `docs/AUDIT-FEATURES.md` does not exist, stop and tell the owner.
+> **Not to be launched yet (the owner, 7 December 2026, D-065):** the audit lot A1 is done (`docs/AUDIT-FEATURES.md`). The owner placed two lots before the release, in this order: **P4c** (the editor's Problems and Fix with, 0.20.0) and **P4d** (the composer as the reference's, 0.21.0). This file is launched only once both are merged into `develop`. It is aligned again at the end of P4d: its state, its baseline, its version and its prerequisite merge. Until then, the state, the baseline and the version below are still P4a's. If `git log --oneline develop` shows no merge of `feat/p4d-composer`, stop and tell the owner.
 
 > **Planned on 29 November 2026 by the planning chat; aligned on 6 December 2026 at the end of Lot P4a** (D-064), from the real state of the code and of the server. This lot starts in a **new chat tab** and stands on its own. Talk to the owner in French (the question dialog too, lessons 44 and 47); every file stays English. Open with the task list (at most eight lines, an estimate each), **then name to the owner, in that first message, every question to another project still unanswered (lesson 57)**, then ask the open questions below at once (recommended option first), after the search of lessons 30, 33 and 65. It replaces the goal of the paused `SESSION-X4-release-and-test.md` (kept as a record; its compatibility table and security notes are reused).
 
@@ -81,7 +81,7 @@ Branch: `feat/p4b-release`, from `develop` once `feat/p4a-reliability-and-models
 
 ## The end
 
-After the owner's validation: the merge of `feat/p4b-release` into `develop`, then of `develop` into `main`, and the tag `v<version>` (all as commands for the owner, never run, no attribution). Then propose to the owner what comes after the release (`docs/SESSION/PLAN-EXTENSION.md`, section "After the release", which now holds P4a's candidates).
+After the owner's validation: the merge of `feat/p4b-release` into `develop`, then of `develop` into `main`, and the tag `v<version>` (all as commands for the owner, never run, no attribution). Then propose to the owner what comes after the release. The owner already chose the order P5a, P5b, then P5c (D-065, `docs/SESSION/PLAN-EXTENSION.md` section 4). The section "After the release" and `docs/AUDIT-FEATURES.md` section 5 hold the other candidates.
 
 ---
 
