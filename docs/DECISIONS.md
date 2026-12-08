@@ -860,3 +860,31 @@ The owner chose the recommendation on each open question (question dialog):
    - **When parallel work is placed**, a question goes to `docs/handoffs/SERVER.md` first: how many editor requests the server serves at once, and how it queues the others. Not asked now.
 
 6. **Screenshots wanted from the owner:** the ten points of the report's section 8. They are taken from the reference on the owner's own machine, sent without hurry, and never renamed. They correct the report's lines where the documentation says too little. They do not hold P4c back.
+
+7. **The owner's screenshots and two requests** (8 December 2026; the report's section 9, all the recommended options):
+   - **The screenshots settle points 1, 2, 6, 7 and 8.**
+     - The `/` menu's content is known.
+     - The mode named **Accept edits** is confirmed, with the modes' own descriptions.
+     - The Effort row sits in the mode menu, as in ours.
+     - An image sent alone is answered.
+     - An image dragged without Shift does nothing.
+   - **Two observations, to be studied:**
+     - A queued message is sometimes put into the running answer's thread at once, and sometimes waits at the bottom. P4d studies when each happens.
+     - A message too long for the window is cut without warning in the reference.
+   - **Screenshots 9, 4, 10, 3 and 5 are still to take.** The agent asks for each at the start of the lot that needs it: 9 at P4c, 10 at P5a, 3 and 5 at P5c, 4 at the lot that takes up the plan document.
+   - **No long message lost, in P4d:**
+     - a warning before sending, which holds the message and proposes to shorten it;
+     - if the text is sent anyway and part of it was not taken into account, the panel says so and gives the whole text back.
+
+     P4d grows from about 4 to about 6 hours.
+
+   - **Conversation tabs in the panel, a new lot P4e, between P4d and P4b:**
+     - several conversations as tabs above the active one;
+     - New opens a tab;
+     - closing a tab sends the conversation to History, and reopening puts it back in a tab;
+     - a double click renames.
+
+     The planning session studies its feasibility first. If it needs more than one lot, the planning session says so.
+
+   - **A question to the server, now:** `docs/handoffs/SERVER.md` section 17, on several editor requests at once. Until the server answers, one tab at a time may work.
+   - **The order before the release becomes P4c, P4d, P4e, then P4b.**
