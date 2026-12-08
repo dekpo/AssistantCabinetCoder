@@ -130,7 +130,22 @@ export type AgentScenario =
   | "agent-navigate"
   | "agent-reason"
   | "agent-modes"
-  | "agent-big-edit";
+  | "agent-big-edit"
+  | "agent-problems";
+
+/**
+ * `agent-problems` (Lot P4c, D-067): `read_file` of the path; then a `propose_edit` that adds
+ * `STUB_PROBLEM_LINE` (a type error in TypeScript) after its first non-empty line; then, when the
+ * edit's result reports the editor's problems (`PROBLEMS_AFTER_EDIT_LEAD`), a `propose_edit` that
+ * replaces that line by `STUB_FIXED_LINE`; then `list_problems` of the path when the request offers
+ * it; then a closing text. An edit whose result reports nothing closes at once with
+ * `STUB_NO_PROBLEM_TEXT`.
+ */
+export const STUB_PROBLEM_LINE = 'const stubProblem: number = "not a number";';
+export const STUB_FIXED_LINE = "const stubProblem: number = 0;";
+export const STUB_NO_PROBLEM_TEXT = "The edit's result reported no problem, so nothing was fixed.";
+/** The stub imports nothing from `src/`: a test checks this equals `problems.PROBLEMS_AFTER_EDIT_LEAD`. */
+export const PROBLEMS_AFTER_EDIT_LEAD = "After this edit the editor reports in";
 
 /**
  * `agent-big-edit` (Lot P2w, D-056): the failure of 2 December 2026. `read_file` of the path, then
@@ -175,6 +190,7 @@ export const AGENT_SCENARIOS: readonly AgentScenario[] = [
   "agent-reason",
   "agent-modes",
   "agent-big-edit",
+  "agent-problems",
 ];
 
 /**
@@ -774,6 +790,37 @@ function agentCall(request: ChatRequest): { name: string; args: string } | undef
           }
         : undefined;
     }
+    case "agent-problems": {
+      if (step === 0) {
+        return { name: "read_file", args: JSON.stringify({ path: target }) };
+      }
+      if (step === 1) {
+        const line = firstReadLine(request.lastToolResult) ?? "";
+        return {
+          name: "propose_edit",
+          args: JSON.stringify({
+            path: target,
+            old_text: line,
+            new_text: `${line}\n${STUB_PROBLEM_LINE}`,
+          }),
+        };
+      }
+      if (step === 2) {
+        return request.lastToolResult.includes(PROBLEMS_AFTER_EDIT_LEAD)
+          ? {
+              name: "propose_edit",
+              args: JSON.stringify({
+                path: target,
+                old_text: STUB_PROBLEM_LINE,
+                new_text: STUB_FIXED_LINE,
+              }),
+            }
+          : undefined;
+      }
+      return step === 3 && request.tools.some((tool) => tool.name === "list_problems")
+        ? { name: "list_problems", args: JSON.stringify({ path: target }) }
+        : undefined;
+    }
     case "agent-loop":
       return { name: "read_file", args: JSON.stringify({ path: target }) };
     case "agent-reason":
@@ -1154,6 +1201,7 @@ async function chat(
     case "agent-navigate":
     case "agent-modes":
     case "agent-big-edit":
+    case "agent-problems":
     case "agent-reason": {
       // Lot P2w: the scenario of the big edit meets the server's guard, as on the real server.
       if (request.scenario === "agent-big-edit" && request.promptChars / 2 > STUB_GUARD_WINDOW) {
@@ -1196,7 +1244,12 @@ async function chat(
         request.scenario === "agent-modes" &&
         !request.tools.some((tool) => tool.name === "propose_edit")
           ? STUB_PLAN_TEXT
-          : CLOSING_TEXT;
+          : // Lot P4c: `agent-problems` says so when its edit's result reported nothing.
+            request.scenario === "agent-problems" &&
+              request.toolMessages === 2 &&
+              !request.lastToolResult.includes(PROBLEMS_AFTER_EDIT_LEAD)
+            ? STUB_NO_PROBLEM_TEXT
+            : CLOSING_TEXT;
       sse(res);
       res.end(
         call === undefined

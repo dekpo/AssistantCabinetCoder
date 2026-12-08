@@ -57,6 +57,16 @@
  * `reasoning_effort` (a summary never does); without it, none, the administrator's level. Each line
  * then names the level (`effort`, `default` without one).
  *
+ * Lot P4c adds task 24 (`problems-task.ts`: a change of a function's parameters in a small
+ * TypeScript project that breaks its callers, `--mode edit` applying the edits for real) and
+ * `--problems <arm>`: `none` (no editor problems, the measure "without"), `result` (an applied
+ * edit's result lists the errors the editor then reports in its file; no `list_problems`), `tool`
+ * (`list_problems` alone) or `both` (as the panel ships); `--problems-scope open|project` says
+ * which files the played editor checks (those the agent edited, the TypeScript service's default,
+ * or all). Each line then gives the errors left in the project (`errorsLeft`). Every line, of any
+ * task, also lists the steps whose text starts with the model's reasoning (`reasoningInText`: the
+ * step and the level, never the text), owed to the server (`docs/handoffs/SERVER.md` section 18.2).
+ *
  * It drives the panel's own `ChatSession` without the editor: the real file system (read only),
  * an in-memory store, a proposed edit always rejected; the system prompt and the tools are the
  * panel's as it ships. Tasks 1 to 5 run in `--server-copy`, 6 to 11 in `--desktop-copy`
@@ -112,6 +122,18 @@ import {
   contextEditor,
   type PlayedEditor,
 } from "./context-task";
+import {
+  PROBLEMS_TASK,
+  PROBLEMS_TASK_NUMBER,
+  benchProblemSource,
+  checkProblemsProject,
+  projectErrors,
+  readProblemsProject,
+  startsWithReasoning,
+  writeProblemsProject,
+} from "./problems-task";
+import { PROBLEMS_AFTER_EDIT_LEAD } from "../../src/problems";
+import { LIST_PROBLEMS_PROMPT, LIST_PROBLEMS_PROMPT_PLAN } from "../../src/tools";
 import type { CallRecord } from "../../src/log";
 import { parseWebviewMessage, type HostMessage, type ViewState } from "../../src/protocol";
 import { ChatSession, type SessionHost } from "../../src/session";
@@ -327,6 +349,50 @@ function withLanguageTexts(
 const LANGUAGE_SENTENCE =
   /(Write every answer in the language of the user's last message\.|Answer only in the language of the user's own messages[^.]*\.|Answer only in [A-Z][a-z]+, even after many tool results[^.]*\.)/;
 
+/** Lot P4c: the arms of task 24's measure (`--problems`). */
+const PROBLEMS_ARMS = ["none", "result", "tool", "both"] as const;
+type ProblemsArm = (typeof PROBLEMS_ARMS)[number];
+
+/** Lot P4c: the sentence of the arm `result`, which offers no `list_problems`. */
+const RESULT_ONLY_PROMPT =
+  "An edit's result lists the errors the editor then reports in its file: fix them before you finish.";
+
+/**
+ * Lot P4c: the request of one arm. `result`: no `list_problems`, and its clause taken out of the
+ * system prompt's sentence. `tool`: the edits' results without the editor's problems, and the
+ * sentence that names the tool only.
+ */
+function forArm(body: ChatBody, arm: ProblemsArm): ChatBody {
+  if (arm === "none" || arm === "both") {
+    return body;
+  }
+  const sentence = arm === "result" ? RESULT_ONLY_PROMPT : LIST_PROBLEMS_PROMPT_PLAN;
+  return {
+    ...body,
+    ...(body.tools === undefined
+      ? {}
+      : {
+          tools:
+            arm === "result"
+              ? body.tools.filter(
+                  (tool) =>
+                    (tool as { function?: { name?: string } }).function?.name !== "list_problems",
+                )
+              : body.tools,
+        }),
+    messages: body.messages.map((message, index): RequestMessage => {
+      if (index === 0 && message.role === "system" && typeof message.content === "string") {
+        return { ...message, content: message.content.replace(LIST_PROBLEMS_PROMPT, sentence) };
+      }
+      if (arm === "tool" && message.role === "tool" && typeof message.content === "string") {
+        const at = message.content.indexOf(`\n${PROBLEMS_AFTER_EDIT_LEAD}`);
+        return at < 0 ? message : { ...message, content: message.content.slice(0, at) };
+      }
+      return message;
+    }),
+  };
+}
+
 /** The panel's Continue after the step limit, or the text a user typed before it existed. */
 function continueMessage(): unknown {
   const message = { type: "continue" };
@@ -362,8 +428,19 @@ async function main(): Promise<void> {
       mentions: { type: "boolean", default: false },
       context: { type: "boolean", default: false },
       effort: { type: "string" },
+      problems: { type: "string", default: "none" },
+      "problems-scope": { type: "string", default: "open" },
     },
   });
+  // Lot P4c: the arm of task 24 and the files the played editor checks.
+  const arm = values.problems as ProblemsArm;
+  if (!(PROBLEMS_ARMS as readonly string[]).includes(arm)) {
+    throw new Error("--problems takes none, result, tool or both.");
+  }
+  const scope = values["problems-scope"];
+  if (scope !== "open" && scope !== "project") {
+    throw new Error("--problems-scope takes open or project.");
+  }
   // Lot P4a: the reasoning level of every agent step (`reasoning_effort`, server D-133), measured
   // before the panel offers it; without it, none (the administrator's level).
   const effort = values.effort;
@@ -388,6 +465,9 @@ async function main(): Promise<void> {
     throw new Error("--mode takes manual, edit, plan or auto.");
   }
   const editing: { folder?: string } = {};
+  // Lot P4c: the files of task 24 the played editor has open (those the agent edited).
+  const opened = new Set<string>();
+  const playedProblems: { source?: unknown } = {};
   const noReasoning = values["no-reasoning"];
   const firstStep = values["steps-summary-place"] === "first_step";
   const serverCopy = values["server-copy"] ?? values.project;
@@ -414,7 +494,7 @@ async function main(): Promise<void> {
   if (info === undefined) {
     throw new Error(`The server does not list the model ${model}.`);
   }
-  const offered = toolDefinitionsFor(info.vision);
+  const offered = toolDefinitionsFor(info.vision, "manual", arm !== "none");
   const offeredNames = offered.map((tool) => tool.function.name as string);
   const logs: CallRecord[] = [];
   let state: ViewState | undefined;
@@ -463,6 +543,8 @@ async function main(): Promise<void> {
           return Promise.resolve("file_changed");
         }
         writeFileSync(proposal.absolute, proposal.after);
+        // Lot P4c: the editor opens a file to apply an edit, so it checks it from then on.
+        opened.add(proposal.absolute);
         return Promise.resolve("applied");
       },
     },
@@ -477,6 +559,11 @@ async function main(): Promise<void> {
       get: () => documents.bridge,
       enumerable: true,
     });
+    // Lot P4c: the played editor's problems of task 24, set for each run's project.
+    Object.defineProperty(host.workspace, "problems", {
+      get: () => playedProblems.source,
+      enumerable: true,
+    });
   }
   // Lot P2g: the played editor of task 23 (`--context`), set for each run's project; defined here
   // rather than in the literal so that the bench also builds on the code before Lot P2g.
@@ -487,6 +574,7 @@ async function main(): Promise<void> {
       let sent = noReasoning ? withoutReasoning(body) : body;
       sent = firstStep ? summaryInFirstStep(sent) : sent;
       sent = withLanguageTexts(sent, languageRule, carryOut);
+      sent = forArm(sent, arm);
       // Lot P4a: the level goes on the agent's steps only, never on a summary (it has no tools).
       if (effort !== undefined && sent.tools !== undefined) {
         sent = { ...sent, reasoning_effort: effort };
@@ -641,6 +729,20 @@ async function main(): Promise<void> {
       note !== "stepLimit" && !(final?.role === "assistant" && final.code !== undefined);
     extra["reasoningBack"] = !noReasoning;
     extra["effort"] = effort ?? "default";
+    // Lot P4c, owed to the server: the steps whose text starts with the model's reasoning (the
+    // step's number in the answer, from 1; the earlier steps are that number less one).
+    if (final?.role === "assistant") {
+      const rounds = final.steps ?? [];
+      const marks = rounds.flatMap((round, index) =>
+        startsWithReasoning(round.text) ? [index + 1] : [],
+      );
+      if (startsWithReasoning(final.text)) {
+        marks.push(rounds.length + 1);
+      }
+      if (marks.length > 0) {
+        extra["reasoningInText"] = marks;
+      }
+    }
     if (final?.role === "assistant" && final.code !== undefined) {
       line.code = final.code;
       line.failedStep = steps.length;
@@ -814,6 +916,42 @@ async function main(): Promise<void> {
           },
         );
         delete played.editor;
+        rmSync(folder, { recursive: true, force: true });
+        continue;
+      }
+      if (number === PROBLEMS_TASK_NUMBER) {
+        // Lot P4c: a fresh TypeScript project each run, its edits applied, the editor played.
+        const folder = writeProblemsProject();
+        editing.folder = folder;
+        roots.current = folder;
+        opened.clear();
+        if (arm !== "none") {
+          playedProblems.source = benchProblemSource(folder, scope, opened);
+        }
+        await startConversation();
+        await measure(
+          () => session.receive({ type: "send", text: PROBLEMS_TASK }),
+          run,
+          number,
+          number,
+          undefined,
+          false,
+          () => {
+            const errorsLeft = projectErrors(folder);
+            const checked = checkProblemsProject(readProblemsProject(folder), errorsLeft);
+            return {
+              score: checked.score,
+              met: checked.met,
+              missed: checked.missed,
+              extras: [],
+              problems: arm,
+              scope,
+              errorsLeft,
+            };
+          },
+        );
+        delete playedProblems.source;
+        delete editing.folder;
         rmSync(folder, { recursive: true, force: true });
         continue;
       }

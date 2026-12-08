@@ -741,6 +741,8 @@ describe("the manifest's commands, key and menus (Lot P2g)", () => {
     );
     assert.deepEqual(menus["commandPalette"], [
       { command: "assistantCabinetCoder.addToChat", when: "false" },
+      // Lot P4c (the owner's go of 8 December 2026: the list lengthened, never weakened).
+      { command: "assistantCabinetCoder.fixWith", when: "false" },
     ]);
   });
 

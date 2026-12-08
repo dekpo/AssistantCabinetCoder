@@ -304,6 +304,8 @@ export const AGENT_PANEL = {
   toolFind: "Find",
   toolOutline: "Outline",
   toolSymbol: "Symbol",
+  // Lot P4c: the editor's problems of a file, a folder or the project.
+  toolProblems: "Problems",
   toolOther: "Tool",
   // The target of a List line for the workspace folder itself, when its name is not known.
   projectFolder: "the project folder",
@@ -559,6 +561,12 @@ export const EDITOR_PANEL = {
       : `${count} files could not be added with @: their paths would be read as other references (they hold a # or a quote, a space at an end, or start with ~).`,
 } as const;
 
+/** Lot P4c: the editor's problems, outside the panel. */
+export const PROBLEMS_PANEL = {
+  /** The quick fix on an error or a warning (the light bulb), and its command's title. */
+  fixWith: "Fix with Cabinet Coder",
+} as const;
+
 /** The note beside an edit that waits for the user in a mode that applies edits at once. */
 export const RISK_NOTES: Record<EditRisk, string> = {
   secret_file: "Waiting for you: this file may hold secrets.",
@@ -683,6 +691,7 @@ export const PROGRESS_PANEL = {
   doingFind: "Finding files",
   doingOutline: "Outlining",
   doingSymbol: "Finding a symbol",
+  doingProblems: "Reading the editor's problems",
   // The title of a step's reasoning, folded.
   thought: "Thought",
   // Many finished calls of one kind in a row become one node with this title.
@@ -694,6 +703,7 @@ export const PROGRESS_PANEL = {
   groupFind: "Searched for files {n} times",
   groupOutline: "Outlined {n} files",
   groupSymbol: "Looked up {n} names",
+  groupProblems: "Read the editor's problems {n} times",
   groupOther: "Used a tool {n} times",
   // Added to a group's title when some of its calls failed, so a closed group never looks clean.
   groupFailed: "{n} failed",
@@ -765,5 +775,14 @@ export const TOOL_NOTES = {
   imageShown: "shown to the model",
   // Lot P2e: a workbook's structure read from the desktop application.
   sheets: (count: number): string => (count === 1 ? "1 sheet" : `${count} sheets`),
+  // Lot P4c: the editor's problems a `list_problems` call listed, in how many open files it
+  // checked there (the human test: "no problem" alone read as "nothing is wrong").
+  problems: (errors: number, total: number, openFiles: number): string => {
+    const open = openFiles === 1 ? "1 open file" : `${openFiles} open files`;
+    if (total === 0) {
+      return openFiles === 0 ? "not checked: no file open" : `no problem in ${open}`;
+    }
+    return `${errors === 1 ? "1 error" : `${errors} errors`}, ${total - errors === 1 ? "1 other" : `${total - errors} others`} in ${open}`;
+  },
   reason: (reason: ToolReason): string => TOOL_REASON_NOTES[reason],
 } as const;

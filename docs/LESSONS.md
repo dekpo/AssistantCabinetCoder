@@ -409,3 +409,21 @@ One numbered entry per mistake already made, written the moment it is found: wha
 A command against the file and the code found all three before the report reached the owner. The report's other facts were checked the same way: every test file it cites exists, and the file is ASCII only.
 
 **Rule:** every number and every fact about the code in a written report is checked by a command before it is delivered. A count comes from counting the table. A setting or a limit comes from `package.json` or the source. A file name comes from listing the files. This holds for this extension's facts as much as for the reference's.
+
+## 68. A comment was edited in a file the lot did not list
+
+8 December 2026, Lot P4c. While following where the saved conversation is read, the agent changed one comment of `src/history.ts`, a file outside the lot's list. It saw the slip at once, put the comment back as it was, and checked with `git diff --stat develop -- src/history.ts` that the file is identical to `develop`. Nothing else was affected, but the rule "files outside the list a lot names are never touched" holds for a comment as much as for code.
+
+**Rule:** before the first edit of a file in a lot, check that it is in the lot's list (or a named exception). A wish to correct something elsewhere is written in the run record or the decision as a candidate, never made.
+
+## 69. The partner repository changed in the middle of the lot
+
+8 December 2026, Lot P4c. The drift test written in this lot had one check, "the marker is still not built", meant as a tripwire. It turned red at a full run an hour after it passed. The desktop project was building its `read_contract` marker. The agent first wrote that the desktop "built it at 15:40", from the time of its last merge. A look at `git status` there showed the lot's work **not yet committed**, on a branch, with the desktop's `develop` still saying "not built yet". The reader was built anyway: the lot planned that case, and the reader is right before and after the desktop's lot. The tripwire became a check that accepts both states and guards the version. The desktop merged its lot the same evening (tag `index-read-contract`), as the reader expected.
+
+**Rule:** a promise of a partner project ("not built yet", "planned") that the extension depends on gets a check in a drift or contract test, which turns red the day the promise changes. A red drift check is read against the partner's file **and its git state** first (committed or not, which branch): a test that reads files on disk sees a partner's work in progress. When the lot planned the case, the lot's branch is applied and the owner told; otherwise it is a finding for the owner, never a test to edit (lesson 7).
+
+## 70. The owner's Terminal had no `code` command
+
+8 December 2026, Lot P4c. To set up screenshot 9, the agent gave `code -n <folder> <file>`; the owner's Terminal answered `command not found: code`: VS Code's shell command is not installed on the Mac. The full path of the application's own command (`"/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code"`) worked.
+
+**Rule:** a command for the owner never assumes a tool on the `PATH` that the agent has not checked on that machine. For VS Code, use the full path of the application's command, checked to exist first (or a Finder gesture, when the folder is easy to reach).
