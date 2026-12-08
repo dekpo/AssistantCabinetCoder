@@ -12,7 +12,7 @@ The owner's request of 8 December 2026 (audit section 9.2, beyond the reference'
 - **Closing a tab** sends its conversation to History; **reopening it from History** puts it back in a tab.
 - **A double click on a tab renames** the conversation.
 - Each tab has its own answer, mode, role, draft, queue and context.
-- **One tab at a time works** until the server answers `docs/handoffs/SERVER.md` section 17; the user can look at, and type in, the other tabs meanwhile.
+- **One tab at a time works** in this lot (tabs that work together are Lot P4f, after the release, D-066); the user can look at, and type in, the other tabs meanwhile.
 
 ## The feasibility study (planning session, 8 December 2026, from the code of `develop` at `07f4dd1`)
 
@@ -24,7 +24,7 @@ The owner's request of 8 December 2026 (audit section 9.2, beyond the reference'
 4. **A rename needs no new format.** A conversation has a `title` (at most 1 000 characters in the saved file, `history.ts`; set once from the first message, only when empty, `conversation.beginTurn`; `MAX_TITLE_CHARS` 80 for that automatic title). A rename writes `title`; format 2 is unchanged; History and the index already carry it.
 5. **Nothing remembers which conversations are open.** The workspace state holds one key (`assistantCabinetCoder.panelModel`); at start the session opens the newest conversation of the index (`load`). The list of open tabs (their ids, their order, the active one) needs a place: a second workspace state key, ids only, never a content. `index.json` is only a cache rebuilt from the files: not the place.
 6. **The page draws one state.** `media/panel.js` (2 561 lines) keeps one `state` and draws it whole.
-7. **The server.** The contract's section 3 gives the editor gate a default of 1 generation at a time, a queue, then `server_busy` 503, which the panel shows and never resends (D-064). `docs/handoffs/SERVER.md` section 17 (the gate's values for 3 to 5 developers with several tabs, the queue's timing and fairness, two models at once, a sign of the queue) had **no answer on 8 December 2026** (the server's local `develop` still at `fbc5b5c`, 3 December).
+7. **The server.** The contract's section 3 gives the editor gate a default of 1 generation at a time, a queue, then `server_busy` 503, which the panel shows and never resends (D-064). **The server answered section 17 on 8 December 2026** (its `CODER-EXTENSION.md` section 9; our answer is `docs/handoffs/SERVER.md` section 18; D-066): the order is first come, first served per request, so several tabs would take turns step by step; the wait in the line (120 seconds) does not count in the 900 seconds; the door is silent while a request waits; a resend after `queue_timeout` is right. Its proposals (a wait of the editor's own, a per-caller rule, counts of the line, two engine slots after a measure) wait for a server lot. **None of it is needed by this lot, which sends one request at a time**; all of it belongs to P4f.
 
 ### Three designs, compared
 
@@ -53,7 +53,7 @@ The owner's request of 8 December 2026 (audit section 9.2, beyond the reference'
 ### Verdict: two lots, not one
 
 - **This lot, P4e (0.22.0, about 6 hours, at the limit):** everything the owner listed, with **one tab working at a time**. Design C makes it fit, because the session is not rewritten.
-- **A second lot, proposed as P4f "tabs that work at the same time":** several tabs sending requests together, a tab that shows "waiting for the server", the busy answer handled, fairness between developers. **It cannot be designed before the server answers section 17**, and it needs a measure on the shared Mac (two tabs on one model, then on two models). Recommended place: **after the release**, so that 1.0 does not wait for another project; the owner chooses.
+- **A second lot, P4f "tabs that work at the same time":** several tabs sending requests together, a tab that shows "waiting for the server", the busy answer resent by the server's rule, one workstation label for every tab, a silence timer that allows the wait, `user_busy`, the counts of the line (`docs/handoffs/SERVER.md` section 18.3). The server's answer makes it designable; it still needs a measure on the shared Mac (two tabs on one model, then on two models), and the server's own lot for the fairness and the counts. **The owner's choice of 8 December 2026 (D-066 (3)): after the release**, to be looked at again if the server's lot lands early.
 - **The stop rule inside P4e:** when the coordinator and the session's additions are green (tasks 1 to 3), the agent tells the owner the time spent. Above 3 hours 30, the agent proposes to stop this lot at "tabs that open, switch, close and reopen" and to move **the rename and the tabs restored after a reload** to a short lot of their own, instead of running past six hours (practice 3).
 
 ## Read first
@@ -62,7 +62,7 @@ The owner's request of 8 December 2026 (audit section 9.2, beyond the reference'
 
 ## State at the start
 
-To write at the end of P4d: the extension's version and test count, the names P4d gave the queue, the held message and the notice of a finished answer, the command for a new conversation, the state of the Mac's server, and **whether the server answered section 17**. If it did, the answer is read before the first message and the rule "one tab at a time" is put again to the owner with the server's numbers; the lot still builds one tab at a time unless the owner says otherwise.
+To write at the end of P4d: the extension's version and test count, the names P4d gave the queue, the held message and the notice of a finished answer, the command for a new conversation, the state of the Mac's server, and **whether a server lot built its proposals of section 9** (the editor's own wait, the per-caller rule, the counts, the measure of two slots). If it did, say so in the first message and put the place of P4f to the owner again; this lot still builds one tab at a time unless the owner says otherwise.
 
 ## Tasks (to confirm with the owner)
 
