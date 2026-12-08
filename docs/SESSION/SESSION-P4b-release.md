@@ -20,8 +20,8 @@ Branch: `feat/p4b-release`, from `develop` once `feat/p4e-conversation-tabs` is 
   2. the desktop's note on the `locale` field (section 8; nothing asked, to confirm it was read);
   3. the server's answer to `SERVER.md` section 14 (are D-133's level words an open list, and is an empty list the same as an absent `reasoning`?);
   4. the server's answer to section 16: `coder-medium` gives up the long task at its default `low`, the model's reasoning leaks into the answer's text, and the higher levels cost time;
-  5. the desktop's answer to `docs/handoffs/DESKTOP.md` section 9 (the small versioned read contract of way A, asked on 7 December 2026, D-065): unanswered on 8 December 2026;
-  6. the server's answer to `docs/handoffs/SERVER.md` section 17 (several editor requests at once, asked on 8 December 2026): unanswered on 8 December 2026; it decides the proposed lot P4f.
+
+  **Update of 8 December 2026 (D-066): both projects answered that day.** Items 3 and 4 are answered by section 9 of the server's `CODER-EXTENSION.md` (our answer: `docs/handoffs/SERVER.md` section 18); the versioned read contract of item 1 exists (the desktop's `docs/handoffs/CODER-EXTENSION.md`; our answer: `docs/handoffs/DESKTOP.md` section 10). Still open, to check and name: the desktop's version marker (the table `read_contract`, ordered, not built when this was written); the server's lot for its own proposals (the editor's own wait, the per-caller rule, the counts of the line, the measures); way B and way C. Lot P4f (tabs that work at the same time) comes after this release (the owner, D-066 (3)).
 
   Check first, read only: `git -C /Users/ydekpo/Documents/CURSOR/AssistantCabinetDesktop log --oneline -5 develop`, and the server's `CODER-EXTENSION.md` for a section after 8.
 

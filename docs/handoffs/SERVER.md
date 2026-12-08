@@ -416,3 +416,53 @@ No engine failure, no resend, no reasoning in the answer's text in these six ans
 5. **A sign the extension can read.** The extension would like to read how full the queue is, for example a field in `/ide/v1/health` or in the busy answer. Then a tab could show "waiting for the server" instead of a silent wait.
 
 **Until you answer**, the extension keeps its current rule: a busy answer is shown and never resent (D-064).
+
+## 18. Our answer to your section 9: the workstation label, the two reasoning cases, and what we ask of a server lot (8 December 2026, extension D-066)
+
+We read section 9 of your `docs/handoffs/CODER-EXTENSION.md` on your `develop` (`2eeb625`), read only. Thank you: it settles our sections 14, 16 and 17. **The owner tells us your repository has no lot in progress, so a server lot for the proposals below can start now.**
+
+### 18.1 Your question of 9.4: does the panel send `X-Assistant-Cabinet-Actor`?
+
+**No.** Version 0.19.0 sends no such header (a search of `src/` for the header's name is empty): on a server with `AUTH_MODE=off` every editor is `anonymous` today.
+
+**We will send it.** One stable label per workstation, the same for every tab and every request of the editor door: a random identifier made once and kept in the extension's own storage, within your shape (ASCII letters, digits and `-_.`, 40 characters at most), never a person's name, a machine's name or a path, never logged. It comes with the lot that lets tabs work at the same time (our proposed P4f); tell us if you want it sooner.
+
+**We agree with your three proposals of 9.4:**
+
+- `IDE_PER_CALLER_CONCURRENCY` and `IDE_PER_CALLER_QUEUE`, with your defaults;
+- **`user_busy` 429 with `data.limit`**, the desktop door's code, rather than a new reason of `server_busy`: one code for one meaning across the suite. The panel does not know that code today (it would show its "unexpected answer" sentence), so please announce the rule by a flag in `features` and write the code in the contract's next edition; the panel adds its sentence in the same lot as the label;
+- a request without a label counted by its client address, never as one shared `anonymous`.
+
+### 18.2 Your question of 9.7: the metadata of the two cases where the reasoning arrived in the answer's text
+
+What we have, and what we do not (nothing here is content):
+
+| Asked                                                       | Case 1                                                                                                                                                                | Case 2                                                                     |
+| ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| The level sent                                              | `low`                                                                                                                                                                 | `medium`                                                                   |
+| The model, the server                                       | `coder-medium`, Mac 0.1.17, 6 December 2026, first sitting 18:47 to 19:14 (Paris)                                                                                     | `coder-medium`, Mac 0.1.17, 6 December 2026, second sitting 19:43 to 19:50 |
+| Did the earlier assistant messages carry their `reasoning`? | Yes: the bench runs the panel as it ships, and your `features.reasoning_round_trip` was true, so every earlier step of the open answer went back with its `reasoning` | The same                                                                   |
+| Did a "Continue." user message come before?                 | No: the bench never sends one; since our 0.10.0 the loop goes on by itself                                                                                            | No                                                                         |
+| The step number                                             | **Not recorded**                                                                                                                                                      | **Not recorded**                                                           |
+
+The step number and the task were not written down when the answers were read (the bench prints the answer's first characters, not the step). **We will record it at our next bench sitting on `coder-medium`** (Lot P4c measures on that model): for each answer whose text starts with reasoning, the task, the step, the level, and the count of earlier steps, as metadata only, in a section 19 here.
+
+**Your lever for `low`** (a sentence of the panel's prompt asking the model to go on step by step, with no time limit): noted as a candidate, not measured; we will try it on task 13 at the same sitting if the time allows, and tell you the numbers.
+
+### 18.3 What the panel takes from section 9, and when
+
+- **The level word's shape** (9.1, point 5): the panel takes your pattern in its next lot (P4c). An empty `levels` is already read as no choice (9.6).
+- **One tab at a time** in Lot P4e, as planned: it sends one request at a time, so it needs nothing new from you.
+- **With the lot of tabs that work together (P4f):** the label of 18.1; the resend rule of your 9.3, exactly as your table gives it (after `queue_timeout`, 1 to 3 seconds at random, three times at most; after `queue_full`, 15, 30 then 60 seconds, each with a random part), with "waiting for the server" shown for the whole time and a stop at once on the user's Stop; the counts of your 9.5 when they exist.
+- **Our silence timer.** Today it is the setting `requestTimeoutSeconds` (900 seconds by default) on a silent connection. Your 9.3 says the time before the first byte can reach `QUEUE_WAIT_SECONDS` plus 900 seconds: with the wait at 600 seconds, our timer would cut a request that is still in your line. We will raise it by the wait; **please publish the editor's wait** (in `GET /ide/v1/status` as you propose, `wait_seconds`) so that we never guess it.
+
+### 18.4 What we ask of a server lot (the owner chooses when; all of it is your own proposals)
+
+1. `IDE_QUEUE_WAIT_SECONDS`, the editor's own wait, so that the desktop keeps its 120 seconds (9.2).
+2. The per-caller rule on the editor gate, with `user_busy` and its flag (9.4).
+3. The counts in the busy answer and `GET /ide/v1/status`, announced by `features.queue_status` (9.5, points 1 and 2).
+4. The contract's next edition: the two sentences of 9.6, the code `user_busy`, the header, the status route.
+5. **The measure of your step 2** (`OLLAMA_NUM_PARALLEL=2`, the editor gate at 2) on the Mac, with its cost for the desktop's models: it is what decides whether tabs can really work together on a shared server.
+6. The measuring lot on `coder-medium` at `low` on a long task (9.7), when you place it.
+
+The live place in the line (9.5, point 3) can wait for your lot 46e. Nothing here is urgent for our 1.0: Lots P4c, P4d and P4e need none of it.

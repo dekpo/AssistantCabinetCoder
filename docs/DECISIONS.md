@@ -888,3 +888,45 @@ The owner chose the recommendation on each open question (question dialog):
 
    - **A question to the server, now:** `docs/handoffs/SERVER.md` section 17, on several editor requests at once. Until the server answers, one tab at a time may work.
    - **The order before the release becomes P4c, P4d, P4e, then P4b.**
+
+## D-066 The prompts of P4c, P4d and P4e, the tabs in two lots, and the answers of the server and the desktop (planning session, 8 December 2026)
+
+8 December 2026, planning session, documents only, on `develop` at `07f4dd1` then `87263bc`; the version stays 0.19.0 and the count 1 094.
+
+1. **The three prompts are written:** `docs/SESSION/SESSION-P4c-problems.md` (ready), `SESSION-P4d-composer.md` and `SESSION-P4e-conversation-tabs.md` (plans, each aligned at the end of the lot before it).
+
+2. **The tabs' feasibility study** (in P4e's prompt), from the code:
+   - one `ChatSession` holds one conversation (57 private fields, shared and per conversation mixed; 17 test files build one), and refuses to open another while an answer runs;
+   - a session already lives without a page; one shared `FileStore` queues its writes per file, so several sessions over it are safe; a rename writes the existing `title` (format 2 unchanged); the list of open tabs needs a workspace state key (ids only).
+   - **The design chosen for the plan:** one session per tab under a small coordinator; the session is not rewritten.
+   - **Two lots:** P4e (0.22.0, about 6 hours, at the limit) for everything the owner listed with **one tab working at a time**; **P4f**, tabs that work at the same time.
+
+3. **The owner's choice (8 December 2026): P4f comes after the release**, with regret. The owner will look at its place again if the server's lot (point 5) lands early.
+
+4. **The server answered** sections 14, 16 and 17 of `docs/handoffs/SERVER.md` (its `CODER-EXTENSION.md` section 9, `2eeb625`, nothing changed on its side):
+   - the editor gate serves 1 request at a time by default, 16 wait up to 120 seconds, then `server_busy` with `data.reason` `queue_timeout` or `queue_full`; the order is first come, first served **per request**, so the tabs of one editor and another developer's request take turns step by step;
+   - the wait in the line does not count in the 900 seconds; the door is silent while a request waits;
+   - a resend after `queue_timeout` is right and harmless (its table: 1 to 3 seconds at random, three times at most; after `queue_full` 15, 30 then 60 seconds);
+   - the list of level words is open for a model the server did not measure; an empty list means no choice; the request's word has the shape `^[a-z][a-z0-9_-]{0,31}$`, wider than the panel's;
+   - `coder-medium` giving up a long task at `low` is the server's to measure; the reasoning in the answer's text comes from the engine and will not be filtered by the gateway;
+   - its proposals, each for a server lot: a wait of the editor's own, a per-caller rule with `user_busy` 429, counts of the line in the busy answer and in `GET /ide/v1/status`, and a measure of two engine slots on the Mac.
+
+5. **Our answer** (`docs/handoffs/SERVER.md` section 18):
+   - the panel sends no workstation label today and will send one (a random identifier kept in the extension's storage, never a name, never logged) with P4f;
+   - `user_busy` with a flag in `features` is accepted;
+   - the two cases' metadata as far as it was recorded (the levels, the reasoning sent back, no "Continue."); the step number was not recorded and is taken at P4c's bench sitting;
+   - the panel's silence timer must allow the wait plus the 900 seconds, and asks the server to publish its wait;
+   - **the owner says the server has no lot in progress: a server lot for its own proposals can start now.**
+
+6. **The desktop answered** section 9 of `docs/handoffs/DESKTOP.md` (its `docs/handoffs/CODER-EXTENSION.md`, `9d96215c`), accepted by the owner the same day:
+   - the read contract, version 1, exists (its section 2);
+   - the version marker is ordered, **not built**: a one-row table `read_contract` (`version` for a breaking change, `revision` for an additive one); the extension keeps its `PRAGMA table_info` check and does not read the table until the desktop's file says it is built;
+   - way C will go through `generated-files.jsonl`, with a kind of its own for the masked copies; nothing is built before the contract lists the fields;
+   - `settings.json` is in the configuration folder and `locale` can be `null`.
+
+7. **Our answer** (`docs/handoffs/DESKTOP.md` section 10, and section 8 corrected):
+   - the reader matches section 2 (the four tables, the rule for readers, an unknown origin shown from its text);
+   - `platform.desktopPlaces` already opens the right folder on each platform; only section 8's wording was wrong;
+   - the `read_contract` table and its rule suit the extension as written.
+
+8. **What goes into P4c because of these answers** (to confirm with the owner at its start): the level word's shape taken from the server; plain words for the origins `engine_error` and `too_long`; an index without a contract table answered "not analysed"; the drift test compared with the desktop's contract file; the step number of an answer that starts with reasoning recorded at the bench sitting. **What goes into P4f:** the label, the resend rule, the timer, `user_busy`, the counts.
