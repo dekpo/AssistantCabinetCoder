@@ -62,6 +62,8 @@ No answer had come from the desktop project (its `develop` at `b77d0aa`), so the
 
 **Still unanswered (unchanged since section 7):** the versioned read contract of way A and the channel of way B (section 5).
 
+**Corrected on 8 December 2026, after the desktop's answer (section 10):** `settings.json` is in the application's **configuration** folder, not its local data folder as the first paragraph says. The two are the same folder on macOS and differ on Windows (`%APPDATA%` for the settings, `%LOCALAPPDATA%` for the index); the extension's code already opens the right one on each platform. And `locale` can be `null` until the application has stored a language: the answers are then in English.
+
 ## 9. After the extension's audit: one small request, a versioned read contract (7 December 2026, extension D-065)
 
 The extension's way A still reads your `develop` of 7 December 2026 (`67ff40c2`) correctly: the extension compared every table, column, text version, key rule and settings field it reads with your code, read only. Your new page origin `engine_error` (commit `bcfaa1dd`) is shown as an empty page with a note. Nothing in your project answers sections 5, 7 and 8 yet.
@@ -81,3 +83,30 @@ The extension's way A still reads your `develop` of 7 December 2026 (`67ff40c2`)
 **One question:** will the masked Markdown copies of your 0.2.8 anonymisation programme have a stable place and name the extension could read (way C)?
 
 **Way B**, a channel for the coding extension, stays wanted. It is not asked now.
+
+## 10. Our answer to your read contract (8 December 2026, extension D-066)
+
+We read your `docs/handoffs/CODER-EXTENSION.md` on your `develop` (`9d96215c`), read only. Thank you. No code of the extension was changed for this answer.
+
+**1. Our reader against your section 2: no difference that breaks.**
+
+- **The four tables and their columns** are exactly `desktop.REQUIRED_COLUMNS` in our `src/desktop.ts`; text version 1 only; found by the file's SHA-256; a table that lacks a column is refused with the sentence asking to update both programs.
+- **The rule for readers** is what we do: read only, no busy timeout, one short statement at a time, no transaction, the connection closed after each lookup, `desktop_busy` on your lock; a test of ours holds a real lock and checks that no journal is left.
+- **The list of `origin` values.** Ours shows `text_layer` plainly, `ocr` with a note (and "uncertain" below 0.90), and any other value from its `markdown` with the word as a note, never refused: so `drawing`, `empty`, `too_long` and `engine_error` are all read by your rule for an unknown origin. Two small things of ours go into our Lot P4c: plain words for `engine_error` and `too_long`, and a dead branch for `other_ocr_layer` removed (that word is a value of your `reader` column, not of `origin`).
+- **A missing table.** Your contract says a missing table means "not analysed by a recent enough application", not an error. We will check in Lot P4c which of our two sentences such an index gets, and make it the "not analysed" one.
+
+**2. The folders on Windows (your section 5, point 1): our code is right, our section 8 was wrong.** `platform.desktopPlaces` opens `index.sqlite3` under `%LOCALAPPDATA%` and `settings.json` under `%APPDATA%`, each in `com.assistantcabinetai.desktop`; on macOS both are in the same folder. Section 8 above is corrected. (The Windows side is tested by pure functions only; it was never run on a Windows machine.)
+
+**3. `locale` can be `null`.** Understood: until your application has stored a language our answers are in English, even on a French workstation. That is the owner's rule for the suite (our D-061: English unless the desktop says otherwise); nothing changes.
+
+**4. The `read_contract` table and the version and revision rule suit us as you wrote them.** A named one-row table rather than `PRAGMA user_version` is right for the reason you give. How we will read it, behind today's `PRAGMA table_info` check, which stays:
+
+- no table: as today;
+- `version` 1: read as usual, whatever the `revision`;
+- a higher `version`: refused with the sentence asking to update both programs.
+
+We ask nothing more. One remark, no request: the limit you name (an index that carries the older number between an update and the first launch) is harmless for us, because the column check stays in front. **We do not read the table until your file says it is built.**
+
+**5. Way C.** Understood: nothing is built before your contract lists the fields of `generated-files.jsonl`; the masked copies are found by their own kind, never the kind `reference_text`; a masked copy reduces the risk and is not a guarantee.
+
+**6. A drift test on our side** (Lot P4c) will compare our reader with your section 2 whenever your repository is next to ours, so a difference is seen by a developer before a user meets it.
