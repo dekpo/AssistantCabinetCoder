@@ -930,3 +930,65 @@ The owner chose the recommendation on each open question (question dialog):
    - the `read_contract` table and its rule suit the extension as written.
 
 8. **What goes into P4c because of these answers** (to confirm with the owner at its start): the level word's shape taken from the server; plain words for the origins `engine_error` and `too_long`; an index without a contract table answered "not analysed"; the drift test compared with the desktop's contract file; the step number of an answer that starts with reasoning recorded at the bench sitting. **What goes into P4f:** the label, the resend rule, the timer, `user_busy`, the counts.
+
+## D-067 The editor's problems, Fix with, and the desktop bridge's upkeep (Lot P4c, 8 December 2026)
+
+8 December 2026, Lot P4c, branch `feat/p4c-problems` from `develop` at `6b06572`. Version 0.20.0. **Baseline 1 094 tests, 1 093 passing**: the contract guard is red because the server's `develop` holds a newer contract (its lot 61, D-139); the owner's answer: the copy is updated once the server's lot is done, never by editing the test. At the end 1 143 tests, 1 142 passing (the same guard, nothing else).
+
+**The owner's answers at the start** (question dialogs, the recommendation each time):
+
+1. **The tool's name: `list_problems`** (a verb and a noun, like `list_files`).
+2. **An edit whose file has no problem:** the result stays as before, with no line ("no problem" would be a claim nobody checked: the editor may have no checker for that language).
+3. **A setting to turn Fix with off:** `assistantCabinetCoder.showFixActions`, `true`, machine scope (the reference has `showFixActions`). It is read at each request of the light bulb, so a change takes effect at once, without a reload.
+4. **The drift test reads the desktop's files as they are on disk**, like the contract guard; it starts no process.
+5. **Named exceptions** (lessons 30, 33 and 65): the version in `test/manifest.test.ts` and the package name in the README (named by the lot); the log's tool names in `test/agent-guards.test.ts` and the role word `read` in `test/roles.test.ts` (the owner's go at the start); then, met while building, the lists of commands and settings in `test/manifest.test.ts` and of the palette's hidden commands in `test/editorcontext.test.ts` (the owner's go during the lot, as for P2g: the lists lengthened by the new name, nothing removed).
+
+**Measured before building (lesson 17).** Bench task 24 (`test/bench/problems-task.ts`): a small TypeScript project in a new temporary folder; the request adds a required parameter to a function called from its own file and from two other files; the edits are applied for real (`--mode edit`), and the files are checked afterwards by the real TypeScript checker. The editor is played by that checker, for the files the agent edited (VS Code 1.149.0's TypeScript service reports the open files by default) or, with `--problems-scope project`, the whole project. Four arms (`--problems`): `none`, `result` (the errors in the edit's result only), `tool` (`list_problems` only), `both`. Two sittings on the Mac, 15:21 to 15:44, server 0.1.17, 26 models, engine process 30637 at every reading: every run is valid. Every answer was read (lesson 48).
+
+| Arm      | `coder-medium`, right / partial (10 runs) | Errors left, mean | `coder-large`, right (10 runs) |
+| -------- | ----------------------------------------- | ----------------- | ------------------------------ |
+| `none`   | 3 / 7                                     | 1.4               | 10                             |
+| `result` | 6 / 4                                     | 0.9               | 10                             |
+| `tool`   | 3 / 7                                     | 1.6               | 10                             |
+| `both`   | **8 / 2**                                 | **0.2**           | 10                             |
+
+- **`coder-medium`** never called `list_problems` when the tool was offered alone (0 of 10); with the errors in the edit's result it called it in 5 runs of 10. Median 12 steps and 10.3 s with both, against 10 steps and 7.9 s without.
+- **`coder-large`** is right in every arm; both cost one step (median 5 against 4) and about 1.6 s.
+- **The project's scope** (4 runs per arm and model): `coder-medium` 1 of 4 with the tool, 3 of 4 with both; `coder-large` 4 of 4 in both arms. No gain worth the editor setting it needs.
+- **The level** (`coder-medium`, `--effort medium`, 4 runs each): 4 of 4 right with nothing (median 13 steps, 12.6 s), 4 of 4 with both (median 27 steps, 69.8 s, 19 failed tool calls, the largest request 10 911 tokens). For the server: `SERVER.md` section 19.
+- **The cost in the window:** the first request of `coder-medium` is 1 161 tokens without anything, 1 182 with the result's sentence, 1 300 with the tool's definition and its sentence (`coder-large`: 1 741, 1 762, 1 929). The tool and its sentence add 139 tokens, 0.4 % of a 32 768-token window.
+- **Kept: both**, as built: the errors in the edit's result and `list_problems`. **Warnings** are counted in the result, never listed (the tool lists them).
+- **Reasoning in the answer's text** (owed to the server, D-066 (8)): 0 of the 104 answers read starts with it; nothing to record.
+
+**What was built:**
+
+6. **The module `problems`** (pure): `ProblemSource` (the problems of a file, of every file, and `nextReport`, the wait for the editor's next report on a file), `waitForQuiet` (the wait itself: it ends once the reports have settled for `PROBLEMS_SETTLE_MS` 400, or after `PROBLEMS_WAIT_MS` 3 000, or at once on Stop), the sort (errors first, then file, line, column), the lines (`src/main.ts:4:15 error: message [ts 2554]`, a message folded to one line of 300 characters at most), the bounds (`MAX_PROBLEMS` 50 per listing, `MAX_EDIT_PROBLEMS` 10 per edit, and the result's character budget), and the texts. Every result says where the problems come from: the editor checks the files it has open. The adapter (`extension.editorProblems`) reads `languages.getDiagnostics` for `file` addresses and waits on `onDidChangeDiagnostics`. **The two times are not measured yet** in VS Code (lesson 38): the human test reads them from the edit's `ms=` in the log.
+7. **The edit's result.** After `applied` and `applied_at_once`, the result gains `After this edit the editor reports in <path>: N errors.`, how many warnings are not listed, and up to 10 error lines; nothing when the file has neither. A rejected or stopped edit waits for nothing. Undo and the rewind are unchanged.
+8. **The tool `list_problems`** (`path` optional, `severity` `error`, `warning` by default, or `all`), read only, offered in every mode including Plan, only when the host gives a source (as `view_image`), with one sentence in the system prompt (another one in Plan). It is a word of the role word `read`. It lists only what lies in the workspace; its note and the log count what the model reads (the filter applied).
+9. **Fix with Cabinet Coder** (after screenshot 9 of the audit's section 9.3, sent by the owner the same day). The reference offers **Fix with Claude Code** first in the light bulb's Quick Fix group, and its click puts `Fix this problem in @src/main.ts#L4` in its prompt box, with the problem as a chip above the text ("Problem: Expected 3 argu..."), and the open file's pill; nothing is sent.
+   - The panel registers one quick fix (`registerCodeActionsProvider`, kind `QuickFix`) on the errors and warnings of `file` addresses; its command `assistantCabinetCoder.fixWith` is hidden from the palette and checks its arguments (`problems.fixArguments`: a hidden command can still be run by anything).
+   - It puts `Fix this problem in @src/main.ts#4` and, on the next line, `Problem: <message>` in the composer, for the most serious problem under the cursor (`fixComposerText`), and shows the panel. Nothing is sent. In a workspace that is not trusted the composer is filled all the same; the tools stay off.
+   - **Two deviations, named:** the line is written `#4`, the panel's reference syntax (`#L4` is not read by `mentions`, untouchable here); and the problem is a line of the message, not a chip, since the composer has no chip of text. Both are for Lot P4d (the composer).
+   - The log gets `call=fix_with` with `insert=`, `problems=`, `errors=`; never the message, the file or the code.
+10. **The stub's scenario `agent-problems`** (a read, an edit that leaves a type error, a fix when the edit's result reports it, then `list_problems`; with nothing reported, a closing sentence at once), played by `test/problems.test.ts` with a problems source of the test.
+11. **The desktop bridge's upkeep** (task 6):
+    - `engine_error` and `too_long` have plain words in the page marker; any other origin is still shown from its text; the dead `other_ocr_layer` branch is gone (its word stays in the comment of `src/desktop.ts`, the named exception).
+    - A needed table that the index lacks entirely is `desktop_not_analysed` (the contract's section 2.1); a table that lacks a column stays `desktop_layout`.
+    - **The desktop's lot that builds its marker was found during this lot.** The drift test's check "still not built" turned red at a full run in the afternoon. The desktop's repository was on its branch `chore/index-read-contract`, with that lot's work **not yet committed**: its `CODER-EXTENSION.md` section 3 said "built 8 December 2026", and `index_store.rs` had `READ_CONTRACT_VERSION` 1 and revision 0. Its `develop` still says "not built yet". The marker's shape and rule are the ones agreed in D-066 (7), so the lot's branch for that case applied: `desktop.readsContract` reads `read_contract` behind the existing `PRAGMA table_info` check. No table or no row, read as before; `version` 1, read whatever the `revision`; another version or a table it cannot read, `desktop_layout`. The reader is right before and after the desktop's lot. The drift test now accepts the contract file in both states, and once the marker is announced, it checks the version and the columns `id`, `version`, `revision`. **Later on 8 December the desktop confirmed it built**: merged into its `develop` from its tag `index-read-contract` (its C-1009, C-1010, its `CODER-EXTENSION.md` section 8 "Changes"), carried by its releases 0.2.8 and later, with the same three rules. Nothing is asked of either side.
+    - **The drift test** (`test/desktop-drift.test.ts`) reads `../AssistantCabinetDesktop` on disk: the columns of `REQUIRED_COLUMNS` in the desktop's `CREATE TABLE` statements and added columns, `TEXT_VERSION` 1, the settings fields, the identifier, the contract's tables, origins and settings, the marker. Skipped without the repository.
+    - The `locale` fallback stays English (D-061; one line in `DESKTOP.md` section 11).
+12. **The level word** takes the server's shape, `^[a-z][a-z0-9_-]{0,31}$` (`models.LEVEL_PATTERN`): in the card, the webview's choice and the saved conversation. The log still writes a word outside its list as `other`. No existing test used a digit or a hyphen as a refused example.
+13. **The window.** A listing is bounded like any result and masked with the old results (D-057); a project with thousands of problems never fills a request.
+
+**Not built, candidates for a later lot** (the owner chooses):
+
+- the problem as a chip in the composer and `#L4` read as a line (P4d);
+- the problems of the other files an edit breaks, without the project-wide setting (only the open files are checked; the measure found no gain worth it);
+- a mark of the problems in the thread (a problem list is a tool line like the others).
+
+**The partners' answers at the end of the lot** (8 December 2026, before the human test; both checked read only):
+
+- **The desktop** merged its marker into its `develop` (tag `index-read-contract`, its C-1009 and C-1010; releases 0.2.8 and later): item 11's reader is the one it describes. `DESKTOP.md` section 11 says so; nothing is asked of either side.
+- **The server** merged its lot 61 into its `develop` (`89bf72a`, the editor's queue for tabs, its `CODER-EXTENSION.md` section 10): flags `caller_fairness` and `queue_status`, `user_busy` 429, the header `X-Assistant-Cabinet-Actor`, the counts in `server_busy`, the route `GET /ide/v1/status` (the contract's new section 8). It reaches the Mac with its package 0.1.18 (the Mac runs 0.1.17). **The vendored `docs/IDE-CONTRACT.md` is copied from the server's `develop`** by the owner (`cp`, checked with `cmp`, a commit of its own, lesson 7): the contract guard is green, the suite **1 143 of 1 143**. The panel uses none of the new fields in 0.20.0; what Lot P4f takes is in `SERVER.md` section 20.
+- **The server's lot 62** (`coder-medium` at `low`; reasoning in the answer's text) was waiting for `SERVER.md` section 19's metadata. Section 19 has none to give (no answer started with reasoning), so section 20 tells the server not to wait for it.
+- **P4f's place** (after 1.0, D-066 (3)) is for the owner to look at again now that the server's part has landed.

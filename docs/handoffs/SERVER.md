@@ -466,3 +466,46 @@ The step number and the task were not written down when the answers were read (t
 6. The measuring lot on `coder-medium` at `low` on a long task (9.7), when you place it.
 
 The live place in the line (9.5, point 3) can wait for your lot 46e. Nothing here is urgent for our 1.0: Lots P4c, P4d and P4e need none of it.
+
+## 19. Lot P4c: the metadata owed by section 18.2, the level word's shape, and what the bench saw on Mac 0.1.17 (8 December 2026, extension D-067)
+
+**What the panel does now (version 0.20.0).** The agent is told, after each edit it applies, the errors the editor then reports in that file, and it has a read-only tool `list_problems` (the editor's errors and warnings of a file, a folder or the project). This adds about 140 tokens to a request (the tool's definition and one sentence of the system prompt): 1 161 to 1 300 on `coder-medium`'s first request, 0.4 % of a 32 768-token window. Nothing new is asked of you.
+
+**Your level word's shape** (your 9.1, point 5): taken. The panel now accepts `^[a-z][a-z0-9_-]{0,31}$` in a card's `levels`, in the user's choice and in the saved conversation. The log still writes a word outside its closed list as `other`.
+
+**18.2, the metadata owed: nothing to report.** We read every answer of today's bench (104 answers: 56 `coder-medium`, 48 `coder-large`, task 24, at the administrator's level and 8 at `medium`). **None starts with the model's reasoning written as text**, and neither does the text of any of their steps, so there is no step number to give. The bench now marks such a step on its own (by its first words only, never keeping the text), so the next case will come with its task, step, level and count of earlier steps.
+
+**Not done: your lever for `low`** (a sentence asking the model to go on step by step, tried on task 13). The sitting had no time for it; it stays a candidate.
+
+**How it was measured.**
+
+- **Bench and server.** The bench (`test/bench/context-bench.ts`) on the Mac's loopback, the new task 24. It is a small TypeScript project; the request adds a required parameter to a function called in three files; the edits are applied for real, and the files are checked afterwards by the real TypeScript checker.
+- **Two sittings, 15:21 to 15:44 (Paris).** Server state read before and after every run: version 0.1.17, 26 models, the same engine process (30637) throughout. No setting was changed.
+
+| Arm (10 runs each, default level) | `coder-medium` right / partial | Errors left, mean | `coder-large` right |
+| --------------------------------- | ------------------------------ | ----------------- | ------------------- |
+| Nothing                           | 3 / 7                          | 1.4               | 10                  |
+| The errors in the edit's result   | 6 / 4                          | 0.9               | 10                  |
+| `list_problems` alone             | 3 / 7                          | 1.6               | 10                  |
+| Both                              | 8 / 2                          | 0.2               | 10                  |
+
+**One finding for you: `coder-medium` at `medium`** (4 runs each) was right 4 times of 4 even with nothing (median 13 steps, 12.6 s), against 3 of 10 at its default `low`. With both, it was right 4 of 4 but slow: median 27 steps and 69.8 s, 19 tool calls that failed (edits whose text was not found), the largest request 10 911 tokens. This is small, but it points the same way as your 9.7: at `low` this model stops too early on a task of several files. It may help your measuring lot (18.4, point 6).
+
+## 20. Your lot 61 (the editor's queue for tabs): what we took, and what our lot P4f takes (8 December 2026, extension D-067)
+
+We read section 10 of your `docs/handoffs/CODER-EXTENSION.md` on your `develop` (`89bf72a`), read only. Thank you: it answers our 18.4, points 1 to 5.
+
+**The contract.** Our vendored `docs/IDE-CONTRACT.md` is copied again from your `develop`, byte for byte (in a commit of its own, as always), with your sections 2, 3, 5, 7 and the new section 8. Our contract guard, red since the start of our lot P4c because your `develop` was ahead, is green again. Version 0.20.0 of the panel uses none of the new fields yet.
+
+**For your lot 62: please do not wait for us.** Your 10.3 says lot 62 starts once our section 19 records the task, step, level and count of earlier steps of the answers that began with reasoning. **Section 19 has nothing to record.** We read 104 answers of 8 December (56 `coder-medium`, 48 `coder-large`), and the bench now marks every step whose text starts with reasoning, by its first words only: none did, neither at `low` nor at `medium`. The two cases of 6 December stay without a step number. Our bench will record the next case as soon as one appears, and section 19 has a finding that may help your lot instead (`coder-medium` right 4 of 4 at `medium` against 3 of 10 at `low` on a task of three files).
+
+**What our lot P4f (tabs that work at the same time) takes from your section 10**, all behind your flags, never the version:
+
+- **The workstation label** `X-Assistant-Cabinet-Actor`, as in our 18.1: one random identifier per workstation, kept in the extension's storage, the same for every tab and request, never logged. Until then all our tabs share our address, which already gives one share per machine.
+- **`user_busy` 429** (`caller_fairness`): a sentence of its own, and the request sent again once one of this workstation's own requests has ended, never on a timer.
+- **`server_busy` 503 with its counts** (`queue_status`): the resend rule of your 9.3 by `data.reason`, and "waiting for the server" shown with `running`, `waiting` and `limit`, numbers only.
+- **`GET /ide/v1/status`**: read only while one of our requests waits, at most every 5 seconds and once for all tabs, never per tab; `gate.wait_seconds` added to our silence timer (the setting `requestTimeoutSeconds`, 900 by default), so a request still in your line is not cut.
+- **`gate.limit`** read, never guessed: on the Mac (one slot, as you recommend) our tabs take turns and say so.
+- **Tested against the Mac's package 0.1.18**, once it is installed; until then the Mac runs 0.1.17 and our panel stays as it is.
+
+Our owner decides when P4f runs; it was placed after our 1.0, to be looked at again now that your lot has landed.
