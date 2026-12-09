@@ -58,7 +58,8 @@ Branch: `feat/p4b-release`, from `develop` once `feat/p4e-conversation-tabs` is 
      - a plain chat;
      - the three agent tasks with Accept, Reject and Undo, a stop;
      - an image, a document, a role, an `@` reference, the editor's context, the Effort row;
-     - a reload with the conversation kept.
+     - a reload with the conversation kept;
+     - **Cmd+Esc (Focus Input)**: at P4d's human test (9 December 2026, its run record) the key never reached VS Code on the owner's Mac (VS Code's keyboard troubleshooting log showed only the Meta key), while the command worked from the palette. Check it again (and the Claude Code extension's own Cmd+Esc on the same Mac); if the Mac keeps taking it, the README says how to bind **Focus Input** to another key.
    - Then the same on the Windows PC with Git Bash commands, if the owner wants: check the editor door on the MSI first.
 6. **Documents**: decisions, lessons, `docs/ARCHITECTURE.md`, `docs/handoffs/SERVER.md` (the release and its compatibility table for the server's guide), `docs/SESSION/PLAN-EXTENSION.md`.
 
