@@ -91,8 +91,20 @@ import {
   type PlannedImage,
 } from "./mentions";
 import {
+  canJoin,
+  checkSize,
+  guardTokens,
+  notWhole,
+  queuedText,
+  recordParts,
+  withoutInvisible,
+  type SizeCheck,
+  type SizePart,
+} from "./composer";
+import {
   AGENT_PANEL,
   CHECKPOINT_PANEL,
+  COMPOSER_PANEL,
   EDITOR_PANEL,
   MENTION_PANEL,
   MODE_PANEL,
@@ -166,7 +178,9 @@ import {
   MAX_ATTACHMENTS,
   MAX_DROPPED,
   MAX_MESSAGE_CHARS,
+  MAX_QUEUED_MESSAGES,
   parseWebviewMessage,
+  type SendOptions,
   type HostMessage,
   type ImageData,
   type Phase,
@@ -359,6 +373,16 @@ export interface SessionHost {
   notify?(kind: "warning" | "information", text: string): void;
   /** Lot P2g: the operating system, for the paths of dropped addresses (`process.platform`). */
   platform?: NodeJS.Platform;
+  /**
+   * Lot P4d (D-068): the sign on the panel's icon while it is hidden (an answer ended, or a change
+   * waits for the user), `undefined` to take it away. A sentence of `messages.ts`, no content.
+   */
+  badge?(tooltip: string | undefined): void;
+  /**
+   * Lot P4d: whether Escape stops the answer (the machine-scoped setting
+   * `assistantCabinetCoder.escapeStops`, read at every state); `undefined`: it does.
+   */
+  escapeStops?(): boolean | undefined;
 }
 
 /** Lot P2g: what the adapter tells of the editor (read again at each look, never kept). */
@@ -570,8 +594,17 @@ export class ChatSession {
   private editorFacts: EditorFacts | undefined;
   /** Lot P2g: the webview has said it is ready and has not been hidden since. */
   private viewReady = false;
+  /**
+   * Lot P4d (D-068): the line that holds the composer's message as too long for the window, until
+   * the user changes or sends it; and the sign on the panel's icon while it is hidden.
+   */
+  private held: string | undefined;
+  private heldText: string | undefined;
+  private badgeShown = false;
   /** Lot P2g: references for a composer that is hidden or not ready yet, in the order asked. */
   private pendingInserts: string[] = [];
+  /** Lot P4d: Focus Input was asked while the composer was hidden or loading. */
+  private pendingFocus = false;
   private lastDropHint = Number.NEGATIVE_INFINITY;
 
   constructor(
@@ -768,6 +801,27 @@ export class ChatSession {
       }
     }
     this.host.revealView?.();
+  }
+
+  /**
+   * Lot P4d, Focus Input (Cmd+Esc, Alt+Y on Windows, Ctrl+Esc on Linux, as the reference): the
+   * view is revealed and its composer takes the focus, at once or at its `ready`.
+   */
+  focusInput(): void {
+    if (this.viewReady) {
+      this.host.post({ type: "focus" });
+    } else {
+      this.pendingFocus = true;
+    }
+    this.host.revealView?.();
+  }
+
+  /**
+   * Lot P4d: the opt-in key for a new conversation (Cmd+N, Ctrl+N), as the panel's button does;
+   * nothing while an answer runs.
+   */
+  newConversationKey(): void {
+    this.openNew();
   }
 
   /**
@@ -1143,12 +1197,18 @@ export class ChatSession {
         });
         // Lot P2g: the references asked while the composer was hidden or loading, in order.
         this.viewReady = true;
+        // Lot P4d: the panel is shown again: the sign on its icon goes.
+        this.clearBadge();
         if (this.pendingInserts.length > 0) {
           this.draft = appendToDraft(this.draft, this.pendingInserts);
           this.pendingInserts = [];
           void this.markDraft(this.draft).catch(() => undefined);
         }
         this.postState(this.draft);
+        if (this.pendingFocus) {
+          this.pendingFocus = false;
+          this.host.post({ type: "focus" });
+        }
         await this.editorChanged();
         if (this.models.length === 0) {
           await (this.refreshing ?? this.refreshModels());
@@ -1161,7 +1221,25 @@ export class ChatSession {
         return;
       case "draft":
         this.draft = message.text;
+        // Lot P4d: once the user changes a held message, the line that held it goes.
+        if (this.held !== undefined && message.text !== this.heldText) {
+          this.held = undefined;
+          this.postState();
+        }
         await this.markDraft(message.text);
+        return;
+      case "queue":
+        await this.enqueue(message.text);
+        return;
+      case "queueRemove":
+      case "queueEdit":
+        this.takeFromQueue(message.index, message.type === "queueEdit");
+        return;
+      case "queueSendNow":
+        await this.sendNow();
+        return;
+      case "textBack":
+        this.textBack(message.turn);
         return;
       case "mentionQuery":
         await this.menu(message.id, message.query);
@@ -1184,7 +1262,10 @@ export class ChatSession {
         return;
       }
       case "send":
-        await this.sendMessage(message.text);
+        await this.sendMessage(message.text, {
+          ...(message.images === true ? { images: true as const } : {}),
+          ...(message.force === true ? { force: true as const } : {}),
+        });
         return;
       case "stop":
         this.stop();
@@ -2285,6 +2366,8 @@ export class ChatSession {
       }
       signal.addEventListener("abort", onAbort);
       this.phase = "approval";
+      // Lot P4d: a change that waits while the panel is hidden leaves a sign on its icon.
+      this.showBadge(true);
       this.postState();
       void workspace?.showProposal(proposal).catch(() => undefined);
     });
@@ -2493,13 +2576,215 @@ export class ChatSession {
     this.postState();
   }
 
-  private async sendMessage(text: string): Promise<void> {
+  // --- Lot P4d (D-068): the queue, the size check, the whole text given back, the badge ----------
+
+  /**
+   * A message typed while an answer runs goes to the open conversation's queue (saved with it). It
+   * joins the answer after the tools that run (the reference's rule) or goes when the answer ends.
+   * When nothing runs any more (the answer ended meanwhile), it is sent as any message.
+   */
+  private async enqueue(text: string): Promise<void> {
+    if (!this.busy) {
+      // Nothing runs (the answer ended as the user pressed Enter): the message goes as a send.
+      await this.sendMessage(text);
+      return;
+    }
+    const conversation = this.current;
+    const queue = conversation.queued ?? [];
+    if (queue.length >= MAX_QUEUED_MESSAGES) {
+      this.notice = COMPOSER_PANEL.queueFull;
+      this.postState(text);
+      return;
+    }
+    conversation.queued = [...queue, { text, at: this.host.clock() }];
+    this.host.log({ call: "queue", durationMs: 0, queued: conversation.queued.length });
+    this.save(conversation);
+    this.postState();
+  }
+
+  /** A queued message removed, or taken back into the composer after the draft (Edit). */
+  private takeFromQueue(index: number, edit: boolean): void {
+    const conversation = this.current;
+    const queue = conversation.queued ?? [];
+    const entry = queue[index];
+    if (entry === undefined) {
+      return;
+    }
+    const rest = queue.filter((_, place) => place !== index);
+    if (rest.length > 0) {
+      conversation.queued = rest;
+    } else {
+      delete conversation.queued;
+    }
+    this.save(conversation);
+    if (edit) {
+      this.draft = this.draft.trim() === "" ? entry.text : `${this.draft}\n\n${entry.text}`;
+      void this.markDraft(this.draft).catch(() => undefined);
+      this.postState(this.draft);
+      return;
+    }
+    this.postState();
+  }
+
+  /**
+   * **Send now**: while a tool runs and the queued messages may join, they join as soon as it ends
+   * (the reference: a message waits for the running tools); otherwise the answer is stopped and the
+   * queue goes right after. While nothing runs (after a reload), the queue goes at once.
+   */
+  private async sendNow(): Promise<void> {
+    const queue = this.current.queued ?? [];
+    if (queue.length === 0) {
+      return;
+    }
+    if (!this.busy) {
+      await this.sendQueued(this.current);
+      return;
+    }
+    if (JOIN_QUEUED && this.phase === "tool" && canJoin(queue)) {
+      return;
+    }
+    this.stop();
+  }
+
+  /** The queued messages of `conversation` go as one message, once its answer ended. */
+  private async sendQueued(conversation: Conversation): Promise<void> {
+    const queue = conversation.queued ?? [];
+    if (this.busy || conversation !== this.current || queue.length === 0) {
+      return;
+    }
+    delete conversation.queued;
+    this.save(conversation);
+    await this.sendMessage(queuedText(queue), { queued: true });
+  }
+
+  /** The whole text of the user's message at `turn` back in the composer (nothing is cut). */
+  private textBack(turn: number): void {
+    const user = this.current.turns[turn];
+    if (user?.role !== "user" || this.busy) {
+      return;
+    }
+    this.draft = this.draft.trim() === "" ? user.text : `${this.draft}\n\n${user.text}`;
+    void this.markDraft(this.draft).catch(() => undefined);
+    this.host.log({ call: "text_back", durationMs: 0, insert: 1 });
+    this.postState(this.draft);
+  }
+
+  /**
+   * The queued messages join the open answer after its newest step's results, when they may
+   * (`canJoin`: no reference to read; the measure of D-068 for `JOIN_QUEUED`); otherwise they wait
+   * for the end of the answer.
+   */
+  private joinQueued(conversation: Conversation, answer: AssistantTurn | undefined): void {
+    const queue = conversation.queued ?? [];
+    const round = answer?.steps?.[answer.steps.length - 1];
+    if (!JOIN_QUEUED || round === undefined || round.joined !== undefined || !canJoin(queue)) {
+      return;
+    }
+    round.joined = queuedText(queue);
+    delete conversation.queued;
+    this.host.log({ call: "queue", durationMs: 0, joined: queue.length });
+    this.save(conversation);
+  }
+
+  /** The sign on the panel's icon, only while the view is hidden. */
+  private showBadge(waiting: boolean): void {
+    if (this.viewReady || this.host.badge === undefined) {
+      return;
+    }
+    this.badgeShown = true;
+    this.host.badge(waiting ? COMPOSER_PANEL.badgeWaiting : COMPOSER_PANEL.badge);
+  }
+
+  private clearBadge(): void {
+    if (this.badgeShown) {
+      this.badgeShown = false;
+      this.host.badge?.(undefined);
+    }
+  }
+
+  /**
+   * Whether a message fits the window before it is sent: the system message and the tools, what
+   * the earlier messages still take once shrunk as far as the panel can (a summary of them in the
+   * agent loop; all of them in a plain chat, which has no ladder), and the message's own parts.
+   */
+  private async sizeOf(
+    conversation: Conversation,
+    model: string,
+    text: string,
+    records: readonly MentionRecord[],
+  ): Promise<SizeCheck> {
+    const agent = this.toolsFor(model) && this.roleToolsOf(conversation, model)?.length !== 0;
+    let fixed = languageSentence(this.answerLanguage).length;
+    if (agent) {
+      const memory = await this.readMemory(model);
+      const mode = this.mode;
+      const problemsTool = this.problemsTool();
+      const tools = filterTools(
+        toolDefinitionsFor(this.visionModels.has(model), mode, problemsTool),
+        this.roleAllowed(conversation),
+      );
+      fixed =
+        withMemory(
+          systemPromptFor(this.visionModels.has(model), mode, this.answerLanguage, problemsTool),
+          memory,
+        ).length +
+        (this.rolePartOf(conversation, model, undefined)?.length ?? 0) +
+        JSON.stringify(tools).length;
+    }
+    const earlierAll = requestChars(requestBody(conversation, model));
+    const earlier = agent ? Math.min(earlierAll, MAX_SUMMARY_CHARS) : earlierAll;
+    const parts: SizePart[] = [{ kind: "text", chars: text.length }, ...recordParts(records)];
+    return checkSize(fixed, earlier, parts, this.requestLimitChars(model));
+  }
+
+  /** The line that holds a message, in figures (tokens at the guard's ratio) and kinds only. */
+  private heldLine(check: SizeCheck, model: string): string {
+    const tokens = (chars: number): number => guardTokens(chars, GUARD_CHARS_PER_TOKEN);
+    const heaviest = check.heaviest;
+    const weight = heaviest === undefined ? 0 : tokens(heaviest.chars);
+    const what =
+      heaviest === undefined
+        ? ""
+        : heaviest.kind === "text"
+          ? COMPOSER_PANEL.heaviestText(weight)
+          : heaviest.kind === "reference"
+            ? COMPOSER_PANEL.heaviestReference(weight)
+            : heaviest.kind === "selection"
+              ? COMPOSER_PANEL.heaviestSelection(weight)
+              : COMPOSER_PANEL.heaviestConversation(weight);
+    // A model of the list whose window would hold it, the smallest such first.
+    const window = this.windowOf(model);
+    const larger = this.models
+      .filter((alias) => alias !== model && (this.windows.get(alias) ?? 0) > window)
+      .map((alias) => ({ alias, window: this.windows.get(alias) ?? 0 }))
+      .filter(
+        (entry) => check.chars <= Math.floor(GUARD_SHARE * GUARD_CHARS_PER_TOKEN * entry.window),
+      )
+      .sort((a, b) => a.window - b.window)[0]?.alias;
+    return COMPOSER_PANEL.held(tokens(check.chars), tokens(check.limit), what, larger);
+  }
+
+  private async sendMessage(
+    raw: string,
+    options: SendOptions & { queued?: true } = {},
+  ): Promise<void> {
     if (this.busy) {
+      return;
+    }
+    // Lot P4d: the invisible characters are taken out of anything sent (the reference's rule); an
+    // image may go alone (the reference's 2.1.275), its blank text then sent empty.
+    const cleaned = withoutInvisible(raw).text;
+    const text = cleaned.trim() === "" ? "" : cleaned;
+    // A refused queued message goes back in the composer after what the user typed meanwhile.
+    const back = (): string =>
+      options.queued === true && this.draft.trim() !== "" ? `${this.draft}\n\n${raw}` : raw;
+    if (text === "" && (options.images !== true || this.pending.length === 0)) {
+      this.postState(back());
       return;
     }
     if (this.acting) {
       // Lot P2k: an action of a message's menu runs; the text goes back in the input, not lost.
-      this.postState(text);
+      this.postState(back());
       return;
     }
     this.notice = undefined;
@@ -2516,14 +2801,14 @@ export class ChatSession {
       } else if (this.connectionNotice === undefined) {
         this.notice = PANEL.noModels;
       }
-      this.postState(text);
+      this.postState(back());
       return;
     }
     const pending = this.pending;
     if (pending.length > 0 && !this.visionModels.has(model)) {
       // Nothing is lost: the text goes back in the input and the images stay in the composer.
       this.notice = PANEL.imagesNeedVision;
-      this.postState(text);
+      this.postState(back());
       return;
     }
     // Lot P3 (D-061): the desktop's language, else English, read again for every message.
@@ -2550,10 +2835,32 @@ export class ChatSession {
       ...pending.map((image) => ({ mediaType: image.mediaType, bytes: image.bytes })),
       ...attached.map((image) => ({ mediaType: image.mediaType, bytes: image.bytes.length })),
     ];
+    // Lot P4d (D-068): a message too long for the window is held before anything is sent: it
+    // stays in the composer with a line of figures, unless the user chose Send anyway.
+    if (options.force !== true) {
+      const check = await this.sizeOf(this.current, model, text, records);
+      if (!check.fits) {
+        this.held = this.heldLine(check, model);
+        this.heldText = back();
+        this.draft = this.heldText;
+        this.host.log({
+          call: "held",
+          durationMs: 0,
+          chars: check.chars,
+          limit: check.limit,
+          ...(options.queued === true ? { queued: 1 } : {}),
+        });
+        void this.markDraft(this.draft).catch(() => undefined);
+        this.postState(this.draft);
+        return;
+      }
+    }
+    this.held = undefined;
+    this.heldText = undefined;
     // Lot P2t: the mode goes with the message; without the tools there is no edit, so `manual`.
     const mode = this.toolsFor(model) ? this.mode : "manual";
     if (!beginTurn(this.current, text, model, now, added, mode, records)) {
-      this.postState(text);
+      this.postState(back());
       return;
     }
     this.marks = [];
@@ -2651,10 +2958,16 @@ export class ChatSession {
     this.controller = undefined;
     this.upsertSummary(conversation);
     this.save(conversation);
+    // Lot P4d: an answer that ended while the panel was hidden leaves a sign on its icon.
+    this.showBadge(false);
     this.postState();
     if (result.code === "model_alias_not_allowed") {
       await this.refreshModels();
     }
+    // Lot P4d (D-068): the messages queued meanwhile go now, as one message, without another key
+    // press (the reference's rule; after a stop too). A queue taken back while the answer ended
+    // (Edit, Remove) is not sent.
+    await this.sendQueued(conversation);
   }
 
   /** Whether this message goes with the tools: a workspace that allows them, a model that calls them. */
@@ -3579,6 +3892,11 @@ export class ChatSession {
     return runAgent(
       {
         send: (step) => {
+          // Lot P4d (D-068): the messages queued while the step's tools ran join the answer now,
+          // after their results, before the next request (the reference's rule).
+          if (step > 1) {
+            this.joinQueued(conversation, answer);
+          }
           if (step > 1) {
             this.phase = "reading";
             this.since = this.host.clock();
@@ -3813,6 +4131,7 @@ export class ChatSession {
     }
     this.markModes(turns);
     this.markCheckpoints(turns);
+    this.markTextBack(turns);
     const state: ViewState = {
       conversationId: this.current.turns.length > 0 ? this.current.id : undefined,
       turns,
@@ -3898,8 +4217,52 @@ export class ChatSession {
         state.role = role.id;
       }
     }
+    // Lot P4d: the queue, the held message's line, and Escape's setting when it is off.
+    const queued = this.current.queued ?? [];
+    if (queued.length > 0) {
+      state.queue = queued.map((entry) => entry.text);
+    }
+    if (this.held !== undefined) {
+      state.held = this.held;
+    }
+    if (this.host.escapeStops?.() === false) {
+      state.escapeStops = false;
+    }
     this.postImages(state);
     this.host.post({ type: "state", state });
+  }
+
+  /**
+   * Lot P4d (D-068): an answer whose message did not reach the model whole (its references or
+   * selection cut or given as pointers because of their size, or the whole message refused as too
+   * long) says so and offers the whole text back, while nothing runs.
+   */
+  private markTextBack(turns: ViewTurn[]): void {
+    if (this.busy) {
+      return;
+    }
+    // The last answer only: the line is about the message just sent, not every earlier one.
+    turns.forEach((view, index) => {
+      const answer = this.current.turns[index];
+      const user = this.current.turns[index - 1];
+      if (
+        index !== turns.length - 1 ||
+        view.role !== "assistant" ||
+        answer?.role !== "assistant" ||
+        user?.role !== "user"
+      ) {
+        return;
+      }
+      const refused = answer.state === "failed" && answer.code === "context_too_large";
+      const cut = notWhole(user.mentions);
+      if (!refused && cut === 0) {
+        return;
+      }
+      view.textBack = {
+        line: refused ? COMPOSER_PANEL.refused : COMPOSER_PANEL.notWhole(cut),
+        turn: index - 1,
+      };
+    });
   }
 
   /**
@@ -4057,6 +4420,13 @@ function stepOfKey(conversation: Conversation, key: string): ToolStep | undefine
 
 /** A call made this many times already in one message is not run again (Lot P2b). */
 export const REPEAT_LIMIT = 2;
+
+/**
+ * Lot P4d (D-068): whether queued messages join the running answer between two steps (the
+ * reference's rule) rather than wait for its end. Set by the measure on `coder-medium` and
+ * `coder-large` (the decision says what it found).
+ */
+export const JOIN_QUEUED = true;
 
 /**
  * The most calls one step runs (Lot P2d): `qwen3.6:27b-coding` once asked for 32 files in one
@@ -4273,6 +4643,7 @@ export function labels(): Record<string, string> {
     ...Object.entries(MENTION_PANEL),
     ...Object.entries(EDITOR_PANEL),
     ...Object.entries(MODEL_PANEL),
+    ...Object.entries(COMPOSER_PANEL),
   ]) {
     if (typeof value === "string") {
       out[key] = value;
@@ -4442,6 +4813,10 @@ export function viewTurn(turn: Turn, awaitingCallId?: string, context: ViewConte
       }
       if (round.ms !== undefined) {
         shown.ms = round.ms;
+      }
+      // Lot P4d: the user's message that joined after this step, drawn in the thread.
+      if (round.joined !== undefined) {
+        shown.joined = round.joined;
       }
       return shown;
     });

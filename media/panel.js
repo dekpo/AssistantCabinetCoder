@@ -151,6 +151,16 @@
   const dropOverlay = el("div", "drop-overlay");
   dropOverlay.hidden = true;
   const attachmentsView = el("div", "attachments");
+  // Lot P4d (D-068): the line that holds a message too long for the window, with Send anyway.
+  const heldView = el("div", "held-line");
+  heldView.hidden = true;
+  // Lot P4d: the note that says invisible characters were taken out of a paste.
+  const pasteNote = el("div", "paste-note");
+  pasteNote.hidden = true;
+  // Lot P4d: the messages typed while the agent works, each with Edit, Remove and Send now.
+  const queueView = el("div", "queue");
+  queueView.setAttribute("role", "list");
+  queueView.hidden = true;
   // Lot P2s: a live region, out of sight, that names the phase to screen readers when it changes.
   const statusView = el("div", "sr-status");
   statusView.setAttribute("role", "status");
@@ -163,6 +173,9 @@
     toolsNote,
     memoryNote,
     localError,
+    heldView,
+    pasteNote,
+    queueView,
     contextView,
     mentionsView,
     attachmentsView,
@@ -738,6 +751,64 @@
     return btoa(binary);
   }
 
+  /**
+   * Lot P4d: the invisible characters taken out of a pasted text, as the reference does (the same
+   * list as `src/composer.ts`, which takes them out again of anything sent): zero width space and
+   * non-joiner, the word joiner and its kin, the byte order mark, the soft hyphen, the marks of the
+   * writing direction, and the Unicode tags. The zero width joiner of emoji stays.
+   */
+  const INVISIBLE_CODES = [
+    0x00ad, 0x061c, 0x200b, 0x200c, 0x200e, 0x200f, 0x202a, 0x202b, 0x202c, 0x202d, 0x202e, 0x2060,
+    0x2061, 0x2062, 0x2063, 0x2064, 0x2066, 0x2067, 0x2068, 0x2069, 0xfeff,
+  ];
+  const INVISIBLE = new RegExp(
+    "[" +
+      INVISIBLE_CODES.map(function (code) {
+        return String.fromCharCode(code);
+      }).join("") +
+      String.fromCodePoint(0xe0000) +
+      "-" +
+      String.fromCodePoint(0xe007f) +
+      "]",
+    "gu",
+  );
+
+  function showPasteNote(text) {
+    pasteNote.textContent = text;
+    pasteNote.hidden = text === "";
+  }
+
+  /** A pasted text with invisible characters: put in without them, under a note that says so. */
+  function pasteText(event) {
+    const data = event.clipboardData;
+    const text = data && typeof data.getData === "function" ? data.getData("text/plain") : "";
+    if (typeof text !== "string" || text === "") {
+      return false;
+    }
+    let removed = 0;
+    const cleaned = text.replace(INVISIBLE, function () {
+      removed += 1;
+      return "";
+    });
+    if (removed === 0) {
+      return false;
+    }
+    event.preventDefault();
+    const value = input.value;
+    const start = typeof input.selectionStart === "number" ? input.selectionStart : value.length;
+    const end = typeof input.selectionEnd === "number" ? input.selectionEnd : start;
+    input.value = value.slice(0, start) + cleaned + value.slice(end);
+    const caret = start + cleaned.length;
+    input.setSelectionRange(caret, caret);
+    fitInput();
+    if (state !== undefined) {
+      drawSendButton();
+    }
+    sendDraft();
+    showPasteNote(label("invisibleRemoved").replace("{count}", String(removed)));
+    return true;
+  }
+
   /** A paste that holds image files: each is checked, read and posted; nothing else is pasted. */
   function onPaste(event) {
     const items = event.clipboardData && event.clipboardData.items ? event.clipboardData.items : [];
@@ -757,6 +828,8 @@
       }
     }
     if (files.length === 0) {
+      // Lot P4d: a text paste, without its invisible characters.
+      pasteText(event);
       return;
     }
     event.preventDefault();
@@ -1279,6 +1352,13 @@
       last.append(el("span", "step-time", stepTime(round.ms)));
     }
     into.append(calls);
+    // Lot P4d: the user's message that joined the answer after this step, where it came in.
+    if (typeof round.joined === "string" && round.joined !== "") {
+      const joined = el("div", "joined");
+      joined.append(el("div", "joined-label", label("joinedLabel")));
+      joined.append(el("div", "user-text", round.joined));
+      into.append(joined);
+    }
   }
 
   /** The key of the label that titles a round's group, when the whole round can join one. */
@@ -1631,6 +1711,20 @@
     if (turn.failure) {
       node.append(el("div", "failure", turn.failure));
     }
+    // Lot P4d: part of the message did not reach the model: its whole text can come back.
+    if (turn.textBack && typeof turn.textBack.line === "string") {
+      const back = el("div", "text-back");
+      back.append(el("span", "text-back-line", turn.textBack.line));
+      const button = el("button", "text-back-button", label("textBackButton"));
+      const asked = turn.textBack.turn;
+      button.addEventListener("click", function () {
+        if (!busy()) {
+          post({ type: "textBack", turn: asked });
+        }
+      });
+      back.append(button);
+      node.append(back);
+    }
     // Lot P2d: an answer stopped at the step limit or by the engine can go on, under what says so.
     if (turn.canContinue === true) {
       const button = el("button", "continue", label("continueTask"));
@@ -1852,13 +1946,18 @@
     }
   }
 
+  /** Lot P4d: images wait to go: a message of images alone can be sent, with no text. */
+  function imagesWaiting() {
+    return state !== undefined && Array.isArray(state.attachments) && state.attachments.length > 0;
+  }
+
   function drawSendButton() {
     if (busy()) {
       setIcon(sendButton, "stop", "stop");
       sendButton.disabled = false;
     } else {
       setIcon(sendButton, "send", "send");
-      sendButton.disabled = input.value.trim() === "";
+      sendButton.disabled = input.value.trim() === "" && !imagesWaiting();
     }
     sendButton.classList.toggle("stop", busy());
   }
@@ -2281,8 +2380,10 @@
       showingHistory ? "back" : "history",
     );
     historyButton.disabled = busy() && !showingHistory;
-    input.placeholder = label("placeholder");
-    input.setAttribute("aria-label", label("placeholder"));
+    // Lot P4d: while the agent works, what is typed is queued (the reference's placeholder).
+    const placeholder = busy() ? label("queuePlaceholder") : label("placeholder");
+    input.placeholder = placeholder;
+    input.setAttribute("aria-label", placeholder);
     notice.textContent = state.notice || "";
     notice.hidden = !state.notice;
     toolsNote.textContent = state.toolsNote || "";
@@ -2305,6 +2406,58 @@
     drawPhase();
   }
 
+  /**
+   * Lot P4d (D-068): the messages typed while the agent works, oldest first, each with Edit (back
+   * into the composer), Remove and Send now (the reference's three actions).
+   */
+  function drawQueue() {
+    const queue = Array.isArray(state.queue) ? state.queue : [];
+    queueView.replaceChildren();
+    queueView.hidden = queue.length === 0;
+    queueView.title = label("queueTitle");
+    queue.forEach(function (text, index) {
+      const item = el("div", "queued");
+      item.setAttribute("role", "listitem");
+      item.append(el("div", "queued-text", String(text)));
+      const actions = el("div", "queued-actions");
+      const edit = el("button", "queued-action queued-edit", label("queueEdit"));
+      edit.addEventListener("click", function () {
+        post({ type: "queueEdit", index: index });
+      });
+      const remove = el("button", "queued-action queued-remove", label("queueRemove"));
+      remove.addEventListener("click", function () {
+        post({ type: "queueRemove", index: index });
+      });
+      actions.append(edit, remove);
+      // Send now concerns the whole queue: it is offered once, on the newest message.
+      if (index === queue.length - 1) {
+        const now = el("button", "queued-action queued-now", label("queueSendNow"));
+        now.addEventListener("click", function () {
+          post({ type: "queueSendNow" });
+        });
+        actions.append(now);
+      }
+      item.append(actions);
+      queueView.append(item);
+    });
+  }
+
+  /** Lot P4d: the line that held the message in the composer, and Send anyway. */
+  function drawHeld() {
+    heldView.replaceChildren();
+    const held = typeof state.held === "string" ? state.held : "";
+    heldView.hidden = held === "";
+    if (held === "") {
+      return;
+    }
+    heldView.append(el("span", "held-text", held));
+    const anyway = el("button", "held-anyway", label("sendAnyway"));
+    anyway.addEventListener("click", function () {
+      submit(true);
+    });
+    heldView.append(anyway);
+  }
+
   function drawAll() {
     if (state === undefined) {
       return;
@@ -2313,6 +2466,8 @@
     drawModels();
     drawHistory();
     drawTurns();
+    drawQueue();
+    drawHeld();
     drawContext();
     drawMentions();
     drawAttachments();
@@ -2367,13 +2522,18 @@
     post({ type: "draft", text: input.value.slice(0, maxChars || undefined) });
   }
 
-  function submit() {
+  /**
+   * The send button and Enter: sends the draft (Lot P4d: images alone may go with no text; `force`
+   * is Send anyway, past the size check). While the agent works the button stops it.
+   */
+  function submit(force) {
     if (busy()) {
       post({ type: "stop" });
       return;
     }
     const text = input.value;
-    if (text.trim() === "") {
+    const imagesOnly = text.trim() === "" && imagesWaiting();
+    if (text.trim() === "" && !imagesOnly) {
       return;
     }
     if (maxChars > 0 && text.length > maxChars) {
@@ -2381,14 +2541,49 @@
       return;
     }
     showLocalError("");
+    showPasteNote("");
     closeMentionMenu();
-    post({ type: "send", text: text });
+    const message = { type: "send", text: imagesOnly ? "" : text };
+    if (imagesOnly) {
+      message.images = true;
+    }
+    if (force === true) {
+      message.force = true;
+    }
+    post(message);
     input.value = "";
     fitInput();
     sendDraft();
   }
 
-  sendButton.addEventListener("click", submit);
+  /**
+   * Lot P4d (D-068): Enter while the agent works queues the draft; the extension sends it when the
+   * agent can take it. Screen readers hear that it is queued.
+   */
+  function queueDraft() {
+    const text = input.value;
+    if (text.trim() === "") {
+      return false;
+    }
+    if (maxChars > 0 && text.length > maxChars) {
+      showLocalError(tooLongSentence);
+      return false;
+    }
+    showLocalError("");
+    showPasteNote("");
+    closeMentionMenu();
+    post({ type: "queue", text: text });
+    input.value = "";
+    fitInput();
+    sendDraft();
+    statusView.textContent = label("messageQueued");
+    announced = "";
+    return true;
+  }
+
+  sendButton.addEventListener("click", function () {
+    submit(false);
+  });
   input.addEventListener("keydown", function (event) {
     // Lot P2f: while the @ menu is open it takes the arrows, Enter, Tab and Escape: Enter never sends.
     if (mentionMenuOpen() && !event.isComposing && onMentionKey(event)) {
@@ -2409,8 +2604,29 @@
     if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
       event.preventDefault();
       if (!busy()) {
-        submit();
+        submit(false);
+      } else if (event.ctrlKey || event.metaKey) {
+        // Lot P4d, the reference's Send now: what is typed joins the queue, and the queue goes now.
+        // Nothing waiting and nothing typed: nothing to send, so the answer is not stopped.
+        const queued = queueDraft();
+        if (queued || (Array.isArray(state.queue) && state.queue.length > 0)) {
+          post({ type: "queueSendNow" });
+        }
+      } else {
+        queueDraft();
       }
+    } else if (
+      event.key === "Escape" &&
+      !event.isComposing &&
+      busy() &&
+      state.escapeStops !== false &&
+      modeMenu.hidden &&
+      roleMenu.hidden
+    ) {
+      // Lot P4d: Escape stops the answer, as the reference (its setting can turn it off); the
+      // messages queued meanwhile then go.
+      event.preventDefault();
+      post({ type: "stop" });
     } else if (event.key === "Tab" && event.shiftKey && !event.isComposing && !modesOff()) {
       // Lot P2t: Shift+Tab goes to the next mode, as the menu's header says.
       event.preventDefault();
@@ -2477,6 +2693,8 @@
   });
   input.addEventListener("input", function () {
     showLocalError("");
+    // Lot P4d: the paste's note stays only until the next change typed.
+    showPasteNote("");
     fitInput();
     if (state !== undefined) {
       drawSendButton();
@@ -2545,6 +2763,9 @@
       onMentionResults(message);
     } else if (message.type === "insert") {
       onInsert(message);
+    } else if (message.type === "focus") {
+      // Lot P4d: Focus Input.
+      input.focus();
     }
   });
 

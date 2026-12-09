@@ -494,3 +494,60 @@ The owner sent three screenshots of the reference (VS Code, the "Claude Code" vi
 | 10    | A long command running: its live output and the Run in background button            | P5a                                   |
 | 3     | A proposed edit in Manual: the Accept and Reject buttons under each change          | P5c                                   |
 | 5     | The rewind button on a message: its menu                                            | P5c                                   |
+
+### 9.4 A message sent while the agent works, and the composer's other gestures: what the reference's pages say (Lot P4d, read 8 December 2026)
+
+Read on 8 December 2026: `code.claude.com/docs/en/vs-code`, `interactive-mode`, `how-claude-code-works` and `tools-reference` (no page shows a date), and the public changelog (`CHANGELOG.md` of the reference's repository; its newest entry that day was 2.1.339; the entries carry no date). The parts of a page that were read only as a summary are marked "(summary)". Nothing here is the reference's code.
+
+**When a queued message joins the running answer, and when it waits.** The pages settle the owner's observation of section 9.1 (point 2):
+
+- `interactive-mode`: "Type a message and press `Enter` while Claude is working. Claude Code queues the message instead of interrupting the turn, and lists the queued entries in the conversation until it sends them."
+- `interactive-mode`: "if you queue a message while Claude is running tool calls, Claude Code passes it to Claude as soon as those tool calls finish, within the same turn." And: "When the turn ends with messages still queued, they go out without another key press, in the order you typed them."
+- `how-claude-code-works` ("Interrupt and steer"): "If Claude is running tool calls, it reads the message as soon as those calls finish, within the same turn, and adjusts before its next step."
+- Commands typed with `/` and shell commands are held until the turn ends, then run one at a time (`interactive-mode`).
+- **So the rule is:** a message queued while tools run joins the answer after those tools' results, before the next step; a message queued while the model only writes its text (no tool to finish) waits for the end of the answer. That is why the owner sometimes saw it join the thread at once and sometimes stay at the bottom.
+- "Sent and queued messages show in gray until Claude starts responding to them" (`interactive-mode`).
+
+**What the user can do with a queued message.**
+
+- **Send now**: `Ctrl+Enter` "Send queued messages now", since 2.1.275 (`interactive-mode`); "Only writing a response, or running something that can't move to the background: Claude Code interrupts the turn and sends your messages next."
+- **Take back**: `Up` from the first line of the input takes the queued messages back to edit; Enter queues them again as one entry; clearing the input drops them (`interactive-mode`).
+- **Remove, Edit and Send now** as buttons in the extension: changelog 2.1.334, "[VSCode] Added Remove, Edit and Send now for queued messages in the new look" (summary).
+- The text "Queue another message..." in the input is not in the pages; it is on the owner's screenshot (section 9.1).
+
+**Stop and Escape.**
+
+- Escape: "Stop the current response or tool call mid-turn so you can redirect. Claude keeps the work done so far. **If you have messages queued, Claude Code sends them next.**" And: "Press `Esc` to interrupt the turn without submitting your draft. Claude Code keeps what you queued and sends it right away." (`interactive-mode`)
+- The setting `escapeStopsClaude`, **default `true`**: "Stop Claude mid-turn with `Esc`. When off, click **Stop** instead. `Esc` still closes menus and declines permission requests and questions." (`vs-code`, since 2.1.330)
+
+**A reload of the window.** Changelog 2.1.339: "[VSCode] Fixed losing queued messages when the window reloads (they come back unsent) ..." and "Fixed queued messages being lost when Claude Code stops unexpectedly". The same entry: "Changed permission prompts and questions to wait while you have an unsent message".
+
+**Keys** (`vs-code`, the shortcuts' table):
+
+- **Focus Input**: `Cmd+Esc` (macOS), `Alt+Y` (Windows, since 2.1.335, "since Windows takes Ctrl+Esc and Ctrl+Shift+Esc"), `Ctrl+Esc` (Linux): "Toggle focus between editor and Claude."
+- **New Session**: `Cmd+N` / `Ctrl+N`: "Start a new conversation. Requires Claude to be focused and `enableNewConversationShortcut` set to `true`" (default `false`).
+- Also `useCtrlEnterToSend` (default `false`).
+
+**A long paste** (`vs-code`): "Text you paste stays visible in the prompt box, rather than collapsing to a placeholder as it does in the terminal." And: "Claude Code also removes invisible Unicode characters from text you paste into the prompt box and from anything else you send", with a notice such as "Removed 3 invisible characters from the pasted text". **So the extension does not mark a long paste** (only the terminal collapses it); line C22's real content is the removal of invisible characters.
+
+**A sign while the view is hidden** (`vs-code`): "When using tabs, a small colored dot on the spark icon indicates status: blue means a permission request is pending, orange means Claude finished while the tab was hidden." The history's filters read **Needs input**, **Working**, **Completed**; changelog 2.1.334 (summary) adds a dot on the history button. No badge with a number is named.
+
+**A screen reader** (`vs-code`, summary): "when you send a message while Claude is working, the extension announces "Message queued." for that message."
+
+**Not stated in what was read:** what a queued message does when the model runs no tool for a long time (only "the turn ends"); the changelog entries 2.1.275 and 2.1.280 (not reached in the file; 2.1.275 is named by `interactive-mode`); an image sent without text (the owner's screenshot of section 9.1, point 6, settles it).
+
+### 9.5 What Lot P4d changed in the table (0.21.0, 9 December 2026, D-068)
+
+The lines below now read as follows; the table above keeps its state of 7 December 2026.
+
+| Line      | Ours since 0.21.0                                                                                                                                                                        | State                                                                             |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| B7        | The Stop button, and Escape in the composer (setting `escapeStops`, on); the queue then goes                                                                                             | the same; Escape works from the composer only (the menus own it when open)        |
+| B11       | A badge on the panel's icon while it is hidden: an answer ended, or a change waits                                                                                                       | partial on purpose: VS Code gives an extension's view a badge, not a coloured dot |
+| C12       | A picture alone is sent, with no text part                                                                                                                                               | the same                                                                          |
+| C14       | Fix with as built in 0.20.0 (`#12`, the problem as a line)                                                                                                                               | partial, unchanged: `#L4` and the chip were not built (a candidate)               |
+| C17       | Queued, with Edit, Remove and Send now; joined after the running tools, in the same answer (measured: 10 right of 10); kept unsent across a reload; "Message queued." for screen readers | the same; a queued text with `@` waits for the end of the answer                  |
+| C21       | Focus Input (Cmd+Esc, Alt+Y on Windows, Ctrl+Esc), New Conversation (Cmd+N, opt-in), Ctrl+Enter sends the queue now                                                                      | the same, but Cmd+Shift+Esc (new tab) waits for P4e                               |
+| C22       | Invisible characters taken out of a paste with a note, and out of what is sent                                                                                                           | the same; a long paste is not folded, as in the reference                         |
+| D1        | Manual, **Accept edits**, Plan, Auto                                                                                                                                                     | the same                                                                          |
+| ours only | A message too long for the window is held before sending with its figures and Send anyway; the whole text back when part of it did not reach the model                                   | the owner's requirement (D-065)                                                   |

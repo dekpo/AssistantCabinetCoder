@@ -11,6 +11,7 @@ import type { NoServerReason } from "./discovery";
 import type { ToolReason } from "./tools";
 import { MAX_IMAGES_PER_REQUEST } from "./conversation";
 import { MAX_IMAGE_BYTES } from "./workspace";
+import { MAX_QUEUED_MESSAGES } from "./protocol";
 import { MAX_REMOVED_LINES, type EditRisk } from "./modes";
 
 /** One sentence per machine code. */
@@ -451,18 +452,20 @@ export const MODE_PANEL = {
   modeChip: "Mode: choose how much the agent may do without asking (Shift+Tab)",
   modeManual: "Manual",
   modeManualLine: "Asks for your approval before each edit.",
-  modeEdit: "Edit automatically",
+  // Lot P4d: the reference's name since 3 December 2026 (its changelog 2.1.335); the machine word
+  // stays `edit`.
+  modeEdit: "Accept edits",
   modeEditLine:
     "Applies its edits without asking; each can be undone. A risky edit still waits for you.",
   modePlan: "Plan",
   modePlanLine: "Reads and searches only, then presents a plan before any edit.",
   modeAuto: "Auto",
   modeAutoLine:
-    "Runs the actions that pass a safety check and pauses for anything risky. Today its actions are reads and edits, as in Edit automatically.",
+    "Runs the actions that pass a safety check and pauses for anything risky. Today its actions are reads and edits, as in Accept edits.",
   // The choices under a plan's answer.
   planChoices: "Carry out this plan:",
   planStartManual: "Start in Manual",
-  planStartEdit: "Start in Edit automatically",
+  planStartEdit: "Start in Accept edits",
   planStartAuto: "Start in Auto",
   planKeep: "Keep planning",
   // The undo of an applied edit.
@@ -493,6 +496,50 @@ export const MODEL_PANEL = {
   effortRefused:
     "The server did not accept the reasoning level chosen for this model, so the message went with the model's own level. Choose another level in the Modes menu if you wish.",
 } as const;
+
+/**
+ * Lot P4d (D-068): the composer's queue, the held message, the whole text given back and the
+ * invisible characters taken out. Sent to the webview with the other labels (the functions are
+ * used by the session only). Figures and kinds only: never a file name or a text.
+ */
+export const COMPOSER_PANEL = {
+  /** The input's placeholder while an answer runs (the reference's words on the owner's screen). */
+  queuePlaceholder: "Queue another message...",
+  queueTitle: "Queued: sent when the agent can take it",
+  queueRemove: "Remove",
+  queueEdit: "Edit",
+  queueSendNow: "Send now",
+  /** For a screen reader, when a message is queued (the reference's words). */
+  messageQueued: "Message queued.",
+  queueFull: `At most ${String(MAX_QUEUED_MESSAGES)} messages can wait; send or remove one first.`,
+  sendAnyway: "Send anyway",
+  textBackButton: "Put the whole text back in the composer",
+  joinedLabel: "Sent while the agent worked",
+  invisibleRemoved: "Removed {count} invisible characters from the pasted text.",
+  badge: "An answer ended while the panel was hidden",
+  badgeWaiting: "A change waits for your decision",
+  /** The line that holds a message too long for the window (figures only). */
+  held: (tokens: number, room: number, heaviest: string, larger?: string): string =>
+    `Not sent: this message would take about ${formatCount(tokens)} tokens of the model's window, where about ${formatCount(room)} fit. ${heaviest}${larger === undefined ? "" : ` The model ${larger} has a larger window.`} Shorten it, remove a reference or the context, or send it anyway.`,
+  heaviestText: (tokens: number): string =>
+    `The text you typed weighs about ${formatCount(tokens)}.`,
+  heaviestReference: (tokens: number): string => `A reference weighs about ${formatCount(tokens)}.`,
+  heaviestSelection: (tokens: number): string =>
+    `The selection weighs about ${formatCount(tokens)}.`,
+  heaviestConversation: (tokens: number): string =>
+    `The earlier messages weigh about ${formatCount(tokens)}: start a new conversation.`,
+  /** The line under an answer when part of its message did not reach the model whole. */
+  notWhole: (count: number): string =>
+    count === 1
+      ? "One reference or the selection was too large and did not reach the model whole."
+      : `${count} references or selections were too large and did not reach the model whole.`,
+  refused: "The message was too long for the model's window and was not taken into account.",
+} as const;
+
+/** A count grouped by thousands, as the panel's other figures (`describeMemory`). */
+function formatCount(value: number): string {
+  return Math.round(value).toLocaleString("en-US");
+}
 
 /**
  * Lot P3 (D-060): the role picker beside the mode chip. The roles' own names and descriptions are

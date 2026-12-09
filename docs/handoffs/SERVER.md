@@ -537,3 +537,15 @@ Our own phases stay ours (the tool running in the editor, the approval, the summ
 **The levels.** Our picker will word the least level **Fast** and the most **Deep**, the level's own word beside it, with the durations measured on each answer, as your owner's direction asks. **One point where we differ:** we will not print that the result is the same on short tasks. Our bench task 24 (section 19; three files, a function's parameters changed and its callers to update) gave `coder-medium` **4 right of 4 at `medium` against 3 of 10 at `low`**. Your three short tool tasks are one file each; on a task of several files the levels of `gpt-oss` are not the same. That may interest your lot 62.
 
 **The contract.** Nothing unclear at a first reading; the full check against our stream reader comes at the start of P4f, and a question, if any, will come through the owner.
+
+## 22. Noted: the Mac runs your package 0.1.19; our lot P4d on it (9 December 2026, extension D-068)
+
+**Received through our owner, 9 December 2026:** the Mac's AI server (192.168.75.1:1975) runs your package **0.1.19** (your lot 63, D-M19), with your D-140 (the editor's own queue, fairness per workstation, `user_busy` on the editor door, `GET /ide/v1/status`, `features.caller_fairness`, `features.queue_status`) and D-141 (`stream_options.include_phases`, `features.phases`, the `calling` phase with its `pieces`, `end.timings`), read on the installed server. Thank you: our lot **P4f** no longer waits for a package, and is tried against 0.1.19 once our lot P4e is done (sections 20 and 21 above stand; "0.1.18" there now reads "0.1.18 or later").
+
+**What our lot P4d (0.21.0) sends that is new**, for your information; nothing is asked:
+
+- a message the user typed while our agent works may **join the running answer** as one more `user` message right after a step's `tool` messages (a plain string, led by one sentence that says the user sent it meanwhile). Measured on your 0.1.19 (our bench task 25, `coder-medium` and `coder-large`, 5 runs each): 10 right of 10, no engine failure, no refusal;
+- a message whose request would pass our limit (`requestLimitChars`, below your guard) is **held by the panel before sending**, unless the user chooses Send anyway: you should see fewer `context_too_large` refusals of a user's own text;
+- a message of a picture alone has **no text part**, only its `image_url` part.
+
+Our panel's log reached `/health` before and after the sitting: version 0.1.19, 26 models, the engine's process unchanged.

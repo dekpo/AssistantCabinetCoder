@@ -848,6 +848,111 @@ button.mention-mark:hover {
   z-index: 10;
 }
 
+/*
+ * Lot P4d: the messages queued while the agent works, the line that holds a message too long for
+ * the window, the paste's note. Each is bounded, so the conversation above keeps its room (D-048).
+ */
+.queue {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 25vh;
+  overflow-y: auto;
+}
+
+.queued {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 4px 8px;
+  border: 1px dashed var(--vscode-input-border, var(--vscode-widget-border, transparent));
+  border-radius: 6px;
+  background: var(--vscode-input-background);
+}
+
+.queued-text {
+  flex: 1;
+  min-width: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 4.5em;
+  overflow: hidden;
+  color: var(--vscode-descriptionForeground);
+}
+
+.queued-actions {
+  flex: none;
+  display: flex;
+  gap: 2px;
+}
+
+.queued-action,
+.held-anyway,
+.text-back-button {
+  padding: 1px 6px;
+  color: var(--vscode-textLink-foreground);
+  background: transparent;
+  border: none;
+  border-radius: 3px;
+  font-size: 0.9em;
+}
+
+.queued-action:hover,
+.held-anyway:hover,
+.text-back-button:hover {
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
+.held-line {
+  flex: none;
+  max-height: 25vh;
+  overflow-y: auto;
+  padding: 6px 8px;
+  border-left: 3px solid var(--vscode-editorWarning-foreground);
+  border-radius: 3px;
+  background: var(--vscode-inputValidation-warningBackground, transparent);
+}
+
+.held-text {
+  white-space: pre-wrap;
+  margin-right: 4px;
+}
+
+.paste-note {
+  flex: none;
+  padding: 2px 8px;
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.9em;
+}
+
+.joined {
+  margin: 6px 0;
+}
+
+.joined-label {
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.85em;
+  margin-bottom: 2px;
+}
+
+.joined .user-text {
+  white-space: pre-wrap;
+  word-break: break-word;
+  padding: 6px 10px;
+  border: 1px solid var(--vscode-input-border, var(--vscode-widget-border, transparent));
+  border-radius: 6px;
+  background: var(--vscode-input-background);
+  max-height: 30vh;
+  overflow-y: auto;
+}
+
+.text-back {
+  margin-top: 4px;
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.95em;
+}
+
 .attachments {
   display: flex;
   flex-wrap: wrap;

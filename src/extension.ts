@@ -101,6 +101,9 @@ const COMMANDS = {
   insertReference: `${PREFIX}.insertReference`,
   addToChat: `${PREFIX}.addToChat`,
   fixWith: `${PREFIX}.fixWith`,
+  // Lot P4d: the reference's Focus Input and its opt-in key for a new conversation.
+  focusInput: `${PREFIX}.focusInput`,
+  newConversation: `${PREFIX}.newConversation`,
 } as const;
 
 /**
@@ -651,6 +654,8 @@ export function activate(context: vscode.ExtensionContext): void {
         .get<string>("progressDisplay", "full");
       return isProgressDisplay(value) ? value : "full";
     },
+    // Lot P4d: whether Escape stops the answer, read again at every state (on by default).
+    escapeStops: () => vscode.workspace.getConfiguration(PREFIX).get<boolean>("escapeStops", true),
     // Lot P3 (D-061): the desktop application's language, read only from its settings file.
     desktopLocale: async () => {
       const places = desktopPlaces(process.platform, process.env);
@@ -844,6 +849,11 @@ export function activate(context: vscode.ExtensionContext): void {
         chatView.session.fixWith(taken);
       }
     }),
+    // Lot P4d: Focus Input, and the new conversation's key (its binding asks for the setting).
+    vscode.commands.registerCommand(COMMANDS.focusInput, () => chatView.session.focusInput()),
+    vscode.commands.registerCommand(COMMANDS.newConversation, () =>
+      chatView.session.newConversationKey(),
+    ),
     // Lot P2g: the editor's context, looked at again a moment after a burst of events.
     editorEvents,
     vscode.window.onDidChangeActiveTextEditor(() => editorChanged()),
@@ -855,7 +865,10 @@ export function activate(context: vscode.ExtensionContext): void {
       }
     }),
     vscode.workspace.onDidChangeConfiguration((event) => {
-      if (event.affectsConfiguration(`${PREFIX}.progressDisplay`)) {
+      if (
+        event.affectsConfiguration(`${PREFIX}.progressDisplay`) ||
+        event.affectsConfiguration(`${PREFIX}.escapeStops`)
+      ) {
         chatView.session.progressChanged();
       }
       if (
