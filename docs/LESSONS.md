@@ -427,3 +427,9 @@ A command against the file and the code found all three before the report reache
 8 December 2026, Lot P4c. To set up screenshot 9, the agent gave `code -n <folder> <file>`; the owner's Terminal answered `command not found: code`: VS Code's shell command is not installed on the Mac. The full path of the application's own command (`"/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code"`) worked.
 
 **Rule:** a command for the owner never assumes a tool on the `PATH` that the agent has not checked on that machine. For VS Code, use the full path of the application's command, checked to exist first (or a Finder gesture, when the folder is easy to reach).
+
+## 71. Escapes written in an edit arrived as the characters themselves
+
+8 December 2026, Lot P4d. The webview's list of invisible characters was written as a regular expression of `​`-style escapes. The file-editing tool wrote the characters themselves into `media/panel.js`: invisible in the editor, caught only by the ASCII check (`grep -nP "[^\x00-\x7F]"`), which named the line. The line was rewritten with the codes as numbers and `String.fromCharCode`, as `src/composer.ts` does.
+
+**Rule:** in `src`, `media` and `test`, a character outside ASCII is never written as a `\u` escape through the editing tool either: it is built from its code (`String.fromCharCode`, `String.fromCodePoint`), as lessons 3, 52 and 55 say for the characters themselves. The ASCII check runs after every edit of such a list, not only at the end.
