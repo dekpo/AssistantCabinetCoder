@@ -42,6 +42,8 @@ export interface PanelDeps {
   /** Lot P2g: the editor's warning and information messages. */
   notify?(kind: "warning" | "information", text: string): void;
   platform?: NodeJS.Platform;
+  /** Lot P4d: whether Escape in the composer stops the answer (the setting `escapeStops`). */
+  escapeStops?(): boolean | undefined;
 }
 
 /** Where the conversations of this window are saved: the workspace's private storage. */
@@ -92,6 +94,13 @@ export function registerChatView(
     ...(deps.editor === undefined ? {} : { editor: deps.editor }),
     ...(deps.notify === undefined ? {} : { notify: deps.notify }),
     ...(deps.platform === undefined ? {} : { platform: deps.platform }),
+    ...(deps.escapeStops === undefined ? {} : { escapeStops: deps.escapeStops }),
+    // Lot P4d: the sign on the panel's icon when an answer ends, or waits, while it is hidden.
+    badge: (tooltip) => {
+      if (current !== undefined) {
+        current.badge = tooltip === undefined ? undefined : { value: 1, tooltip };
+      }
+    },
     // Lot P2g: shows the view (its composer gets the references Alt+K and Add to Chat put in).
     revealView: () => {
       void vscode.commands.executeCommand(`${VIEW_ID}.focus`);

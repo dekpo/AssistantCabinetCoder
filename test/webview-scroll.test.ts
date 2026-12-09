@@ -142,4 +142,32 @@ describe("the end of the conversation", () => {
     view.resized();
     assert.equal((view.turns as unknown as { scrollTop: number }).scrollTop, 100);
   });
+
+  it("stays in view when the queue and the held line appear under it (Lot P4d)", () => {
+    const view = layout(true);
+    view.page.receive({ type: "state", state: state() });
+    scrollTo(view.turns, CONTENT);
+    view.page.receive({
+      type: "state",
+      state: state({ queue: ["one", "two", "three"], held: "Not sent: too long." }),
+    });
+    assert.equal(view.page.app.byClass("queue")[0]?.hidden, false);
+    assert.equal(view.page.app.byClass("held-line")[0]?.hidden, false);
+    view.grow(160);
+    assert.ok(view.resized !== undefined);
+    view.resized();
+    assert.equal(hiddenBelow(view.turns), 0);
+  });
+
+  it("bounds the queue and the held line, so they never take the conversation's room (Lot P4d)", () => {
+    const css = readText("media/panel.css");
+    for (const selector of [".queue {", ".held-line {"]) {
+      const start = css.indexOf(selector);
+      assert.ok(start >= 0, selector);
+      const block = css.slice(start, css.indexOf("}", start));
+      assert.match(block, /max-height: 25vh;/, selector);
+      assert.match(block, /overflow-y: auto;/, selector);
+      assert.match(block, /flex: none;/, selector);
+    }
+  });
 });

@@ -67,6 +67,12 @@
  * task, also lists the steps whose text starts with the model's reasoning (`reasoningInText`: the
  * step and the level, never the text), owed to the server (`docs/handoffs/SERVER.md` section 18.2).
  *
+ * Lot P4d adds task 25 (`queue-task.ts`: a question that needs a tool step, and a second question
+ * queued as soon as the first tool runs, as a user types it meanwhile) and `--join on|off`: `on`
+ * (the default, the panel as it ships) lets the queued question join the answer after the tool's
+ * result; `off` sends it as a message of its own once the answer ended, the measure "without".
+ * Each line then says whether it joined (`joined`) and scores both questions.
+ *
  * It drives the panel's own `ChatSession` without the editor: the real file system (read only),
  * an in-memory store, a proposed edit always rejected; the system prompt and the tools are the
  * panel's as it ships. Tasks 1 to 5 run in `--server-copy`, 6 to 11 in `--desktop-copy`
@@ -132,6 +138,7 @@ import {
   startsWithReasoning,
   writeProblemsProject,
 } from "./problems-task";
+import { QUEUE_TASK, QUEUE_TASK_NUMBER, checkQueueAnswer, writeQueueProject } from "./queue-task";
 import { PROBLEMS_AFTER_EDIT_LEAD } from "../../src/problems";
 import { LIST_PROBLEMS_PROMPT, LIST_PROBLEMS_PROMPT_PLAN } from "../../src/tools";
 import type { CallRecord } from "../../src/log";
@@ -430,8 +437,16 @@ async function main(): Promise<void> {
       effort: { type: "string" },
       problems: { type: "string", default: "none" },
       "problems-scope": { type: "string", default: "open" },
+      join: { type: "string", default: "on" },
     },
   });
+  // Lot P4d: whether task 25's queued question joins the answer (`on`) or waits for its end.
+  const join = values.join;
+  if (join !== "on" && join !== "off") {
+    throw new Error("--join takes on or off.");
+  }
+  // Lot P4d: the question task 25 queues as soon as a tool runs (once per run).
+  const toQueue: { text?: string } = {};
   // Lot P4c: the arm of task 24 and the files the played editor checks.
   const arm = values.problems as ProblemsArm;
   if (!(PROBLEMS_ARMS as readonly string[]).includes(arm)) {
@@ -511,6 +526,11 @@ async function main(): Promise<void> {
         state = message.state;
         if (state.phase === "approval") {
           void holder.session?.receive({ type: "rejectEdit" });
+        }
+        if (state.phase === "tool" && toQueue.text !== undefined) {
+          const text = toQueue.text;
+          delete toQueue.text;
+          void holder.session?.receive({ type: "queue", text });
         }
       }
     },
@@ -952,6 +972,64 @@ async function main(): Promise<void> {
         );
         delete playedProblems.source;
         delete editing.folder;
+        rmSync(folder, { recursive: true, force: true });
+        continue;
+      }
+      if (number === QUEUE_TASK_NUMBER) {
+        // Lot P4d: a fresh project each run; the second question queued while the first runs.
+        const folder = writeQueueProject();
+        roots.current = folder;
+        await startConversation();
+        const answers = (): string =>
+          session.conversation.turns
+            .flatMap((turn) => (turn.role === "assistant" ? [turn.text] : []))
+            .join("\n");
+        const joinedSteps = (): number =>
+          session.conversation.turns
+            .flatMap((turn) => (turn.role === "assistant" ? (turn.steps ?? []) : []))
+            .filter((round) => round.joined !== undefined).length;
+        const scoreLine = (): Record<string, unknown> => ({
+          ...checkQueueAnswer(answers()),
+          extras: [],
+          join,
+          joined: joinedSteps(),
+        });
+        if (join === "on") {
+          toQueue.text = QUEUE_TASK.queued;
+          await measure(
+            async () => {
+              await session.receive({ type: "send", text: QUEUE_TASK.first });
+              // A queued question that could not join goes once the answer ended.
+              await session.flush();
+            },
+            run,
+            number,
+            number,
+            undefined,
+            false,
+            scoreLine,
+          );
+          delete toQueue.text;
+        } else {
+          await measure(
+            () => session.receive({ type: "send", text: QUEUE_TASK.first }),
+            run,
+            number,
+            number,
+            1,
+            false,
+            scoreLine,
+          );
+          await measure(
+            () => session.receive({ type: "send", text: QUEUE_TASK.queued }),
+            run,
+            number,
+            number,
+            2,
+            false,
+            scoreLine,
+          );
+        }
         rmSync(folder, { recursive: true, force: true });
         continue;
       }

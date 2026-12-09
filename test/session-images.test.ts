@@ -471,3 +471,29 @@ describe("the image limit and privacy", () => {
     assert.ok(host.logs.some((record) => record.images !== undefined));
   });
 });
+
+describe("an image sent with no text (Lot P4d)", () => {
+  it("goes alone, as the image part only, and the conversation keeps its untitled title", async () => {
+    const { host, session, bodies } = await setup();
+    await session.receive({ type: "selectModel", model: "cabinet-code" });
+    const data = pngBase64();
+    await session.receive({ type: "attachImage", mediaType: "image/png", data });
+    await session.receive({ type: "send", text: "", images: true });
+    assert.deepEqual(parts(bodies[0], 1), [
+      { type: "image_url", image_url: { url: `data:image/png;base64,${data}` } },
+    ]);
+    const user = userTurn(host.lastState().turns[0]);
+    assert.equal(user.text, "");
+    assert.equal(user.images?.length, 1);
+    assert.equal(session.conversation.title, "");
+  });
+
+  it("is refused with no image waiting: an empty message never goes", async () => {
+    const { session, bodies } = await setup();
+    await session.receive({ type: "selectModel", model: "cabinet-code" });
+    await session.receive({ type: "send", text: "", images: true });
+    await session.receive({ type: "send", text: "   ", images: true });
+    assert.equal(bodies.length, 0);
+    assert.equal(session.conversation.turns.length, 0);
+  });
+});

@@ -703,7 +703,7 @@ describe("the log's new fields", () => {
 describe("the manifest's commands, key and menus (Lot P2g)", () => {
   interface Manifest {
     contributes: {
-      keybindings?: { command: string; key: string; mac?: string; when?: string }[];
+      keybindings?: { command: string; key: string; mac?: string; win?: string; when?: string }[];
       menus?: Record<string, { command: string; when?: string; group?: string }[]>;
       commands: { command: string; title: string }[];
     };
@@ -717,6 +717,20 @@ describe("the manifest's commands, key and menus (Lot P2g)", () => {
         key: "alt+k",
         mac: "alt+k",
         when: "editorTextFocus",
+      },
+      // Lot P4d (the owner's go of 8 December 2026: the list lengthened, never weakened): the
+      // reference's Focus Input, and its new conversation's key, only when its setting is on.
+      {
+        command: "assistantCabinetCoder.focusInput",
+        key: "ctrl+escape",
+        mac: "cmd+escape",
+        win: "alt+y",
+      },
+      {
+        command: "assistantCabinetCoder.newConversation",
+        key: "ctrl+n",
+        mac: "cmd+n",
+        when: "config.assistantCabinetCoder.enableNewConversationShortcut && focusedView == assistantCabinetCoder.chat",
       },
     ]);
     const titles = Object.fromEntries(

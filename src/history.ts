@@ -22,6 +22,7 @@ import {
   type ImageAttachment,
   type MentionRecord,
   type MentionState,
+  type QueuedMessage,
   type ToolRound,
   type ToolStep,
   type ToolStepStatus,
@@ -30,7 +31,13 @@ import {
 } from "./conversation";
 import { isMode, type SavedEdit } from "./modes";
 import { LEVEL_PATTERN } from "./models";
-import { ALIAS_PATTERN, CONVERSATION_ID_PATTERN, ROLE_ID_PATTERN } from "./protocol";
+import {
+  ALIAS_PATTERN,
+  CONVERSATION_ID_PATTERN,
+  MAX_MESSAGE_CHARS,
+  MAX_QUEUED_MESSAGES,
+  ROLE_ID_PATTERN,
+} from "./protocol";
 import { IMAGE_EXTENSIONS, MAX_IMAGE_BYTES, isImageMediaType } from "./workspace";
 
 /**
@@ -446,6 +453,11 @@ function readSteps(value: unknown): ToolRound[] | undefined {
     if (ms !== undefined) {
       round.ms = ms;
     }
+    // Lot P4d: the user's text that joined after this step, dropped when malformed.
+    const joined = record["joined"];
+    if (isText(joined, MAX_TURN_CHARS) && joined.trim() !== "") {
+      round.joined = joined;
+    }
     rounds.push(round);
   }
   return rounds;
@@ -545,10 +557,41 @@ export function parseConversation(text: string): Conversation | undefined {
   if (typeof effort === "string" && LEVEL_PATTERN.test(effort)) {
     conversation.effort = effort;
   }
+  // Lot P4d: the messages queued and not sent yet; a malformed list is dropped, never refused.
+  const queued = readQueued(record["queued"]);
+  if (queued !== undefined) {
+    conversation.queued = queued;
+  }
   return formatOf(conversation) === record["format"] ||
     (record["format"] === 1 && imagesOf(conversation).length === 0)
     ? conversation
     : undefined;
+}
+
+/**
+ * Lot P4d: the saved queue: at most `MAX_QUEUED_MESSAGES` entries, each a text of 1 to
+ * `MAX_MESSAGE_CHARS` characters, not blank, and its time; `undefined` for anything else.
+ */
+function readQueued(value: unknown): QueuedMessage[] | undefined {
+  if (!Array.isArray(value) || value.length === 0 || value.length > MAX_QUEUED_MESSAGES) {
+    return undefined;
+  }
+  const queued: QueuedMessage[] = [];
+  for (const item of value) {
+    const entry = asRecord(item);
+    const text = entry?.["text"];
+    const at = entry?.["at"];
+    if (
+      !isText(text, MAX_MESSAGE_CHARS) ||
+      text.trim() === "" ||
+      !isTime(at) ||
+      Object.keys(entry ?? {}).length !== 2
+    ) {
+      return undefined;
+    }
+    queued.push({ text, at });
+  }
+  return queued;
 }
 
 /** The format a conversation is written in: 3 when it holds images, 2 otherwise. */
@@ -570,6 +613,10 @@ export function serializeConversation(conversation: Conversation): string {
     ...(conversation.role === undefined ? {} : { role: conversation.role }),
     // Lot P4a: written only when a level is chosen.
     ...(conversation.effort === undefined ? {} : { effort: conversation.effort }),
+    // Lot P4d: written only while messages wait.
+    ...(conversation.queued === undefined || conversation.queued.length === 0
+      ? {}
+      : { queued: conversation.queued }),
   });
 }
 

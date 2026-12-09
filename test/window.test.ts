@@ -286,7 +286,8 @@ function scripted(
 }
 
 async function conversation(
-  messages: { text: string; mode?: Mode; attempts: Attempt[] }[],
+  // Lot P4d (the owner's go of 9 December 2026): `force` is Send anyway, past the size check.
+  messages: { text: string; mode?: Mode; force?: true; attempts: Attempt[] }[],
   summaryFails = false,
   charsPerToken = REAL_CHARS_PER_TOKEN,
   refuseAt?: Map<number, OverflowNumbers>,
@@ -306,7 +307,11 @@ async function conversation(
     if (message.mode !== undefined) {
       await session.receive({ type: "selectMode", mode: message.mode });
     }
-    await session.receive({ type: "send", text: message.text });
+    await session.receive({
+      type: "send",
+      text: message.text,
+      ...(message.force === true ? { force: true as const } : {}),
+    });
     await session.flush();
   }
   return { host, session, sent };
@@ -550,8 +555,9 @@ describe("the closed list of what a request holds (lesson 51)", () => {
 
   it("a user's message too large for the window: an honest sentence, then the next message works", async () => {
     const { host, session, sent } = await conversation([
-      // The refused request takes no attempt: the scripted model never read it.
-      { text: wholeFile(70_000, "huge"), attempts: [] },
+      // The refused request takes no attempt: the scripted model never read it. Lot P4d: the panel
+      // would hold it before sending; the user chose Send anyway (the owner's go, 9 December 2026).
+      { text: wholeFile(70_000, "huge"), force: true, attempts: [] },
       { text: "hello", attempts: [{ text: "hi" }] },
     ]);
     const first = answers(session)[0] as AssistantTurn;
@@ -566,6 +572,22 @@ describe("the closed list of what a request holds (lesson 51)", () => {
     // Only the first message was refused, once: the second went past it with a summary.
     assert.equal(sent.refused, 1);
     assert.ok(second.summary !== undefined);
+  });
+
+  it("a user's message too large for the window is held before sending, whole, with figures (Lot P4d)", async () => {
+    const huge = wholeFile(70_000, "huge");
+    const { host, session, sent } = await conversation([{ text: huge, attempts: [] }]);
+    // Nothing went: no answer, no request, the message is back in the composer as it was typed.
+    assert.equal(answers(session).length, 0);
+    assert.equal(sent.bodies.length, 0);
+    assert.equal(sent.refused, 0);
+    const state = host.lastState();
+    assert.equal(state.draft, huge);
+    assert.match(state.held ?? "", /^Not sent: /);
+    assert.match(state.held ?? "", /The text you typed weighs about/);
+    // The log has the figures, never the text.
+    assert.match(host.lines(), /call=held ms=0 chars=\d+ limit=\d+/);
+    assert.doesNotMatch(host.lines(), /huge/);
   });
 
   it("a project memory file far above its share", async () => {

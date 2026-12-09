@@ -142,6 +142,10 @@ function roundLines(round: ToolRound, results: boolean): string[] {
       lines.push(`Result: ${result}`);
     }
   }
+  // Lot P4d: a message the user sent while the answer ran, joined after this step.
+  if (round.joined !== undefined) {
+    lines.push(`User: ${round.joined}`);
+  }
   return lines;
 }
 
@@ -403,6 +407,10 @@ export function handOver(answer: AssistantTurn, upTo: number, maxChars: number):
       if (lines[lines.length - 1] !== line) {
         lines.push(line);
       }
+    }
+    // Lot P4d: what the user asked in the middle of the work is handed over too.
+    if (round.joined !== undefined) {
+      lines.push(`The user then wrote: ${startOf(round.joined, Math.floor(maxChars / 3))}`);
     }
   }
   const tail: string[] = [];

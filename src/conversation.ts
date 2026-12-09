@@ -279,6 +279,12 @@ export interface ToolRound {
    * for the display; never sent to the model.
    */
   ms?: number;
+  /**
+   * Lot P4d (D-068): the text of the messages the user queued while the answer ran, joined after
+   * this step's results (the reference's rule); absent when none. Saved (format 2 unchanged: an
+   * older version ignores the field and loses only that the message joined).
+   */
+  joined?: string;
 }
 
 /** The longest time kept for a step or an answer (Lot P2s): about 11 days, far above any real one. */
@@ -305,6 +311,19 @@ export interface Conversation {
    * unchanged), copied by a fork, dropped when the model changes.
    */
   effort?: string;
+  /**
+   * Lot P4d (D-068): the messages typed while an answer ran, not sent yet, in order; absent when
+   * none. Saved with the conversation, so a reload gives them back unsent (the reference's 2.1.339);
+   * format 2 unchanged (an older version ignores the field). Not copied by a fork.
+   */
+  queued?: QueuedMessage[];
+}
+
+/** Lot P4d: one message typed while an answer ran, kept with its conversation until it goes. */
+export interface QueuedMessage {
+  text: string;
+  /** When it was queued (milliseconds since the epoch). */
+  at: number;
 }
 
 /** The longest title kept, in characters. */
@@ -622,18 +641,32 @@ function roundMessages(
       messages.push({ role: "tool", tool_call_id: call.id, content });
     }
     const returned = round.calls.flatMap((call) => (call.image === undefined ? [] : [call.image]));
+    // Lot P4d: the user's messages that joined the answer after this step's results go in the
+    // same user message as the step's images, after them, so no template sees two in a row.
+    const joined = round.joined === undefined ? "" : `${JOINED_LEAD}\n${round.joined}`;
     if (plan !== undefined && returned.length > 0) {
       messages.push({
         role: "user",
         content: [
           { type: "text", text: plan.images.toolImagesText },
           ...returned.map((image) => imagePart(image, plan.chosen, plan.images)),
+          ...(joined === "" ? [] : [{ type: "text" as const, text: joined }]),
         ],
       });
+    } else if (joined !== "") {
+      messages.push({ role: "user", content: joined });
     }
   }
   return messages;
 }
+
+/**
+ * Lot P4d (D-068): the line before a message the user sent while the answer ran, joined after a
+ * step's results. Model-facing (neutrality guard): it says the message came in the middle of the
+ * work, so the model takes it into account before its next step.
+ */
+export const JOINED_LEAD =
+  "[The user sent this message while you were working. Take it into account before your next step.]";
 
 /**
  * A user turn as a message: plain text, or (with images) the text and then each image. Lot P2k:
@@ -655,7 +688,8 @@ function userMessage(
   return {
     role: "user",
     content: [
-      { type: "text", text },
+      // Lot P4d: a message of images alone has no text part (an empty one says nothing).
+      ...(text === "" ? [] : [{ type: "text" as const, text }]),
       ...images.map((image) => imagePart(image, plan.chosen, plan.images)),
     ],
   };

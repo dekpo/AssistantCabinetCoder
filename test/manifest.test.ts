@@ -34,7 +34,7 @@ describe("manifest", () => {
     assert.equal(manifest.name, "assistant-cabinet-coder");
     assert.equal(manifest.displayName, "Assistant Cabinet Coder");
     assert.equal(manifest.publisher, "assistantcabinet");
-    assert.equal(manifest.version, "0.20.0");
+    assert.equal(manifest.version, "0.21.0");
     assert.equal(manifest.main, "./out/src/extension.js");
     assert.deepEqual(manifest.categories, ["AI", "Chat"]);
   });
@@ -60,6 +60,9 @@ describe("manifest", () => {
         "assistantCabinetCoder.addToChat",
         // Lot P4c (the owner's go of 8 December 2026: the list lengthened, never weakened).
         "assistantCabinetCoder.fixWith",
+        // Lot P4d (the owner's go of 8 December 2026: the list lengthened, never weakened).
+        "assistantCabinetCoder.focusInput",
+        "assistantCabinetCoder.newConversation",
       ].sort(),
     );
     for (const command of manifest.contributes.commands) {
@@ -76,6 +79,9 @@ describe("manifest", () => {
       "assistantCabinetCoder.attachSelection",
       "assistantCabinetCoder.autoDiscover",
       "assistantCabinetCoder.caFile",
+      // Lot P4d (the owner's go of 8 December 2026: the list lengthened, never weakened).
+      "assistantCabinetCoder.enableNewConversationShortcut",
+      "assistantCabinetCoder.escapeStops",
       "assistantCabinetCoder.initialMode",
       "assistantCabinetCoder.progressDisplay",
       "assistantCabinetCoder.requestTimeoutSeconds",
@@ -94,6 +100,9 @@ describe("manifest", () => {
     assert.equal(properties["assistantCabinetCoder.progressDisplay"]?.default, "full");
     assert.equal(properties["assistantCabinetCoder.attachOpenFile"]?.default, true);
     assert.equal(properties["assistantCabinetCoder.attachSelection"]?.default, true);
+    // Lot P4d: the reference's defaults (Escape stops; the new conversation's key is opt-in).
+    assert.equal(properties["assistantCabinetCoder.escapeStops"]?.default, true);
+    assert.equal(properties["assistantCabinetCoder.enableNewConversationShortcut"]?.default, false);
   });
 
   it("never activates on everything, and has no tool or agent contribution yet", () => {

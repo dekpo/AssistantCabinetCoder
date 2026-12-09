@@ -23,7 +23,7 @@ export const ROLE_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,47}$/;
 
 export type WebviewMessage =
   | { type: "ready" }
-  | { type: "send"; text: string }
+  | ({ type: "send"; text: string } & SendOptions)
   | { type: "stop" }
   | { type: "draft"; text: string }
   | { type: "newConversation" }
@@ -82,7 +82,28 @@ export type WebviewMessage =
    * Lot P4a: the reasoning level of the open conversation, one word of the model card's levels;
    * `null` for Auto (the administrator's level).
    */
-  | { type: "selectEffort"; level: string | null };
+  | { type: "selectEffort"; level: string | null }
+  /**
+   * Lot P4d (D-068): a message typed while an answer runs, put in the open conversation's queue
+   * (1 to `MAX_MESSAGE_CHARS` characters, not blank).
+   */
+  | { type: "queue"; text: string }
+  /** Lot P4d: the queued message at `index`: removed, or taken back into the composer. */
+  | { type: "queueRemove"; index: number }
+  | { type: "queueEdit"; index: number }
+  /** Lot P4d: send the queued messages now (they join the work or stop the answer, then go). */
+  | { type: "queueSendNow" }
+  /** Lot P4d: put the whole text of the user's message at turn `turn` back in the composer. */
+  | { type: "textBack"; turn: number };
+
+/**
+ * Lot P4d: the optional fields of `send`. `images`: the images waiting go with it, so its text may
+ * be empty; `force`: **Send anyway**, past the size check.
+ */
+export interface SendOptions {
+  images?: true;
+  force?: true;
+}
 
 /** Lot P2g: the most addresses one drop may carry, and the longest one. */
 export const MAX_DROPPED = 100;
@@ -98,6 +119,11 @@ export const MAX_COPY_INDEX = 100_000;
 export const MAX_IMAGE_DATA_CHARS = Math.ceil(MAX_IMAGE_BYTES / 3) * 4;
 /** The most images waiting in the composer, so the largest place a `removeAttachment` names. */
 export const MAX_ATTACHMENTS = 8;
+/**
+ * Lot P4d: the most messages one conversation keeps queued (a further one is refused, never
+ * dropped), so the largest place a `queueRemove` or `queueEdit` names.
+ */
+export const MAX_QUEUED_MESSAGES = 20;
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 
 /** The decoded size of a base64 text, or `undefined` when it is not well-formed base64. */
@@ -130,6 +156,7 @@ const NO_FIELDS = new Set([
   "refreshRoles",
   "showRole",
   "dropHint",
+  "queueSendNow",
 ]);
 
 function exactKeys(record: Record<string, unknown>, keys: readonly string[]): boolean {
@@ -157,11 +184,54 @@ export function parseWebviewMessage(value: unknown): WebviewMessage | undefined 
   switch (type) {
     case "send": {
       const text = record["text"];
+      // Lot P4d: `images` and `force` are optional and only ever `true`; with `images` the text
+      // may be empty or blank (an image sent alone), never without.
+      const images = record["images"];
+      const force = record["force"];
+      const keys = [
+        "type",
+        "text",
+        ...(images === undefined ? [] : ["images"]),
+        ...(force === undefined ? [] : ["force"]),
+      ];
+      if (
+        !exactKeys(record, keys) ||
+        (images !== undefined && images !== true) ||
+        (force !== undefined && force !== true) ||
+        !boundedText(text, images === true ? 0 : 1, MAX_MESSAGE_CHARS) ||
+        (images !== true && text.trim() === "")
+      ) {
+        return undefined;
+      }
+      return {
+        type,
+        text,
+        ...(images === true ? { images: true as const } : {}),
+        ...(force === true ? { force: true as const } : {}),
+      };
+    }
+    case "queue": {
+      const text = record["text"];
       return exactKeys(record, ["type", "text"]) &&
         boundedText(text, 1, MAX_MESSAGE_CHARS) &&
         text.trim() !== ""
         ? { type, text }
         : undefined;
+    }
+    case "queueRemove":
+    case "queueEdit": {
+      const index = record["index"];
+      return exactKeys(record, ["type", "index"]) &&
+        typeof index === "number" &&
+        Number.isSafeInteger(index) &&
+        index >= 0 &&
+        index < MAX_QUEUED_MESSAGES
+        ? { type, index }
+        : undefined;
+    }
+    case "textBack": {
+      const turn = record["turn"];
+      return exactKeys(record, ["type", "turn"]) && isIndex(turn) ? { type, turn } : undefined;
     }
     case "draft": {
       const text = record["text"];
@@ -393,6 +463,8 @@ export interface ViewRound {
   reasoning?: string;
   /** Lot P2s: how long the step took, in milliseconds (the model, then its tools); absent when not recorded. */
   ms?: number;
+  /** Lot P4d: the user's text that joined the answer after this step, as it was typed. */
+  joined?: string;
 }
 
 /**
@@ -466,6 +538,12 @@ export type ViewTurn =
        * earlier point (sentences from `messages.ts`); absent when never.
        */
       checkpointNotes?: string[];
+      /**
+       * Lot P4d (D-068): part of the message this answer is for did not reach the model whole (a
+       * reference or the selection cut or given as a pointer, or the message refused as too long):
+       * the sentence that says so, and the turn whose whole text a click puts back in the composer.
+       */
+      textBack?: { line: string; turn: number };
     };
 
 export interface ViewConversationSummary {
@@ -556,6 +634,18 @@ export interface ViewState {
    * absent otherwise.
    */
   effort?: ViewEffort;
+  /**
+   * Lot P4d (D-068): the open conversation's queued messages, as typed, in order; absent when
+   * none. Drawn under the conversation with Remove, Edit and Send now.
+   */
+  queue?: string[];
+  /**
+   * Lot P4d: the message in the composer was held because it is too long for the window: the
+   * sentence with its figures (never a name or a text); absent when nothing is held.
+   */
+  held?: string;
+  /** Lot P4d: `false` when the setting `escapeStops` is off (absent: Escape stops the answer). */
+  escapeStops?: false;
 }
 
 /** Lot P4a: an alias of the tested range, as the model menu shows it. */
@@ -622,4 +712,6 @@ export type HostMessage =
    * twice (Alt+K, Add to Chat, a drop). `attachFiles` answers a drop: the webview attaches the
    * system's files it carried (as a paste does) because no reference stood for them.
    */
-  | { type: "insert"; texts: string[]; attachFiles?: true };
+  | { type: "insert"; texts: string[]; attachFiles?: true }
+  /** Lot P4d: Focus Input, the composer takes the focus. */
+  | { type: "focus" };

@@ -27,6 +27,11 @@ export const CALL_NAMES = [
   "drop",
   // Lot P4c: Fix with Cabinet Coder put a problem in the composer (counts only, never its text).
   "fix_with",
+  // Lot P4d: a message queued while the agent works, or joined to the open answer; a message held
+  // before sending because it does not fit the window; the whole text put back in the composer.
+  "queue",
+  "held",
+  "text_back",
 ] as const;
 export type CallName = (typeof CALL_NAMES)[number];
 
@@ -228,6 +233,15 @@ export interface CallRecord {
    */
   problems?: number | undefined;
   errors?: number | undefined;
+  /**
+   * Lot P4d: on `call=queue`, the messages waiting, or those that joined the open answer; on
+   * `call=held`, the characters the request would have had and the limit it was measured against,
+   * and `queued=1` when the held message came from the queue. Never a text.
+   */
+  queued?: number | undefined;
+  joined?: number | undefined;
+  chars?: number | undefined;
+  limit?: number | undefined;
 }
 
 /** Lot P3: the short codes of the answers' languages a log line may carry. */
@@ -305,6 +319,10 @@ export function formatCallLine(record: CallRecord, now: Date): string {
     ["insert", count(record.insert)],
     ["problems", count(record.problems)],
     ["errors", count(record.errors)],
+    ["queued", count(record.queued)],
+    ["joined", count(record.joined)],
+    ["chars", count(record.chars)],
+    ["limit", count(record.limit)],
   ];
   for (const [name, value] of tokens) {
     if (value !== undefined) {
