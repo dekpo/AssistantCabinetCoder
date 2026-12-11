@@ -1052,3 +1052,58 @@ No engine failure, no refusal: the engine takes a user message after a tool's re
 **Not built, candidates for a later lot** (the owner chooses): task 11, **Fix with as the reference's** (`#L4` read as a line by the references, and the problem as a chip above the composer), dropped first as the lot planned, for want of time; Escape from anywhere in the panel; a queued message's own editor context.
 
 **The partners** (9 December 2026, the owner's message from the server project): **the Mac's AI server (192.168.75.1:1975, which the bench reaches as 127.0.0.1:1975) runs server package 0.1.19** (the server's lot 63, its D-M19). It carries its **D-140** (the editor's own queue, fairness per workstation, `user_busy` on the editor door, `GET /ide/v1/status`, `features.caller_fairness`, `features.queue_status`) and its **D-141** (`stream_options.include_phases`, `features.phases`, the `calling` phase with its `pieces`, `end.timings`), read on the installed server. **Lot P4f and the phases can be tried there now**: the wait for "package 0.1.18 on the Mac" (D-067, the plan's P4f and P4b rows) is over. The server's side is its `docs/handoffs/CODER-EXTENSION.md` sections 10 and 11 on its `develop`; ours `SERVER.md` sections 20 and 21. Nothing is asked of the server by this lot.
+
+## D-069 Conversation tabs in the panel: one session per tab, one tab working at a time (Lot P4e, 9 December 2026)
+
+9 December 2026, Lot P4e, branch `feat/p4e-conversation-tabs` from `develop` at `1db177a`. Version 0.22.0. **Baseline 1 209 tests, all passing. At the end 1 244 tests, all passing.**
+
+**The owner's answers** (question dialog at the start, the recommendation each time):
+
+1. A message sent in a tab while another tab works **waits its turn**, queued in its own tab with a line that names the tab that works, and goes by itself when that tab's answer ends.
+2. At most **8** tabs; a ninth is refused with a line that asks to close one.
+3. Closing a tab whose answer runs: the editor **asks** (a modal question, **Stop and Close**), then stops the answer and closes; the text received so far is kept, as after Stop.
+4. A fork (a message's menu) opens **in a new tab**, right after the original, which stays in its own.
+
+The agent's default, said to the owner at the start: History opens a conversation in a new tab, right after the tab shown; when the tab shown is still empty, the conversation opens in its place.
+
+**The reference, read first** (`vs-code`, "run multiple conversations" and "resume past conversations", read on 9 December 2026; `docs/AUDIT-FEATURES.md` section 9.6): Open in New Tab (Cmd+Shift+Esc) and Open in New Window put another conversation beside the first, in an editor tab or a window; a conversation already open is shown, never opened twice; a blue dot on a tab says that a permission waits, an orange one that the answer finished while the tab was hidden; the history has **Rename**; Cmd+Shift+T reopens a closed tab.
+
+**What was built (design C of the feasibility study), and every deviation from the reference:**
+
+1. **One `ChatSession` per tab under a coordinator**, `tabs.ConversationTabs` (new module `src/tabs.ts`). The session is not rewritten: it gained, by addition only, `startOn`, `working`, `waitingForUser`, `isEmpty`, `shareFrom`, `retitle`, `noteSaved`, `noteRemoved`, `takeTurn` and `close`, and three optional host hooks, `waitFor`, `tabShown` and `workEnded`. The session's existing tests are unchanged and green. Each tab's host is the panel's shared host (`SharedHost`) with its own store, `post` and badge; **the tabs share one `FileStore`** (lesson 24), wrapped per tab so that a save or a removal in one tab updates History in the others. Only the tab shown reaches the webview.
+2. **The strip** sits in the header, in the title's place (`title has-tabs`, `role=tablist`); New and History stay where they were. Each tab: a status mark, its title (**New conversation** until the first message names it), a cross. The keyboard walks it: arrows, Home, End, Enter, Delete, F2. **Deviation:** the reference opens editor tabs or windows; ours are tabs inside the one view, as the owner asked (beyond the reference, line B2). Its keys Cmd+Shift+Esc and Cmd+Shift+T are not built (candidates).
+3. **A title of one's own:** a double click on a tab's name, or F2, turns it into a box; Enter keeps (1 to 80 characters on one line, `protocol.parseTabMessage`, folded by `conversation.userTitle`), Escape leaves, leaving the box keeps. The title is the conversation's own `title` (format 2 unchanged), saved, shown in History; a title given to an empty tab stays after its first message. **Deviation:** the reference renames from its history; ours from the tab, its word **Rename** kept for the box's label. The method is `retitle`, not `rename`: the page guard forbids a file writer's `rename(`.
+4. **Each tab keeps its own** answer, mode, role, model, effort, draft, queue and editor-context choices; the model list is read once and shared (`shareFrom`). A tab shown again is drawn whole (`tabs`, then `labels`, then `state`); the page leaves nothing of the tab left (menus, notes, History, a rename box), and shows the new tab from its end (D-048).
+5. **One tab works at a time** (answer 1): `session.working` (an answer runs, a send is on its way, or a message's menu action runs) is what `waitFor` checks. A message of another tab goes to `waitTurn`: queued in that tab's own `Conversation.queued` (P4d's queue) with `TABS_PANEL.waitsFor`; when the work ends, `nextTurn` gives the turn to the tab that waited longest (`nextInLine`). A summary action is refused while another tab works. **The server sees from one window what it saw before:** one request at a time (`docs/handoffs/SERVER.md` section 23).
+6. **Marks and the badge:** `working`, `waiting` (a change waits for the user; blue, as the reference's dot), `done` (the answer ended while the tab was not shown; orange, as the reference's), `queued` (a message waits its turn). A change that waits in a tab not shown does not open its diff (`diffLater`) until that tab is shown. P4d's badge now counts the tabs marked `done` or `waiting`. **Deviation:** VS Code gives an extension's view a badge, not a dot (as in D-068 (7)), and the badge now also shows while the view is visible.
+7. **Closing** (answer 3): the next tab to the right is shown, else the one to the left; the last tab closed leaves one empty tab. **Deleting from History** is refused while the conversation works in a tab; otherwise the file is removed, then its tab closed. **Order, against the prompt's task 3** ("closes its tab first"): after the confirmation, the tab's saves are flushed, the file is removed, then the tab is closed. The result is the same (no late save can write the file again); the order only keeps the tab on screen until the file is gone.
+8. **History** (the agent's default above): a conversation open in a tab is marked (`entry-tab-mark`) and shows its tab; New and History stay usable while a tab works.
+9. **After a reload** the tabs come back in their order with the same tab shown: the workspace state key `assistantCabinetCoder.panelTabs` holds `{tabs: ids, active: index}`, ids only, written when it changes, read strictly (`parseSavedTabs` against `store.list`: an unknown or repeated id is dropped; when the tab shown was dropped, the next kept one is shown). A tab is loaded only when first shown (lazy). An empty tab is not kept.
+10. **The log:** `call=tab` with `action=` (`log.LOG_TAB_ACTIONS`: `new`, `select`, `close`, `open`, `retitle`, `fork`, `restore`, `delete`, `refused`) and `tabs=`, the number of tabs; never a title, an id or a text. A message that waits its turn logs P4d's `call=queue`.
+
+**Known limits** (candidates, none asked by the owner):
+
+- A message that waits for another tab is text only: one with pictures stays in its box, with `TABS_PANEL.imagesWait`, until the other tab ends. **Send anyway** (`force`) is not kept on a message that waits its turn: its size is checked when it goes.
+- A tab closed while a message waits its turn there keeps that message saved, unsent: it comes back with the conversation.
+- Stop in a working tab sends that tab's own queue first (P4d's rule), before another tab's waiting message.
+- An empty or unreadable saved list opens the newest conversation, as before P4e.
+- The extension still never resends a `server_busy` 503 (D-064): P4f.
+
+**Measured facts:** none to measure in this lot. Nothing new is sent to the server, and the requests of one tab are those a conversation always sent. The bench is unchanged. The human test checks the turn-taking on the Mac's `coder-medium`.
+
+**Existing tests met while building** (lessons 30, 33, 65; none edited, the version in `test/manifest.test.ts` the one named exception):
+
+- `test/progress.test.ts` reads `src/extension.ts` for `session.progressChanged()`. So `panel.ts` returns the coordinator as `session`, and `extension.ts` is unchanged.
+- `test/webview.test.ts` pins the header's three children. So the strip is drawn inside the title element.
+- `test/panel-guards.test.ts` forbids `rename(` outside the store. So the method is `retitle`.
+- `test/roles.test.ts` has a host field `shown`. So the hook is `tabShown`.
+
+All four are in lesson 72.
+
+**Found while checking the protocol against the code** (lesson 64): a double click on a tab not shown opened the title box, and the tab change that the double click's first click asked for closed it at once. The page now keeps a box opened on the tab that becomes the one shown; a test covers it (lesson 73).
+
+**The stop rule:** tasks 1 to 3 ended green well under 3 hours 30; no split.
+
+**The partners:** nothing is asked. `docs/handoffs/SERVER.md` section 17 is completed and section 23 tells the server what the panel sends now. No question to the desktop.
+
+**Human test:** `docs/human-tests/P4e-conversation-tabs.md`, **passed on 9 and 11 December 2026** (Parts 1 to 3 against the stub, Part 4 on the Mac's server 0.1.19 with `coder-medium`): three tabs, a title of one's own, close and reopen from History, a message of another tab queued and sent by itself after the first answer ended (never beside it), a waiting change in a hidden tab marked and shown with its diff, the tabs restored after a reload, a working tab closed after Stop and Close with its words kept. On the real server the two answers did not overlap but nothing was queued (the first ended in under 5 s). One cosmetic observation, not fixed: with four tabs the strip shows a horizontal scroll bar.

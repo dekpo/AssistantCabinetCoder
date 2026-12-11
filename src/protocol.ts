@@ -4,7 +4,12 @@
  * it; a message of any other shape is dropped and only counted, never echoed or logged.
  * The messages to the webview are typed only: the extension builds them itself.
  */
-import type { EditorContextKind, MentionKind, MentionState } from "./conversation";
+import {
+  MAX_TITLE_CHARS,
+  type EditorContextKind,
+  type MentionKind,
+  type MentionState,
+} from "./conversation";
 import { isCheckpointAction, isMode, type CheckpointAction, type Mode } from "./modes";
 import { LEVEL_PATTERN } from "./models";
 import type { Block } from "./render";
@@ -103,6 +108,66 @@ export type WebviewMessage =
 export interface SendOptions {
   images?: true;
   force?: true;
+}
+
+/**
+ * Lot P4e (D-069): a tab of the panel's strip, by its key (`t1`, `t2`, ...: a key of the tab, never
+ * a conversation's id, which changes when a tab forks or opens another conversation).
+ */
+export const TAB_KEY_PATTERN = /^t[1-9][0-9]{0,8}$/;
+
+/**
+ * Lot P4e: the messages of the tab strip, read by the tabs' coordinator before any session sees a
+ * message. Select a tab, close it (its conversation stays in History), or give its conversation a
+ * title (1 to `MAX_TITLE_CHARS` characters on one line, not blank).
+ */
+export type TabMessage =
+  | { type: "selectTab"; tab: string }
+  | { type: "closeTab"; tab: string }
+  | { type: "retitleTab"; tab: string; title: string };
+
+/** Lot P4e: a tab message, or `undefined` when the value is not exactly one. */
+export function parseTabMessage(value: unknown): TabMessage | undefined {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return undefined;
+  }
+  const record = value as Record<string, unknown>;
+  const type = record["type"];
+  const tab = record["tab"];
+  if (typeof tab !== "string" || !TAB_KEY_PATTERN.test(tab)) {
+    return undefined;
+  }
+  switch (type) {
+    case "selectTab":
+    case "closeTab":
+      return exactKeys(record, ["type", "tab"]) ? { type, tab } : undefined;
+    case "retitleTab": {
+      const title = record["title"];
+      return exactKeys(record, ["type", "tab", "title"]) &&
+        boundedText(title, 1, MAX_TITLE_CHARS) &&
+        !/[\r\n]/.test(title) &&
+        title.trim() !== ""
+        ? { type, tab, title }
+        : undefined;
+    }
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * Lot P4e: what a tab of the strip shows beside its name: its answer runs (`working`), a change or
+ * a plan waits for the user (`waiting`), its answer ended while it was not shown (`done`), or its
+ * message waits for another tab's answer to end (`queued`). Absent: nothing to say.
+ */
+export const TAB_STATUSES = ["working", "waiting", "done", "queued"] as const;
+export type TabStatus = (typeof TAB_STATUSES)[number];
+
+/** Lot P4e: one tab of the strip. `title` is the conversation's (empty: untitled). */
+export interface ViewTab {
+  tab: string;
+  title: string;
+  status?: TabStatus;
 }
 
 /** Lot P2g: the most addresses one drop may carry, and the longest one. */
@@ -714,4 +779,9 @@ export type HostMessage =
    */
   | { type: "insert"; texts: string[]; attachFiles?: true }
   /** Lot P4d: Focus Input, the composer takes the focus. */
-  | { type: "focus" };
+  | { type: "focus" }
+  /**
+   * Lot P4e (D-069): the tab strip, in order, the tab shown, and the conversations open in a tab
+   * (History marks them). Posted by the tabs' coordinator, never by a session.
+   */
+  | { type: "tabs"; tabs: ViewTab[]; active: string; open: string[] };
