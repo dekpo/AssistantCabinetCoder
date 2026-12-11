@@ -1,12 +1,13 @@
 /**
  * The thin VS Code adapter of the chat panel: the webview view, its page, the store's folder in the
- * extension's private storage, the confirmation of a deletion and the remembered model. Everything
- * it calls is tested elsewhere (`session`, `page`, `store`); it holds no logic of its own.
+ * extension's private storage, the confirmations of a deletion and of a working tab's close, the
+ * remembered model and the list of open tabs. Everything it calls is tested elsewhere (`tabs`,
+ * the sessions, `page`, `store`); it holds no logic of its own.
  */
 import * as path from "node:path";
 import * as vscode from "vscode";
 import type { CallRecord } from "./log";
-import { PANEL, ROLE_PANEL } from "./messages";
+import { PANEL, ROLE_PANEL, TABS_PANEL } from "./messages";
 import type { Mode } from "./modes";
 import { newNonce, panelHtml } from "./page";
 import type { ProgressDisplay } from "./protocol";
@@ -18,9 +19,12 @@ import {
   type SessionWorkspace,
 } from "./session";
 import { FileStore, newConversationId } from "./store";
+import { ConversationTabs, type SharedHost } from "./tabs";
 
 export const VIEW_ID = "assistantCabinetCoder.chat";
 const MODEL_KEY = "assistantCabinetCoder.panelModel";
+/** Lot P4e (D-069): the open tabs (conversation ids, their order, the one shown), ids only. */
+const TABS_KEY = "assistantCabinetCoder.panelTabs";
 /** Lot P3: the read-only document that shows a role's instructions (never saved, never logged). */
 const ROLE_SCHEME = "assistant-cabinet-coder-role";
 
@@ -56,7 +60,7 @@ function storeFolder(context: vscode.ExtensionContext): string {
 export function registerChatView(
   context: vscode.ExtensionContext,
   deps: PanelDeps,
-): { session: ChatSession; registration: vscode.Disposable } {
+): { session: ConversationTabs; registration: vscode.Disposable } {
   let current: vscode.WebviewView | undefined;
   // Lot P3: the text of the role document shown last, served read-only by a content provider.
   let roleText = "";
@@ -66,12 +70,10 @@ export function registerChatView(
     onDidChange: roleChanged.event,
     provideTextDocumentContent: () => roleText,
   });
-  const session = new ChatSession({
+  // Lot P4e (D-069): what every tab's session shares; the store and the page's post are the
+  // coordinator's, which gives each tab its own.
+  const base: SharedHost = {
     resolve: () => deps.resolve(),
-    store: new FileStore(storeFolder(context)),
-    post: (message) => {
-      void current?.webview.postMessage(message);
-    },
     confirmDelete: async (title) =>
       (await vscode.window.showWarningMessage(
         PANEL.deleteConfirm(title),
@@ -95,12 +97,6 @@ export function registerChatView(
     ...(deps.notify === undefined ? {} : { notify: deps.notify }),
     ...(deps.platform === undefined ? {} : { platform: deps.platform }),
     ...(deps.escapeStops === undefined ? {} : { escapeStops: deps.escapeStops }),
-    // Lot P4d: the sign on the panel's icon when an answer ends, or waits, while it is hidden.
-    badge: (tooltip) => {
-      if (current !== undefined) {
-        current.badge = tooltip === undefined ? undefined : { value: 1, tooltip };
-      }
-    },
     // Lot P2g: shows the view (its composer gets the references Alt+K and Add to Chat put in).
     revealView: () => {
       void vscode.commands.executeCommand(`${VIEW_ID}.focus`);
@@ -110,6 +106,29 @@ export function registerChatView(
       roleChanged.fire(roleUri);
       const document = await vscode.workspace.openTextDocument(roleUri);
       await vscode.window.showTextDocument(document, { preview: true });
+    },
+  };
+  const tabs = new ConversationTabs({
+    base,
+    store: new FileStore(storeFolder(context)),
+    post: (message) => {
+      void current?.webview.postMessage(message);
+    },
+    makeSession: (host) => new ChatSession(host),
+    savedTabs: () => context.workspaceState.get<unknown>(TABS_KEY),
+    saveTabs: (saved) => void context.workspaceState.update(TABS_KEY, saved),
+    confirmClose: async () =>
+      (await vscode.window.showWarningMessage(
+        TABS_PANEL.closeWorking,
+        { modal: true },
+        TABS_PANEL.closeWorkingButton,
+      )) === TABS_PANEL.closeWorkingButton,
+    // Lot P4d, then P4e: the sign on the panel's icon, how many tabs ended or wait while not shown.
+    badge: (count, tooltip) => {
+      if (current !== undefined) {
+        current.badge =
+          count === 0 || tooltip === undefined ? undefined : { value: count, tooltip };
+      }
     },
   });
   const media = vscode.Uri.joinPath(context.extensionUri, "media");
@@ -130,19 +149,19 @@ export function registerChatView(
         styleUri: view.webview.asWebviewUri(vscode.Uri.joinPath(media, "panel.css")).toString(),
       });
       const listener = view.webview.onDidReceiveMessage((message: unknown) => {
-        void session.receive(message);
+        void tabs.receive(message);
       });
       // Lot P2g: a hidden view's page is gone until it is shown again and says it is ready.
-      session.viewHidden();
+      tabs.viewHidden();
       const visibility = view.onDidChangeVisibility(() => {
         if (!view.visible) {
-          session.viewHidden();
+          tabs.viewHidden();
         }
       });
       view.onDidDispose(() => {
         listener.dispose();
         visibility.dispose();
-        session.viewHidden();
+        tabs.viewHidden();
         if (current === view) {
           current = undefined;
         }
@@ -151,10 +170,11 @@ export function registerChatView(
   };
 
   const registration = vscode.window.registerWebviewViewProvider(VIEW_ID, provider);
+  // Lot P4e: the panel's session is now its tabs' coordinator (the same calls, to the tab shown).
   return {
-    session,
+    session: tabs,
     registration: vscode.Disposable.from(registration, roleProvider, roleChanged, {
-      dispose: () => session.stop(),
+      dispose: () => tabs.stop(),
     }),
   };
 }

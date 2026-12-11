@@ -335,6 +335,16 @@ export function titleFrom(text: string): string {
   return line.length <= MAX_TITLE_CHARS ? line : `${line.slice(0, MAX_TITLE_CHARS - 3)}...`;
 }
 
+/**
+ * Lot P4e: the title the user gave a conversation (a double click on its tab), on one line with
+ * its blanks folded, 1 to `MAX_TITLE_CHARS` characters; `undefined` when it is not one. A title set
+ * this way stays: the first message names only a conversation whose title is still empty.
+ */
+export function userTitle(text: string): string | undefined {
+  const line = text.replace(/\s+/g, " ").trim();
+  return line.length >= 1 && line.length <= MAX_TITLE_CHARS ? line : undefined;
+}
+
 export function newConversation(id: string, now: number, model: string | undefined): Conversation {
   return { id, title: "", createdAt: now, updatedAt: now, model, turns: [] };
 }

@@ -32,6 +32,8 @@ export const CALL_NAMES = [
   "queue",
   "held",
   "text_back",
+  // Lot P4e: an action on the conversation tabs (`action=`, `tabs=`), never a tab's name.
+  "tab",
 ] as const;
 export type CallName = (typeof CALL_NAMES)[number];
 
@@ -242,7 +244,26 @@ export interface CallRecord {
   joined?: number | undefined;
   chars?: number | undefined;
   limit?: number | undefined;
+  /** Lot P4e: on `call=tab`, the tabs open after the action (`action=` one of `LOG_TAB_ACTIONS`). */
+  tabs?: number | undefined;
 }
+
+/**
+ * Lot P4e: what a `call=tab` line did: a new tab, a tab shown, closed, a conversation opened from
+ * History in a tab, retitled, forked into a tab, the tabs put back after a reload, a deletion from
+ * History, or an action refused (the ceiling, a working tab).
+ */
+export const LOG_TAB_ACTIONS = [
+  "new",
+  "select",
+  "close",
+  "open",
+  "retitle",
+  "fork",
+  "restore",
+  "delete",
+  "refused",
+] as const;
 
 /** Lot P3: the short codes of the answers' languages a log line may carry. */
 export const LOG_LANGUAGES = ["en", "fr"] as const;
@@ -323,6 +344,7 @@ export function formatCallLine(record: CallRecord, now: Date): string {
     ["joined", count(record.joined)],
     ["chars", count(record.chars)],
     ["limit", count(record.limit)],
+    ["tabs", count(record.tabs)],
   ];
   for (const [name, value] of tokens) {
     if (value !== undefined) {
@@ -354,7 +376,12 @@ export function formatCallLine(record: CallRecord, now: Date): string {
     ["mode", oneOf(record.mode, MODES)],
     ["risk", oneOf(record.risk, EDIT_RISKS)],
     ["rung", oneOf(record.rung, LOG_RUNGS)],
-    ["action", oneOf(record.action, CHECKPOINT_ACTIONS)],
+    [
+      "action",
+      record.call === "tab"
+        ? oneOf(record.action, LOG_TAB_ACTIONS)
+        : oneOf(record.action, CHECKPOINT_ACTIONS),
+    ],
     ["lang", oneOf(record.language, LOG_LANGUAGES)],
     [
       "effort",

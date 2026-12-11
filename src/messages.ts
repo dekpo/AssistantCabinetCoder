@@ -536,6 +536,44 @@ export const COMPOSER_PANEL = {
   refused: "The message was too long for the model's window and was not taken into account.",
 } as const;
 
+/**
+ * Lot P4e (D-069): the conversation tabs. The strings go to the webview with the other labels; the
+ * functions are the sentences the extension writes. A tab's name is the conversation's title, the
+ * user's own text: it is shown, never logged.
+ */
+export const TABS_PANEL = {
+  tabsTitle: "Conversations",
+  closeTab: "Close",
+  /** The reference's word for giving a conversation its own title. */
+  retitleTab: "Rename",
+  tabWorking: "Working",
+  tabWaiting: "Waits for you",
+  tabDone: "Answer ready",
+  tabQueued: "Waits its turn",
+  openInTab: "Open in a tab",
+  /** The editor's confirmation before a tab whose answer runs is closed. */
+  closeWorking: "This conversation is still working. Stop its answer and close the tab?",
+  closeWorkingButton: "Stop and Close",
+  tooMany: (most: number): string =>
+    `At most ${String(most)} conversations can be open in tabs. Close one to open another.`,
+  deleteWorking:
+    "This conversation is working in a tab. Stop its answer before deleting it from History.",
+  /** The line of a message that waits for another tab's answer (one tab works at a time). */
+  waitsFor: (name: string): string =>
+    `Another tab is working (${name}): this message is queued and goes by itself when it ends.`,
+  imagesWait: (name: string): string =>
+    `Another tab is working (${name}): send this message with its images once it ends.`,
+  otherWorks: (name: string): string => `Another tab is working (${name}): try again once it ends.`,
+  /** The sign on the panel's icon when several tabs ended or wait while not shown. */
+  badgeMany: (count: number): string =>
+    `${String(count)} conversations ended or wait for your decision`,
+} as const;
+
+/** A tab's name in a sentence: its title, or a plain word when it has none yet. */
+export function tabName(title: string): string {
+  return title.trim() === "" ? PANEL.untitled : title;
+}
+
 /** A count grouped by thousands, as the panel's other figures (`describeMemory`). */
 function formatCount(value: number): string {
   return Math.round(value).toLocaleString("en-US");

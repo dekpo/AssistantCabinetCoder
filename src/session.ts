@@ -41,6 +41,7 @@ import {
   requestChars,
   roundCount,
   titleFrom,
+  userTitle,
   type AssistantTurn,
   type ChatBody,
   type CheckpointNote,
@@ -113,6 +114,7 @@ import {
   PROGRESS_PANEL,
   RISK_NOTES,
   ROLE_PANEL,
+  TABS_PANEL,
   TOOL_NOTES,
   describeCheckpointNote,
   describeUndoAll,
@@ -383,6 +385,18 @@ export interface SessionHost {
    * `assistantCabinetCoder.escapeStops`, read at every state); `undefined`: it does.
    */
   escapeStops?(): boolean | undefined;
+  /**
+   * Lot P4e (D-069): the name of another tab whose answer runs (one tab works at a time); this
+   * session's message then waits its turn in its queue. `undefined` (or absent): nothing else runs.
+   */
+  waitFor?(): string | undefined;
+  /**
+   * Lot P4e: whether this session's tab is the one the panel shows; `false`: a change that waits
+   * for the user opens its diff once the tab is shown. Absent: shown.
+   */
+  tabShown?(): boolean;
+  /** Lot P4e: this session's work (a message, what it sent after, a summary) has just ended. */
+  workEnded?(): void;
 }
 
 /** Lot P2g: what the adapter tells of the editor (read again at each look, never kept). */
@@ -606,6 +620,15 @@ export class ChatSession {
   /** Lot P4d: Focus Input was asked while the composer was hidden or loading. */
   private pendingFocus = false;
   private lastDropHint = Number.NEGATIVE_INFINITY;
+  /**
+   * Lot P4e (D-069): the messages being sent (from the first check of a message to the end of its
+   * answer and of the queue sent after it), so that a tab holds its turn the whole time; whether
+   * the tab is closing (its queue then stays saved, unsent); and whether the diff of the change
+   * that waits is to open once the tab is shown.
+   */
+  private sending = 0;
+  private closing = false;
+  private diffLater = false;
 
   constructor(
     private readonly host: SessionHost,
@@ -646,6 +669,173 @@ export class ChatSession {
 
   get busy(): boolean {
     return this.phase !== "idle";
+  }
+
+  // --- Lot P4e (D-069): what the tabs' coordinator asks of a session -------------------------------
+
+  /**
+   * Loads the list of saved conversations and opens `id` (quietly: a missing or unreadable file
+   * leaves the new conversation), or nothing for a new tab; runs once, as `start`.
+   */
+  startOn(id: string | undefined): Promise<void> {
+    this.starting ??= this.loadOn(id);
+    return this.starting;
+  }
+
+  private async loadOn(id: string | undefined): Promise<void> {
+    try {
+      this.history = await this.host.store.list();
+    } catch (error) {
+      this.storeFailed(error, PANEL.loadFailed);
+      return;
+    }
+    if (id !== undefined) {
+      await this.open(id, true);
+    }
+  }
+
+  /** Whether this tab works: an answer runs, a message is on its way, or a menu's action runs. */
+  get working(): boolean {
+    return this.busy || this.sending > 0 || this.acting;
+  }
+
+  /** Whether a change or a plan of the open answer waits for the user's decision. */
+  get waitingForUser(): boolean {
+    return this.awaiting !== undefined;
+  }
+
+  /** Whether the tab holds nothing yet: no message, no draft, no image, nothing queued or running. */
+  get isEmpty(): boolean {
+    return (
+      this.current.turns.length === 0 &&
+      this.draft.trim() === "" &&
+      this.pending.length === 0 &&
+      (this.current.queued ?? []).length === 0 &&
+      !this.working
+    );
+  }
+
+  /**
+   * The server's facts as another tab read them (the model list, the windows, the roles, the
+   * engine's state) and the mode last picked in this window, so that a new tab asks nothing again.
+   */
+  shareFrom(source: ChatSession): void {
+    this.models = [...source.models];
+    this.range = [...source.range];
+    this.reasoningCards = new Map(source.reasoningCards);
+    this.toolModels = new Set(source.toolModels);
+    this.visionModels = new Set(source.visionModels);
+    this.windows = new Map(source.windows);
+    this.serverFacts = {
+      ...source.serverFacts,
+      maxWindows: new Map(source.serverFacts.maxWindows),
+    };
+    this.runtimeDown = source.runtimeDown;
+    this.connectionNotice = source.connectionNotice;
+    this.catalogue = source.catalogue;
+    this.agentsFeature = source.agentsFeature;
+    if (source.lastPick !== undefined) {
+      this.lastPick = source.lastPick;
+    }
+    if (this.models.length > 0) {
+      this.chooseModel(this.model);
+    }
+    this.postState();
+  }
+
+  /**
+   * The user's title for the open conversation (a double click on its tab); saved at once when the
+   * conversation has messages, else with its first one. `false` when the title is not one.
+   */
+  retitle(title: string): boolean {
+    const given = userTitle(title);
+    if (given === undefined) {
+      return false;
+    }
+    if (given !== this.current.title) {
+      this.current.title = given;
+      if (this.current.turns.length > 0) {
+        this.upsertSummary(this.current);
+        this.save(this.current);
+      }
+      this.postState();
+    }
+    return true;
+  }
+
+  /** Another tab saved a conversation: History shows it, drawn again when it is new or renamed. */
+  noteSaved(saved: ConversationSummary): void {
+    const before = this.history.find((entry) => entry.id === saved.id);
+    this.history = sortSummaries([saved, ...this.history.filter((entry) => entry.id !== saved.id)]);
+    if (before === undefined || before.title !== saved.title) {
+      this.postState();
+    }
+  }
+
+  /** Another tab, or the coordinator, removed a conversation from the store. */
+  noteRemoved(id: string): void {
+    if (this.history.some((entry) => entry.id === id)) {
+      this.history = this.history.filter((entry) => entry.id !== id);
+      this.postState();
+    }
+  }
+
+  /** This tab's turn came: the message that waited for another tab goes now. */
+  async takeTurn(): Promise<void> {
+    if (this.working || (this.current.queued ?? []).length === 0) {
+      return;
+    }
+    await this.sendQueued(this.current);
+  }
+
+  /**
+   * The tab closes: its answer, if one runs, is stopped (its text so far is kept, as after Stop)
+   * and its queue stays saved, unsent; resolves once every save has landed.
+   */
+  async close(): Promise<void> {
+    this.closing = true;
+    while (this.working) {
+      this.stop();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    this.clearTimers();
+    await this.flush();
+  }
+
+  /** A message waits for another tab's answer: queued (text only), with a line that says so. */
+  private waitTurn(raw: string, other: string): void {
+    const text = withoutInvisible(raw).text;
+    if (this.pending.length > 0) {
+      // The queue holds text only (Lot P4d): a message with images stays in the composer.
+      this.notice = TABS_PANEL.imagesWait(other);
+      this.postState(raw);
+      return;
+    }
+    if (text.trim() === "") {
+      this.postState(raw);
+      return;
+    }
+    const conversation = this.current;
+    const queue = conversation.queued ?? [];
+    if (queue.length >= MAX_QUEUED_MESSAGES) {
+      this.notice = COMPOSER_PANEL.queueFull;
+      this.postState(raw);
+      return;
+    }
+    conversation.queued = [...queue, { text: raw, at: this.host.clock() }];
+    this.host.log({ call: "queue", durationMs: 0, queued: conversation.queued.length });
+    if (conversation.turns.length > 0) {
+      this.save(conversation);
+    }
+    this.notice = TABS_PANEL.waitsFor(other);
+    this.postState();
+  }
+
+  /** The coordinator is told when this tab's work has ended. */
+  private settled(): void {
+    if (!this.working) {
+      this.host.workEnded?.();
+    }
   }
 
   /** The workspace's trust or folders changed: the line about the tools is drawn again. */
@@ -1209,6 +1399,13 @@ export class ChatSession {
           this.pendingFocus = false;
           this.host.post({ type: "focus" });
         }
+        // Lot P4e: the change that waited in a tab not shown opens its diff now.
+        if (this.diffLater) {
+          this.diffLater = false;
+          if (this.awaiting !== undefined) {
+            void this.host.workspace?.showProposal(this.awaiting.proposal).catch(() => undefined);
+          }
+        }
         await this.editorChanged();
         if (this.models.length === 0) {
           await (this.refreshing ?? this.refreshModels());
@@ -1382,6 +1579,15 @@ export class ChatSession {
         return;
       }
       case "checkpoint":
+        // Lot P4e: a summary is a request to the model: not while another tab's answer runs.
+        if (message.action === "summarize" && !this.busy && !this.acting) {
+          const other = this.host.waitFor?.();
+          if (other !== undefined) {
+            this.notice = TABS_PANEL.otherWorks(other);
+            this.postState();
+            return;
+          }
+        }
         // Lot P2k: only while nothing runs, one action at a time.
         if (!this.busy && !this.acting) {
           this.acting = true;
@@ -1393,6 +1599,8 @@ export class ChatSession {
           }
           // A fork or a restore puts the message back in the input; the other actions leave it.
           this.postState(refill ? this.draft : undefined);
+          // Lot P4e: a summary held this tab's turn.
+          this.settled();
         }
         return;
     }
@@ -2369,7 +2577,12 @@ export class ChatSession {
       // Lot P4d: a change that waits while the panel is hidden leaves a sign on its icon.
       this.showBadge(true);
       this.postState();
-      void workspace?.showProposal(proposal).catch(() => undefined);
+      // Lot P4e: in a tab the panel does not show, the diff opens once the tab is shown.
+      if (this.host.tabShown?.() === false) {
+        this.diffLater = true;
+      } else {
+        void workspace?.showProposal(proposal).catch(() => undefined);
+      }
     });
   }
 
@@ -2652,6 +2865,10 @@ export class ChatSession {
     if (this.busy || conversation !== this.current || queue.length === 0) {
       return;
     }
+    // Lot P4e: a tab that closes keeps its queue saved, unsent (it comes back with the conversation).
+    if (this.closing) {
+      return;
+    }
     delete conversation.queued;
     this.save(conversation);
     await this.sendMessage(queuedText(queue), { queued: true });
@@ -2764,7 +2981,33 @@ export class ChatSession {
     return COMPOSER_PANEL.held(tokens(check.chars), tokens(check.limit), what, larger);
   }
 
+  /**
+   * Lot P4e (D-069): one tab works at a time. A message of a tab while another tab's answer runs
+   * waits its turn in this tab's queue; otherwise the message goes, and the tab holds its turn until
+   * its answer, and the queue sent right after it, have ended.
+   */
   private async sendMessage(
+    raw: string,
+    options: SendOptions & { queued?: true } = {},
+  ): Promise<void> {
+    if (this.busy) {
+      return;
+    }
+    const other = this.host.waitFor?.();
+    if (other !== undefined) {
+      this.waitTurn(raw, other);
+      return;
+    }
+    this.sending += 1;
+    try {
+      await this.sendMessageNow(raw, options);
+    } finally {
+      this.sending -= 1;
+      this.settled();
+    }
+  }
+
+  private async sendMessageNow(
     raw: string,
     options: SendOptions & { queued?: true } = {},
   ): Promise<void> {
@@ -4644,6 +4887,7 @@ export function labels(): Record<string, string> {
     ...Object.entries(EDITOR_PANEL),
     ...Object.entries(MODEL_PANEL),
     ...Object.entries(COMPOSER_PANEL),
+    ...Object.entries(TABS_PANEL),
   ]) {
     if (typeof value === "string") {
       out[key] = value;

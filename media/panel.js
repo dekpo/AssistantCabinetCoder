@@ -95,6 +95,10 @@
   const newButton = el("button", "icon-button new");
   const historyButton = el("button", "icon-button history-toggle");
   header.append(titleView, newButton, historyButton);
+  // Lot P4e (D-069): the conversation tabs, inside the title's place, which they replace once the
+  // extension sends the strip (one line: it scrolls sideways and never wraps).
+  const tabsView = el("div", "tabs");
+  tabsView.setAttribute("role", "tablist");
   const notice = el("div", "notice");
   const historyView = el("div", "history");
   const turnsView = el("div", "turns");
@@ -1805,7 +1809,227 @@
     }
   }
 
+  // --- Lot P4e (D-069): the conversation tabs -----------------------------------------------------
+
+  /** The last strip the extension sent (`undefined`: no tabs, the title shows as before). */
+  let strip = undefined;
+  /** The tab whose name is an input (a double click or F2), and what is typed in it. */
+  let renaming = undefined;
+  let renameValue = "";
+  /** A tab was just entered: its state is drawn from its end. */
+  let tabEntered = false;
+  let drawingTabs = false;
+
+  function tabsOn() {
+    return strip !== undefined;
+  }
+
+  function onTabs(message) {
+    const before = strip === undefined ? undefined : strip.active;
+    strip = {
+      tabs: Array.isArray(message.tabs) ? message.tabs : [],
+      active: String(message.active || ""),
+      open: Array.isArray(message.open) ? message.open : [],
+    };
+    if (before !== undefined && before !== strip.active) {
+      leaveTab();
+    }
+    if (renaming !== undefined && !strip.tabs.some((tab) => tab.tab === renaming)) {
+      renaming = undefined;
+    }
+    drawTabs();
+    drawAll();
+  }
+
+  /** What belongs to the tab left in the page is reset: its menus, its lines, its place. */
+  function leaveTab() {
+    closeModeMenu(false);
+    closeRoleMenu(false);
+    closeMessageMenu(false);
+    closeMentionMenu();
+    showLocalError("");
+    showPasteNote("");
+    showingHistory = false;
+    // A double click on a tab not shown selects it first: the box it opened stays.
+    if (strip === undefined || renaming !== strip.active) {
+      renaming = undefined;
+    }
+    tabEntered = true;
+  }
+
+  /** Sends the draft first, so that it stays with the tab it was typed in, then the message. */
+  function tabAction(message) {
+    sendDraft();
+    post(message);
+  }
+
+  function finishRename(keep) {
+    const key = renaming;
+    if (key === undefined) {
+      return;
+    }
+    renaming = undefined;
+    const title = renameValue.replace(/\s+/g, " ").trim();
+    const tab = strip === undefined ? undefined : strip.tabs.find((each) => each.tab === key);
+    if (keep && tab !== undefined && title !== "" && title.length <= 80 && title !== tab.title) {
+      post({ type: "retitleTab", tab: key, title: title });
+    }
+    drawTabs();
+  }
+
+  function startRename(tab) {
+    renaming = tab.tab;
+    renameValue = tab.title || "";
+    drawTabs();
+  }
+
+  function focusTab(index) {
+    const nodes = tabsView.children;
+    const node = nodes[Math.max(0, Math.min(nodes.length - 1, index))];
+    if (node && typeof node.focus === "function") {
+      node.focus();
+    }
+  }
+
+  function onTabKey(event, tab, index) {
+    const count = strip.tabs.length;
+    if (event.key === "ArrowRight") {
+      event.preventDefault();
+      focusTab((index + 1) % count);
+    } else if (event.key === "ArrowLeft") {
+      event.preventDefault();
+      focusTab((index - 1 + count) % count);
+    } else if (event.key === "Home") {
+      event.preventDefault();
+      focusTab(0);
+    } else if (event.key === "End") {
+      event.preventDefault();
+      focusTab(count - 1);
+    } else if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      if (tab.tab !== strip.active) {
+        tabAction({ type: "selectTab", tab: tab.tab });
+      }
+    } else if (event.key === "Delete") {
+      event.preventDefault();
+      tabAction({ type: "closeTab", tab: tab.tab });
+    } else if (event.key === "F2") {
+      event.preventDefault();
+      startRename(tab);
+    }
+  }
+
+  function tabNode(tab, index) {
+    const active = tab.tab === strip.active;
+    const node = el("div", "tab" + (active ? " active" : ""));
+    node.setAttribute("role", "tab");
+    node.setAttribute("aria-selected", active ? "true" : "false");
+    node.setAttribute("tabindex", active ? "0" : "-1");
+    node.setAttribute("data-tab", tab.tab);
+    const name = tab.title || label("untitled");
+    const status = el("span", "tab-status" + (tab.status ? " " + tab.status : ""));
+    if (tab.status) {
+      const key =
+        tab.status === "working"
+          ? "tabWorking"
+          : tab.status === "waiting"
+            ? "tabWaiting"
+            : tab.status === "done"
+              ? "tabDone"
+              : "tabQueued";
+      status.title = label(key);
+      status.setAttribute("aria-label", label(key));
+    }
+    node.append(status);
+    if (renaming === tab.tab) {
+      const field = el("input", "tab-rename");
+      field.value = renameValue;
+      field.maxLength = 80;
+      field.setAttribute("aria-label", label("retitleTab"));
+      field.addEventListener("input", function () {
+        renameValue = field.value;
+      });
+      field.addEventListener("keydown", function (event) {
+        event.stopPropagation();
+        if (event.key === "Enter") {
+          event.preventDefault();
+          finishRename(true);
+        } else if (event.key === "Escape") {
+          event.preventDefault();
+          finishRename(false);
+        }
+      });
+      field.addEventListener("blur", function () {
+        // A strip drawn again takes the input away: that is not the user leaving it.
+        if (!drawingTabs) {
+          finishRename(true);
+        }
+      });
+      node.append(field);
+      if (typeof field.focus === "function") {
+        field.focus();
+      }
+    } else {
+      const text = el("span", "tab-name", name);
+      text.title = name;
+      text.addEventListener("dblclick", function () {
+        startRename(tab);
+      });
+      node.append(text);
+    }
+    const close = el("button", "icon-button tab-close");
+    setIcon(close, "reject", "closeTab");
+    close.setAttribute("tabindex", "-1");
+    close.addEventListener("click", function (event) {
+      if (event && typeof event.stopPropagation === "function") {
+        event.stopPropagation();
+      }
+      tabAction({ type: "closeTab", tab: tab.tab });
+    });
+    node.append(close);
+    node.addEventListener("click", function () {
+      if (renaming !== tab.tab && tab.tab !== strip.active) {
+        tabAction({ type: "selectTab", tab: tab.tab });
+      }
+    });
+    node.addEventListener("keydown", function (event) {
+      onTabKey(event, tab, index);
+    });
+    return node;
+  }
+
+  function drawTabs() {
+    if (!tabsOn()) {
+      return;
+    }
+    titleView.classList.toggle("has-tabs", true);
+    titleView.title = "";
+    if (titleView.children.length !== 1 || titleView.children[0] !== tabsView) {
+      titleView.replaceChildren(tabsView);
+    }
+    tabsView.setAttribute("aria-label", label("tabsTitle"));
+    drawingTabs = true;
+    tabsView.replaceChildren();
+    let shown = undefined;
+    strip.tabs.forEach(function (tab, index) {
+      const node = tabNode(tab, index);
+      if (tab.tab === strip.active) {
+        shown = node;
+      }
+      tabsView.append(node);
+    });
+    drawingTabs = false;
+    // The tab shown stays in sight in a narrow panel.
+    if (shown && typeof shown.scrollIntoView === "function") {
+      shown.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+  }
+
   function drawTitle() {
+    // Lot P4e: with tabs, the strip is the title.
+    if (tabsOn()) {
+      return;
+    }
     let title = "";
     if (showingHistory) {
       title = label("history");
@@ -1830,20 +2054,35 @@
       historyView.append(el("div", "empty", label("historyEmpty")));
     }
     for (const entry of state.history) {
-      const row = el("div", "entry" + (entry.id === state.conversationId ? " current" : ""));
+      // Lot P4e: a conversation open in a tab is marked; with tabs, History works while one runs.
+      const inTab = tabsOn() && strip.open.indexOf(entry.id) >= 0;
+      const row = el(
+        "div",
+        "entry" + (entry.id === state.conversationId ? " current" : "") + (inTab ? " open" : ""),
+      );
       const open = el("button", "entry-open");
       open.append(
         el("span", "entry-title", entry.title || label("untitled")),
         el("span", "entry-date", new Date(entry.updatedAt).toLocaleString()),
       );
-      open.disabled = busy();
+      if (inTab) {
+        const mark = el("span", "entry-tab-mark");
+        mark.title = label("openInTab");
+        mark.setAttribute("aria-label", label("openInTab"));
+        open.append(mark);
+      }
+      open.disabled = busy() && !tabsOn();
       open.addEventListener("click", function () {
         showingHistory = false;
-        post({ type: "openConversation", id: entry.id });
+        if (tabsOn()) {
+          tabAction({ type: "openConversation", id: entry.id });
+        } else {
+          post({ type: "openConversation", id: entry.id });
+        }
       });
       const remove = el("button", "icon-button entry-delete");
       setIcon(remove, "delete", "delete");
-      remove.disabled = busy();
+      remove.disabled = busy() && !tabsOn();
       remove.addEventListener("click", function () {
         post({ type: "deleteConversation", id: entry.id });
       });
@@ -2373,13 +2612,14 @@
     // button, and this one must say why it cannot be used (seen in the P2a run, lesson 34).
     attachButton.setAttribute("aria-disabled", state.vision ? "false" : "true");
     setIcon(newButton, "new", "newConversation");
-    newButton.disabled = busy();
+    // Lot P4e: with tabs, New and History work while the tab shown runs (they open other tabs).
+    newButton.disabled = busy() && !tabsOn();
     setIcon(
       historyButton,
       showingHistory ? "back" : "history",
       showingHistory ? "back" : "history",
     );
-    historyButton.disabled = busy() && !showingHistory;
+    historyButton.disabled = busy() && !showingHistory && !tabsOn();
     // Lot P4d: while the agent works, what is typed is queued (the reference's placeholder).
     const placeholder = busy() ? label("queuePlaceholder") : label("placeholder");
     input.placeholder = placeholder;
@@ -2487,6 +2727,12 @@
       fitInput();
     }
     drawAll();
+    // Lot P4e: a tab just entered is shown from its end.
+    if (tabEntered) {
+      tabEntered = false;
+      atEnd = true;
+      scrollToEnd();
+    }
   }
 
   function onAnswer(message) {
@@ -2730,7 +2976,11 @@
   });
   newButton.addEventListener("click", function () {
     showingHistory = false;
-    post({ type: "newConversation" });
+    if (tabsOn()) {
+      tabAction({ type: "newConversation" });
+    } else {
+      post({ type: "newConversation" });
+    }
   });
   historyButton.addEventListener("click", function () {
     showingHistory = !showingHistory;
@@ -2752,7 +3002,11 @@
       maxChars = Number(message.maxChars) || 0;
       maxImageBytes = Number(message.maxImageBytes) || 0;
       tooLongSentence = String(message.tooLong || "");
+      drawTabs();
       drawAll();
+    } else if (message.type === "tabs") {
+      // Lot P4e (D-069): the conversation tabs.
+      onTabs(message);
     } else if (message.type === "state") {
       onState(message.state);
     } else if (message.type === "answer") {

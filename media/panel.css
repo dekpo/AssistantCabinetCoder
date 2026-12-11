@@ -65,6 +65,123 @@ svg {
   font-weight: 600;
 }
 
+/*
+ * Lot P4e (D-069): the conversation tabs, on the header's one line in place of the title. The
+ * strip scrolls sideways and never wraps, so the conversation below keeps its height (D-048). The
+ * marks follow the reference: blue when a change waits, orange when an answer ended unseen.
+ */
+.title.has-tabs {
+  display: flex;
+  font-weight: normal;
+  text-overflow: clip;
+}
+
+.tabs {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+}
+
+.tab {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 160px;
+  height: 24px;
+  padding: 0 2px 0 6px;
+  border-radius: 5px;
+  color: var(--vscode-descriptionForeground);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.tab:hover {
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
+.tab.active {
+  color: var(--vscode-foreground);
+  background: var(--vscode-list-inactiveSelectionBackground);
+}
+
+.tab:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: -1px;
+}
+
+.tab-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tab-status {
+  display: none;
+  flex: none;
+  width: 6px;
+  height: 6px;
+  box-sizing: border-box;
+  border-radius: 50%;
+}
+
+.tab-status.working,
+.tab-status.waiting,
+.tab-status.done,
+.tab-status.queued {
+  display: block;
+}
+
+.tab-status.working {
+  background: var(--vscode-progressBar-background, var(--vscode-focusBorder));
+}
+
+.tab-status.waiting {
+  background: var(--vscode-charts-blue, var(--vscode-progressBar-background));
+}
+
+.tab-status.done {
+  background: var(--vscode-charts-orange, var(--vscode-editorWarning-foreground));
+}
+
+.tab-status.queued {
+  border: 1px solid var(--vscode-descriptionForeground);
+}
+
+.tab .tab-close {
+  width: 18px;
+  height: 18px;
+  visibility: hidden;
+}
+
+.tab:hover .tab-close,
+.tab.active .tab-close {
+  visibility: visible;
+}
+
+.tab-rename {
+  width: 120px;
+  height: 20px;
+  padding: 0 4px;
+  color: var(--vscode-input-foreground);
+  background: var(--vscode-input-background);
+  border: 1px solid var(--vscode-focusBorder);
+  border-radius: 3px;
+  font: inherit;
+}
+
+.entry-tab-mark {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--vscode-focusBorder);
+}
+
 .icon-button {
   display: flex;
   align-items: center;
