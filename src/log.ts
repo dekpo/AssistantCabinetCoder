@@ -2,7 +2,7 @@
  * The content-free log: one line per call, built from a closed list of fields. A value that does
  * not have the expected shape is dropped, so no text can reach the output channel through here.
  */
-import { isFailureReason, isMachineCode, type MachineCode } from "./codes";
+import { SERVER_PHASES, isFailureReason, isMachineCode, type MachineCode } from "./codes";
 import { CHECKPOINT_ACTIONS, EDIT_RISKS, MODES } from "./modes";
 
 export const CALL_NAMES = [
@@ -34,6 +34,8 @@ export const CALL_NAMES = [
   "text_back",
   // Lot P4e: an action on the conversation tabs (`action=`, `tabs=`), never a tab's name.
   "tab",
+  // Lot P4f: a read of the server's line (`GET /ide/v1/status`).
+  "status",
 ] as const;
 export type CallName = (typeof CALL_NAMES)[number];
 
@@ -246,6 +248,18 @@ export interface CallRecord {
   limit?: number | undefined;
   /** Lot P4e: on `call=tab`, the tabs open after the action (`action=` one of `LOG_TAB_ACTIONS`). */
   tabs?: number | undefined;
+  /**
+   * Lot P4f: on a chat request that asked for its phases: the furthest place in the server's line
+   * it was told (`position=`), the phase it was in when it did not complete (`phase=`, a word of
+   * `codes.SERVER_PHASES`), and the server's durations of a completed one.
+   */
+  position?: number | undefined;
+  phase?: string | undefined;
+  queuedMs?: number | undefined;
+  loadMs?: number | undefined;
+  promptMs?: number | undefined;
+  thinkMs?: number | undefined;
+  outputMs?: number | undefined;
 }
 
 /**
@@ -345,6 +359,12 @@ export function formatCallLine(record: CallRecord, now: Date): string {
     ["chars", count(record.chars)],
     ["limit", count(record.limit)],
     ["tabs", count(record.tabs)],
+    ["position", count(record.position)],
+    ["queued_ms", count(record.queuedMs)],
+    ["load_ms", count(record.loadMs)],
+    ["prompt_ms", count(record.promptMs)],
+    ["think_ms", count(record.thinkMs)],
+    ["output_ms", count(record.outputMs)],
   ];
   for (const [name, value] of tokens) {
     if (value !== undefined) {
@@ -382,6 +402,7 @@ export function formatCallLine(record: CallRecord, now: Date): string {
         ? oneOf(record.action, LOG_TAB_ACTIONS)
         : oneOf(record.action, CHECKPOINT_ACTIONS),
     ],
+    ["phase", oneOf(record.phase, SERVER_PHASES)],
     ["lang", oneOf(record.language, LOG_LANGUAGES)],
     [
       "effort",

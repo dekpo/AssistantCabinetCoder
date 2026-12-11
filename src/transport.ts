@@ -25,8 +25,23 @@ export interface TransportOptions {
   apiKey?: string | undefined;
   /** The limit with no byte received, per request. */
   timeoutSeconds: number;
+  /**
+   * Lot P4f: the shorter limit of a request that asked for its phases (the server then says
+   * something every few seconds): past it the connection counts as lost, `server_silent`. It takes
+   * the place of `timeoutSeconds`.
+   */
+  silenceSeconds?: number | undefined;
+  /**
+   * Lot P4f (server D-140): the workstation's random label, sent on the editor's routes only, so
+   * that the server's line can count this workstation's requests. Never logged.
+   */
+  actor?: string | undefined;
   maxBodyBytes?: number | undefined;
 }
+
+/** The header of the workstation's label, and the shape the server keeps of it. */
+export const ACTOR_HEADER = "X-Assistant-Cabinet-Actor";
+const ACTOR_PATTERN = /^[A-Za-z0-9._-]{1,40}$/;
 
 export interface RequestSpec {
   method: "GET" | "POST";
@@ -61,7 +76,8 @@ export function agentFor(baseUrl: string): http.Agent {
     agents.set(key, existing);
     return existing;
   }
-  const settings = { keepAlive: true, maxSockets: 4, maxFreeSockets: 2, keepAliveMsecs: 30_000 };
+  // Lot P4f: every tab may wait in the server's line at once, beside the short calls.
+  const settings = { keepAlive: true, maxSockets: 16, maxFreeSockets: 2, keepAliveMsecs: 30_000 };
   const agent = url.protocol === "https:" ? new https.Agent(settings) : new http.Agent(settings);
   agents.set(key, agent);
   while (agents.size > MAX_AGENTS) {
@@ -207,6 +223,13 @@ export async function open(options: TransportOptions, spec: RequestSpec): Promis
   if (options.apiKey !== undefined && options.apiKey !== "") {
     headers["Authorization"] = `Bearer ${options.apiKey}`;
   }
+  if (
+    options.actor !== undefined &&
+    ACTOR_PATTERN.test(options.actor) &&
+    spec.path.startsWith("/ide/")
+  ) {
+    headers[ACTOR_HEADER] = options.actor;
+  }
   const maxBytes = options.maxBodyBytes ?? MAX_JSON_BODY_BYTES;
   const agent = agentFor(options.baseUrl);
 
@@ -226,8 +249,9 @@ export async function open(options: TransportOptions, spec: RequestSpec): Promis
     const onAbort = (): void => fail(new CabinetError("cancelled"));
     const cleanup = (): void => spec.signal?.removeEventListener("abort", onAbort);
     spec.signal?.addEventListener("abort", onAbort, { once: true });
-    req.setTimeout(Math.max(1, Math.round(options.timeoutSeconds * 1000)), () =>
-      fail(new CabinetError("timeout")),
+    const silence = options.silenceSeconds;
+    req.setTimeout(Math.max(1, Math.round((silence ?? options.timeoutSeconds) * 1000)), () =>
+      fail(new CabinetError(silence === undefined ? "timeout" : "server_silent")),
     );
     req.on("error", (error) => {
       cleanup();

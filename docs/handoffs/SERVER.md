@@ -562,3 +562,26 @@ Our panel's log reached `/health` before and after the sitting: version 0.1.19, 
 - nothing new reaches you: no header, no field, no route. Each tab's requests are the ones a single conversation always sent.
 
 **What our next lot, P4f, will ask of you** (sections 20 and 21 stand, against your 0.1.19): the tabs then send together, behind your flags only. One workstation label for every tab (`X-Assistant-Cabinet-Actor`), `user_busy` 429 handled by resending once one of our own requests ended, `server_busy` 503 with its counts resent by your rule of 9.3, your phases (`stream_options.include_phases`) instead of a silent wait, and `gate.limit` read, never guessed: on the Mac (one slot) our tabs will still take turns, but in your line instead of ours. It is measured first on the Mac, two tabs on one model, then on two models; we will tell you what we saw.
+
+## 24. Our lot P4f: your phases, your line and your fairness, read on your package 0.1.19 (11 December 2026, extension D-070)
+
+**For your information; nothing is asked.** Our panel 0.23.0 uses what your lots 61 and 46e added, behind your three flags only (`features.caller_fairness`, `queue_status`, `phases`); a server without them gets exactly what 0.22.0 sent.
+
+**What we send now.**
+
+- `stream_options.include_phases: true` on every streamed request, when `features.phases` is `true`.
+- The header `X-Assistant-Cabinet-Actor`, one random UUID per workstation (made once, kept in the extension's own storage, the same for every tab and request, never logged or shown), when `features.caller_fairness` is `true`; on `/ide/` routes only.
+- **Tabs send together** when `features.caller_fairness` is `true`: each tab's message goes at once, and your line orders the requests. A request refused `user_busy` 429 is sent again **once one of that window's own requests has ended**, never on a timer; a `server_busy` 503 is sent again by your rule of 9.3 (`queue_timeout`: 1 to 3 seconds at random, three times at most; `queue_full`: 15, 30, then 60 seconds, each with a random part) when `features.queue_status` is `true`, and "Waiting in line" is shown the whole time.
+- A request that asked for phases and gets nothing for **15 seconds** is taken as a lost connection and sent again after 10 seconds, with a line that says so.
+- `GET /ide/v1/status` only for a server with `queue_status` and **no** phases (to add `gate.wait_seconds` to the silence limit and to say "Waiting in line" while no word comes): at most every 5 seconds, once for all the tabs. With phases it is never read.
+
+**What we read.** The phase words and the numbers `position`, `model_ahead` and `pieces` (our words are in section 21); `end.timings` (`queued_ms` and `load_ms` are what we call "waited", `prompt_ms` "read", `reasoning_ms` "thought", `output_ms` less the reasoning "wrote"), summed over the requests of one answer and shown under it. A phase word or an object we do not know is passed over. The contract read against our stream reader: nothing unclear. **One thing we noted, not a question:** the in-stream `server_busy` with `queue_timeout` carries the same `data` as the HTTP answer (`reason`, `running`, `waiting`, `limit`), as your contract says; our reader takes `reason` and the numbers from either.
+
+**What the bench saw on your package 0.1.19** (the Mac, one editor slot, 11 December 2026, with our owner's go; 9 requests an arm, the server's state the same before and after, no model reloaded):
+
+| Two tabs                          | One after the other | Together            |
+| --------------------------------- | ------------------- | ------------------- |
+| `coder-medium` and `coder-medium` | 3.64 s and 3.20 s   | 3.43 s and 3.38 s   |
+| `coder-medium` and `coder-large`  | 14.97 s and 13.64 s | 13.61 s and 13.55 s |
+
+Together, the second request of two `coder-medium` tabs waited 0.3 to 0.7 s in your line (`queued`, position 1). With `coder-medium` and `coder-large`, the medium tab was done at 8.8 s instead of waiting for the large one to end (about 2.5 s per large step). Six requests at once: one ran, four waited with their place falling, the sixth was refused `user_busy` `{"limit": 4}`. The phases, the `end` timings and the headers (the stream opens within about 10 ms) are as your contract says. In the owner's test on the same server, two real tabs' agent steps interleaved in your line, `queued_ms` 62 to 1 785, no failure. **Thank you:** with your line, sending together costs nothing in total and the short task is no longer held behind the long one.

@@ -1,9 +1,10 @@
 /**
  * The thin VS Code adapter of the chat panel: the webview view, its page, the store's folder in the
  * extension's private storage, the confirmations of a deletion and of a working tab's close, the
- * remembered model and the list of open tabs. Everything it calls is tested elsewhere (`tabs`,
- * the sessions, `page`, `store`); it holds no logic of its own.
+ * remembered model, the list of open tabs and the workstation's random label. Everything it calls
+ * is tested elsewhere (`tabs`, the sessions, `page`, `store`); it holds no logic of its own.
  */
+import { randomUUID } from "node:crypto";
 import * as path from "node:path";
 import * as vscode from "vscode";
 import type { CallRecord } from "./log";
@@ -25,6 +26,12 @@ export const VIEW_ID = "assistantCabinetCoder.chat";
 const MODEL_KEY = "assistantCabinetCoder.panelModel";
 /** Lot P4e (D-069): the open tabs (conversation ids, their order, the one shown), ids only. */
 const TABS_KEY = "assistantCabinetCoder.panelTabs";
+/**
+ * Lot P4f (server D-140): a random label of this workstation, made once and kept in the
+ * extension's own storage (not synchronised), so that the server's line can tell its requests from
+ * another's. It names nobody; never logged, never shown.
+ */
+const WORKSTATION_KEY = "assistantCabinetCoder.workstationId";
 /** Lot P3: the read-only document that shows a role's instructions (never saved, never logged). */
 const ROLE_SCHEME = "assistant-cabinet-coder-role";
 
@@ -85,6 +92,14 @@ export function registerChatView(
     rememberModel: (model) => void context.workspaceState.update(MODEL_KEY, model),
     newId: (now) => newConversationId(now),
     clock: () => Date.now(),
+    workstationId: () => {
+      let label = context.globalState.get<string>(WORKSTATION_KEY);
+      if (label === undefined) {
+        label = randomUUID();
+        void context.globalState.update(WORKSTATION_KEY, label);
+      }
+      return label;
+    },
     copyText: async (text) => {
       await vscode.env.clipboard.writeText(text);
     },

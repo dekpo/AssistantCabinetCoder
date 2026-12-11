@@ -52,6 +52,18 @@
  * (the list without the engine's facts, every chat request `provider_unreachable` 503) and
  * `no-models` (an empty list, a server with no chat model). In every mode a request that names a
  * level for a model without levels is refused the same way.
+ * Lot P4f adds the modes `queue-server` (the range of `range-server`, plus
+ * `features.caller_fairness`, `queue_status` and `phases`, and `GET /ide/v1/status`) and
+ * `status-server` (the same without the phases), and four scenarios:
+ * `phases` (when the request asks for them: in line second then first, loading, waiting for the
+ * model, reading, reasoning, writing, a call being written, then the end with its durations, each
+ * for `phaseMs` with a beat every `beatMs`; else `phaseMs` of silence, counted as waiting in the
+ * status, then a text);
+ * `busy` (every other request, from the first: `server_busy` after `phaseMs` in line, as an event
+ * of the stream when phases were asked, else 503; `[stub:busy:full]` refuses at once, the line
+ * full);
+ * `user-busy` (`user_busy` 429 while a request of `phases` is being answered, else a text);
+ * `silent` (every other request, from the first: one phase, then nothing for `silentMs`).
  */
 import * as http from "node:http";
 import * as https from "node:https";
@@ -68,7 +80,9 @@ export type StubMode =
   | "reasoning-server"
   | "range-server"
   | "runtime-down"
-  | "no-models";
+  | "no-models"
+  | "queue-server"
+  | "status-server";
 
 export const STUB_MODES: readonly StubMode[] = [
   "ok",
@@ -83,7 +97,14 @@ export const STUB_MODES: readonly StubMode[] = [
   "range-server",
   "runtime-down",
   "no-models",
+  "queue-server",
+  "status-server",
 ];
+
+/** Lot P4f: the longest wait in the line `GET /ide/v1/status` names. */
+export const STUB_WAIT_SECONDS = 120;
+/** Lot P4f: the text the scenarios of the line answer with. */
+export const STUB_LINE_TEXT = "Answer from the stub's line.";
 
 export type Scenario =
   | "text"
@@ -101,6 +122,10 @@ export type Scenario =
   | "fail"
   | "fail-stream"
   | "engine-overflow"
+  | "phases"
+  | "busy"
+  | "user-busy"
+  | "silent"
   | AgentScenario;
 
 /**
@@ -224,6 +249,10 @@ export const SCENARIOS: readonly Scenario[] = [
   "fail",
   "fail-stream",
   "engine-overflow",
+  "phases",
+  "busy",
+  "user-busy",
+  "silent",
   ...AGENT_SCENARIOS,
 ];
 
@@ -253,6 +282,7 @@ export const REFUSAL_STATUS: Readonly<Record<string, number>> = {
   provider_error: 504,
   empty_answer: 502,
   server_busy: 503,
+  user_busy: 429,
   rate_limited: 429,
   unauthorized: 401,
 };
@@ -278,10 +308,19 @@ export interface ChatEvent {
   lastUserText?: string;
   /** Lot P4a: the reasoning level the request named, when it named one. */
   effort?: string;
+  /** Lot P4f: the request asked for its phases; it carried the workstation's label. */
+  phases?: boolean;
+  labelled?: boolean;
 }
 
 export interface StubOptions {
   mode?: StubMode;
+  /** Lot P4f: how long each phase of the line's scenarios lasts (default 5). */
+  phaseMs?: number;
+  /** Lot P4f: how often a phase is said again while it lasts (default 5000, the server's). */
+  beatMs?: number;
+  /** Lot P4f: how long the scenario `silent` says nothing (default 20000). */
+  silentMs?: number;
   /** When set, every `/ide/` request needs this exact bearer key. */
   requireKey?: string;
   tls?: { key: string; cert: string };
@@ -362,6 +401,16 @@ export interface RecordedRequest {
   method: string;
   path: string;
   authorization: string | undefined;
+  /** Lot P4f: the workstation's label, when the request carried one. */
+  actor?: string;
+}
+
+/** Lot P4f: what the stub counts of its own line, one for each stub. */
+interface StubLine {
+  running: number;
+  waiting: number;
+  busy: number;
+  silent: number;
 }
 
 export interface Stub {
@@ -938,6 +987,8 @@ interface ChatRequest {
   firstUserText: string;
   /** Lot P4a: the request's `reasoning_effort` (an empty string when it is not a string). */
   effort?: string;
+  /** Lot P4f: `stream_options.include_phases`. */
+  includePhases?: boolean;
 }
 
 /** Counts the image parts of one message's content, and notes a malformed one. */
@@ -1024,6 +1075,9 @@ function parseChatRequest(text: string): ChatRequest {
   }
   request.stream = body["stream"] === true;
   request.includeUsage = asObject(body["stream_options"])?.["include_usage"] === true;
+  if (asObject(body["stream_options"])?.["include_phases"] === true) {
+    request.includePhases = true;
+  }
   request.model = typeof body["model"] === "string" ? body["model"] : undefined;
   if (Array.isArray(body["tools"])) {
     for (const item of body["tools"]) {
@@ -1110,6 +1164,199 @@ function reasoningStream(step: number, rest: readonly string[]): string[] {
   ];
 }
 
+/** Lot P4f: one phase object of the contract's stream. */
+function phaseEvent(phase: string, more: Record<string, number> = {}): string {
+  return `data: ${JSON.stringify({ event: "phase", phase, elapsed_ms: 0, phase_ms: 0, ...more })}\n\n`;
+}
+
+/**
+ * Lot P4f: a phase that lasts `ms`, said at its start and again at each beat. `false` when the
+ * client left.
+ */
+async function holdPhase(
+  res: http.ServerResponse,
+  options: StubOptions,
+  event: (beat: number) => string,
+  ms = options.phaseMs ?? 5,
+): Promise<boolean> {
+  const every = options.beatMs ?? 5000;
+  let left = ms;
+  for (let beat = 0; ; beat += 1) {
+    if (res.destroyed) {
+      return false;
+    }
+    res.write(event(beat));
+    await sleep(Math.min(left, every));
+    left -= every;
+    if (left <= 0) {
+      return !res.destroyed;
+    }
+  }
+}
+
+/** Lot P4f: the end of an answer of the line, with its durations when phases were asked. */
+function lineEnd(
+  request: ChatRequest,
+  usage: Usage | undefined,
+  timings: Record<string, number>,
+): string {
+  const end = request.includePhases
+    ? [`data: ${JSON.stringify({ event: "end", reason: "stop", timings })}\n\n`]
+    : [];
+  return [...end, ...withUsage([chunk({}, "stop"), "data: [DONE]\n\n"], usage)].join("");
+}
+
+/** Lot P4f: a short answer of the line: read, written, ended. */
+function lineAnswer(
+  res: http.ServerResponse,
+  request: ChatRequest,
+  usage: Usage | undefined,
+): void {
+  const opening = request.includePhases
+    ? [phaseEvent("reading", { model_ahead: 0 }), phaseEvent("writing")]
+    : [];
+  if (!res.headersSent) {
+    sse(res);
+  }
+  res.write([chunk({ role: "assistant", content: "" }), ...opening].join(""));
+  res.write(chunk({ content: STUB_LINE_TEXT }));
+  res.end(lineEnd(request, usage, { queued_ms: 0, load_ms: 0, prompt_ms: 400, output_ms: 1200 }));
+}
+
+/** Lot P4f: the scenario `phases`: every phase of the contract, one after the other. */
+async function phasesScenario(
+  res: http.ServerResponse,
+  options: StubOptions,
+  request: ChatRequest,
+  usage: Usage | undefined,
+  line: StubLine,
+): Promise<void> {
+  const ms = options.phaseMs ?? 5;
+  if (!request.includePhases) {
+    // A server without phases says nothing while the request waits.
+    line.waiting += 1;
+    await sleep(ms);
+    line.waiting -= 1;
+    if (!res.destroyed) {
+      lineAnswer(res, request, usage);
+    }
+    return;
+  }
+  line.running += 1;
+  let counted = true;
+  const leave = () => {
+    if (counted) {
+      counted = false;
+      line.running -= 1;
+    }
+  };
+  // A client that stops frees its place at once, as the server does.
+  res.once("close", leave);
+  try {
+    sse(res);
+    const counts = { running: 1, limit: 1 };
+    const still = (word: string, more: Record<string, number>) => () => phaseEvent(word, more);
+    const waited =
+      (await holdPhase(res, options, still("queued", { ...counts, position: 2, waiting: 2 }))) &&
+      (await holdPhase(res, options, still("queued", { ...counts, position: 1, waiting: 1 }))) &&
+      (await holdPhase(res, options, still("loading", { model_ahead: 0 }))) &&
+      (await holdPhase(res, options, still("reading", { model_ahead: 2 }))) &&
+      (await holdPhase(res, options, still("reading", { model_ahead: 0 })));
+    if (!waited) {
+      return;
+    }
+    res.write(chunk({ role: "assistant", content: "" }));
+    res.write(phaseEvent("reasoning"));
+    res.write(chunk({ reasoning: "The stub thinks about it." }));
+    if (!(await holdPhase(res, options, still("reasoning", {})))) {
+      return;
+    }
+    res.write(phaseEvent("writing"));
+    res.write(chunk({ content: `${STUB_LINE_TEXT} ` }));
+    if (!(await holdPhase(res, options, still("writing", {})))) {
+      return;
+    }
+    if (
+      !(await holdPhase(res, options, (beat) => phaseEvent("calling", { pieces: 16 + 90 * beat })))
+    ) {
+      return;
+    }
+    res.write(phaseEvent("writing"));
+    res.write(chunk({ content: "The change is written." }));
+  } finally {
+    // Before the answer ends: the request that waited for this one must find the line free.
+    leave();
+  }
+  res.end(
+    lineEnd(request, usage, {
+      queued_ms: 2 * ms,
+      load_ms: ms,
+      prompt_ms: 2 * ms,
+      reasoning_ms: ms,
+      output_ms: 3 * ms,
+    }),
+  );
+}
+
+/** Lot P4f: the scenarios of the server's line. */
+async function lineScenario(
+  res: http.ServerResponse,
+  options: StubOptions,
+  request: ChatRequest,
+  usage: Usage | undefined,
+  line: StubLine,
+): Promise<void> {
+  if (request.scenario === "phases") {
+    await phasesScenario(res, options, request, usage, line);
+    return;
+  }
+  if (request.scenario === "user-busy") {
+    if (line.running > 0) {
+      sendJson(res, 429, envelope("user_busy", { limit: 4 }));
+      return;
+    }
+    lineAnswer(res, request, usage);
+    return;
+  }
+  if (request.scenario === "silent") {
+    line.silent += 1;
+    if (line.silent % 2 === 1) {
+      sse(res);
+      if (request.includePhases) {
+        res.write(phaseEvent("reading", { model_ahead: 0 }));
+      }
+      const gone = new Promise<void>((resolve) => res.once("close", () => resolve()));
+      let timer: NodeJS.Timeout | undefined;
+      const over = new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, options.silentMs ?? 20_000);
+      });
+      await Promise.race([gone, over]);
+      clearTimeout(timer);
+      res.end();
+      return;
+    }
+    lineAnswer(res, request, usage);
+    return;
+  }
+  // `busy`: every other request is refused, from the first.
+  line.busy += 1;
+  if (line.busy % 2 === 0) {
+    lineAnswer(res, request, usage);
+    return;
+  }
+  const full = request.wantedTool === "full";
+  const data = { reason: full ? "queue_full" : "queue_timeout", running: 1, waiting: 0, limit: 1 };
+  if (full || !request.includePhases) {
+    sendJson(res, 503, envelope("server_busy", data));
+    return;
+  }
+  sse(res);
+  const queued = () => phaseEvent("queued", { position: 1, running: 1, waiting: 1, limit: 1 });
+  if (await holdPhase(res, options, queued)) {
+    res.end(`data: ${envelope("server_busy", data)}\n\ndata: [DONE]\n\n`);
+  }
+}
+
 /** Chat requests seen by this process, for the numbers of `onChat`. */
 let chatCount = 0;
 
@@ -1121,6 +1368,7 @@ async function chat(
   req: http.IncomingMessage,
   res: http.ServerResponse,
   options: StubOptions,
+  line: StubLine,
 ): Promise<void> {
   const request = parseChatRequest(await readBody(req, options.maxBodyBytes));
   if (options.onChat !== undefined) {
@@ -1138,6 +1386,8 @@ async function chat(
       firstUserText: request.firstUserText,
       lastUserText: request.lastUserText,
       ...(request.effort === undefined ? {} : { effort: request.effort }),
+      ...(request.includePhases === true ? { phases: true } : {}),
+      ...(req.headers["x-assistant-cabinet-actor"] === undefined ? {} : { labelled: true }),
     };
     notify(event);
     res.on("close", () =>
@@ -1156,7 +1406,7 @@ async function chat(
       return;
     }
     const levels =
-      mode === "range-server"
+      mode === "range-server" || mode === "queue-server" || mode === "status-server"
         ? STUB_RANGE_MODELS.find((model) => model.id === request.model)?.reasoning?.levels
         : undefined;
     if (levels === undefined || !levels.includes(request.effort)) {
@@ -1258,6 +1508,12 @@ async function chat(
       );
       return;
     }
+    case "phases":
+    case "busy":
+    case "user-busy":
+    case "silent":
+      await lineScenario(res, options, request, usage(STUB_LINE_TEXT.length), line);
+      return;
     case "refuse": {
       const code = request.wantedTool ?? "context_too_large";
       const data =
@@ -1390,6 +1646,24 @@ function modelsBody(mode: StubMode, agents = false): string {
     body.features["agents"] = true;
     return JSON.stringify(body);
   }
+  // Lot P4f: a server that shares its line between workstations, with or without the phases.
+  if (mode === "queue-server" || mode === "status-server") {
+    return JSON.stringify({
+      object: "list",
+      ide_api: 1,
+      features: {
+        agents: false,
+        document_analysis: false,
+        image_description: false,
+        stop_at_every_stage: true,
+        reasoning_round_trip: true,
+        caller_fairness: true,
+        queue_status: true,
+        ...(mode === "queue-server" ? { phases: true } : {}),
+      },
+      data: STUB_RANGE_MODELS,
+    });
+  }
   // Lot P4a: a server that marks its tested range and publishes reasoning levels; one whose engine
   // is down (the list from configuration, without the engine's facts); one with no chat model.
   if (mode === "range-server" || mode === "runtime-down" || mode === "no-models") {
@@ -1452,15 +1726,22 @@ async function handle(
   res: http.ServerResponse,
   options: StubOptions,
   record: RecordedRequest[],
+  line: StubLine,
 ): Promise<void> {
   const path = (req.url ?? "/").split("?")[0] ?? "/";
-  record.push({ method: req.method ?? "", path, authorization: req.headers.authorization });
+  const actor = req.headers["x-assistant-cabinet-actor"];
+  record.push({
+    method: req.method ?? "",
+    path,
+    authorization: req.headers.authorization,
+    ...(typeof actor === "string" ? { actor } : {}),
+  });
   const mode = options.mode ?? "ok";
   if (path === "/health") {
     // Lot P4a: the server's default model (the server's `docs/CONTRACT.md`), an empty string when
     // it has no chat model (server D-102 (4)).
     const health =
-      mode === "range-server"
+      mode === "range-server" || mode === "queue-server" || mode === "status-server"
         ? { status: "ok", default_model_alias: STUB_RANGE_DEFAULT }
         : mode === "no-models"
           ? { status: "ok", default_model_alias: "" }
@@ -1513,8 +1794,25 @@ async function handle(
     sendJson(res, 200, typeof agents === "string" ? agents : JSON.stringify(agents));
     return;
   }
+  // Lot P4f: contract section 8, only on a server that announces it.
+  if (
+    path === "/ide/v1/status" &&
+    req.method === "GET" &&
+    (mode === "queue-server" || mode === "status-server")
+  ) {
+    const { running, waiting } = line;
+    sendJson(
+      res,
+      200,
+      JSON.stringify({
+        gate: { limit: 1, running, waiting, max_waiting: 16, wait_seconds: STUB_WAIT_SECONDS },
+        caller: { running, waiting, concurrency: 1, queue: 4 },
+      }),
+    );
+    return;
+  }
   if (path === "/ide/v1/chat/completions" && req.method === "POST") {
-    await chat(req, res, options);
+    await chat(req, res, options, line);
     return;
   }
   sendJson(res, 404, JSON.stringify({ detail: "Not Found" }));
@@ -1523,13 +1821,14 @@ async function handle(
 export async function startStub(options: StubOptions = {}, port = 0): Promise<Stub> {
   const requests: RecordedRequest[] = [];
   const stub = { connections: 0, aborted: 0 };
+  const line: StubLine = { running: 0, waiting: 0, busy: 0, silent: 0 };
   const listener: http.RequestListener = (req, res) => {
     res.on("close", () => {
       if (!res.writableFinished) {
         stub.aborted += 1;
       }
     });
-    handle(req, res, options, requests).catch(() => {
+    handle(req, res, options, requests, line).catch(() => {
       if (!res.headersSent) {
         res.writeHead(500);
       }

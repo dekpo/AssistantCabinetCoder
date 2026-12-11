@@ -6,8 +6,22 @@
  * D-027); nothing of them reaches the log, which gets codes, durations and counts only.
  */
 import { runAgent, type AgentEnd } from "./agent";
-import { streamChat, type ChatResult } from "./chat";
-import { getAgents, getHealth, getModels, type ClientOptions, type ModelsResult } from "./client";
+import {
+  STATUS_EVERY_MS,
+  WindowLine,
+  busyPause,
+  streamChat,
+  type ChatResult,
+  type ServerPhase,
+} from "./chat";
+import {
+  getAgents,
+  getHealth,
+  getModels,
+  getStatus,
+  type ClientOptions,
+  type ModelsResult,
+} from "./client";
 import {
   choosableLevels,
   modelMenu,
@@ -21,6 +35,7 @@ import type { DesktopBridge } from "./desktop";
 import {
   addNote,
   addRoundTime,
+  addTimings,
   beginTurn,
   closeInterrupted,
   closeOpenCalls,
@@ -114,8 +129,13 @@ import {
   PROGRESS_PANEL,
   RISK_NOTES,
   ROLE_PANEL,
+  SERVER_PANEL,
   TABS_PANEL,
   TOOL_NOTES,
+  describeInLine,
+  describeTimings,
+  describeWaitingModel,
+  describeWritingChange,
   describeCheckpointNote,
   describeUndoAll,
   describeWorked,
@@ -397,6 +417,16 @@ export interface SessionHost {
   tabShown?(): boolean;
   /** Lot P4e: this session's work (a message, what it sent after, a summary) has just ended. */
   workEnded?(): void;
+  /**
+   * Lot P4f: what the tabs of this window share about the server's line; absent: this session's
+   * own.
+   */
+  line?: WindowLine;
+  /**
+   * Lot P4f (server D-140): the workstation's random label, sent only to a server that announces
+   * `features.caller_fairness`. Never logged, never shown.
+   */
+  workstationId?(): string | undefined;
 }
 
 /** Lot P2g: what the adapter tells of the editor (read again at each look, never kept). */
@@ -433,6 +463,10 @@ export interface SessionOptions {
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
   /** Lot P2w: the share of the limit that starts a summary of the open answer's first steps. */
   compactShare?: number;
+  /** Lot P4f: a number in [0, 1) for the random part of a pause (tests pass a fixed one). */
+  random?: () => number;
+  /** Lot P4f: how often the server's line is read while a request waits (`STATUS_EVERY_MS`). */
+  statusEveryMs?: number;
 }
 
 /** The pauses before a request the engine failed goes again (Lot P2r, D-053). */
@@ -520,10 +554,21 @@ export class ChatSession {
     stopAtEveryStage?: boolean;
     /** Lot P2r: the server returns the reasoning and takes it back. */
     reasoningRoundTrip?: boolean;
+    /** Lot P4f: the server counts each workstation's requests in its line (D-140). */
+    callerFairness?: boolean;
+    /** Lot P4f: the server says why it is busy and answers `GET /ide/v1/status` (D-140). */
+    queueStatus?: boolean;
+    /** Lot P4f: the server says the phases of a request that asks for them (D-141). */
+    phases?: boolean;
     maxWindows: Map<string, number | null>;
   } = {
     maxWindows: new Map(),
   };
+  /** Lot P4f: what the server said last of the request in progress. */
+  private serverSays: ServerPhase | undefined;
+  private readonly line: WindowLine;
+  private readonly random: () => number;
+  private readonly statusEveryMs: number;
   /** The change waiting for the user's decision, if any. */
   private awaiting: Awaiting | undefined;
   /** The models that report vision (Lot P2a: images, and the tool `view_image`). */
@@ -634,7 +679,12 @@ export class ChatSession {
     private readonly host: SessionHost,
     options: SessionOptions = {},
   ) {
-    this.send = options.send ?? streamChat;
+    const send = options.send ?? streamChat;
+    // Lot P4f: every request of the session, summaries included, goes through the server's line.
+    this.send = (...request) => this.sendInLine(send, ...request);
+    this.line = host.line ?? new WindowLine();
+    this.random = options.random ?? Math.random;
+    this.statusEveryMs = options.statusEveryMs ?? STATUS_EVERY_MS;
     this.answerUpdateMs = options.answerUpdateMs ?? ANSWER_UPDATE_MS;
     this.saveEveryMs = options.saveEveryMs ?? SAVE_EVERY_MS;
     this.pauses = options.pauses ?? PAUSES;
@@ -702,6 +752,20 @@ export class ChatSession {
   /** Whether a change or a plan of the open answer waits for the user's decision. */
   get waitingForUser(): boolean {
     return this.awaiting !== undefined;
+  }
+
+  /** Lot P4f: whether the server shares its line between requests, so that tabs send together. */
+  get sendsTogether(): boolean {
+    return this.serverFacts.callerFairness === true;
+  }
+
+  /** Lot P4f: this tab's request waits in the server's line, at this place when it is known. */
+  get inLine(): { position?: number } | undefined {
+    const said = this.serverSays;
+    if (!this.busy || said?.phase !== "queued") {
+      return undefined;
+    }
+    return said.position === undefined ? {} : { position: said.position };
   }
 
   /** Whether the tab holds nothing yet: no message, no draft, no image, nothing queued or running. */
@@ -1272,6 +1336,12 @@ export class ChatSession {
       }
       if (result.features.reasoningRoundTrip !== undefined) {
         this.serverFacts.reasoningRoundTrip = result.features.reasoningRoundTrip;
+      }
+      for (const flag of ["callerFairness", "queueStatus", "phases"] as const) {
+        const said = result.features[flag];
+        if (said !== undefined) {
+          this.serverFacts[flag] = said;
+        }
       }
       // Lot P4a: an engine that is down is said as such, not as models without tools.
       this.runtimeDown = runtimeLooksDown(result.models);
@@ -3694,6 +3764,199 @@ export class ChatSession {
   }
 
   /**
+   * Lot P4f: one request as the server's line wants it. It asks for the phases and carries the
+   * workstation's label only when the server announces them, so another server gets what it got
+   * before. A refusal of the line is not a failure of the answer: `server_busy` goes again by the
+   * server's rule (`busyPause`), `user_busy` once another request of this window has ended, never
+   * on a timer; the panel says it waits in line the whole time, and Stop ends the wait at once.
+   */
+  private async sendInLine(
+    send: typeof streamChat,
+    ...[options, body, handlers, signal, log, clock]: Parameters<typeof streamChat>
+  ): Promise<ChatResult> {
+    const facts = this.serverFacts;
+    const given: ClientOptions = { ...options };
+    if (facts.phases === true) {
+      given.phases = true;
+    }
+    if (facts.callerFairness === true) {
+      const actor = this.host.workstationId?.();
+      if (actor !== undefined) {
+        given.actor = actor;
+      }
+    }
+    const tried = { timeout: 0, full: 0 };
+    for (;;) {
+      this.serverSays = undefined;
+      // A server that has a line but no phases is asked about it while this request waits.
+      const watched = facts.queueStatus === true && facts.phases !== true;
+      const attempt = watched ? await this.withLineWait(given, signal) : given;
+      let started = false;
+      const stopWatching = watched ? this.watchLine(given, signal, () => started) : undefined;
+      const end = this.line.begin();
+      let result: ChatResult | undefined;
+      try {
+        result = await send(
+          attempt,
+          body,
+          {
+            ...handlers,
+            onFirstEvent: () => {
+              started = true;
+              if (watched) {
+                this.serverSays = undefined;
+              }
+              handlers.onFirstEvent();
+            },
+            onPhase: (phase) => {
+              this.serverSaid(phase);
+              handlers.onPhase?.(phase);
+            },
+          },
+          signal,
+          log,
+          clock,
+        );
+      } finally {
+        stopWatching?.();
+        // A request the line refused freed no place: it wakes nobody.
+        end(result?.code === "server_busy" || result?.code === "user_busy");
+        this.serverSays = undefined;
+      }
+      if (result.outcome !== "failed" || signal.aborted) {
+        return result;
+      }
+      if (result.code === "server_busy" && facts.queueStatus === true) {
+        const wait = busyPause(result.busy, tried, this.random);
+        if (wait === undefined) {
+          return result;
+        }
+        tried[result.busy?.reason === "queue_full" ? "full" : "timeout"] += 1;
+        this.showInLine();
+        await this.sleep(wait, signal);
+      } else if (
+        result.code === "user_busy" &&
+        facts.callerFairness === true &&
+        this.line.count > 0
+      ) {
+        this.showInLine();
+        await this.line.oneEnded(signal);
+      } else {
+        return result;
+      }
+      if (signal.aborted) {
+        this.serverSays = undefined;
+        return { ...result, outcome: "stopped", code: "cancelled" };
+      }
+    }
+  }
+
+  /** The panel says the request waits in line, between two tries of it. */
+  private showInLine(): void {
+    this.serverSays = { phase: "queued" };
+    this.postState();
+  }
+
+  /**
+   * Lot P4f: where the server has the request. The panel's phase follows it while the request is
+   * with the server; its own phases (a tool, an approval, a summary, a pause) stay.
+   */
+  private serverSaid(said: ServerPhase): void {
+    const before = this.serverSays;
+    this.serverSays = said;
+    const was = this.phase;
+    if (was === "reading" || was === "thinking" || was === "answering") {
+      this.phase =
+        said.phase === "reasoning"
+          ? "thinking"
+          : said.phase === "writing" || said.phase === "calling"
+            ? "answering"
+            : "reading";
+    }
+    // A beat that says nothing new draws nothing.
+    if (
+      this.phase !== was ||
+      before?.phase !== said.phase ||
+      before.position !== said.position ||
+      before.modelAhead !== said.modelAhead ||
+      before.pieces !== said.pieces
+    ) {
+      this.postState();
+    }
+  }
+
+  /** The server's own sentence for the phase line, or `undefined` for the panel's usual word. */
+  private serverSentence(): string | undefined {
+    const said = this.serverSays;
+    if (
+      said === undefined ||
+      (this.phase !== "reading" && this.phase !== "thinking" && this.phase !== "answering")
+    ) {
+      return undefined;
+    }
+    switch (said.phase) {
+      case "queued":
+        return describeInLine(said.position);
+      case "loading":
+        return SERVER_PANEL.loading;
+      case "reading":
+        return (said.modelAhead ?? 0) > 0 ? describeWaitingModel(said.modelAhead ?? 0) : undefined;
+      case "calling":
+        return describeWritingChange(said.pieces);
+      default:
+        return undefined;
+    }
+  }
+
+  /** The line as the server describes it now, read once for all the tabs. */
+  private lineStatus(options: ClientOptions, signal: AbortSignal) {
+    return this.line.readStatus(
+      () => getStatus(options, signal),
+      this.host.clock(),
+      this.statusEveryMs,
+    );
+  }
+
+  /** The silence limit of a request that may wait in a line without a word: longer by its wait. */
+  private async withLineWait(options: ClientOptions, signal: AbortSignal): Promise<ClientOptions> {
+    const wait = (await this.lineStatus(options, signal))?.waitSeconds;
+    return wait === undefined
+      ? options
+      : { ...options, timeoutSeconds: options.timeoutSeconds + wait };
+  }
+
+  /**
+   * While the request has had no word (a server with a line and no phases), reads the line and
+   * says "Waiting in line" when this workstation has a request in it. Returns what ends it.
+   */
+  private watchLine(
+    options: ClientOptions,
+    signal: AbortSignal,
+    started: () => boolean,
+  ): () => void {
+    let over = false;
+    const timer = setInterval(() => {
+      if (over || started() || signal.aborted) {
+        return;
+      }
+      void this.lineStatus(options, signal).then((status) => {
+        if (over || started() || signal.aborted) {
+          return;
+        }
+        const waits = (status?.ownWaiting ?? 0) > 0;
+        if (waits !== (this.serverSays?.phase === "queued")) {
+          this.serverSays = waits ? { phase: "queued" } : undefined;
+          this.postState();
+        }
+      });
+    }, this.statusEveryMs);
+    return () => {
+      over = true;
+      clearInterval(timer);
+    };
+  }
+
+  /**
    * One request of a step, sent again when the engine failed it (Lot P2d, D-050; by the kind of
    * the failure since Lot P2r): at once, or after a pause when the engine's runner stopped or ran
    * out of memory; never for a failure that cannot pass by sending the same request again. When
@@ -3820,6 +4083,10 @@ export class ChatSession {
           }),
         () => this.host.clock(),
       );
+      // Lot P4f: where this request's time went, added to the answer's.
+      if (answer !== undefined && result.timings !== undefined) {
+        answer.timings = addTimings(answer.timings, result.timings);
+      }
       // Lot P4a: a level the server refuses (`invalid_request`, its field `reasoning_effort`, which
       // the stream's reader does not keep) is dropped from the conversation, said once, and the
       // same request goes again without it, once; a second refusal is another failure.
@@ -3847,7 +4114,10 @@ export class ChatSession {
       this.clearTimers();
       if (answer !== undefined) {
         answer.text = written;
-        if (exhausted) {
+        // Lot P4f: a lost connection is not a failure of the engine: it has its own sentence.
+        if (result.code === "server_silent") {
+          this.notice = SERVER_PANEL.silentResent;
+        } else if (exhausted) {
           answer.retries = (answer.retries ?? 0) + 1;
         } else {
           answer.resends = (answer.resends ?? 0) + 1;
@@ -3926,6 +4196,9 @@ export class ChatSession {
       (record) => this.host.log({ ...record, stepsSummary: rounds }),
       () => this.host.clock(),
     );
+    if (result.timings !== undefined) {
+      answer.timings = addTimings(answer.timings, result.timings);
+    }
     this.phase = "reading";
     this.postState();
     if (result.outcome === "stopped") {
@@ -3994,6 +4267,9 @@ export class ChatSession {
       (record) => this.host.log({ ...record, summary: cut }),
       () => this.host.clock(),
     );
+    if (answer !== undefined && result.timings !== undefined) {
+      answer.timings = addTimings(answer.timings, result.timings);
+    }
     this.phase = "reading";
     this.postState();
     if (result.outcome === "stopped") {
@@ -4398,6 +4674,11 @@ export class ChatSession {
         state.activity = activity;
       }
     }
+    // Lot P4f: the server's own sentence while the request is with it.
+    const server = this.serverSentence();
+    if (server !== undefined) {
+      state.server = server;
+    }
     const toolsNote = this.toolsNote();
     if (toolsNote !== undefined) {
       state.toolsNote = toolsNote;
@@ -4799,7 +5080,8 @@ const MIN_CUT_RESULT_CHARS = 500;
  */
 export function resendKind(result: ChatResult, midAnswer = false): "never" | "now" | "after_pause" {
   if (result.outcome === "failed" && result.code !== undefined) {
-    if (result.code === "stream_truncated") {
+    // Lot P4f: a server that stopped saying anything is a lost connection, whenever it happens.
+    if (result.code === "stream_truncated" || result.code === "server_silent") {
       return "after_pause";
     }
     if (RECONNECT_CODES.has(result.code)) {
@@ -5083,6 +5365,13 @@ export function viewTurn(turn: Turn, awaitingCallId?: string, context: ViewConte
     }
   } else if (turn.reasoning !== undefined) {
     view.reasoning = viewReasoning(turn.reasoning);
+  }
+  // Lot P4f: where the answer's time went, as the server measured it.
+  if (turn.state !== "pending" && turn.timings !== undefined) {
+    const spent = describeTimings(turn.timings);
+    if (spent !== undefined) {
+      view.timings = spent;
+    }
   }
   // Lot P2k: what became of the files each time the user went back after this answer.
   const notes = (turn.notes ?? [])

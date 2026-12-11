@@ -157,10 +157,11 @@ export function parseTabMessage(value: unknown): TabMessage | undefined {
 
 /**
  * Lot P4e: what a tab of the strip shows beside its name: its answer runs (`working`), a change or
- * a plan waits for the user (`waiting`), its answer ended while it was not shown (`done`), or its
- * message waits for another tab's answer to end (`queued`). Absent: nothing to say.
+ * a plan waits for the user (`waiting`), its answer ended while it was not shown (`done`), its
+ * message waits for another tab's answer to end (`queued`), or (Lot P4f) its request waits in the
+ * server's line (`line`). Absent: nothing to say.
  */
-export const TAB_STATUSES = ["working", "waiting", "done", "queued"] as const;
+export const TAB_STATUSES = ["working", "waiting", "done", "queued", "line"] as const;
 export type TabStatus = (typeof TAB_STATUSES)[number];
 
 /** Lot P4e: one tab of the strip. `title` is the conversation's (empty: untitled). */
@@ -168,6 +169,8 @@ export interface ViewTab {
   tab: string;
   title: string;
   status?: TabStatus;
+  /** Lot P4f: for the status `line` (its request waits in the server's line), the words with its place. */
+  note?: string;
 }
 
 /** Lot P2g: the most addresses one drop may carry, and the longest one. */
@@ -599,6 +602,11 @@ export type ViewTurn =
        */
       worked?: string;
       /**
+       * Lot P4f: where the answer's time went, as the server measured it (a sentence from
+       * `messages.ts`), once the answer has ended; absent when the server sends no durations.
+       */
+      timings?: string;
+      /**
        * Lot P2k: after this answer, what became of the files each time the user went back to an
        * earlier point (sentences from `messages.ts`); absent when never.
        */
@@ -672,6 +680,12 @@ export interface ViewState {
    * `messages.ts`); absent otherwise and for a tool the panel has no word for.
    */
   activity?: string;
+  /**
+   * Lot P4f: while the server says where the request is and the panel has no word of its own for
+   * it (in line, loading the model, waiting for the model, writing a change), the sentence of the
+   * phase line, from `messages.ts`; absent otherwise.
+   */
+  server?: string;
   /**
    * Lot P3: the roles of the server's catalogue the user may choose (`user_invocable`), in its
    * order; absent when there is none. Never their instructions.

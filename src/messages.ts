@@ -65,6 +65,10 @@ export const CODE_MESSAGES: Record<MachineCode, string> = {
   provider_error: "The model engine reported an error. Try again.",
   empty_answer: "The model returned nothing. Try again.",
   server_busy: "The server is busy with other requests. Try again in a moment.",
+  user_busy:
+    "This computer already has as many requests waiting on the server as it may. Wait for one of them to end, then try again.",
+  server_silent:
+    "The connection to the server was lost: nothing came from it, and sending the request again did not help. Check that the server is running, then try again.",
   rate_limited: "Too many requests were sent. Wait a moment and try again.",
 };
 
@@ -492,6 +496,12 @@ export const MODEL_PANEL = {
   effortAutoDefault: "Auto ({level})",
   effortAutoLine: "The level your administrator set for this model; nothing is asked.",
   effortChip: "Effort: {level}",
+  /**
+   * Lot P4f (the owner's words, D-067): the least and the most level of a model, the level's own
+   * word beside them in small. No promise of the same result: each answer shows its durations.
+   */
+  effortFast: "Fast",
+  effortDeep: "Deep",
   /** The notice when the server refused the level chosen and the request went without it. */
   effortRefused:
     "The server did not accept the reasoning level chosen for this model, so the message went with the model's own level. Choose another level in the Modes menu if you wish.",
@@ -550,6 +560,8 @@ export const TABS_PANEL = {
   tabWaiting: "Waits for you",
   tabDone: "Answer ready",
   tabQueued: "Waits its turn",
+  /** Lot P4f: the mark of a tab whose request waits in the server's line. */
+  tabInLine: "Waiting in line",
   openInTab: "Open in a tab",
   /** The editor's confirmation before a tab whose answer runs is closed. */
   closeWorking: "This conversation is still working. Stop its answer and close the tab?",
@@ -832,6 +844,76 @@ export function describeWorked(
   }
   // A middle dot between the parts, built from its code so that the source stays plain ASCII.
   return parts.join(` ${String.fromCharCode(0xb7)} `);
+}
+
+/**
+ * Lot P4f (the owner's words, D-067): the phase line while the server says where the request is.
+ * The panel's own phases (reading the request, thinking, answering, a tool, the approval, the
+ * summary, the pause) keep their words.
+ */
+export const SERVER_PANEL = {
+  inLine: "Waiting in line",
+  loading: "Loading the model",
+  waitingModel: "Waiting for the model",
+  writingChange: "Writing a change",
+  /** The notice when the server went silent and the request was sent again. */
+  silentResent: "The connection to the server was lost, so the request was sent again.",
+} as const;
+
+/** "1st", "2nd", "3rd", "4th", ... for a place in a line. */
+export function formatPlace(place: number): string {
+  const tens = place % 100;
+  const suffix = tens >= 11 && tens <= 13 ? "th" : (["th", "st", "nd", "rd"][place % 10] ?? "th");
+  return `${String(place)}${suffix}`;
+}
+
+/** "Waiting in line (2nd)"; without a place, the words alone. */
+export function describeInLine(place?: number): string {
+  return place === undefined || place < 1
+    ? SERVER_PANEL.inLine
+    : `${SERVER_PANEL.inLine} (${formatPlace(place)})`;
+}
+
+/** "Waiting for the model (1 request ahead)". */
+export function describeWaitingModel(ahead: number): string {
+  const requests = ahead === 1 ? "1 request ahead" : `${String(ahead)} requests ahead`;
+  return `${SERVER_PANEL.waitingModel} (${requests})`;
+}
+
+/** "Writing a change (566 pieces)", the count rising while the model writes it. */
+export function describeWritingChange(pieces?: number): string {
+  return pieces === undefined
+    ? SERVER_PANEL.writingChange
+    : `${SERVER_PANEL.writingChange} (${formatCount(pieces)} pieces)`;
+}
+
+/** A short duration of one answer: "0.4 s" below ten seconds, else as `formatDuration`. */
+function formatShort(ms: number): string {
+  return ms < 9_950 ? `${(ms / 1000).toFixed(1)} s` : formatDuration(ms);
+}
+
+/**
+ * Lot P4f: where an answer's time went, the server's own durations summed over its requests:
+ * "waited 13 s, read 0.4 s, thought 0.3 s, wrote 8.7 s", the parts set apart by a middle dot. A
+ * part under a twentieth of a second is left out; `undefined` when nothing is left.
+ */
+export function describeTimings(timings: {
+  waitedMs: number;
+  readMs: number;
+  thoughtMs: number;
+  wroteMs: number;
+}): string | undefined {
+  const parts = (
+    [
+      ["waited", timings.waitedMs],
+      ["read", timings.readMs],
+      ["thought", timings.thoughtMs],
+      ["wrote", timings.wroteMs],
+    ] as const
+  )
+    .filter(([, ms]) => ms >= 50)
+    .map(([word, ms]) => `${word} ${formatShort(ms)}`);
+  return parts.length === 0 ? undefined : parts.join(` ${String.fromCharCode(0xb7)} `);
 }
 
 /**

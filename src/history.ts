@@ -285,6 +285,20 @@ function readTurn(value: unknown): Turn | undefined {
   if (workedMs !== undefined && turn.steps !== undefined && turn.steps.length > 0) {
     turn.workedMs = workedMs;
   }
+  // Lot P4f: where the answer's time went; all four durations or nothing.
+  const timings = asRecord(record["timings"]);
+  const waitedMs = readMs(timings?.["waitedMs"]);
+  const readingMs = readMs(timings?.["readMs"]);
+  const thoughtMs = readMs(timings?.["thoughtMs"]);
+  const wroteMs = readMs(timings?.["wroteMs"]);
+  if (
+    waitedMs !== undefined &&
+    readingMs !== undefined &&
+    thoughtMs !== undefined &&
+    wroteMs !== undefined
+  ) {
+    turn.timings = { waitedMs, readMs: readingMs, thoughtMs, wroteMs };
+  }
   // Lot P2k: the checkpoint notes after this answer.
   const notes = readNotes(record["notes"]);
   if (notes !== undefined && state !== "pending") {
