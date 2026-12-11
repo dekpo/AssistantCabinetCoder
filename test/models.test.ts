@@ -695,7 +695,7 @@ describe("the webview's Effort row", () => {
   it("sits under the modes with Auto first, and posts the choice", () => {
     const page = start();
     page.receive({ type: "state", state: viewState({ effort }) });
-    assert.match(one(page, "mode-chip").textContent, /High/);
+    assert.match(one(page, "mode-chip").textContent, /Deep/);
     one(page, "mode-chip").dispatch("click");
     assert.equal(one(page, "mode-menu").hidden, false);
     assert.equal(page.app.byClass("mode-item").length, 4, "the four modes are unchanged");
@@ -706,7 +706,7 @@ describe("the webview's Effort row", () => {
     );
     assert.deepEqual(
       levels.map((item) => item.textContent),
-      ["Auto (Low)", "Low", "Medium", "High"],
+      ["Auto (Low)", "Fastlow", "Medium", "Deephigh"],
     );
     assert.equal(levels[3]?.getAttribute("aria-checked"), "true");
     levels[2]?.dispatch("click");

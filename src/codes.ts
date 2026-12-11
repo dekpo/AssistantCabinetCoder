@@ -15,6 +15,8 @@ export const CONTRACT_ERROR_CODES = [
   "provider_error",
   "empty_answer",
   "server_busy",
+  // Lot P4f (server D-140): this workstation already has as many requests waiting as it may.
+  "user_busy",
   "rate_limited",
   "unauthorized",
 ] as const;
@@ -43,6 +45,8 @@ export const EXTENSION_CODES = [
   "invalid_stream",
   "stream_error",
   "stream_truncated",
+  // Lot P4f: a request that asked for its phases got nothing for longer than the server's beat.
+  "server_silent",
 ] as const;
 
 /** Every envelope code except `unauthorized`, which is `key_needed` (a 401 is always that). */
@@ -168,6 +172,53 @@ export function overflowFrom(data: unknown): OverflowNumbers | undefined {
 }
 
 /**
+ * Lot P4f: the phases a streamed request may be in (docs/IDE-CONTRACT.md section 3, **Phases**,
+ * server D-141), in the order a request meets them.
+ */
+export const SERVER_PHASES = [
+  "queued",
+  "loading",
+  "reading",
+  "reasoning",
+  "writing",
+  "calling",
+] as const;
+export type ServerPhaseWord = (typeof SERVER_PHASES)[number];
+
+/**
+ * Lot P4f (server D-140): what a refusal of the editor's line says, numbers and one machine word:
+ * `server_busy` gives why (`queue_full` or `queue_timeout`) and the line as it stands;
+ * `user_busy` gives `limit`, the requests one workstation may keep waiting.
+ */
+export const BUSY_REASONS = ["queue_full", "queue_timeout"] as const;
+export interface BusyNumbers {
+  reason?: (typeof BUSY_REASONS)[number];
+  running?: number;
+  waiting?: number;
+  limit?: number;
+}
+
+/** The numbers of a `server_busy` or `user_busy` envelope; `undefined` when it holds none. */
+export function busyFrom(code: MachineCode, data: unknown): BusyNumbers | undefined {
+  const fields = fieldsOf(data);
+  if (fields === undefined || (code !== "server_busy" && code !== "user_busy")) {
+    return undefined;
+  }
+  const out: BusyNumbers = {};
+  const reason = BUSY_REASONS.find((word) => word === fields["reason"]);
+  if (reason !== undefined) {
+    out.reason = reason;
+  }
+  for (const key of ["running", "waiting", "limit"] as const) {
+    const value = fields[key];
+    if (typeof value === "number" && Number.isSafeInteger(value) && value >= 0) {
+      out[key] = value;
+    }
+  }
+  return Object.keys(out).length === 0 ? undefined : out;
+}
+
+/**
  * The only error type the extension throws on purpose. `message` is the machine code itself, so
  * nothing the server (or the user) wrote can reach a log or a stack trace through it.
  * `detail` is a Node error code such as `ECONNREFUSED`, never text from a response.
@@ -179,6 +230,8 @@ export class CabinetError extends Error {
   readonly overflow: OverflowNumbers | undefined;
   /** Lot P2r: the kind of an engine's failure, as the server named it. */
   readonly reason: FailureReason | undefined;
+  /** Lot P4f: what a refusal of the editor's line said. */
+  readonly busy: BusyNumbers | undefined;
 
   constructor(
     code: MachineCode,
@@ -187,6 +240,7 @@ export class CabinetError extends Error {
       detail?: string;
       overflow?: OverflowNumbers;
       reason?: FailureReason;
+      busy?: BusyNumbers;
     } = {},
   ) {
     super(code);
@@ -196,6 +250,7 @@ export class CabinetError extends Error {
     this.detail = options.detail;
     this.overflow = options.overflow;
     this.reason = options.reason;
+    this.busy = options.busy;
   }
 }
 

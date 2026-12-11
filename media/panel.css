@@ -133,7 +133,8 @@ svg {
 .tab-status.working,
 .tab-status.waiting,
 .tab-status.done,
-.tab-status.queued {
+.tab-status.queued,
+.tab-status.line {
   display: block;
 }
 
@@ -151,6 +152,11 @@ svg {
 
 .tab-status.queued {
   border: 1px solid var(--vscode-descriptionForeground);
+}
+
+/* Lot P4f: its request waits in the server's line: a ring in the colour of the work. */
+.tab-status.line {
+  border: 1px solid var(--vscode-progressBar-background, var(--vscode-focusBorder));
 }
 
 .tab .tab-close {
@@ -1349,6 +1355,20 @@ button.mention-mark:hover {
 .mode-chip .effort-name {
   color: var(--vscode-descriptionForeground);
   white-space: nowrap;
+}
+
+/* Lot P4f: the level's own word beside Fast and Deep, in small. */
+.effort-word {
+  margin-left: 4px;
+  font-size: 0.85em;
+  opacity: 0.75;
+}
+
+/* Lot P4f: where an answer's time went, under it or at the head of its folded work. */
+.timings {
+  margin-top: 4px;
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.9em;
 }
 
 .user-mode {

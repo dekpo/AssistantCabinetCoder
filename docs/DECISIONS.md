@@ -1107,3 +1107,58 @@ All four are in lesson 72.
 **The partners:** nothing is asked. `docs/handoffs/SERVER.md` section 17 is completed and section 23 tells the server what the panel sends now. No question to the desktop.
 
 **Human test:** `docs/human-tests/P4e-conversation-tabs.md`, **passed on 9 and 11 December 2026** (Parts 1 to 3 against the stub, Part 4 on the Mac's server 0.1.19 with `coder-medium`): three tabs, a title of one's own, close and reopen from History, a message of another tab queued and sent by itself after the first answer ended (never beside it), a waiting change in a hidden tab marked and shown with its diff, the tabs restored after a reload, a working tab closed after Stop and Close with its words kept. On the real server the two answers did not overlap but nothing was queued (the first ended in under 5 s). One cosmetic observation, not fixed: with four tabs the strip shows a horizontal scroll bar.
+
+## D-070 The server's phases and durations, Fast and Deep, and tabs that send together (Lot P4f, 11 December 2026)
+
+11 December 2026, Lot P4f, branch `feat/p4f-parallel-tabs-and-phases` from `develop` at `d929b6a`. Version 0.23.0. **Baseline 1 244 tests, all passing. At the end 1 284 tests, all passing** (27 in `test/phases.test.ts`, 13 in `test/line.test.ts`; the one edited existing test is named below).
+
+**The owner's answers** (question dialogs at the start, in French):
+
+1. **Order:** the display first (phases, durations, Fast and Deep), then the tabs.
+2. **Tabs on a server with one slot:** **send both** and let them wait in the server's line (measured first, see below).
+3. **How many tabs at once:** **all**; the server bounds the line (4 waiting per workstation), the panel sends again after `user_busy`.
+4. **A request silent for 15 seconds:** **send it again** by itself, with a line that says so.
+5. **Authorised changes of files the prompt lists as untouchable:** `src/codes.ts` (the codes `user_busy` and `server_silent`, the busy numbers), `src/conversation.ts` and `src/history.ts` (the optional `timings` of an answer, read back; format 2 unchanged).
+6. **Authorised edit of one existing test:** `test/models.test.ts`, the Effort row's expected words (`Fast`, `Deep`, the level in small). Only the expected words changed.
+
+**Measured first, on the Mac** (server 0.1.19, all flags `true`, the editor gate of 1; 11 December 2026, owner's go; `test/bench/tabs-task.ts`, 9 requests an arm; the server's state was the same before and after):
+
+- **Two `coder-medium` tabs:** one after the other 3.64 s and 3.20 s; together 3.43 s and 3.38 s. Sent together, the second request waits 0.3 to 0.7 s in line (`queued`, position 1); the total is the same.
+- **`coder-medium` and `coder-large`:** after each other 14.97 s and 13.64 s (the medium tab done at 1.7 to 2.0 s); together 13.61 s and 13.55 s (the medium tab done at 8.8 s, having waited at most one large step, about 2.5 s). No model was reloaded (`load_ms` 2 to 7); a cold loading seen at the warm-up: 0.8 s `coder-medium`, 2.4 s `coder-large`.
+- **Six at once:** one runs, four wait with their place falling, the sixth is refused `user_busy` 429 `{"limit": 4}`.
+- The phases, the `end` timings and the headers (the stream opens within about 10 ms) are as the contract says.
+- **So** sending together costs nothing in total, and the shorter task is no longer held until the longer one ends.
+
+**What was built:**
+
+1. **The phases** (behind `features.phases`): `stream_options.include_phases: true` on every streamed request (`chat.streamChat`, `ClientOptions.phases`). The objects with an `event` key and no `choices` are read apart (`chat.readServerEvent`) and are never a piece of the answer. With phases, the answer **begins** at the first `reasoning`, `writing` or `calling` phase or the first chunk that carries something, not at the first byte (the stream opens at once). Without them, nothing changes: the first event, as before.
+2. **The words**, all in `src/messages.ts`: `queued` is "Waiting in line (2nd)" (`describeInLine`, `formatPlace`), `loading` "Loading the model", `reading` with `model_ahead` above 0 "Waiting for the model (2 requests ahead)", `reading` the panel's "Reading the request", `reasoning` "Thinking", `writing` "Answering", `calling` "Writing a change (566 pieces)". The server does not say which tool the call is, so "Writing a change" shows for any call. The panel's own phases (tool, approval, summary, pause) are never replaced: `session.serverSentence` answers only while the phase is reading, thinking or answering. The sentence is `ViewState.server`; the page drops it when an answer's update changes the phase.
+3. **The silence guard:** a request that asked for phases counts **15 seconds** without a byte as a lost connection (`transport.silenceSeconds`, `chat.PHASE_SILENCE_SECONDS`, code `server_silent`); the 900-second timer stays for a server without the flag. `server_silent` is sent again after the pause that already exists (`resendKind` `after_pause`, 10 seconds), says `SERVER_PANEL.silentResent` in the notice, and is not counted as an engine resend. `maxSockets` went from 4 to 16 (several tabs, each with its own request).
+4. **The durations:** the server's `end.timings` of each request of an answer, summed (`conversation.addTimings`, summaries included): **waited** is `queued_ms + load_ms`, **read** `prompt_ms`, **thought** `reasoning_ms`, **wrote** `output_ms` less the reasoning (the server's `output_ms` includes it). A part under 50 ms is left out (`messages.describeTimings`). Saved as the optional `AssistantTurn.timings` (format 2 unchanged; a damaged value is dropped, the answer kept). **Where it shows:** in the unfolded "Worked" line, as the owner asked, **and under a short answer that has no folded work** (the agent's addition, so that a plain answer also says where its time went).
+5. **Fast and Deep:** the card's least level is called **Fast** and its most **Deep** (`panel.js paceName`), the server's own word beside, in small; the levels between keep their word; Auto is unchanged. The chip shows "Deep". No promise of the same result is made.
+6. **The workstation's label** (`X-Assistant-Cabinet-Actor`): a random UUID made once and kept in the extension's global state (`assistantCabinetCoder.workstationId`, not synchronised), the same for every tab and request, sent on `/ide/` routes only and only when it matches `^[A-Za-z0-9._-]{1,40}$` (`transport`), and only to a server that announces `features.caller_fairness`. **Never logged, never shown.** A test checks that it is in no log line.
+7. **The busy answers** (`session.sendInLine`, one place for every request of the session: steps, summaries, hand-overs):
+   - `server_busy` is sent again **only when the server announces `queue_status`**, by the server's rule (`chat.busyPause`): `queue_timeout` after 1 to 3 seconds at random, three times at most; `queue_full` after 15, then 30, then 60 seconds, each plus up to 5 seconds at random. A server without the flag gets what 0.22.0 did (D-064: shown, never sent again).
+   - `user_busy` 429 goes again **once one of this window's own requests has ended** (`chat.WindowLine.oneEnded`), **never on a timer**. If nothing else of this window is with the server, the sentence is shown (the limit is another window's or another editor's of the same workstation).
+   - The panel says "Waiting in line" the whole time, and Stop ends the wait at once.
+   - **A request the server refused frees no place, so it wakes nobody** (`WindowLine.begin()`'s `end(refused)`): two refused requests would otherwise send each other again without end (lesson 75).
+8. **The tabs together** (`tabs.ts`): when the server announces `caller_fairness`, `waitingFor` returns nothing, so a message of another tab is sent at once and the server's line orders the requests; one `WindowLine` is shared by the tabs. A tab whose request waits in line is marked `line` (a ring), with its place in its label (`ViewTab.note`, "Waiting in line (2nd)"). Without the flag, P4e's rule is unchanged (its tests are unchanged and green). The editor side needs nothing: each proposal has its own diff document, and an edit is applied only when the file is as the proposal saw it (`file_changed` otherwise), so two tabs cannot overwrite each other.
+9. **A server with a line and no phases** (`queue_status` without `phases`; none exists on the Mac, the stub has one): `GET /ide/v1/status` (`client.getStatus`) is read before the request to add `gate.wait_seconds` to the silence limit, and every 5 seconds while the request has had no word (`WindowLine.readStatus`, once for every tab); "Waiting in line" shows when `caller.waiting` is above 0. With phases, the route is never read.
+10. **The log:** `call=status` (a read of the line); on `call=chat`, `phase=` (a word of `codes.SERVER_PHASES`, only on a request that ended before its answer), `position=` (the furthest place), `queued_ms=`, `load_ms=`, `prompt_ms=`, `think_ms=`, `output_ms=`, and the codes `server_silent` and `user_busy`; numbers and words of fixed lists only.
+11. **The stub** (`test/stub-gateway/stub.ts`): the modes `queue-server` (the range of `range-server` plus the three flags and `GET /ide/v1/status`) and `status-server` (without the phases), the scenarios `phases` (every phase for `phaseMs`, with a beat), `busy`, `user-busy` and `silent`; `npm run stub` uses 25 seconds a phase. The default modes and scenarios are unchanged.
+
+**Known limits** (candidates, none asked):
+
+- "Writing a change" shows for any tool call: the server does not name the tool.
+- The pause before the resend of a lost connection reads "Waiting for the model engine before trying again" (the panel's pause word); the notice above it says the connection was lost. A word of its own would need a new phase.
+- A refused `user_busy` request waits only for this window's requests; a second window of the same workstation can keep the line full, and the sentence is then shown.
+- With four tabs or more the strip still shows a horizontal bar (seen again in the human test; cosmetic, not fixed).
+- The full-line waits (15 to 60 seconds) are tested by the rule's table and one test of the first wait, not played in the human test.
+
+**Existing tests met while building** (lesson 72's search; none edited but the one authorised): `test/models.test.ts` (the Effort row's words, answer 6), `test/progress.test.ts` (the messages file is plain ASCII: a comment of mine held a middle dot, lesson 74), `test/manifest.test.ts` (the version, the named exception).
+
+**The stop rule:** the six tasks ended green after about 35 minutes of work; no split, no lot P4g.
+
+**The partners:** nothing is asked of the server. `docs/handoffs/SERVER.md` section 24 tells it what the panel sends and what the bench saw. Nothing to the desktop.
+
+**Human test:** `docs/human-tests/P4f-parallel-tabs-and-phases.md`, **passed on 11 December 2026** (Parts 1 to 3 against the stub as a server with the flags, Part 4 against it as an older server, Part 5 on the Mac's server 0.1.19 with `coder-medium` and `coder-large`): the Effort row's words, every phase said in turn with its place, the durations under the answer (waited 1 min 15 s, read 50 s, thought 25 s, wrote 50 s: the stub's own figures), a refusal sent again by itself, a silence sent again with its line, a second tab that waits in line and goes at once when the first is stopped, the older server's one-at-a-time rule unchanged, and on the Mac the two tabs' requests interleaved in the server's line with no failure. The run record is in the file.

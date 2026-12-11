@@ -10,7 +10,9 @@
  *   a conversation deleted from History closes its tab;
  * - a fork opens in a tab of its own, right after the original's;
  * - **one tab works at a time**: a message of another tab waits its turn in that tab's queue and
- *   goes, first queued first served, when the working tab's answer ends;
+ *   goes, first queued first served, when the working tab's answer ends. Lot P4f: not with a
+ *   server that shares its line between requests (`features.caller_fairness`): the tabs then send
+ *   together, and a tab whose request waits in that line says so on its mark;
  * - only the tab shown reaches the page; the others' sessions go on, saved, as a hidden panel's do;
  * - the list of open tabs (conversation ids, their order, the one shown) is kept by the adapter
  *   in the workspace state, never a title or a text, and checked against the store when read.
@@ -18,9 +20,10 @@
  * No editor API here: the adapter gives the store, the page's post, the session factory and the
  * few editor services. A tab's name is the conversation's title, the user's text: never logged.
  */
+import { WindowLine } from "./chat";
 import type { ModelsResult } from "./client";
 import { summaryOf, type ConversationSummary } from "./history";
-import { COMPOSER_PANEL, PANEL, TABS_PANEL, tabName } from "./messages";
+import { COMPOSER_PANEL, PANEL, TABS_PANEL, describeInLine, tabName } from "./messages";
 import type { EditorProblem } from "./problems";
 import {
   CONVERSATION_ID_PATTERN,
@@ -144,7 +147,7 @@ export function nextInLine<T extends { since: number }>(waiting: readonly T[]): 
 /** What every tab's session shares, from the adapter (the store and the page's post apart). */
 export type SharedHost = Omit<
   SessionHost,
-  "store" | "post" | "badge" | "waitFor" | "tabShown" | "workEnded"
+  "store" | "post" | "badge" | "waitFor" | "tabShown" | "workEnded" | "line"
 >;
 
 export interface TabsHost {
@@ -182,6 +185,8 @@ export class ConversationTabs {
   private tabs: Tab[] = [];
   private active: Tab;
   private counter = 0;
+  /** Lot P4f: the window's requests with the server, counted for every tab together. */
+  private readonly line = new WindowLine();
   private starting: Promise<void> | undefined;
   private viewReady = false;
   private restored = false;
@@ -610,6 +615,7 @@ export class ConversationTabs {
         this.updateBadge();
         this.changed(false);
       },
+      line: this.line,
       waitFor: () => this.waitingFor(tab),
       tabShown: () => tab === this.active,
       workEnded: () => {
@@ -664,6 +670,10 @@ export class ConversationTabs {
 
   /** One tab works at a time: the name of the tab that works, for a message of another tab. */
   private waitingFor(tab: Tab): string | undefined {
+    // Lot P4f: a server that shares its line takes the tabs' requests together.
+    if (tab.session.sendsTogether) {
+      return undefined;
+    }
     const working = this.tabs.find((each) => each !== tab && each.session.working);
     if (working === undefined) {
       return undefined;
@@ -716,7 +726,7 @@ export class ConversationTabs {
         return "waiting";
       }
       if (tab.session.working) {
-        return "working";
+        return tab.session.inLine === undefined ? "working" : "line";
       }
     }
     if (tab.unseen !== undefined) {
@@ -732,10 +742,13 @@ export class ConversationTabs {
   private changed(force: boolean): void {
     const tabs: ViewTab[] = this.tabs.map((tab) => {
       const status = this.statusOf(tab);
+      // Lot P4f: the mark of a tab in the server's line says its place.
+      const place = status === "line" ? tab.session.inLine?.position : undefined;
       return {
         tab: tab.key,
         title: this.titleOf(tab),
         ...(status === undefined ? {} : { status }),
+        ...(place === undefined ? {} : { note: describeInLine(place) }),
       };
     });
     const message: HostMessage = {

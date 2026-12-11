@@ -5,9 +5,11 @@
  */
 import { StringDecoder } from "node:string_decoder";
 import {
+  busyFrom,
   codeFromEnvelope,
   overflowFrom,
   reasonFrom,
+  type BusyNumbers,
   type FailureReason,
   type MachineCode,
   type OverflowNumbers,
@@ -15,13 +17,20 @@ import {
 
 /**
  * An error event keeps its code and, from its envelope's `data` (Lot P2r), only the kind of an
- * engine's failure and the numbers of a window overflow, each present only when the server sent
- * one of the contract's shapes.
+ * engine's failure and the numbers of a window overflow, and (Lot P4f) those of a refusal of the
+ * editor's line, each present only when the server sent one of the contract's shapes. A phase or
+ * an end of the server's (Lot P4f) is a `data` event like any other: the caller reads it.
  */
 export type SseEvent =
   | { kind: "data"; value: unknown }
   | { kind: "done" }
-  | { kind: "error"; code: MachineCode; reason?: FailureReason; overflow?: OverflowNumbers };
+  | {
+      kind: "error";
+      code: MachineCode;
+      reason?: FailureReason;
+      overflow?: OverflowNumbers;
+      busy?: BusyNumbers;
+    };
 
 export class SseParser {
   private buffer = "";
@@ -123,11 +132,13 @@ export class SseParser {
       const code = codeFromEnvelope(fields?.code) ?? "stream_error";
       const reason = reasonFrom(code, fields?.data);
       const overflow = code === "context_too_large" ? overflowFrom(fields?.data) : undefined;
+      const busy = busyFrom(code, fields?.data);
       return {
         kind: "error",
         code,
         ...(reason === undefined ? {} : { reason }),
         ...(overflow === undefined ? {} : { overflow }),
+        ...(busy === undefined ? {} : { busy }),
       };
     }
     return { kind: "data", value };

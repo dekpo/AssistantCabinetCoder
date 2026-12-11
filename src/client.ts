@@ -7,6 +7,7 @@
  */
 import {
   CabinetError,
+  busyFrom,
   codeFromEnvelope,
   codeOf,
   overflowFrom,
@@ -22,7 +23,7 @@ export const SUPPORTED_IDE_API = 1;
 
 /** One finished call, as `log.ts` records it. */
 export interface CallSummary {
-  call: "health" | "models" | "agents";
+  call: "health" | "models" | "agents" | "status";
   status: number | undefined;
   durationMs: number;
   code: MachineCode | undefined;
@@ -30,6 +31,11 @@ export interface CallSummary {
 
 export interface ClientOptions extends TransportOptions {
   onCall?: ((summary: CallSummary) => void) | undefined;
+  /**
+   * Lot P4f: a chat request asks for its phases (`stream_options.include_phases`), set only when
+   * the server announces `features.phases`.
+   */
+  phases?: boolean | undefined;
 }
 
 export interface ModelInfo {
@@ -72,6 +78,25 @@ export interface ServerFeatures {
    * nothing new is sent.
    */
   reasoningRoundTrip?: boolean;
+  /**
+   * Lot P4f, each absent when the server does not say: it counts each workstation in its line and
+   * may answer `user_busy` (server D-140, `features.caller_fairness`); it has `GET /ide/v1/status`
+   * and says why it is busy (`features.queue_status`); a streamed request may ask for its phases
+   * (server D-141, `features.phases`).
+   */
+  callerFairness?: boolean;
+  queueStatus?: boolean;
+  phases?: boolean;
+}
+
+/** Lot P4f: what the panel keeps of `GET /ide/v1/status`: the editor's line, numbers only. */
+export interface LineStatus {
+  /** Requests the editor's gate runs at once. */
+  limit?: number;
+  /** The longest wait in the line, in seconds. */
+  waitSeconds?: number;
+  /** This workstation's own requests that wait. */
+  ownWaiting?: number;
 }
 
 export interface ModelsResult {
@@ -117,10 +142,12 @@ export function failureFromResponse(
   if (fromBody !== undefined) {
     const overflow = fromBody === "context_too_large" ? overflowFrom(envelope.data) : undefined;
     const reason = reasonFrom(fromBody, envelope.data);
+    const busy = busyFrom(fromBody, envelope.data);
     return new CabinetError(fromBody, {
       status,
       ...(overflow === undefined ? {} : { overflow }),
       ...(reason === undefined ? {} : { reason }),
+      ...(busy === undefined ? {} : { busy }),
     });
   }
   if (status === 429) {
@@ -264,7 +291,42 @@ export function parseModels(body: unknown): ModelsResult {
   if (typeof reasoning === "boolean") {
     serverFeatures.reasoningRoundTrip = reasoning;
   }
+  for (const [field, name] of [
+    ["caller_fairness", "callerFairness"],
+    ["queue_status", "queueStatus"],
+    ["phases", "phases"],
+  ] as const) {
+    const flag = features[field];
+    if (typeof flag === "boolean") {
+      serverFeatures[name] = flag;
+    }
+  }
   return { ideApi: SUPPORTED_IDE_API, features: serverFeatures, models };
+}
+
+/** Lot P4f: the body of `GET /ide/v1/status` (contract section 8); unknown fields are ignored. */
+export function parseStatus(body: unknown): LineStatus {
+  const gate = asRecord(asRecord(body)?.["gate"]);
+  const caller = asRecord(asRecord(body)?.["caller"]);
+  const out: LineStatus = {};
+  const limit = positiveInteger(gate?.["limit"]);
+  const waitSeconds = positiveInteger(gate?.["wait_seconds"]);
+  const waiting = caller?.["waiting"];
+  if (limit !== undefined) {
+    out.limit = limit;
+  }
+  if (waitSeconds !== undefined) {
+    out.waitSeconds = waitSeconds;
+  }
+  if (typeof waiting === "number" && Number.isSafeInteger(waiting) && waiting >= 0) {
+    out.ownWaiting = waiting;
+  }
+  return out;
+}
+
+/** Lot P4f: `GET /ide/v1/status`, only for a server that announces `features.queue_status`. */
+export async function getStatus(options: ClientOptions, signal?: AbortSignal): Promise<LineStatus> {
+  return parseStatus(await getJson(options, "status", "/ide/v1/status", "ide", signal));
 }
 
 /** `GET /ide/v1/models`. */

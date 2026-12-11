@@ -1679,6 +1679,10 @@
       // A change that waits for the user is never hidden: its fold is open while it waits.
       const work = foldNode("work", index + ":work", title, waiting);
       const inner = el("div", "work-body" + (threaded ? " threaded" : ""));
+      // Lot P4f: unfolded, the line says first where the time went.
+      if (typeof turn.timings === "string") {
+        inner.append(el("div", "timings", turn.timings));
+      }
       appendSteps(inner, steps, index, place);
       // The reasoning of the last step belongs to the work: it folds with the rest.
       if (!turn.pending && typeof turn.reasoning === "string" && turn.reasoning !== "") {
@@ -1695,6 +1699,10 @@
     }
     appendBlocks(body, turn.blocks, place);
     node.append(body);
+    // Lot P4f: an answer with no folded work says where its time went under its text.
+    if (!folded && !turn.pending && typeof turn.timings === "string") {
+      node.append(el("div", "timings", turn.timings));
+    }
     if (turn.pending) {
       // Lot P2s: the newest lines of the reasoning that is coming, faded (display `full` only).
       if (mode === "full" && typeof turn.reasoning === "string" && turn.reasoning !== "") {
@@ -1936,9 +1944,12 @@
             ? "tabWaiting"
             : tab.status === "done"
               ? "tabDone"
-              : "tabQueued";
-      status.title = label(key);
-      status.setAttribute("aria-label", label(key));
+              : tab.status === "line"
+                ? "tabInLine"
+                : "tabQueued";
+      const words = typeof tab.note === "string" ? tab.note : label(key);
+      status.title = words;
+      status.setAttribute("aria-label", words);
     }
     node.append(status);
     if (renaming === tab.tab) {
@@ -2166,10 +2177,14 @@
         ? Math.max(0, Math.ceil((state.until - Date.now()) / 1000))
         : elapsed;
     // Lot P2s: while a tool runs the word says what it does, not only that something runs.
+    // Lot P4f: while the request is with the server, its own sentence when it has one.
+    const withServer = phase === "reading" || phase === "thinking" || phase === "answering";
     const word =
       phase === "tool" && typeof state.activity === "string" && state.activity !== ""
         ? state.activity
-        : label(PHASE_LABELS[phase]);
+        : withServer && typeof state.server === "string" && state.server !== ""
+          ? state.server
+          : label(PHASE_LABELS[phase]);
     text.textContent = word + " (" + seconds + " " + label("seconds") + ")";
     announce(word);
   }
@@ -2207,7 +2222,10 @@
     const off = modesOff();
     // Lot P4a: a level chosen (not Auto) shows after the mode's name.
     const effort = effortState();
-    const chosen = effort !== undefined && effort.chosen ? levelName(effort.chosen) : "";
+    const chosen =
+      effort !== undefined && effort.chosen
+        ? paceName(effort, effort.chosen) || levelName(effort.chosen)
+        : "";
     // The mode's word is part of the key: a state can come before the labels (after a reload,
     // seen in the P4a run), and the labels' message must then draw the word.
     const name = label(MODE_LABELS[mode]);
@@ -2305,6 +2323,14 @@
     return word.charAt(0).toUpperCase() + word.slice(1);
   }
 
+  /** Lot P4f: the card's least level is called Fast and its most Deep; "" for a level between. */
+  function paceName(effort, word) {
+    if (word === effort.levels[0]) {
+      return label("effortFast");
+    }
+    return word === effort.levels[effort.levels.length - 1] ? label("effortDeep") : "";
+  }
+
   /**
    * Lot P4a (D-064 (2)), as the reference: the Effort row under the modes, one choice per level of
    * the model's card from the least to the most, Auto first (the administrator's level, named when
@@ -2327,13 +2353,23 @@
     const choices = [""].concat(effort.levels);
     for (const word of choices) {
       const current = word === "" ? !effort.chosen : effort.chosen === word;
+      const pace = word === "" ? "" : paceName(effort, word);
       const text =
         word !== ""
           ? levelName(word)
           : typeof effort.default === "string"
             ? label("effortAutoDefault").replace("{level}", levelName(effort.default))
             : label("effortAuto");
-      const item = el("button", "effort-level" + (current ? " current" : ""), text);
+      const item = el(
+        "button",
+        "effort-level" + (current ? " current" : ""),
+        pace === "" ? text : undefined,
+      );
+      if (pace !== "") {
+        // The server's own word stays, in small, beside Fast or Deep.
+        item.append(el("span", "effort-pace", pace), el("span", "effort-word", word));
+        item.setAttribute("aria-label", pace + " (" + word + ")");
+      }
       item.setAttribute("role", "menuitemradio");
       item.setAttribute("aria-checked", current ? "true" : "false");
       item.setAttribute("data-level", word);
@@ -2740,6 +2776,10 @@
       return;
     }
     state.turns[message.index] = message.turn;
+    // Lot P4f: the server's sentence was for the phase that has just ended.
+    if (state.phase !== message.phase) {
+      delete state.server;
+    }
     state.phase = message.phase;
     const follow = nearBottom();
     const node = turnNode(message.turn, message.index);

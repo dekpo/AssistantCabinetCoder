@@ -445,3 +445,21 @@ A command against the file and the code found all three before the report reache
 9 December 2026, Lot P4e. The page's tests of a tab's title box dispatched a double click on the tab shown; they passed. While checking the human test's steps against the code (lesson 64), the agent followed a double click on a tab **not** shown: its first click posts `selectTab`, the double click opens the box, and the host's answer (the strip with the new tab shown) arrives after both. That answer ran the page's "a tab was left" reset, which closed the box at once. In VS Code the owner would have seen the box flash and go. The fake page in the tests answered nothing by itself, so no test reached that order.
 
 **Rule:** a page test of a gesture that posts a message plays the host's answer **after** the whole gesture, as the real host does, and a gesture made of several events (a double click, a drag) is tested on an element the first event changes. A protocol step is traced through the page's code with that order in mind before it is given to the owner.
+
+## 74. A comment held a typographic character, and the ASCII guard of the messages file failed
+
+11 December 2026, Lot P4f. The doc comment of `describeTimings` showed its sentence with a middle dot between the parts. `test/progress.test.ts` (lesson 3, repeated by 52 and 71) reads the whole of `src/messages.ts` and refuses any character outside ASCII, **comments included**; the code itself built the dot from its code (`String.fromCharCode(0xb7)`), as the lessons ask, but the comment did not. One red run, found at once, the third time a lesson of this family was met.
+
+**Rule:** a comment that shows a sentence with a typographic character (a middle dot, an arrow, an accent, a dash) writes it in words ("the parts set apart by a middle dot"), and `grep -nP "[^\x00-\x7F]" -r src media test` runs after the first edit of `src/messages.ts` or `media/panel.js`, not only at the end.
+
+## 75. A request the server refused must not wake the requests that wait for a free place
+
+11 December 2026, Lot P4f. The rule for `user_busy` (the owner's choice: sent again once one of this window's own requests has ended, never on a timer) was first written as "wake the waiting requests when a request ends". With two tabs refused at the same time, each refusal is an ended request: A is refused and wakes B, B sends again and is refused and wakes A, and so on, a loop against the server with no timer in it. It was found while writing `WindowLine`, before any test, and a test pins the answer: a request the line refused frees no place, so it wakes nobody (`begin()` returns `end(refused)`), unless nothing else of the window is with the server. The same walk showed that the stub must free its place at the client's Stop at once, as the real server does (`stop_at_every_stage`), or the second tab's request is refused again.
+
+**Rule:** a wait that ends "when something ends" says which ends count; a refusal is not one. A stub that stands for a server's line frees its place on the connection's `close`, not at the end of its own script.
+
+## 76. A background process started by the agent does not survive a break of the session
+
+11 December 2026, Lot P4f. The stub and the test window, started before the break that ended the first part of this session (the summary of the conversation), were gone when the owner came back to Part 1: the owner saw the window vanish. The agent had read "listening" once and not looked again.
+
+**Rule:** before each part of a human test, the agent checks that the stub answers (`curl` on its port) and that the test window runs (`pgrep -f <the profile folder>`), and starts again what is missing, in the same message as the part's steps. A stub started in the background is started again, never assumed, after any break.

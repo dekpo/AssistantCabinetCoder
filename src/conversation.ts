@@ -230,10 +230,49 @@ export interface AssistantTurn {
    */
   workedMs?: number;
   /**
+   * Lot P4f: where the answer's time went, the server's own durations summed over its requests;
+   * absent when the server sends none. Only for the display. Saved (format 2 unchanged: an older
+   * version ignores the field).
+   */
+  timings?: AnswerTimings;
+  /**
    * Lot P2k: what became of the files when the user went back to an earlier point after this
    * answer (the requests send it before the next message's text).
    */
   notes?: CheckpointNote[];
+}
+
+/**
+ * Lot P4f: an answer's time in milliseconds: waiting (in the server's line and for the model to
+ * load), reading the request, reasoning, and writing (the reasoning left out).
+ */
+export interface AnswerTimings {
+  waitedMs: number;
+  readMs: number;
+  thoughtMs: number;
+  wroteMs: number;
+}
+
+/** Lot P4f: the durations of one more request of an answer, added to those it has. */
+export function addTimings(
+  total: AnswerTimings | undefined,
+  one: {
+    queuedMs?: number;
+    loadMs?: number;
+    promptMs?: number;
+    reasoningMs?: number;
+    outputMs?: number;
+  },
+): AnswerTimings {
+  const thought = one.reasoningMs ?? 0;
+  const add = (sum: number, more: number): number => Math.min(MAX_RECORDED_MS, sum + more);
+  return {
+    waitedMs: add(total?.waitedMs ?? 0, (one.queuedMs ?? 0) + (one.loadMs ?? 0)),
+    readMs: add(total?.readMs ?? 0, one.promptMs ?? 0),
+    thoughtMs: add(total?.thoughtMs ?? 0, thought),
+    // The server's `output_ms` counts all the writing, the reasoning included.
+    wroteMs: add(total?.wroteMs ?? 0, Math.max(0, (one.outputMs ?? 0) - thought)),
+  };
 }
 
 /** The summary of an answer's own first steps (Lot P2r). */
