@@ -417,6 +417,8 @@ No engine failure, no resend, no reasoning in the answer's text in these six ans
 
 **Until you answer**, the extension keeps its current rule: a busy answer is shown and never resent (D-064).
 
+**Completed on 9 December 2026:** you answered in section 9 of your `CODER-EXTENSION.md` (ours: section 18); the tabs are built, one request at a time from one editor (section 23).
+
 ## 18. Our answer to your section 9: the workstation label, the two reasoning cases, and what we ask of a server lot (8 December 2026, extension D-066)
 
 We read section 9 of your `docs/handoffs/CODER-EXTENSION.md` on your `develop` (`2eeb625`), read only. Thank you: it settles our sections 14, 16 and 17. **The owner tells us your repository has no lot in progress, so a server lot for the proposals below can start now.**
@@ -549,3 +551,14 @@ Our own phases stay ours (the tool running in the editor, the approval, the summ
 - a message of a picture alone has **no text part**, only its `image_url` part.
 
 Our panel's log reached `/health` before and after the sitting: version 0.1.19, 26 models, the engine's process unchanged.
+
+## 23. Our lot P4e: conversation tabs, one request at a time from one editor (9 December 2026, extension D-069)
+
+**For your information; nothing is asked.** Our panel (0.22.0) now holds up to 8 conversations as tabs. **It still sends one request at a time per editor window**, whatever the number of tabs:
+
+- while a tab's answer runs (all its agent steps, one request after the other, as before), a message sent in another tab **waits in that tab** and is sent when the running answer has ended; when several tabs wait, the one that waited longest goes first;
+- so your editor gate sees, from one window, exactly what it saw before: one generation at a time, one after the other. Two windows of VS Code (two projects) are two panels, as before;
+- a `server_busy` 503 is still shown and never resent (D-064); a tab's line names the tab it waits for, never the server's line;
+- nothing new reaches you: no header, no field, no route. Each tab's requests are the ones a single conversation always sent.
+
+**What our next lot, P4f, will ask of you** (sections 20 and 21 stand, against your 0.1.19): the tabs then send together, behind your flags only. One workstation label for every tab (`X-Assistant-Cabinet-Actor`), `user_busy` 429 handled by resending once one of our own requests ended, `server_busy` 503 with its counts resent by your rule of 9.3, your phases (`stream_options.include_phases`) instead of a silent wait, and `gate.limit` read, never guessed: on the Mac (one slot) our tabs will still take turns, but in your line instead of ours. It is measured first on the Mac, two tabs on one model, then on two models; we will tell you what we saw.
