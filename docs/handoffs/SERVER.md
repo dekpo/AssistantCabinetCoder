@@ -585,3 +585,120 @@ Our panel's log reached `/health` before and after the sitting: version 0.1.19, 
 | `coder-medium` and `coder-large`  | 14.97 s and 13.64 s | 13.61 s and 13.55 s |
 
 Together, the second request of two `coder-medium` tabs waited 0.3 to 0.7 s in your line (`queued`, position 1). With `coder-medium` and `coder-large`, the medium tab was done at 8.8 s instead of waiting for the large one to end (about 2.5 s per large step). Six requests at once: one ran, four waited with their place falling, the sixth was refused `user_busy` `{"limit": 4}`. The phases, the `end` timings and the headers (the stream opens within about 10 ms) are as your contract says. In the owner's test on the same server, two real tabs' agent steps interleaved in your line, `queued_ms` 62 to 1 785, no failure. **Thank you:** with your line, sending together costs nothing in total and the short task is no longer held behind the long one.
+
+## 25. The panel's trials of the candidates that see (server D-150)
+
+> **Complete (12 December 2026, the evening).** The owner's verdict is D-071: **`gemma4:26b` is the model that sees to keep beside `cabinet-xxl`**; `qwen3.5:122b` and `gemma4:31b` are removed from the Mac. Nothing is asked of the server; what it may want to do with its own range is in "What we recommend", at the end.
+
+**How.** The panel 0.23.0 as it ships, driven without the editor by `test/bench/context-bench.ts` against the Mac's server 0.1.19, one model at a time, each at the reasoning level the server gives it. The copies of the two projects are those of section 10 (`f6cf1ed` and `b77d0aa`); the expected answers were found again on them before any run. The desktop copy holds 8 934 files instead of 11 537 (the ignored files other than `node_modules` left out); its `node_modules` is today's, and holds none of the names the tasks ask for.
+
+Per model: tasks 1 to 11 twice (the 22 points); three runs each of task 15 (a rename in three files) and task 24 (a parameter added to a function and its callers); two runs of the new task 26. **Task 26** (`test/bench/image-task.ts`) shows the screen of an invented order whose total is wrong: the value is in the picture only, the fault in the code only (the discount taken off twice), so both must be read.
+
+**Reading, 22 points** (seconds and steps are medians per task):
+
+| Model                                     | Right / partial / wrong, the check | The same, corrected by hand | Steps | Seconds | Warm-up (s) | All 22 tasks | Panel 0.8.0 (the check) |
+| ----------------------------------------- | ---------------------------------- | --------------------------- | ----: | ------: | ----------: | -----------: | ----------------------- |
+| `gemma4:31b`                              | 21 / 1 / 0                         | 21 / 1 / 0                  |   4.5 |    50.2 |         5.6 |    34 min 40 | -                       |
+| `gemma4:26b`                              | 18 / 3 / 1                         | 21 / 0 / 1                  |   5.5 |    15.0 |         3.2 |    10 min 59 | -                       |
+| `coder-large` (reference)                 | 22 / 0 / 0                         | 20 / 2 / 0                  |   4.5 |    28.0 |         9.5 |    21 min 57 | 20 / 2 / 0, 16.6 s      |
+| `qwen3.5:122b`                            | 18 / 4 / 0                         | 20 / 2 / 0                  |   4.5 |    20.5 |        14.5 |    15 min 34 | -                       |
+| `qwen3.5:35b`                             | 19 / 2 / 1                         | 19 / 2 / 1                  |   4.5 |     8.7 |         3.8 |     4 min 22 | -                       |
+| `cabinet-xxl` (reference, window 131 072) | 18 / 2 / 2                         | 17 / 3 / 2                  |     4 |     7.1 |        11.7 |     3 min 22 | 21 / 1 / 0, 14.4 s      |
+
+**Why two columns: our expected answer to task 11 was wrong, since 30 November.** It lists nine files that call `open_index`. The ninth, `tests/speech_repair.rs`, holds `open_index(` only inside a string (line 201, `body.find("open_index(")`): eight files call it. A model that left it out was scored partial and was right; a model that listed it was scored right and had one file too many. `qwen3.5:122b` said so in its answer, and the code proves it. The check itself is unchanged, so its column compares with section 10 (whose task 11 carries the same error). The corrected column uses the eight files, and three answers the check misread: task 2 of `gemma4:26b` ("character count" for "characters"), task 5 of `qwen3.5:122b` (a chapter named as an example of what is **not** a title), task 11 of `qwen3.5:122b` (files named as **not** calling it). Every answer not scored right and every answer to task 11 was read by hand; of the others, a sample.
+
+**With the corrected column the six models cannot be ranked on reading:** 21 against 17 of 22 is within chance (Fisher, p = 0.19), so are all the smaller gaps. What separates them is the time, the memory, the edits, and whether a fault is said or hidden.
+
+`cabinet-xxl`'s window is four times the others'. It did not help it: its largest prompt, 22 614 tokens, stays under 32 768.
+
+**Editing and the picture** (right of the runs; never added to the 22):
+
+| Model          |           Task 15 |           Task 24 |     Task 26, the picture | Seconds, task 26 |
+| -------------- | ----------------: | ----------------: | -----------------------: | ---------------- |
+| `coder-large`  |            3 of 3 |            3 of 3 |                   2 of 2 | 57, 51           |
+| `gemma4:31b`   |            3 of 3 |            3 of 3 |                   2 of 2 | 105, 92          |
+| `qwen3.5:35b`  |            3 of 3 | 2 of 3, 1 partial |                   2 of 2 | 28, 22           |
+| `gemma4:26b`   | 2 of 3, 1 partial |            3 of 3 |                   2 of 2 | 47, 58           |
+| `qwen3.5:122b` |            3 of 3 |            3 of 3 |                   2 of 2 | 51, 31           |
+| `cabinet-xxl`  |            3 of 3 |            3 of 3 | not run: it does not see | -                |
+
+**The calls, the failures, the language** (all 30 tasks of each model, 28 for `cabinet-xxl`):
+
+| Model          | Calls valid / invalid |                         Names not in the list | Calls as text | Engine failures | Tries again | Level (server's default) | Other language | Largest prompt |
+| -------------- | --------------------- | --------------------------------------------: | ------------: | --------------- | ----------: | ------------------------ | -------------- | -------------: |
+| `coder-large`  | 199 / 1               |                                             0 |             0 | none            |           0 | `on`                     | none           |         18 395 |
+| `gemma4:31b`   | 211 / 0               |                                             0 |             0 | none            |           0 | `on`                     | none           |         19 688 |
+| `qwen3.5:35b`  | 204 / 0               |                                             0 |             0 | none            |           0 | `on`                     | none           |         17 763 |
+| `gemma4:26b`   | 219 / 0               |                                             0 |             0 | none            |           0 | `on`                     | none           |         19 116 |
+| `qwen3.5:122b` | 244 / 0               |                                             0 |             0 | none            |           0 | `on`                     | none           |         18 900 |
+| `cabinet-xxl`  | 122 / 3               | 3 (`functions/find_files` twice, `open_file`) |             0 | none            |           0 | `low`                    | none           |         22 614 |
+
+**What was missed** (as the check scored it; the corrections are above).
+
+- `coder-large`: nothing for the check; by hand, `speech_repair.rs` listed as a caller, twice.
+- `qwen3.5:122b`: task 3 partial once (the `stop_at_every_stage` flag left out of D-101's points); task 11 partial twice (once two files that do call the function left out of its list, after 35 steps and 5 minutes; the other is right by hand); task 5 partial once (right by hand).
+- `qwen3.5:35b`: task 2 wrong once (it explained the desktop door's limit in `api/chat.py` instead of the editor's guard); task 11 partial twice (three files added that do not call the function); task 24 partial once (it changed the function's own file, left its two callers in other files broken, two errors, and did not say so).
+- `gemma4:26b`: task 5 wrong once (invented chapter titles); task 11 partial twice (`speech_repair.rs` left out); task 15 partial once (the rename done, something else in the files changed too). Task 2 was scored partial once for its wording only ("character count" where the check wants "characters"): read by hand it is right, 19 / 2 / 1. The check was left as it is, so that the numbers stay comparable.
+- `gemma4:31b`: task 11 partial once (`speech_repair.rs` left out).
+- `cabinet-xxl`: task 2 wrong twice (once the body-size limit of `core/limits.py`; once, after a single tool step, a function `post_ide_chat` and a constant that do not exist); task 10 partial once (one line of twelve wrong); task 11 partial once (nine files added).
+- **`cabinet-xxl` against itself:** 21 / 1 / 0 at 14.4 s on 30 November, 18 / 2 / 2 at 7.1 s in sitting 2. Its level is `low` today (your D-133 (8)(c)); on 30 November the trials named no level. The levels were then measured, below. `coder-large`, whose level is `on`, went the other way (20 to 22), so nothing says that the panel lost anything.
+- **The `empty_answer` of the `qwen3.5` family did not come back** with `qwen3.5:35b` nor `qwen3.5:122b`: none in 60 tasks, and no request tried again.
+
+**`cabinet-xxl` at its three levels** (asked by the owner the same day; `reasoning_effort` on every agent step; the passes of the three levels interleaved; `low` adds the two passes of sitting 2):
+
+| Level                   | Reading, the check | Corrected by hand | Passes, the check (right of 11) | Steps | Seconds, median | One pass of 11 | Editing (tasks 15 and 24) | Calls valid / invalid | Largest prompt |
+| ----------------------- | ------------------ | ----------------- | ------------------------------- | ----: | --------------: | -------------: | ------------------------: | --------------------- | -------------: |
+| `low` (today's default) | 38 / 4 / 2 of 44   | 36 / 6 / 2 (82 %) | 10, 8, 9, 11                    |     4 |             8.1 |       1 min 48 |                    6 of 6 | 196 / 6               |         22 614 |
+| `medium`                | 40 / 3 / 1 of 44   | 41 / 2 / 1 (93 %) | 10, 9, 10, 11                   |     6 |            15.7 |       3 min 12 |                    6 of 6 | 346 / 4               |         29 897 |
+| `high`                  | 21 / 1 / 0 of 22   | 20 / 2 / 0 (91 %) | 10, 11                          |     8 |            34.5 |       7 min 40 |                    6 of 6 | 292 / 1               |         63 037 |
+
+- **The speed is explained by the level:** `medium` gives back November's time (15.7 s against 14.4 s). **The score is not proven to be:** corrected by hand, `medium` gives five right answers more of 44 than `low` (Fisher, p = 0.20; two more by the check, p = 0.74), and two passes of the same level differ by up to three. A lead for `medium`, not a proof. `high` is no better than `medium` and takes twice its time.
+- **Where the points are lost:** task 2 (explain one mechanism; wrong answers name another limit of the server, or at `low` once a function that does not exist) and task 11 (every caller of a function). On task 11, by hand: `low` never right of 4 (it stops after 3 steps and takes the search's lines as calls), `medium` right 2 of 4 (the two long runs, 19 and 20 steps, that opened the files), `high` never right of 2. Task 2: right 1 of 4 at `low`, 3 of 4 at `medium`, 2 of 2 at `high`.
+- `high`'s one partial is a wording the check does not read (the lines 180 to 182 given in a code block): right by hand.
+- **`high` needs the large window:** four of its 28 tasks passed 32 000 prompt tokens (63 037 the largest). In these passes `low` and `medium` never did; in the 40 runs below `medium` did twice (48 908 the largest).
+- **Editing:** no difference, 6 of 6 at each level, `low` the fastest.
+- No engine failure, no empty answer, no call written as text at any level. The invalid calls are all invented names (6, 4 and 1).
+
+**The time windows of the levels** (12 December 2026, Paris time): 13:56:40 to 14:33:59, in this order: `medium`, `low`, `high`, `medium`, `low`, `medium`, `high`, `medium`, then the edits at `medium` and at `high`. Server state the same at every pass, desktop application closed.
+
+**`low` against `medium`, 40 more runs** (asked by the owner the same day; 17:20:25 to 17:32:52; `cabinet-xxl` alone, tasks 2 and 11 only, ten runs each per level, in alternating blocks). The rule was written before the runs: only these 40 answers count, each read by hand against the corrected lists, and `medium` wins only with Fisher's p under 0.05.
+
+| Level    | Task 2, right | Task 11, right by hand (eight files exactly) | Task 11, right but for `speech_repair.rs` | **Right by hand, of 20** | Right by the check, of 20 | Seconds, all 20 | Calls valid / invalid |
+| -------- | ------------: | -------------------------------------------: | ----------------------------------------: | -----------------------: | ------------------------: | --------------: | --------------------- |
+| `low`    |       3 of 10 |                                      0 of 10 |                                   5 of 10 |                    **3** |                         8 |             307 | 113 / 6               |
+| `medium` |       7 of 10 |                                      0 of 10 |                                   9 of 10 |                    **7** |                        16 |             428 | 142 / 1               |
+
+- **By the rule, not proven: p = 0.27, so `low` stays.** The rule has a weakness seen only afterwards: on task 11 it counts one file too many like ten files too many, and no answer of either level left `speech_repair.rs` out, so task 11 could not separate them.
+- **What the rule hides, said as a lead and not as a result:** by the check, which accepts that one file, 16 against 8 of 20 (p = 0.022). At `low`, half the answers to task 11 gave 18 files, ten of which do not call the function; at `medium`, none did (one left three callers out). On task 2, `low` named the wrong mechanism 7 times of 10, `medium` 3 times.
+- **One engine failure, the only one of the day:** `provider_error`, `tool_call_parse`, at `low` (block 3, between 17:27:09 and 17:28:26), repaired by the panel's first resend.
+- The server was restarted by the owner's removal of two models before these runs (engine started at 15:31:48, 16 models); version, windows and levels were the same as in the morning.
+
+**The time windows** (12 December 2026, Paris time, warm-up included): `coder-large` 11:43:26 to 12:10:28; `gemma4:26b` 12:10:28 to 12:24:52; `gemma4:31b` 12:24:53 to 13:06:36; `qwen3.5:35b` 13:06:36 to 13:12:54; `cabinet-xxl` 13:43:16 to 13:47:57, started with no model loaded; `qwen3.5:122b` 14:37:30 to 14:56:56, started with no model loaded (the owner unloaded `cabinet-xxl` by hand with `keep_alive: 0`, no setting changed). The server's state was the same before, between and after (version 0.1.19, 18 models, the same windows, the same engine process). The desktop application was opened at 13:10:52, during the last tasks of `qwen3.5:35b`; the next model was loaded at 13:13:11, after the sitting's end.
+
+**`gemma4:26b` against `qwen3.5:35b`, the human test** (VS Code 1.150.0, package 0.23.0, a pasted picture; `docs/human-tests/P4m-vision-model-trials.md`; between 20:17 and 21:04):
+
+|                                                             | `gemma4:26b`         | `qwen3.5:35b`                                      |
+| ----------------------------------------------------------- | -------------------- | -------------------------------------------------- |
+| A parameter added to a function called from two other files | right, 3 files, 22 s | **two callers left broken**, 1 file, 11 s          |
+| The pasted picture, then the fault in the code              | right, 55 s          | right, with the cause and the corrected line, 18 s |
+
+**The same change, 20 more runs** (task 24; 21:15:49 to 21:20:37; blocks of five in the order gemma, qwen, qwen, gemma; the rule written before the runs; each model at its own level):
+
+| Model         | Every caller fixed | Seconds, median | Calls valid / invalid | Engine failures |
+| ------------- | -----------------: | --------------: | --------------------- | --------------- |
+| `gemma4:26b`  |       **10 of 10** |            16.6 | 95 / 0                | none            |
+| `qwen3.5:35b` |        **4 of 10** |             7.3 | 61 / 0                | none            |
+
+- **Proven by the rule: p = 0.011** (Fisher, two sided, these 20 runs alone).
+- **The fault is always the same:** it changes the function's own file, does not search who else calls it, and its answer names one changed file without saying that the two others no longer compile. In four of the six it had asked the editor for its problems: the editor checks only the files it has open, so it saw none. `gemma4:26b` searched the callers in every run.
+
+**What we recommend** (the owner's verdict, D-071):
+
+1. **The large place, a Mac with 128 GB: `gemma4:26b` is the model that sees, beside `cabinet-xxl`.** On reading it ties with the others (21 of 22 by hand), it sees, it takes 25 GB loaded instead of 65, and it fixes every caller. `cabinet-xxl` keeps its place for text and edits (18 edits of 18 over its three levels, about twice as fast). Our first proposal of the same day put `qwen3.5:35b` there for its speed; the 20 runs above correct it.
+2. **`qwen3.5:122b` is not clearly better than `qwen3.5:35b`:** 20 against 19 of 22, 6 against 5 edits of 6, for three times the memory (80 GB) and more than twice the time. **Removed by the owner on 12 December 2026** (checked: no longer in the engine's list nor in `GET /ide/v1/models`).
+3. **The place for 32 to 64 GB: `coder-large` stays.** None of the three does better: it makes every edit, reads as well, and already sees.
+4. **`gemma4:31b` ties with `coder-large` and is about twice as slow. Removed by the owner on 12 December 2026** (checked the same way).
+5. **`qwen3.5:35b` is the fastest and reads a picture well, but it is not to be offered for changing code** on its own: six runs of ten left broken callers without saying so. For questions and pictures it stays a good model. Whether it stays installed is the owner's choice with you: your own photographs and the desktop application's tasks weigh there, not this bench.
+6. **`cabinet-xxl`'s level in the editor: `low` stays the default.** The 40 runs above did not prove `medium` better by the rule written before them, and edits gain nothing from it. They do point to fewer serious errors at `medium` on questions that read many files: the panel's Effort row lets the user choose it for such a question. **Nothing to change on the server.**
+
+**For your own records:** the error in task 11's expected answer also touches section 10 and what your `docs/CODE-MODELS.md` section 8 and your register took from it. Those scores cannot be corrected (the answers of 30 November were not kept); read them as plus or minus two points.

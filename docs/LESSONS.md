@@ -463,3 +463,15 @@ A command against the file and the code found all three before the report reache
 11 December 2026, Lot P4f. The stub and the test window, started before the break that ended the first part of this session (the summary of the conversation), were gone when the owner came back to Part 1: the owner saw the window vanish. The agent had read "listening" once and not looked again.
 
 **Rule:** before each part of a human test, the agent checks that the stub answers (`curl` on its port) and that the test window runs (`pgrep -f <the profile folder>`), and starts again what is missing, in the same message as the part's steps. A stub started in the background is started again, never assumed, after any break.
+
+## 77. An expected list computed by a search is opened line by line
+
+12 December 2026, Lot P4m. Task 11 of the bench asks for every file that calls `open_index`. Its nine expected files came, on 30 November, from a `grep` of `open_index(`. One of the nine, `tests/speech_repair.rs`, holds those characters only inside a string: eight files call the function. For twelve days a model that was right was scored partial and a model that had one file too many was scored right, in two reports carried to the server's project. It was a model's own answer (`qwen3.5:122b`, "this one only searches for the text") that showed it.
+
+**Rule:** an expected answer found by a search is checked by opening each line it gives, before the first run. When an answer contradicts the check, the code is read before the answer is called wrong.
+
+## 78. A rule written before a measure says how much each fault weighs
+
+12 December 2026, Lot P4m. The rule for `low` against `medium` was written before the 40 runs, as it should be: an answer is right or not. On the list of callers, one file too many then counted exactly like ten files too many, no answer of either level was right, and half of the runs could not tell the two levels apart. The check that accepted the one doubtful file gave 8 against 16 of 20, but a criterion chosen after the results proves nothing, so the question stayed open after 40 runs.
+
+**Rule:** before a comparison, the rule is tried on answers already at hand: if both arms get nothing or everything on a task, that task measures nothing and the rule is made finer, or the task is changed, before the runs.
