@@ -47,7 +47,7 @@ Running the two references again also tells whether the agent itself lost anythi
 
    The agent reads a sample of the answers itself to check the check.
 5. **The human test**, if the owner keeps it: `docs/human-tests/P4m-vision-model-trials.md`, about 20 minutes, the best two models in VS Code, package 0.23.0, a separate test profile, a throw-away project. Two tasks each: a change that breaks callers, accepted and seen fixed; a question with a picture pasted in the composer. Played one part at a time; no action faster than about 20 seconds; the agent reads the log itself.
-6. **The report**: `docs/handoffs/SERVER.md`, new section **25**, titled "The panel's trials of the candidates that see (server D-150)", with all that the server asks (list below) and the recommendation. Then the owner's verdict as decision **D-071**, lessons if any, `docs/SESSION/PLAN-EXTENSION.md`, and `docs/SESSION/SESSION-P4b-release.md` (its baseline, its next free numbers).
+6. **The report**: `docs/handoffs/SERVER.md`, new section **25**, titled "The panel's trials of the candidates that see (server D-150)", with all that the server asks (list below) and the recommendation. Then the owner's verdict as decision **D-071**, lessons if any, `docs/SESSION/PLAN-EXTENSION.md`, and `docs/SESSION/SESSION-P4b-release.md` (its baseline, its next free numbers), and the prompt of the next lot, P5a (see "The end").
 
 ## What the server wants, per model
 
@@ -84,7 +84,7 @@ The times are estimates (on 30 November 2026 two runs of tasks 1 to 11 took 5 to
 
 ## Files this lot may change or create
 
-`test/bench/` (the new task and the bench's options), new tests under `test/` for it, one picture under `test/fixtures/`, `docs/handoffs/SERVER.md`, `docs/human-tests/P4m-vision-model-trials.md` (new), `docs/DECISIONS.md`, `docs/LESSONS.md`, `docs/SESSION/PLAN-EXTENSION.md`, `docs/SESSION/SESSION-P4b-release.md`, the identifier tables of `AGENTS.md` and `docs/SESSION/COMMON-RULES.md` (task 26 only).
+`test/bench/` (the new task and the bench's options), new tests under `test/` for it, one picture under `test/fixtures/`, `docs/handoffs/SERVER.md`, `docs/human-tests/P4m-vision-model-trials.md` (new), `docs/DECISIONS.md`, `docs/LESSONS.md`, `docs/SESSION/PLAN-EXTENSION.md`, `docs/SESSION/SESSION-P4b-release.md`, `docs/SESSION/SESSION-P5a-commands-design.md` (new), the identifier tables of `AGENTS.md` and `docs/SESSION/COMMON-RULES.md` (task 26 only).
 
 **Untouchable:** all of `src/` and `media/`, `package.json`, `package-lock.json`, every existing test, `test/guards.test.ts`, `test/support/pki.ts`, the bench's existing tasks and their checks (the numbers must stay comparable), `docs/IDE-CONTRACT.md`, `docs/VIBE-CODING-PRACTICES.md`, `docs/SPIKE-FINDINGS.md`, the earlier run records, and everything in the server and desktop projects. A fault found in the panel is written down for a later lot, not fixed here.
 
@@ -100,7 +100,7 @@ The times are estimates (on 30 November 2026 two runs of tasks 1 to 11 took 5 to
 
 ## The end
 
-Give the owner the git commands in full (never run them, no attribution): the commit on `feat/p4m-vision-model-trials`, then its merge into `develop` with `--no-ff`. Say that section 25 of `docs/handoffs/SERVER.md` is ready to carry to the server's chat (its lot 67, Part D). Then name the next file to launch, from `docs/SESSION/PLAN-EXTENSION.md`: the owner was asked on 11 December 2026 whether the commands (P5a, P5b) come before the release (P4b). If the plan does not give the answer, ask.
+Give the owner the git commands in full (never run them, no attribution): the commit on `feat/p4m-vision-model-trials`, then its merge into `develop` with `--no-ff`. Say that section 25 of `docs/handoffs/SERVER.md` is ready to carry to the server's chat (its lot 67, Part D). **The next lot is P5a, the commands** (the owner, 12 December 2026: P5a then P5b before the release P4b; record this order in D-071 too, since it replaces D-065's). Before stopping, write its prompt, `docs/SESSION/SESSION-P5a-commands-design.md`, from its row in `docs/SESSION/PLAN-EXTENSION.md` and the lines E12 to E16, D7 and section 5 of `docs/AUDIT-FEATURES.md`: it stands on its own, its measures use the models these trials recommend, and its first message asks the owner for screenshot 10. Include it in the lot's commit and name it as the file to launch.
 
 ---
 
