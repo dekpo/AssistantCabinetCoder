@@ -1162,3 +1162,28 @@ All four are in lesson 72.
 **The partners:** nothing is asked of the server. `docs/handoffs/SERVER.md` section 24 tells it what the panel sends and what the bench saw. Nothing to the desktop.
 
 **Human test:** `docs/human-tests/P4f-parallel-tabs-and-phases.md`, **passed on 11 December 2026** (Parts 1 to 3 against the stub as a server with the flags, Part 4 against it as an older server, Part 5 on the Mac's server 0.1.19 with `coder-medium` and `coder-large`): the Effort row's words, every phase said in turn with its place, the durations under the answer (waited 1 min 15 s, read 50 s, thought 25 s, wrote 50 s: the stub's own figures), a refusal sent again by itself, a silence sent again with its line, a second tab that waits in line and goes at once when the first is stopped, the older server's one-at-a-time rule unchanged, and on the Mac the two tabs' requests interleaved in the server's line with no failure. The run record is in the file.
+
+## D-071 The models that see: `gemma4:26b` kept, two removed, `cabinet-xxl` stays at `low`; the order before Christmas (Lot P4m, 12 December 2026)
+
+12 December 2026, Lot P4m, branch `feat/p4m-vision-model-trials` from `develop`. Version unchanged, 0.23.0: nothing the extension runs was touched. **Baseline 1 284 tests; at the end 1 291, all passing** (7 new in `test/image-task.test.ts`; no existing test edited). The whole report is `docs/handoffs/SERVER.md` section 25; the raw data of every run is in `/Users/ydekpo/p4m-bench-results`, outside the project, kept until the owner says otherwise.
+
+**The owner's decisions:**
+
+1. **`gemma4:26b` is the model that sees to keep beside `cabinet-xxl`** (after the human test). Confirmed by 20 runs made right after: every caller of a changed function fixed in 10 runs of 10, against 4 of 10 for `qwen3.5:35b` (p = 0.011), which never said that it left code broken.
+2. **`qwen3.5:122b` and `gemma4:31b` removed from the Mac** (by the owner, checked): the first for 80 GB without a clear gain, the second twice as slow as `coder-large` for the same result.
+3. **`cabinet-xxl` stays at `low`** by default, nothing changes on the server. 40 runs did not prove `medium` better by the rule written before them (7 against 3 of 20, p = 0.27). They point to fewer serious errors at `medium` on a question that reads many files: the user chooses **Medium** in the Effort row for such a question.
+4. **`coder-large` keeps the place for 32 to 64 GB.**
+5. **The order before Christmas** (it replaces the order of the same morning): sales open on 24 December 2026, and the extension, free, depends only on the server's licence. **P4m, P4i** (the pictures enlarged and walked, 13 to 16 December), **P4l** (the server without a valid licence, 17 December), **P4b** (the release 1.0.0, 18 to 20 December), then the commands **P5a and P5b after Christmas** (1.1). P4i never delays P4l.
+6. **The pictures of the panel as in the reference** (the owner's request during the test): a click enlarges, one line with a horizontal scroll bar, the next and the previous one. Lot P4i.
+
+**What was built:** the bench task 26 (`test/bench/image-task.ts`), a screen of an invented order whose total is wrong: the value is in the picture only, the fault in the code only.
+
+**What was found, not fixed here:**
+
+- **Task 11's expected answer is wrong since 30 November**: it lists nine files, eight call the function (lesson 77). The check was left as it is so that the numbers of one report compare; a later lot corrects it, with the owner's yes, and says from which date the scores change.
+- **After an edit, the panel says nothing of the files that were not checked.** VS Code checks only the files it has open; the result of an edit gives the problems of the edited file alone (`problems.afterEditText`), and a model can read "no error" as "nothing is broken". A sentence there is a candidate, **to be measured before it is built**: in four of the six failed runs the model had called `list_problems`, and it stopped all the same. Task 24 with `qwen3.5:35b` (4 of 10 today) is the measure.
+- A model given a pasted picture may first look for it as a file of the project (`view_image`, `not_found`), then goes on: one step lost, no harm seen.
+
+**The licence, read in the desktop's `docs/SESSION-BILLING/` on 12 December 2026** (read only): a server without a valid licence will answer 402 with the code `licence_required`, `data.reason` (`missing`, `ended`, `released`, `invalid`) and `data.valid_until` on the chat and the document analysis of the editor's door; the lists, the status and the health stay open. Today the panel would show a general sentence. Lot P4l says it in plain words, once the server has written its contract.
+
+**Human test:** `docs/human-tests/P4m-vision-model-trials.md`, **passed on 12 December 2026** (VS Code 1.150.0, the Mac's server 0.1.19).

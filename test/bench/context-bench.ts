@@ -73,6 +73,10 @@
  * result; `off` sends it as a message of its own once the answer ended, the measure "without".
  * Each line then says whether it joined (`joined`) and scores both questions.
  *
+ * Lot P4m adds task 26 (`image-task.ts`: a picture of a screen that shows a wrong amount, in a
+ * small TypeScript project, and the line of the code that produces it), for a model that sees only.
+ * Each line then says whether the picture was read (`looked`).
+ *
  * It drives the panel's own `ChatSession` without the editor: the real file system (read only),
  * an in-memory store, a proposed edit always rejected; the system prompt and the tools are the
  * panel's as it ships. Tasks 1 to 5 run in `--server-copy`, 6 to 11 in `--desktop-copy`
@@ -139,6 +143,7 @@ import {
   writeProblemsProject,
 } from "./problems-task";
 import { QUEUE_TASK, QUEUE_TASK_NUMBER, checkQueueAnswer, writeQueueProject } from "./queue-task";
+import { IMAGE_TASK, IMAGE_TASK_NUMBER, checkImageAnswer, writeImageProject } from "./image-task";
 import { PROBLEMS_AFTER_EDIT_LEAD } from "../../src/problems";
 import { LIST_PROBLEMS_PROMPT, LIST_PROBLEMS_PROMPT_PLAN } from "../../src/tools";
 import type { CallRecord } from "../../src/log";
@@ -1030,6 +1035,34 @@ async function main(): Promise<void> {
             scoreLine,
           );
         }
+        rmSync(folder, { recursive: true, force: true });
+        continue;
+      }
+      if (number === IMAGE_TASK_NUMBER) {
+        // Lot P4m: a fresh project with its picture each run, for a model that sees only.
+        if (!info.vision) {
+          throw new Error(`Task ${number} needs a model that sees; ${model} does not.`);
+        }
+        const folder = writeImageProject();
+        roots.current = folder;
+        await startConversation();
+        const before = logs.length;
+        await measure(
+          () => session.receive({ type: "send", text: IMAGE_TASK }),
+          run,
+          number,
+          number,
+          undefined,
+          false,
+          () => {
+            const turn = session.conversation.turns.at(-1);
+            const looked = logs
+              .slice(before)
+              .some((record) => record.tool === "view_image" && record.outcome === "done");
+            const answer = turn?.role === "assistant" ? turn.text : "";
+            return { ...checkImageAnswer(answer, looked), extras: [], looked };
+          },
+        );
         rmSync(folder, { recursive: true, force: true });
         continue;
       }
