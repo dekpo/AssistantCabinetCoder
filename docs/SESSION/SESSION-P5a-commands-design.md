@@ -1,6 +1,8 @@
 # Lot P5a: the commands, their safety design and their measure
 
-> **Written on 12 December 2026 at the end of Lot P4m, from its row in `PLAN-EXTENSION.md`, the audit (`docs/AUDIT-FEATURES.md`, lines E12 to E16 and D7, section 5) and the owner's last order of 12 December 2026 (D-071): the release 1.0.0 first, before Christmas, then P5a, then P5b (1.1).** Launch it only once the release is merged into `main`, and read every number again that day: the version, the baseline, the next decision and lesson, the models on the Mac. This lot starts in a **new chat tab** and stands on its own. Talk to the owner in French (the question dialog too, lessons 44 and 47); every file stays English. Measure before building (lesson 17).
+> **Written on 12 December 2026 at the end of Lot P4m, from its row in `PLAN-EXTENSION.md`, the audit (`docs/AUDIT-FEATURES.md`, lines E12 to E16 and D7, section 5) and the owner's last order of 12 December 2026, at night: the commands before the opening of the sales, so **this lot runs on 13 December, at the same time as P4i**, then P5b, P5c, the licence lot P4l (17 December) and the release 1.0.0 (18 to 20 December).**
+>
+> **This lot works in a folder of its own**, `/Users/ydekpo/Documents/CURSOR/AssistantCabinetCoder-p5a` (a git worktree of the same repository): check it first with `pwd` and `git branch --show-current`, and never write in `/Users/ydekpo/Documents/CURSOR/AssistantCabinetCoder`, where P4i works. The owner's standing preferences are in `/Users/ydekpo/.claude/projects/-Users-ydekpo-Documents-CURSOR-AssistantCabinetCoder/memory/MEMORY.md`: read them, they are not loaded by themselves in this folder. This lot starts in a **new chat tab** and stands on its own. Talk to the owner in French (the question dialog too, lessons 44 and 47); every file stays English. Measure before building (lesson 17).
 >
 > **The first message to the owner holds, in this order:**
 >
@@ -10,7 +12,7 @@
 > 4. **The change of a binding rule, which only the owner can make**: today the extension starts no process (a guard test forbids it). Nothing of task 3 onwards begins before the owner's yes.
 > 5. The open questions below, recommended option first.
 
-Branch: `feat/p5a-commands-design`, from `develop` once the release 1.0.0 (`feat/p4b-release`) is merged into `develop` and `main` (`git log --oneline -5 main` must show it; if not, stop and tell the owner). Base of every `git diff --stat`: `develop`. Version **unchanged, the release's**: nothing new is reachable in the panel before P5b. **Baseline: the release's count** (1 291 at the end of P4m). Estimate: **6 hours**, then the models' time on the Mac (about one hour, on the owner's go). No human test: this lot ends with a design the owner accepts and numbers.
+Branch: `feat/p5a-commands-design`, from `develop` with P4m merged (`16efb7f`) and this plan committed. Base of every `git diff --stat`: `develop`. Version **unchanged, 0.23.0**: nothing new is reachable in the panel before P5b. **Baseline: 1 291 tests, all passing.** **P4i is merged first.** This lot writes its handoff (decision, lessons, plan, identifier tables, architecture, audit) only after the owner has merged `develop`, with P4i in it, into this branch: so the two lots never write the same lines. If P4i is not merged when this lot is ready, the handoff waits and the owner is told. Estimate: **6 hours**, then the models' time on the Mac (about one hour, on the owner's go). No human test: this lot ends with a design the owner accepts and numbers.
 
 ## Goal and why
 
@@ -45,7 +47,7 @@ Binding for every measure of this lot, so that the server, the desktop applicati
 - **A level measured in one product does not hold in another:** the desktop application's tasks and the editor's are measured apart.
 - **Method:** at least four passes before a level or a model is called better; the arms interleaved; the server's state read before and after; every answer not scored right read by hand; **every expected answer verified by opening each line** (lesson 77).
 - **Results are recorded at once** in a folder of their own outside the project, `/Users/ydekpo/p5a-bench-results` (those of P4m are in `/Users/ydekpo/p4m-bench-results`), with the date, the start, the end, the model and the level of every run.
-- One bench on the Mac at a time, on the owner's go, the desktop application closed.
+- One bench on the Mac at a time, on the owner's go, the desktop application closed. **On 13 December the owner has a practice test around noon on the same server:** ask for the hour before any run, and look at `GET /ide/v1/status` and the engine's loaded models first; another session may be measuring.
 
 ## Tasks
 
@@ -55,7 +57,7 @@ Binding for every measure of this lot, so that the server, the desktop applicati
 4. **The tests of those rules**, written as attacks first: a command hidden after an allowed one, a path out of the project, a secret file read and sent out, a deletion, a program that changes the git history, an endless command, an output of several megabytes, an instruction written in an output.
 5. **The bench task 27, "run the tests and fix the failure"** (`test/bench/command-task.ts`, next free number): a small TypeScript project written for each run whose test fails for a reason that the code alone does not show; the bench plays the runner, inside the temporary folder only, for the project's own test command and nothing else. Scored on the files and on the real test run afterwards, and on whether the answer says the truth about the result.
 6. **The measure**, on the owner's go: with commands and without, at least four runs an arm, on `coder-medium`, `coder-large`, and the models D-071 keeps for the 128 GB Mac. The right result, the steps, the seconds, the number of commands, the invalid calls.
-7. **The decision** (next free number), the plan, the prompt of P5b (`SESSION-P5b-commands.md`), and the git commands for the owner.
+7. **The decision** (next free number after P4i's D-072), the plan, the prompt of P5b (`SESSION-P5b-commands.md`, already written as a plan: align it on the accepted design and the measure), and the git commands for the owner.
 
 ## The cases the design must answer
 
@@ -75,7 +77,7 @@ Binding for every measure of this lot, so that the server, the desktop applicati
 
 ## Files this lot may change or create
 
-`src/commands.ts` (new, imported by nothing in the panel), `test/commands.test.ts` (new), `test/bench/command-task.ts` and its test (new), `test/bench/context-bench.ts` (the new task's branch), `docs/COMMANDS-DESIGN.md` (new), `docs/DECISIONS.md`, `docs/LESSONS.md`, `docs/ARCHITECTURE.md`, `docs/AUDIT-FEATURES.md` (lines D7, E12 to E16, section 9.3), `docs/SESSION/PLAN-EXTENSION.md`, `docs/SESSION/SESSION-P5b-commands.md` (new), the identifier tables of `AGENTS.md` and `docs/SESSION/COMMON-RULES.md`.
+`src/commands.ts` (new, imported by nothing in the panel), `test/commands.test.ts` (new), `test/bench/command-task.ts` and its test (new), `test/bench/context-bench.ts` (the new task's branch), `docs/COMMANDS-DESIGN.md` (new), `docs/DECISIONS.md`, `docs/LESSONS.md`, `docs/ARCHITECTURE.md`, `docs/AUDIT-FEATURES.md` (lines D7, E12 to E16, section 9.3), `docs/SESSION/PLAN-EXTENSION.md`, `docs/SESSION/SESSION-P5b-commands.md`, the identifier tables of `AGENTS.md` and `docs/SESSION/COMMON-RULES.md`.
 
 **Untouchable:** every other file of `src/` and all of `media/`, `package.json`, `package-lock.json`, every existing test, `test/guards.test.ts` (unless the owner's answer to question 1 changes it, as a named exception), the bench's existing tasks and checks, `docs/IDE-CONTRACT.md`, `docs/VIBE-CODING-PRACTICES.md`, the earlier run records, and everything in the server and desktop projects.
 
@@ -85,7 +87,9 @@ Binding for every measure of this lot, so that the server, the desktop applicati
 - The rules and their attack tests green; the panel unchanged (`git diff --stat develop -- media package.json package-lock.json` empty, and no import of `commands` outside the tests and the bench).
 - The measure recorded, with its time windows, or the reason it was not run.
 - The full suite, `npm run lint` and `npm run format` clean once at the end.
-- `SESSION-P5b-commands.md` written and named as the file to launch.
+- `SESSION-P5b-commands.md` aligned and named as the file to launch.
+
+**The calendar's stop rule:** the design goes to the owner within the first two hours; if the owner's answers or the measure are not there on 13 December in the evening, say so: P5b's days are 14 and 15 December, and commands that are not safe and tested stay out of 1.0.0.
 
 **Stop rule:** if the measure shows no gain from commands on every model, stop before writing P5b's prompt and tell the owner; the design is kept.
 

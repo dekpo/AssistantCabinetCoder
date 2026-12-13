@@ -11,7 +11,7 @@
 
 Branch: `feat/p4i-image-viewer`, from `develop` once `feat/p4m-vision-model-trials` is merged into it (`git log --oneline -5 develop` must show that merge; if not, stop and tell the owner). Base of every `git diff --stat`: `develop`. Version **0.24.0** (from 0.23.0; the named exceptions are the version in `test/manifest.test.ts` and the package name in the README). **Baseline: 1 291 tests, all passing.** Estimate: **about 4 hours** of agent work, then the owner's test (about **15 minutes**).
 
-**The calendar:** this lot has its place between 13 and 16 December 2026. The licence lot follows on 17 December, then the release 1.0.0 between 18 and 20 December. On 16 December in the evening, what is not finished is left for after the release, and the owner is told: this lot never delays the licence.
+**The calendar (changed by the owner on 12 December 2026, at night):** this lot is finished on **13 December** if possible. **Lot P5a runs at the same time in a folder of its own** (a git worktree, `/Users/ydekpo/Documents/CURSOR/AssistantCabinetCoder-p5a`); it touches no file of `media/` and wires nothing to the panel. This lot is merged first and takes the decision **D-072** and the lessons from **79**; P5a takes the numbers after them. Then P5b (14 and 15 December), P5c (16 December), the licence lot P4l (17 December), and the release 1.0.0 (18 to 20 December). This lot never delays the licence.
 
 ## Goal and why
 
@@ -49,7 +49,7 @@ The owner's request, 12 December 2026, during P4m's human test, after the refere
 4. **The walk:** previous and next buttons, the left and right arrows, "2 of 5"; no button when there is one picture.
 5. **The tests**, in new files, with the fake document of the existing webview tests; then the panel walked by the agent before the owner (lesson 66).
 6. **The human test** (`docs/human-tests/P4i-image-viewer.md`, about 15 minutes, against the stub: no model is needed).
-7. **The handoff:** the decision (next free number), lessons, README, `docs/ARCHITECTURE.md`, the identifier tables, `docs/SESSION/PLAN-EXTENSION.md`, `docs/SESSION/SESSION-P4b-release.md` aligned (baseline, version, feature list), and **the prompt of the licence lot** (`docs/SESSION/SESSION-P4l-licence.md`), written from the server's `docs/handoffs/CODER-PROMPT-licence.md` if it exists by then (read only: `git -C /Users/ydekpo/Documents/CURSOR/AssistantCabinetServer show develop:docs/handoffs/CODER-PROMPT-licence.md`). What is known today is in the plan's row P4l. If the server's file is not there, the prompt says what is missing and the owner is told by name.
+7. **The handoff:** the decision (next free number), lessons, README, `docs/ARCHITECTURE.md`, the identifier tables, `docs/SESSION/PLAN-EXTENSION.md`, `docs/SESSION/SESSION-P4b-release.md` aligned (baseline, version, feature list), and **the prompt of the licence lot** (`docs/SESSION/SESSION-P4l-licence.md`), written from the server's `docs/handoffs/CODER-PROMPT-licence.md` (read only; it was written on 12 December 2026 at 21:25 and was not yet in the server's `develop`: read it there with `git -C /Users/ydekpo/Documents/CURSOR/AssistantCabinetServer show develop:docs/handoffs/CODER-PROMPT-licence.md`, or from the server's folder if it is still not there, and say which). It is the contract as planned, not built.
 
 ## Open questions (ask at the start, recommended option first)
 
