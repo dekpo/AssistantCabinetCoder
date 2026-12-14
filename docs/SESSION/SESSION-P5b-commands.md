@@ -5,12 +5,12 @@
 > **The first message to the owner holds, in this order:**
 >
 > 1. The task list (at most eight lines, an estimate each).
-> 2. The request for **screenshot 10** of the audit's section 9.3, asked at P5a and not received: in the reference, a long command running, with its live output and the **Run in background** button. One or two pictures, sent as they are, without hurry, never renamed. They hold nothing back.
+> 2. **No screenshot to ask for:** the owner sent screenshot 10, and 3 and 5 for P5c, on 14 December 2026. What they show is in `docs/AUDIT-FEATURES.md` section 9.9: read it before drawing the card (tasks 3 and 4).
 > 3. Every question to another project still unanswered (lesson 57). Known on 14 December 2026: the desktop's `docs/SESSION-BILLING/12-CODER-personal-edition-check.md` asks for a check on a Windows PC, with no written answer found. Look again, read only.
 > 4. The open questions below, recommended option first.
 > 5. The exceptions to existing tests named below, with any other the search of lessons 30, 33, 65 and 72 finds, all at once.
 
-Branch: `feat/p5b-commands`, from `develop` with **P4i and P5a** merged (`git log --oneline -12 develop` must show both; if not, stop and tell the owner). Base of every `git diff --stat`: `develop`. Version **0.25.0** (from 0.24.0). **Baseline: 1 489 tests, all passing.** Estimate: **about 6 hours**, then the owner's test (about **40 minutes**).
+Branch: `feat/p5b-commands`, from `develop` with **P4i and P5a** merged (`git log --oneline -12 develop` must show both; if not, stop and tell the owner). Base of every `git diff --stat`: `develop`. Version **0.25.0** (from 0.24.0). **Baseline: 1 489 tests, all passing.** (On 14 December 2026, one full run reported the file `store.test.js` itself as failed, "1 490 tests", while every test in it passed; not seen again in 9 full runs and 126 runs of that file alone. Its output was not kept, so the cause is not known: if it comes back, keep the whole output before running again.) Estimate: **about 6 hours**, then the owner's test (about **40 minutes**).
 
 **The calendar and its gate:** 14 and 15 December 2026. **This lot is merged into `develop` only once its human test has passed and the owner has validated it. If that is not done on 16 December in the evening, it stays on its branch, out of the release 1.0.0**, and the owner is told. The licence lot (17 December) and the release (18 to 20 December) never wait for it.
 
@@ -53,9 +53,10 @@ It is worth it: on "run the tests and fix the failure", 14 answers of 20 were ri
 5. **The result for the model:** `commandResult`, then `maskedCommandResult` where the window's rules mask a result (D-057). **The panel itself shows how the last command of the answer ended, beside the answer** (its exit code, unknown, stopped, rejected): a model may claim a success after a rejected command (seen once in five runs of `cabinet-xxl`).
 6. **The files a command changed:** a note that a command ran after this point and that the panel does not undo its changes (a third kind of `conversation.CheckpointNote`, format 2 unchanged); a file changed on disk since the agent read it counts as not read.
 7. **The list and the window's order:** the list in the workspace state, shown and emptied from the panel; the digest of the file that defines a listed command (`definitionFile`); one command at a time for all the tabs (D-070), the others waiting with a line that says so.
-8. **The human test, the documents, the handoff:** `docs/human-tests/P5b-commands.md`; the decision (next free number), the lessons, the README (the two limits of the design's section 2, and what is left out), `docs/ARCHITECTURE.md`, `docs/AUDIT-FEATURES.md` (lines D7, E12 to E16, a section after 9.8), the identifier tables, the plan; then **align `SESSION-P5c-review-by-change.md`, `SESSION-P4l-licence.md` (its baseline) and `SESSION-P4b-release.md`** (baseline, version, the commands in its security review and its human test).
+8. **The human test, the documents, the handoff:** `docs/human-tests/P5b-commands.md`; the decision (next free number), the lessons, the README (the two limits of the design's section 2, and what is left out), `docs/ARCHITECTURE.md`, `docs/AUDIT-FEATURES.md` (lines B8, D7, E12 to E16, a section after 9.9), the identifier tables, the plan; then **align `SESSION-P5c-review-by-change.md`, `SESSION-P4l-licence.md` (its baseline) and `SESSION-P4b-release.md`** (baseline, version, the commands in its security review and its human test).
+9. **Copy a whole answer** (the audit's line B8; the owner pointed it out on 14 December 2026, section 9.9; about 30 minutes, after tasks 1 to 7 and before the human test). A copy icon under every finished answer, the same icon and the same "copied" sign as a code block's. It copies the answer's text as the model wrote it (Markdown), without the steps, the reasoning or the commands' outputs. The text comes from the extension's own copy of the conversation, never from the page, as `copyCode` does (`src/session.ts`): the webview sends only the turn's index, checked like `copyCode`'s. No icon on an answer with no text or still running. Nothing of it reaches the log.
 
-**If the time runs short,** the order is 1 to 5, then 7, then 6. Without task 6's note the lot is not merged: a rewind would hide that a command changed files. The list (task 7) can wait for a later version: everything then asks, in Auto too.
+**If the time runs short,** the order is 1 to 5, then 7, then 6; task 9 is the first to leave, and then goes to the next lot. Without task 6's note the lot is not merged: a rewind would hide that a command changed files. The list (task 7) can wait for a later version: everything then asks, in Auto too.
 
 **Left out of 1.0.0, said in the README's limits:** commands in the background, `@terminal` (the user's own terminal in a message), a sandbox of the system, patterns in the list.
 
@@ -98,7 +99,7 @@ The human test plays most parts against the stub, and one with a real model on t
 
 ## Human test (about 40 minutes)
 
-In a throw-away project and a separate VS Code profile, never a real one. A command accepted and one rejected; a test that fails, is corrected and passes; a long command stopped (20 to 30 seconds of window); a refused command; the list in Auto, then the file that defines the command changed; two tabs that each ask for a command; a reload. One part per message, every text given in full, no step faster than about 20 seconds, each step walked first by the agent against the built panel (lesson 66).
+In a throw-away project and a separate VS Code profile, never a real one. A command accepted and one rejected; a test that fails, is corrected and passes; a long command stopped (20 to 30 seconds of window); a refused command; the list in Auto, then the file that defines the command changed; two tabs that each ask for a command; a reload; a whole answer copied, then pasted into a file. One part per message, every text given in full, no step faster than about 20 seconds, each step walked first by the agent against the built panel (lesson 66).
 
 ## Done means
 

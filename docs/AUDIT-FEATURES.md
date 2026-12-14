@@ -492,9 +492,9 @@ The owner sent three screenshots of the reference (VS Code, the "Claude Code" vi
 | ----- | ----------------------------------------------------------------------------------- | ------------------------------------- |
 | 9     | **Fix with Claude Code** on an error in the editor: what it puts in the prompt box  | P4c (taken 8 December 2026, see 9.1)  |
 | 4     | Plan mode: the plan opened as a document with comments, and the choices to start it | the lot that takes up line D6 (later) |
-| 10    | A long command running: its live output and the Run in background button            | P5a (not received), then P5b          |
-| 3     | A proposed edit in Manual: the Accept and Reject buttons under each change          | P5c                                   |
-| 5     | The rewind button on a message: its menu                                            | P5c                                   |
+| 10    | A long command running: its live output and the Run in background button            | taken 14 December 2026, see 9.9       |
+| 3     | A proposed edit in Manual: the Accept and Reject buttons under each change          | taken 14 December 2026, see 9.9       |
+| 5     | The rewind button on a message: its menu                                            | taken 14 December 2026, see 9.9       |
 
 ### 9.4 A message sent while the agent works, and the composer's other gestures: what the reference's pages say (Lot P4d, read 8 December 2026)
 
@@ -587,3 +587,44 @@ Nothing changes in the panel yet: the lines below say what Lot P5b builds. The c
 | E14      | None in 1.0.0: after two minutes the user chooses to wait or to stop                                                               | left for after the release                                      |
 | E15      | The output under the card while the command runs                                                                                   | to build (P5b)                                                  |
 | E16      | No sandbox: the approval, the visible terminal and Stop are the barrier                                                            | deviation, said to the user (the reference's is off by default) |
+
+### 9.9 Commands, changes and the rewind menu: what the owner's screenshots show (14 December 2026)
+
+Ten screenshots, the reference 2.1.346 in VS Code on macOS, mode Manual, in a throw-away folder with a file of 40 lines. They answer points 10, 3 and 5 of section 9.3. The pictures are not kept in the repository: what matters is written here. These are facts of the reference, not orders: where `docs/COMMANDS-DESIGN.md` says otherwise, the design wins.
+
+**A command that asks (for P5b).**
+
+- In the thread: a step "Bash" followed by a short description written by the model, then a box "IN" with the command **on one line, cut**.
+- The question sits just above the composer, not in the thread: "Allow this bash command?", the **whole** command on as many lines as it needs, the description again, then "1 Yes" (highlighted), "2 No", a field "Tell Claude what to do instead", "Esc to cancel" and an arrow that folds the card. Neither of the two commands seen offered a "do not ask again" choice.
+- While it waits, the composer reads "Queue another message..." and the send button is the stop square.
+- **Ours differs, settled by the design:** the folder and the reasons for asking are on the card, and Run is never the answer to a stray Enter (the reference highlights Yes). Worth taking: the whole command always readable on the card, and the question close to the composer, where it stays in sight.
+
+**A command that runs (for P5b).**
+
+- Under "IN", a box "OUT" fills line by line (14 lines in view at step 14, about 28 seconds in). No time is shown on the card.
+- Under the box, a plain grey text button **Run in background**; then the working word with its dots ("Forming..."); the stop square stays in the composer.
+- **Ours differs:** the time and Stop are on the card, and there is no background in 1.0.0.
+
+**The same command sent to the background (for a later version, line E14).**
+
+- "OUT" is replaced by "Command was manually backgrounded by user..." (cut), the step's dot turns green and the model answers at once: it says the command goes on, and gives the path of the file that receives its output.
+- A small indicator with a green dot appears in the composer's bar while the command runs, and leaves when it ends.
+- At the end, a line in grey italics enters the thread by itself: `Background command "<description>" completed (exit code 0)`. The model then writes one sentence: finished without error, exit code 0.
+- Worth taking now: how a command ended is said in the thread by the extension itself, with its exit code, not only by the model (P5b task 5).
+
+**A command that ended.** "IN" and "OUT" stay under the step as two rows of one box, the output in full when it is short.
+
+**A proposed edit of three changes (for P5c).**
+
+- The editor opens its own diff, inline, in a tab named "[Claude Code] liste.txt". The old line is red and the new one green.
+- **Under each change**, a block across the editor reads "Claude", then "1 line changed" in italics, with three icons at its right: a check (accept this change), a curved arrow (reject this change) and an arrow that folds the block. A speech bubble marks the line in the margin.
+- **In the title bar of the diff**, for the whole edit: the check, the curved arrow, and up and down arrows to go from one change to the next.
+- **In the panel at the same time**: "Allow write to liste.txt?", "1 Yes", "2 Yes, allow all edits and deletes this session", "3 No", "Tell Claude what to do instead", "Esc to cancel". The step reads "Write liste.txt", "40 lines".
+- After Yes, the diff's tab closed by itself and the header of the view shows the session's count, "+3 -3" (line F5).
+- **Not seen:** what happens when one change is refused and the others kept, and what the model is told of it. The owner accepted the whole edit.
+
+**The button on a message (the rewind, for P5c).** A round button with a curved arrow, at the top right of the user's message, opens three entries: "Fork session from here", "Rewind code to here", "Fork session and rewind code". Ours (D-058) has the same three, and adds the two restores and the summary, with a line of explanation each. Nothing to change. The reference now says "session" where ours says "conversation": ours stays.
+
+**Copying an answer (line B8).** Under an answer, two small icons: copy and bookmark. On the pictures they are under the latest answers, not under the earlier ones; the rule of their display is not established. **The owner's observation: every answer can be copied.** Ours copies a code block only: the copy of a whole answer joined P5b (its task 9). The bookmark is not asked for.
+
+**Also seen:** once an answer has ended, the empty composer can suggest the next message in grey italics ("montre-moi la sortie de la commande"). Ours has none; not asked for.
