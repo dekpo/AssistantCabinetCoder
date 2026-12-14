@@ -1,10 +1,10 @@
 # Lot P5c: reviewing an edit change by change
 
-> **A plan, written on 12 December 2026 at the owner's request, from the audit (`docs/AUDIT-FEATURES.md`, lines F2, F3, F5, F8 and E11) and the code of `develop` at `16efb7f`; aligned by Lot P5b at its end.** This lot starts in a **new chat tab** and stands on its own. Talk to the owner in French (the question dialog too, lessons 44 and 47); every file stays English.
+> **A plan, written on 12 December 2026 at the owner's request, from the audit (`docs/AUDIT-FEATURES.md`, lines F2, F3, F5, F8 and E11) and the code of `develop` at `16efb7f`; aligned on 14 December 2026 at the end of Lot P5b (D-074).** This lot starts in a **new chat tab** and stands on its own. Talk to the owner in French (the question dialog too, lessons 44 and 47); every file stays English.
 >
 > **The first message to the owner holds, in this order:** the task list (at most eight lines, an estimate each); **no screenshot to ask for** (3 and 5 were received on 14 December 2026; what they show is in `docs/AUDIT-FEATURES.md` section 9.9, to read before task 2); every question to another project still unanswered (lesson 57); the open questions below, recommended option first; every exception to an existing test, all at once (lessons 30, 33, 65 and 72).
 
-Branch: `feat/p5c-review-by-change`, from `develop` once the lot before it is merged (`git log --oneline -8 develop`). Base of every `git diff --stat`: `develop`. Version **0.26.0** (the version before plus one, if P5b stayed out; the named exceptions are the version in `test/manifest.test.ts` and the package name in the README). Baseline: the count at the end of the lot before. Estimate: **about 6 hours**, then the owner's test (about **25 minutes**).
+Branch: `feat/p5c-review-by-change`, from `develop` once the lot before it is merged (`git log --oneline -8 develop`). Base of every `git diff --stat`: `develop`. Version **0.26.0** (the version before plus one, if P5b stayed out; the named exceptions are the version in `test/manifest.test.ts` and the package name in the README). Baseline: **1 545 tests, all passing at the end of P5b** (1 489 on `develop` without it). Estimate: **about 6 hours**, then the owner's test (about **25 minutes**).
 
 **The calendar and its gate:** 16 December 2026. **This is the first lot left for after the release if the days run short.** Merged only once its human test has passed; if that is not done on 17 December in the evening, it stays on its branch, out of 1.0.0. The licence lot (17 December) goes first whatever the state of this one.
 
@@ -19,6 +19,12 @@ On a large edit, the user keeps the good changes, refuses the others, or correct
 - **Applying** goes through `WorkspaceEdit`, only on a file exactly as the proposal saw it, never over unsaved changes; the file is then saved.
 - **Undo and the checkpoints** (`modes.AppliedEdit`, `SavedEdit`, `planUndo`) hold the one range an edit replaced and a digest of the file before and after. Whatever this lot applies must be recorded so that Undo, Undo all and the rewind stay exact.
 - **The editor's problems** are read after each applied edit (D-067).
+- **Since P5b (D-074), three things touch an edit.**
+  - `session.knownFiles` holds the digest of each file as the agent last read or wrote it: after an edit accepted in part, or corrected by the user, the digest must be that of the file really written, or the next edit of it will wait for nothing.
+  - `session.timesCalled` starts its count again after an accepted edit and after a command that ran.
+  - `session.waitingForUser` and the phase `approval` are shared by an edit and a command's card; a card is answered by its own number (`ask`), an edit is not yet: two proposals of two tabs are told apart by the tab.
+- **The card of a command** (`media/panel.js`, `commandNode`) is the model to follow for what is drawn: text only, no focus given, the second click of a double click ignored.
+- **A walk in a real window** is done before the human test (lesson 84): the packaged extension, a separate profile, the stub, `--remote-debugging-port`. The clipboard is the owner's (lesson 85).
 
 ## Tasks
 

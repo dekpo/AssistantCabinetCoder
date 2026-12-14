@@ -1241,3 +1241,36 @@ All four are in lesson 72.
 **Not measured:** the terminal on Windows and Linux, in a remote window, with PowerShell or fish, and after a reload of the window. Nothing runs from the list in a shell that was not measured.
 
 **Not received:** screenshot 10 of the reference (a long command, its live output, Run in background). It held nothing back; P5b asks for it once more.
+
+## D-074 Commands in the editor's terminal, and the copy of a whole answer (Lot P5b, 14 December 2026)
+
+14 December 2026, Lot P5b, branch `feat/p5b-commands` from `develop` (`50b21ab`), version 0.24.0 to **0.25.0**. **Baseline 1 489 tests; 1 545 at the end of the code, all passing.** The design is `docs/COMMANDS-DESIGN.md`, unchanged; the data flow is in `docs/ARCHITECTURE.md`; what the user reads is the README's section **The commands**.
+
+**The owner's decisions (14 December 2026, the recommended choice each time):**
+
+1. **Commands are on when the extension is installed, and always ask.** The list is empty, and there is no new setting.
+2. **The role word is `run`** (the exact name `run_command` works too). A role that names neither has no commands.
+3. **Three existing tests were changed, and only those:** the version in `test/manifest.test.ts`, the rule "used by nothing before P5b" in `test/commands.test.ts` (now: judged in one place only), the closed list of tool names in `test/agent-guards.test.ts`.
+
+**Chosen by the agent:**
+
+- **The terminal goes with the window.** Measured on VS Code 1.150.0: an ordinary terminal comes back after a reload and its program runs on, unwatched; a transient one stops with the window. Ours is transient. A conversation read back with a running command says that the result is unknown.
+- **A listed command is judged twice:** at the model's call, then when its turn has come, since the command before may have changed the file that defines it.
+- **A file that changed on disk since the agent read it counts as not read**, whoever changed it. It is found by the file's digest, so a command that touches nothing costs no question.
+- **The same command a third time is still refused as a repetition**, but a command that ran resets the count of the other calls, as an accepted edit does.
+- **No terminal means a line of its own**, not the line that says the tools are off: the other tools stay on.
+- **The card stays in the thread**, not above the composer as the reference does: its output shows there too.
+- **The bench clicks the card** (`--commands on`) instead of replacing the tool: task 27 measures the panel as it ships. Task 27 was not played again on a model.
+
+**Found by walking the real window, which the tests had not shown:** the card said "It is not on your list" just after the command was put on it, and the output of a long command went back to its first lines when the card changed. Both corrected, each with a test.
+
+**Found by the human test:** after **Empty the list**, a card that waited still said that its command was on the list. It now says that it is not, and offers to add it again (two tests).
+
+**Known and left as they are:**
+
+- A command that closes its own shell (`exit 3`) gives the editor no end: after two minutes the card offers Wait or Stop.
+- The terminal on Windows, on Linux, in a remote window and with another shell than zsh or bash is untried; every command asks there.
+
+**Left out, said in the README:** commands in the background, `@terminal`, a sandbox of the system, patterns in the list.
+
+**Human test:** `docs/human-tests/P5b-commands.md`, **passed on 14 December 2026**, its five parts; part 3 was played twice, the first time in Manual instead of Auto. With `coder-medium`, the model ran the tests, corrected the file, and after a rejected command said that the tests had not been run again instead of claiming success.
