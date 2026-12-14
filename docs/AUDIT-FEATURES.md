@@ -492,7 +492,7 @@ The owner sent three screenshots of the reference (VS Code, the "Claude Code" vi
 | ----- | ----------------------------------------------------------------------------------- | ------------------------------------- |
 | 9     | **Fix with Claude Code** on an error in the editor: what it puts in the prompt box  | P4c (taken 8 December 2026, see 9.1)  |
 | 4     | Plan mode: the plan opened as a document with comments, and the choices to start it | the lot that takes up line D6 (later) |
-| 10    | A long command running: its live output and the Run in background button            | P5a                                   |
+| 10    | A long command running: its live output and the Run in background button            | P5a (not received), then P5b          |
 | 3     | A proposed edit in Manual: the Accept and Reject buttons under each change          | P5c                                   |
 | 5     | The rewind button on a message: its menu                                            | P5c                                   |
 
@@ -575,3 +575,15 @@ Nothing in the reference's table asks for these; they come from the owner's requ
 | ours only | Effort levels worded Fast and Deep, the level's word in small                                                                                                                                                | the owner's words; no promise of the same result (measured against it, D-067)       |
 | ours only | Tabs send together to a server that shares its line; a tab in the line is marked, with its place; a refused request is sent again by the server's rule, never on a timer for `user_busy`; Stop ends any wait | the owner's choices (D-070 (1) to (4)); behind `caller_fairness` and `queue_status` |
 | ours only | A request that hears nothing for 15 seconds is sent again, with a line that says so                                                                                                                          | the owner's choice (D-070 (4)); behind `features.phases`                            |
+
+### 9.8 What Lot P5a settled for the commands (13 December 2026, D-073)
+
+Nothing changes in the panel yet: the lines below say what Lot P5b builds. The comparison with the reference, point by point, is `docs/COMMANDS-DESIGN.md` section 3.2.
+
+| Line     | Settled by the design                                                                                                              | State                                                           |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| D7       | A list of exact commands for each project, kept on the user's machine; fixed refusals; everything else asks                        | rules written and tested (`src/commands.ts`), to wire (P5b)     |
+| E12, E13 | `run_command`, in the editor's visible terminal; 14 right of 20 with it and 2 of 20 without on "run the tests and fix the failure" | measured, to build (P5b)                                        |
+| E14      | None in 1.0.0: after two minutes the user chooses to wait or to stop                                                               | left for after the release                                      |
+| E15      | The output under the card while the command runs                                                                                   | to build (P5b)                                                  |
+| E16      | No sandbox: the approval, the visible terminal and Stop are the barrier                                                            | deviation, said to the user (the reference's is off by default) |

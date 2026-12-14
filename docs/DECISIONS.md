@@ -1216,3 +1216,28 @@ All four are in lesson 72.
 **The contract guard is red since that merge**: the last full run of this lot gives 1 317 of 1 318, the one failure being the comparison of our `docs/IDE-CONTRACT.md` with the server's. It is not this lot's code (1 318 of 1 318 before the merge), and the test was not touched. The server's lot is done, so the copy may be made: by the owner, in a commit of its own after the merge of P4i.
 
 **Human test:** `docs/human-tests/P4i-image-viewer.md`, **passed in the night of 13 to 14 December 2026** (VS Code 1.150.0, against the stub).
+
+## D-073 Commands: the rule that changes, the safety design and the measure (Lot P5a, 13 December 2026)
+
+13 December 2026, Lot P5a, branch `feat/p5a-commands-design` from `develop` (`1c204a3`), in a worktree of its own beside P4i; closed on 14 December 2026. Version unchanged: nothing new is reachable in the panel before P5b. **Baseline 1 291 tests; 1 462 at the end of the code, 1 489 once P4i is in, all passing** (171 new; no existing test edited). The design, its facts and its measure are `docs/COMMANDS-DESIGN.md`; the rules are `src/commands.ts`.
+
+**The owner's decisions (the recommended choice each time):**
+
+1. **The rule "the extension starts no process" changes, in one narrow form:** a command runs only in the editor's own visible terminal. The extension itself still starts none, and `test/guards.test.ts` stays as it is.
+2. **What runs without asking:** in Auto only, a command the user put on the project's list, word for word. Nothing in Manual and Accept edits; no command at all in Plan.
+3. **The list lives on the user's machine**, never in the project: a cloned project cannot allow its own commands.
+4. **The network always asks**, and the card says so. `sudo` and the git commands that write are refused.
+5. **The design is accepted as it is**, with its three limits: the list trusts the code the agent itself wrote, a program may survive Stop, a hostile program can forge its result.
+
+**The measure** (bench task 27, 40 counted runs on the Mac's server 0.1.19, the rule written before them, every answer read by hand): **14 right of 20 with commands, 2 of 20 without** (Fisher 0.0002). Proven for `coder-medium` and `coder-large` (5 of 5 against 0 of 5 each, 0.008); not for `gemma4:26b` (4 against 2 of 5). `cabinet-xxl` has 0 of 5 in both arms by a fault of the bench, which rejected `npm test --silent`; run again apart, after the results were known, 4 of 5 against 0 of 5. Without commands the models said that all tests pass when they did not in 9 runs of 20; with them, never in the counted runs, once in the five of the repeat. One task only, made so that the cause shows when the tests run: it says that commands help, not by how much elsewhere.
+
+**Consequence: P5b goes ahead** (the lot's stop rule does not apply).
+
+**Chosen by the agent, for P5b:**
+
+- The tool tells the model the listed commands, since the models spell one command in several ways and the list is word for word.
+- The panel itself shows how the last command ended, since a model may claim a success after a rejected command.
+
+**Not measured:** the terminal on Windows and Linux, in a remote window, with PowerShell or fish, and after a reload of the window. Nothing runs from the list in a shell that was not measured.
+
+**Not received:** screenshot 10 of the reference (a long command, its live output, Run in background). It held nothing back; P5b asks for it once more.
