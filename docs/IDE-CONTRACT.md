@@ -29,7 +29,8 @@ Every **chat alias** the gateway serves (`MODEL_ALIASES` minus the embedding ali
     "reasoning_round_trip": true,
     "caller_fairness": true,
     "queue_status": true,
-    "phases": true
+    "phases": true,
+    "licence": true
   },
   "data": [
     {
@@ -58,6 +59,7 @@ Every **chat alias** the gateway serves (`MODEL_ALIASES` minus the embedding ali
 | `features.caller_fairness` | Always `true` from lot 61 (D-140): the editor gate counts each workstation (section 3, **Concurrency**) and may answer `user_busy` 429. A server without the flag counts every request alike and never answers `user_busy` on this door. |
 | `features.queue_status` | Always `true` from lot 61 (D-140): `GET /ide/v1/status` exists (section 8) and `server_busy` carries the counts of the line (section 3, **Errors**). |
 | `features.phases` | Always `true` from lot 46e (D-141): a streamed request may ask for the phases of its processing with `stream_options.include_phases` (section 3, **Phases**). A server without the flag ignores that option and streams as before. |
+| `features.licence` | Always `true` from lot 69 (D-154): this server checks its licence, and answers `licence_required` 402 without a usable one (section 3, **Errors**). It says nothing of the licence itself: `GET /health` does (`licence`, `docs/CONTRACT.md`). |
 | `features.stop_at_every_stage` | Always `true` from Lot 45 (D-101): the server stops a request whose client closes the connection, at every stage (waiting for a slot, prompt evaluation, answer, streamed or not; section 3, **Stop**, D-100). A server without the flag may keep a request it no longer needs until its first token. |
 | `data[].id` | The alias, sorted ascending. |
 | `data[].context_window` | Tokens one request may hold (prompt + answer): `min(configured window, the model's own maximum)` (`effective_context_window`). The gateway sends exactly this value to the runtime as `num_ctx` on every request and **never varies it for an alias**, because a runtime reloads a model whose context size changes between requests. |
@@ -71,7 +73,7 @@ Every **chat alias** the gateway serves (`MODEL_ALIASES` minus the embedding ali
 
 Errors: the usual envelope (`unauthorized` 401, `rate_limited` 429). If the runtime is down the list is still returned (aliases come from configuration) with `tools: false`, `vision: false`, the configured window and `max_context_window: null` and `coding_range: null`.
 
-A client reads only the fields it knows: Lot 45 added `max_context_window` and `features.stop_at_every_stage`, lot 61 `features.caller_fairness` and `features.queue_status`, lot 46e `features.phases`, and an older extension ignores them.
+A client reads only the fields it knows: Lot 45 added `max_context_window` and `features.stop_at_every_stage`, lot 61 `features.caller_fairness` and `features.queue_status`, lot 46e `features.phases`, lot 69 `features.licence`, and an older extension ignores them.
 
 ## 3. `POST /ide/v1/chat/completions` (Lot 15)
 
@@ -179,12 +181,14 @@ A request that waited behind another (same day, `coder-medium`, gate of one): `{
 
 ### Errors
 
-The usual envelope `{"error":{"code","message","data"}}`. Codes used: `invalid_request` (422, field names only), `model_alias_not_allowed` 400, `model_not_permitted` 400, `context_too_large` 413, `payload_too_large` 413, `provider_capability_unsupported` 400, `provider_unreachable` 503, `provider_error` 502/504, `empty_answer` 502, `server_busy` 503, `user_busy` 429 (from lot 61), `rate_limited` 429, `unauthorized` 401. **No error code of this contract is new to the gateway**: each one also exists on the desktop door (`docs/CONTRACT.md`); `user_busy` is the desktop's own code since D-069, used on this door from lot 61 (D-140).
+The usual envelope `{"error":{"code","message","data"}}`. Codes used: `invalid_request` (422, field names only), `model_alias_not_allowed` 400, `model_not_permitted` 400, `context_too_large` 413, `payload_too_large` 413, `provider_capability_unsupported` 400, `provider_unreachable` 503, `provider_error` 502/504, `empty_answer` 502, `server_busy` 503, `user_busy` 429 (from lot 61), `rate_limited` 429, `unauthorized` 401, `licence_required` 402 (from lot 69). **No error code of this contract is new to the gateway**: each one also exists on the desktop door (`docs/CONTRACT.md`); `user_busy` is the desktop's own code since D-069, used on this door from lot 61 (D-140).
 
 What `data` says of a refusal of the gate (from lot 61, D-140), numbers only, never a model, a label or a text:
 
 - `server_busy` 503: `data.reason` (`queue_full` or `queue_timeout`), and the line as it stands at the refusal, the refused request left out: `data.running` (requests running), `data.waiting` (requests waiting) and `data.limit` (the gate's size, `IDE_MAX_CONCURRENT_GENERATIONS`). A client that resends waits for a random pause first: after `queue_timeout` 1 to 3 seconds, three times at most; after `queue_full` 15, then 30, then 60 seconds, each with a random part.
 - `user_busy` 429: `data.limit`, the workstation's `IDE_PER_CALLER_QUEUE`; this workstation already has that many requests waiting. Resend once one of its own requests has ended.
+
+What `data` says of `licence_required` 402 (from lot 69, D-154), on `POST /ide/v1/chat/completions` and `POST /ide/v1/files/analyze` only: `data.reason` is `missing`, `ended`, `released`, `invalid` or `this_computer_only` (the server's licence has no shared server, and this request comes from another computer); an unknown word is read as the general case. `data.valid_until` (Unix seconds, UTC) is there whenever the server holds a verified licence, so also with `this_computer_only`, where it is in the future. It always comes before any stream opens, never inside one. 402 and not 401: no key mends it. Nothing is gained by sending the request again before a person has acted. `GET /ide/v1/models`, `/status` and `/agents` stay open.
 
 What `data` says of a failure of the runtime (from lot 46c, D-127 and D-128), machine words only, never a text of the runtime or of the model:
 
