@@ -4,6 +4,7 @@
  * it; a message of any other shape is dropped and only counted, never echoed or logged.
  * The messages to the webview are typed only: the extension builds them itself.
  */
+import type { CommandState } from "./commands";
 import {
   MAX_TITLE_CHARS,
   type EditorContextKind,
@@ -99,7 +100,30 @@ export type WebviewMessage =
   /** Lot P4d: send the queued messages now (they join the work or stop the answer, then go). */
   | { type: "queueSendNow" }
   /** Lot P4d: put the whole text of the user's message at turn `turn` back in the composer. */
-  | { type: "textBack"; turn: number };
+  | { type: "textBack"; turn: number }
+  /**
+   * Lot P5b (D-073): a click on the card of a command. `ask` is the number the extension gave this
+   * very card (never used twice in a window), so that a click on a card already answered, or on the
+   * card of another tab, names nothing.
+   */
+  | { type: CommandClick; ask: number }
+  /** Lot P5b: empties the project's list of the commands that run without a question in Auto. */
+  | { type: "emptyCommandList" }
+  /** Lot P5b: copy the text of the whole answer at turn `turn`, as the model wrote it. */
+  | { type: "copyAnswer"; turn: number };
+
+/**
+ * Lot P5b: what a click on a command's card asks: run it, reject it, put it on the list (it still
+ * waits for Run), stop it, or go on waiting for it.
+ */
+export const COMMAND_CLICKS = [
+  "commandRun",
+  "commandReject",
+  "commandList",
+  "commandStop",
+  "commandWait",
+] as const;
+export type CommandClick = (typeof COMMAND_CLICKS)[number];
 
 /**
  * Lot P4d: the optional fields of `send`. `images`: the images waiting go with it, so its text may
@@ -225,6 +249,7 @@ const NO_FIELDS = new Set([
   "showRole",
   "dropHint",
   "queueSendNow",
+  "emptyCommandList",
 ]);
 
 function exactKeys(record: Record<string, unknown>, keys: readonly string[]): boolean {
@@ -329,6 +354,23 @@ export function parseWebviewMessage(value: unknown): WebviewMessage | undefined 
       const block = record["block"];
       return exactKeys(record, ["type", "turn", "block"]) && isIndex(turn) && isIndex(block)
         ? { type, turn, block }
+        : undefined;
+    }
+    case "copyAnswer": {
+      const turn = record["turn"];
+      return exactKeys(record, ["type", "turn"]) && isIndex(turn) ? { type, turn } : undefined;
+    }
+    case "commandRun":
+    case "commandReject":
+    case "commandList":
+    case "commandStop":
+    case "commandWait": {
+      const ask = record["ask"];
+      return exactKeys(record, ["type", "ask"]) &&
+        typeof ask === "number" &&
+        Number.isSafeInteger(ask) &&
+        ask > 0
+        ? { type, ask }
         : undefined;
     }
     case "attachImage": {
@@ -518,6 +560,38 @@ export interface ViewCall {
    * (`PROGRESS_PANEL.groupRead` and its kin); the panel groups only finished calls.
    */
   group?: string;
+  /** Lot P5b: the card of a command (`run_command`); absent for every other tool. */
+  command?: ViewCommand;
+}
+
+/**
+ * Lot P5b (D-073): a command as the panel draws it. `text` is the very text that is judged, shown
+ * and given to the terminal.
+ */
+export interface ViewCommand {
+  text: string;
+  /**
+   * `asking`: it waits for Run or Reject; `turn`: for the command of another conversation; `long`:
+   * it runs for longer than the limit, and the user is asked to wait or stop; `ended`: it ran, or
+   * never will.
+   */
+  state: "asking" | "turn" | "running" | "long" | "stopping" | "ended";
+  /** The card's number, which a click sends back; absent once ended. */
+  ask?: number;
+  /** The folder it runs in; absent once ended. */
+  folder?: string;
+  /** Why it asks, as sentences. */
+  reasons?: string[];
+  /** Its characters outside plain English text, by their codes. */
+  odd?: string[];
+  /** Whether it can be put on the list, or is on it now. */
+  list?: "offered" | "listed";
+  /** Since when it runs. */
+  since?: number;
+  /** The end of its output, cleaned and bounded. */
+  output?: string;
+  /** How it ended, when it started: only `passed` is a success. */
+  end?: Exclude<CommandState, "running">;
 }
 
 /** One step of the loop that ended with tool calls: the text before the calls, then the calls. */
@@ -558,8 +632,9 @@ export type ViewTurn =
        * Lot P2k: what the menu at this message's right offers now: present while nothing runs,
        * with `code` when the code changed after the message (the actions that put it back) and
        * `summarize` when the messages before it can be summarised; absent while an answer comes.
+       * Lot P5b: `commands` when a command ran after the message (its changes are not undone).
        */
-      menu?: { code?: true; summarize?: true };
+      menu?: { code?: true; summarize?: true; commands?: true };
       /** Lot P2k: the messages before this one were summarised at the user's request. */
       summarized?: true;
       /** Lot P2f: the references of the message (`@`), as small marks under it. */
@@ -617,6 +692,11 @@ export type ViewTurn =
        * the sentence that says so, and the turn whose whole text a click puts back in the composer.
        */
       textBack?: { line: string; turn: number };
+      /**
+       * Lot P5b: how the answer's last command ended (a sentence from `messages.ts`), whatever the
+       * model says of it; `passed` only for a command whose exit code was 0.
+       */
+      lastCommand?: { line: string; passed?: true };
     };
 
 export interface ViewConversationSummary {
@@ -725,6 +805,13 @@ export interface ViewState {
   held?: string;
   /** Lot P4d: `false` when the setting `escapeStops` is off (absent: Escape stops the answer). */
   escapeStops?: false;
+  /**
+   * Lot P5b (D-073): the project's commands that run without a question in Auto, as the user put
+   * them; absent when the list is empty or the window runs no command.
+   */
+  commandList?: string[];
+  /** Lot P5b: why the window runs no command (no shell integration); absent otherwise. */
+  commandsNote?: string;
 }
 
 /** Lot P4a: an alias of the tested range, as the model menu shows it. */
@@ -784,6 +871,8 @@ export type HostMessage =
   | { type: "state"; state: ViewState }
   | { type: "answer"; index: number; turn: ViewTurn; phase: Phase }
   | { type: "images"; images: ImageData[] }
+  /** Lot P5b: the end of the running command's output, for its card alone (no redraw). */
+  | { type: "commandOutput"; ask: number; output: string }
   /** Lot P2f: the rows for a menu query; `complete` false: the search could not look at everything. */
   | { type: "mentionResults"; id: number; items: ViewMenuItem[]; complete: boolean }
   /**

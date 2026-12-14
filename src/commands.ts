@@ -1,7 +1,9 @@
 /**
  * The rules of the commands (Lot P5a, `docs/COMMANDS-DESIGN.md`): whether a command the model asks
  * for runs, asks or is refused, and what the model reads of its output. Pure: no editor, no
- * terminal, nothing started here; nothing in the panel uses this module before Lot P5b.
+ * terminal, nothing started here. Lot P5b adds what the panel needs around the rules: the terminal
+ * as the session sees it (`CommandRunner`, given by the adapter), the user's list, and the order of
+ * the commands of one window.
  *
  * The one principle: a command line is `allowed` only when every character of it was read with
  * certainty, as one plain command, and the user put that very command on the project's list. In
@@ -533,6 +535,13 @@ export class OutputKeeper {
       ? { start: this.head + this.tail, end: "" }
       : { start: this.head, end: this.tail };
   }
+
+  /** The newest characters received, raw (what the panel shows while the command runs). */
+  latest(chars: number): string {
+    return this.tail.length >= chars
+      ? this.tail.slice(-chars)
+      : (this.head + this.tail).slice(-chars);
+  }
 }
 
 const ESCAPE = String.fromCharCode(0x1b);
@@ -697,3 +706,222 @@ export const RUN_COMMAND_DEFINITION = {
     },
   },
 } as const;
+
+// --- Lot P5b: the commands in the panel ------------------------------------------------------------
+
+/** The most characters of listed commands named in the tool's text. */
+const MAX_NAMED_CHARS = 600;
+
+/**
+ * The tool's text in Auto: the user's listed commands are named, to be written as they are (the
+ * list is word for word, and the models write one command in several ways).
+ */
+export function commandDescription(listed: readonly string[]): string {
+  const named: string[] = [];
+  let chars = 0;
+  for (const command of listed) {
+    chars += command.length;
+    if (chars > MAX_NAMED_CHARS) {
+      break;
+    }
+    named.push(command);
+  }
+  const base = RUN_COMMAND_DEFINITION.function.description;
+  return named.length === 0
+    ? base
+    : `${base} These run without asking the user, only when written exactly like this: ${named.join(" ; ")}`;
+}
+
+/** What the model reads when the editor's terminal cannot run commands in this window. */
+export const NO_TERMINAL_RESULT =
+  "Not run: commands cannot be run in this window. Go on without it, and tell the user which command to run.";
+
+/** What the model reads of a command whose end nobody saw, because the window closed. */
+export const INTERRUPTED_COMMAND_RESULT =
+  "The editor window closed while the command ran: how it ended is unknown. Do not say that it passed.";
+
+/**
+ * What became of a command that started, kept with its call in the saved conversation (an absent
+ * field: the command never started). `running` is kept before the start, so that a window closed
+ * meanwhile is known for what it is.
+ */
+export const COMMAND_STATES = [
+  "running",
+  "passed",
+  "failed",
+  "unknown",
+  "stopped",
+  "still_running",
+] as const;
+export type CommandState = (typeof COMMAND_STATES)[number];
+
+export function isCommandState(value: unknown): value is CommandState {
+  return typeof value === "string" && (COMMAND_STATES as readonly string[]).includes(value);
+}
+
+/** The state an end leaves: an unknown code is its own state, never a success. */
+export function stateOfEnd(end: CommandEnd): CommandState {
+  switch (end.kind) {
+    case "exit":
+      return end.code === 0 ? "passed" : "failed";
+    case "unknown":
+      return "unknown";
+    default:
+      return end.ended ? "stopped" : "still_running";
+  }
+}
+
+/** The output inside a command's result, for the panel; `undefined` when it holds none. */
+export function outputOfResult(result: string): string | undefined {
+  const start = result.indexOf(`\n${OUTPUT_START}\n`);
+  if (start < 0) {
+    return undefined;
+  }
+  const from = start + OUTPUT_START.length + 2;
+  const end = result.lastIndexOf(`\n${OUTPUT_END}`);
+  return end < from ? undefined : result.slice(from, end);
+}
+
+/**
+ * The characters of a command outside plain ASCII, each with its code, so that a letter that looks
+ * like another one is seen on the card (`U+0430`).
+ */
+export function oddCharacters(line: string): string[] {
+  const codes = Array.from(line)
+    .map((char) => char.codePointAt(0) ?? 0)
+    .filter((code) => code > 0x7e || (code < 0x20 && code !== 0x0a));
+  return [...new Set(codes)]
+    .slice(0, 10)
+    .map((code) => `U+${code.toString(16).toUpperCase().padStart(4, "0")}`);
+}
+
+/** A command the user put on the project's list, with the digest of the file that defines it. */
+export interface ListedCommand {
+  command: string;
+  /** `definitionFile` of the command and the digest it had; absent when no file is known. */
+  digest?: string;
+}
+
+export const MAX_LISTED_COMMANDS = 50;
+const DIGEST_PATTERN = /^([0-9a-f]{64}|none)$/;
+
+/** The list as the editor's storage kept it; an entry of another shape is left out. */
+export function parseListed(value: unknown): ListedCommand[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const out: ListedCommand[] = [];
+  for (const item of value.slice(0, MAX_LISTED_COMMANDS) as unknown[]) {
+    const record =
+      typeof item === "object" && item !== null ? (item as Record<string, unknown>) : undefined;
+    const command = record?.["command"];
+    const digest = record?.["digest"];
+    if (
+      typeof command !== "string" ||
+      command.trim() === "" ||
+      command.length > MAX_COMMAND_CHARS ||
+      (digest !== undefined && (typeof digest !== "string" || !DIGEST_PATTERN.test(digest)))
+    ) {
+      continue;
+    }
+    out.push({ command, ...(digest === undefined ? {} : { digest }) });
+  }
+  return out;
+}
+
+/** The entry of the list this line matches, word for word as `judgeCommand` does. */
+export function listedAs(line: string, list: readonly ListedCommand[]): ListedCommand | undefined {
+  const reading = readStrictly(line.trim());
+  if (reading.doubts.size > 0) {
+    return undefined;
+  }
+  return list.find((entry) => {
+    const other = readStrictly(entry.command.trim());
+    return other.doubts.size === 0 && sameWords(other.words, reading.words);
+  });
+}
+
+/** The list with a command added, or its digest renewed; the oldest go when it is full. */
+export function withListed(list: readonly ListedCommand[], added: ListedCommand): ListedCommand[] {
+  const same = listedAs(added.command, list);
+  return [...list.filter((entry) => entry !== same), added].slice(-MAX_LISTED_COMMANDS);
+}
+
+/** A command that runs in the editor's terminal. */
+export interface RunningCommand {
+  /** Its end, as the terminal says it; never rejects. */
+  ended: Promise<CommandEnd>;
+  /**
+   * Sends Ctrl+C, then closes the terminal when nothing ended in time; resolves whether the
+   * terminal said that the command ended.
+   */
+  stop(): Promise<boolean>;
+}
+
+/** The editor's terminal as the session sees it, given by the adapter (or played by a test). */
+export interface CommandRunner {
+  /** `false` once a terminal of this window gave no shell integration: no command is offered. */
+  available(): boolean;
+  /** Whether the shell was measured to read a line as zsh and bash do. */
+  posixShell(): boolean;
+  /**
+   * Runs the line, exactly as given, in a new visible terminal in `folder`; `undefined`: the
+   * terminal cannot run commands and nothing was started.
+   */
+  start(
+    line: string,
+    folder: string,
+    onOutput: (piece: string) => void,
+    signal: AbortSignal,
+  ): Promise<RunningCommand | undefined>;
+}
+
+/** One command at a time for the whole window (its tabs share this), in the order they asked. */
+export class CommandTurns {
+  private taken = false;
+  private waiting: (() => void)[] = [];
+
+  /** Whether a command holds the turn now. */
+  get busy(): boolean {
+    return this.taken;
+  }
+
+  /** Waits for the turn; resolves with its release, or `undefined` when the signal came first. */
+  async take(signal: AbortSignal): Promise<(() => void) | undefined> {
+    if (signal.aborted) {
+      return undefined;
+    }
+    if (this.taken) {
+      const came = await new Promise<boolean>((resolve) => {
+        const go = (): void => {
+          signal.removeEventListener("abort", leave);
+          resolve(true);
+        };
+        const leave = (): void => {
+          this.waiting = this.waiting.filter((each) => each !== go);
+          resolve(false);
+        };
+        signal.addEventListener("abort", leave, { once: true });
+        this.waiting.push(go);
+      });
+      if (!came) {
+        return undefined;
+      }
+    }
+    // A turn handed over stays taken: nobody can slip in between.
+    this.taken = true;
+    let released = false;
+    return () => {
+      if (released) {
+        return;
+      }
+      released = true;
+      const next = this.waiting.shift();
+      if (next === undefined) {
+        this.taken = false;
+      } else {
+        next();
+      }
+    };
+  }
+}

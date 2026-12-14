@@ -73,6 +73,10 @@ export interface SummaryRecord {
  * left out of the request).
  */
 export function checkpointNoteText(note: CheckpointNote): string {
+  // Lot P5b: what a command changed is not undone, and the panel does not know which files.
+  if (note.kind === "command") {
+    return "[A command ran after the point the user went back to. What it changed in the files was not undone. Read a file again before changing it.]";
+  }
   const parts = [
     note.kind === "rewind"
       ? "The user put the code back to an earlier point of this conversation."
@@ -356,7 +360,7 @@ function callTarget(args: string): string {
     return "";
   }
   const fields = parsed as Record<string, unknown>;
-  for (const key of ["path", "query", "pattern", "name"]) {
+  for (const key of ["path", "query", "pattern", "name", "command"]) {
     const value = fields[key];
     if (typeof value === "string" && value !== "") {
       return value.slice(0, HANDOVER_TARGET_CHARS);
@@ -398,6 +402,12 @@ export function handOver(answer: AssistantTurn, upTo: number, maxChars: number):
       let line: string;
       if (call.status === "accepted") {
         line = `Changed: ${what}: ${result}`;
+      } else if (call.command !== undefined) {
+        // Lot P5b: a command that ran, whatever its end (the first line of its result says it).
+        line = `Ran: ${what}: ${result}`;
+        if (call.command !== "passed") {
+          lastError = line;
+        }
       } else if (call.status === "done") {
         line = `Done: ${what}: ${result}`;
       } else {

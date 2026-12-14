@@ -10,6 +10,7 @@
  * Every sentence the panel itself adds is neutral about who the user is (a guard test reads this
  * file). Pure: no editor, no network.
  */
+import { RUN_COMMAND } from "./commands";
 import { languageSentence } from "./language";
 import { cutAtLine, memoryLimitChars } from "./memory";
 import { ALIAS_PATTERN, ROLE_ID_PATTERN } from "./protocol";
@@ -156,9 +157,11 @@ export const ROLE_TOOL_WORDS: Readonly<Record<string, readonly ToolName[]>> = {
   search: ["search_text", "find_files", "find_symbol"],
   edit: ["propose_edit"],
   image: [VIEW_IMAGE],
+  // Lot P5b: commands in the editor's terminal, only for a role that names them.
+  run: [RUN_COMMAND],
 };
 
-const EVERY_TOOL: readonly ToolName[] = [...TOOL_NAMES, VIEW_IMAGE, LIST_PROBLEMS];
+const EVERY_TOOL: readonly ToolName[] = [...TOOL_NAMES, VIEW_IMAGE, LIST_PROBLEMS, RUN_COMMAND];
 
 export interface RoleTools {
   /** The tools the role allows; `undefined` when it keeps every tool (no list, or an empty one). */

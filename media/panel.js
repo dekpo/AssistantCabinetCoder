@@ -110,6 +110,11 @@
   const toolsNote = el("div", "tools-note");
   // Lot P2d: which project memory file the agent reads.
   const memoryNote = el("div", "memory-note");
+  // Lot P5b (D-073): why this window runs no command, and the commands that run without a question.
+  const commandsNote = el("div", "tools-note commands-note");
+  commandsNote.hidden = true;
+  const commandListView = el("div", "command-list-view");
+  commandListView.hidden = true;
   const localError = el("div", "local-error");
   const composer = el("div", "composer");
   const input = el("textarea", "input");
@@ -202,6 +207,8 @@
     turnsView,
     toolsNote,
     memoryNote,
+    commandsNote,
+    commandListView,
     localError,
     heldView,
     pasteNote,
@@ -1587,6 +1594,218 @@
     return button;
   }
 
+  // --- Lot P5b (D-073): the card of a command -----------------------------------------------------
+
+  // The card that waits or runs: its number, its output and its clock, updated in place while it
+  // runs, so a click or a selection in the card is never lost to a redraw.
+  let liveCommand = undefined;
+
+  /**
+   * A button of the card, with its text. It is never given the focus by the page, so an Enter meant
+   * for something else cannot press it; the second click of a double click names nothing either,
+   * since another card may have taken the place of the first.
+   */
+  function commandButton(className, key, type, ask) {
+    const button = el("button", "command-button " + className, label(key));
+    button.addEventListener("click", function (event) {
+      if (event && event.detail > 1) {
+        return;
+      }
+      post({ type: type, ask: ask });
+    });
+    return button;
+  }
+
+  function outputNode(text) {
+    return el("pre", "command-output", text === "" ? label("commandNoOutput") : text);
+  }
+
+  /** How long the command has run, in its card. */
+  function drawCommandTime() {
+    if (liveCommand !== undefined && liveCommand.clock !== undefined) {
+      const ms = Math.max(0, Date.now() - liveCommand.since);
+      liveCommand.clock.textContent = stepTime(ms);
+    }
+  }
+
+  /** The newest lines of the running command's output in view, once its card is in the page. */
+  function showNewestOutput() {
+    if (liveCommand !== undefined && liveCommand.output !== undefined) {
+      liveCommand.output.scrollTop = liveCommand.output.scrollHeight;
+    }
+  }
+
+  /** New output of the running command: its card alone changes. */
+  function onCommandOutput(message) {
+    if (
+      liveCommand === undefined ||
+      liveCommand.ask !== message.ask ||
+      typeof message.output !== "string"
+    ) {
+      return;
+    }
+    const follow = nearBottom();
+    // The state keeps it too: a redraw of the same state shows the newest output.
+    liveCommand.command.output = message.output;
+    if (liveCommand.output !== undefined) {
+      liveCommand.output.textContent =
+        message.output === "" ? label("commandNoOutput") : message.output;
+    }
+    showNewestOutput();
+    if (follow) {
+      scrollToEnd();
+    }
+  }
+
+  /** What an open card says and offers, by its state. */
+  function appendOpenCommand(node, command) {
+    const ask = command.ask;
+    const live = { ask: ask, command: command, since: command.since };
+    liveCommand = live;
+    if (typeof command.folder === "string" && command.folder !== "") {
+      const folder = el("div", "command-line command-folder");
+      folder.append(
+        el("span", "command-name", label("commandFolder")),
+        el("span", "command-path", command.folder),
+      );
+      node.append(folder);
+    }
+    if (Array.isArray(command.odd) && command.odd.length > 0) {
+      const odd = el("div", "command-line command-odd");
+      odd.append(
+        el("span", "command-name", label("commandOdd")),
+        el("span", "command-path", command.odd.join(" ")),
+      );
+      node.append(odd);
+    }
+    if (command.state === "asking") {
+      if (Array.isArray(command.reasons) && command.reasons.length > 0) {
+        const why = el("div", "command-why");
+        why.append(el("div", "command-name", label("commandWhy")));
+        const list = el("ul", "command-reasons");
+        for (const reason of command.reasons) {
+          list.append(el("li", undefined, reason));
+        }
+        why.append(list);
+        node.append(why);
+      }
+      const actions = el("div", "command-actions");
+      actions.append(
+        commandButton("run", "commandRun", "commandRun", ask),
+        commandButton("reject", "commandReject", "commandReject", ask),
+      );
+      if (command.list === "offered") {
+        actions.append(commandButton("list", "commandList", "commandList", ask));
+      }
+      node.append(actions);
+      if (command.list === "offered") {
+        node.append(el("div", "command-list-line", label("commandListLine")));
+      } else if (command.list === "listed") {
+        node.append(el("div", "command-list-line", label("commandListed")));
+      }
+      return;
+    }
+    if (command.state === "turn") {
+      node.append(el("div", "command-state", label("commandTurn")));
+      return;
+    }
+    live.output = outputNode(typeof command.output === "string" ? command.output : "");
+    node.append(live.output);
+    if (command.state === "long") {
+      node.append(el("div", "command-state long", label("commandLong")));
+    }
+    const actions = el("div", "command-actions");
+    if (command.state === "stopping") {
+      actions.append(el("span", "command-state", label("commandStopping")));
+    } else {
+      if (command.state === "long") {
+        actions.append(commandButton("wait", "commandWaitMore", "commandWait", ask));
+      }
+      actions.append(commandButton("stop", "commandStop", "commandStop", ask));
+    }
+    if (typeof command.since === "number") {
+      live.clock = el("span", "command-clock");
+      actions.append(live.clock);
+    }
+    node.append(actions);
+    drawCommandTime();
+  }
+
+  /**
+   * The card of a command: the very text that is judged and given to the terminal, whole, as text.
+   * Only a command that ended with the code 0 wears the colour of a success (`passed`).
+   */
+  function commandNode(call, status, place) {
+    const command = call.command;
+    const ended = command.state === "ended";
+    const node = el(
+      "div",
+      "tool-call command-call " +
+        status +
+        (ended && typeof command.end === "string" ? " end-" + command.end : ""),
+    );
+    const mark = el("span", "tool-icon");
+    mark.append(icon("tool"));
+    node.append(mark, el("span", "tool-label", call.label));
+    if (call.note) {
+      node.append(el("span", "tool-note", call.note));
+    }
+    node.append(el("pre", "command-text", command.text));
+    if (!ended) {
+      appendOpenCommand(node, command);
+      return node;
+    }
+    if (typeof command.output === "string" && command.output !== "") {
+      const key = place ? place.turn + ":c" + place.round + "." + place.call : "command";
+      const fold = foldNode("command-fold", key, label("commandOutput"), false);
+      fold.append(
+        outputNode(command.output),
+        el("div", "command-list-line", label("commandSeeTerminal")),
+      );
+      node.append(fold);
+    }
+    return node;
+  }
+
+  /** The line of the user's list above the composer: how many, which, and how to empty it. */
+  function drawCommands() {
+    const note = typeof state.commandsNote === "string" ? state.commandsNote : "";
+    commandsNote.textContent = note;
+    commandsNote.hidden = note === "";
+    const list = Array.isArray(state.commandList) ? state.commandList : [];
+    commandListView.hidden = list.length === 0;
+    commandListView.replaceChildren();
+    if (list.length === 0) {
+      return;
+    }
+    const title =
+      list.length === 1 ? label("listOne") : label("listMany").replace("{n}", String(list.length));
+    const fold = foldNode("command-list", "commands", title, false);
+    for (const command of list) {
+      fold.append(el("pre", "command-text", command));
+    }
+    const empty = el("button", "command-button empty", label("listEmpty"));
+    empty.addEventListener("click", function () {
+      post({ type: "emptyCommandList" });
+    });
+    fold.append(empty);
+    commandListView.append(fold);
+  }
+
+  /** The copy icon under a finished answer: the click names the turn, the extension has the text. */
+  function copyAnswerButton(index) {
+    const button = el("button", "icon-button copy-answer");
+    setIcon(button, "copy", "copyAnswer");
+    button.addEventListener("click", function () {
+      post({ type: "copyAnswer", turn: index });
+      setIcon(button, "accept", "copied");
+      setTimeout(function () {
+        setIcon(button, "copy", "copyAnswer");
+      }, COPIED_MS);
+    });
+    return button;
+  }
+
   /**
    * One tool call: its icon, its verb and its path or query, a note, the decision buttons, and
    * (Lot P2t) why a change waits and the Undo of an applied edit. `place` names the call by its
@@ -1594,6 +1813,9 @@
    */
   function callNode(call, place) {
     const status = CALL_STATUSES.indexOf(call.status) >= 0 ? call.status : "running";
+    if (call.command && typeof call.command.text === "string") {
+      return commandNode(call, status, place);
+    }
     const node = el("div", "tool-call " + status);
     const iconName = TOOL_ICON_NAMES.indexOf(call.icon) >= 0 ? call.icon : "tool";
     const mark = el("span", "tool-icon");
@@ -1782,6 +2004,8 @@
         FINISHED_CALLS.indexOf(call.status) < 0 ||
         call.undo === true ||
         call.risk ||
+        // Lot P5b: a command stays visible too, with how it ended.
+        call.command ||
         call.icon === "edit" ||
         typeof call.group !== "string" ||
         label(call.group) === ""
@@ -1949,6 +2173,10 @@
       });
       menu.append(item);
     }
+    // Lot P5b: a command ran after this message: going back does not undo what it did.
+    if (turn.menu && turn.menu.commands === true) {
+      menu.append(el("div", "message-menu-note", label("commandsAfter")));
+    }
     return menu;
   }
 
@@ -2067,14 +2295,15 @@
     if (folded) {
       const waiting = steps.some(function (round) {
         return (round.calls || []).some(function (call) {
-          return call.status === "awaiting";
+          return call.status === "awaiting" || (call.command && call.command.state !== "ended");
         });
       });
       const title =
         typeof turn.worked === "string"
           ? turn.worked
           : label("workingSteps").replace("{n}", String(steps.length));
-      // A change that waits for the user is never hidden: its fold is open while it waits.
+      // A change that waits for the user is never hidden, nor a command that waits or runs: the
+      // fold is open meanwhile.
       const work = foldNode("work", index + ":work", title, waiting);
       const inner = el("div", "work-body" + (threaded ? " threaded" : ""));
       // Lot P4f: unfolded, the line says first where the time went.
@@ -2097,6 +2326,20 @@
     }
     appendBlocks(body, turn.blocks, place);
     node.append(body);
+    // Lot P5b: how the last command ended, said by the panel beside what the model says of it.
+    if (!turn.pending && turn.lastCommand && typeof turn.lastCommand.line === "string") {
+      node.append(
+        el(
+          "div",
+          "last-command" + (turn.lastCommand.passed === true ? " passed" : ""),
+          turn.lastCommand.line,
+        ),
+      );
+    }
+    // Lot P5b: copy the whole answer, once it ended with a text.
+    if (!turn.pending && Array.isArray(turn.blocks) && turn.blocks.length > 0) {
+      node.append(copyAnswerButton(index));
+    }
     // Lot P4f: an answer with no folded work says where its time went under its text.
     if (!folded && !turn.pending && typeof turn.timings === "string") {
       node.append(el("div", "timings", turn.timings));
@@ -2214,6 +2457,7 @@
     turnsView.replaceChildren();
     turnNodes = [];
     phaseNode = undefined;
+    liveCommand = undefined;
     // Lot P2k: a message's menu stays open across a redraw while its message is still there.
     const menuTurn = state.turns[openMenu];
     if (!menuTurn || menuTurn.role !== "user") {
@@ -2238,6 +2482,7 @@
     if (focused !== undefined && thumbButtons.get(focused) !== document.activeElement) {
       thumbButtons.get(focused).focus({ preventScroll: true });
     }
+    showNewestOutput();
     if (follow || busy()) {
       scrollToEnd();
     }
@@ -2574,6 +2819,8 @@
 
   /** The phase and its seconds, inside the answer that is coming. */
   function drawPhase() {
+    // Lot P5b: the running command's clock ticks with the phase's.
+    drawCommandTime();
     if (phaseNode === undefined) {
       return;
     }
@@ -3173,6 +3420,7 @@
     drawTurns();
     drawQueue();
     drawHeld();
+    drawCommands();
     drawContext();
     drawMentions();
     drawAttachments();
@@ -3212,11 +3460,16 @@
     }
     state.phase = message.phase;
     const follow = nearBottom();
+    // Lot P5b: only the last answer holds an open card, and it is drawn again here.
+    if (message.index === state.turns.length - 1) {
+      liveCommand = undefined;
+    }
     const node = turnNode(message.turn, message.index);
     const old = turnNodes[message.index];
     if (old) {
       old.replaceWith(node);
       turnNodes[message.index] = node;
+      showNewestOutput();
     } else {
       drawTurns();
     }
@@ -3482,6 +3735,8 @@
       onState(message.state);
     } else if (message.type === "answer") {
       onAnswer(message);
+    } else if (message.type === "commandOutput") {
+      onCommandOutput(message);
     } else if (message.type === "images") {
       onImages(message.images);
     } else if (message.type === "mentionResults") {

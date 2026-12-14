@@ -6,6 +6,7 @@
 import type { ConnectionReport, ConnectionState } from "./client";
 import type { FailureReason, MachineCode } from "./codes";
 import type { OverflowNumbers } from "./codes";
+import type { AskReason, CommandEnd, RefusedReason } from "./commands";
 import { MAX_STEPS } from "./agent";
 import type { NoServerReason } from "./discovery";
 import type { ToolReason } from "./tools";
@@ -321,6 +322,8 @@ export const AGENT_PANEL = {
   toolSymbol: "Symbol",
   // Lot P4c: the editor's problems of a file, a folder or the project.
   toolProblems: "Problems",
+  // Lot P5b: a command in the editor's terminal.
+  toolCommand: "Command",
   toolOther: "Tool",
   // The target of a List line for the workspace folder itself, when its name is not known.
   projectFolder: "the project folder",
@@ -444,6 +447,9 @@ const TOOL_REASON_NOTES: Record<ToolReason, string> = {
   unsaved_changes: "unsaved changes in the editor",
   not_applied: "could not be applied",
   plan_mode: "no edit in Plan mode",
+  // Lot P5b: the note of a refused command names its own reason (`COMMAND_REFUSED_NOTES`).
+  command_refused: "not run: never allowed",
+  no_terminal: "not run: no terminal for commands in this window",
   // Lot P3: a tool the conversation's role does not allow.
   role_tool: "not part of this role",
   // Lot P2e: a document the desktop application did not give.
@@ -737,12 +743,16 @@ function files(count: number): string {
  * nothing of it was kept (too old, too large, or made before version 0.14.0).
  */
 export function describeCheckpointNote(note: {
-  kind: "rewind" | "kept";
+  kind: "rewind" | "kept" | "command";
   back: readonly string[];
   removed: readonly string[];
   changed: readonly string[];
   missing: readonly string[];
 }): string {
+  // Lot P5b: what a command changed is never put back, and never named: the panel does not know it.
+  if (note.kind === "command") {
+    return "A command ran after that point: the panel does not undo what it changed. Check with git.";
+  }
   const parts: string[] = [];
   if (note.kind === "rewind") {
     const done = [
@@ -799,6 +809,7 @@ export const PROGRESS_PANEL = {
   doingOutline: "Outlining",
   doingSymbol: "Finding a symbol",
   doingProblems: "Reading the editor's problems",
+  doingCommand: "Running a command",
   // The title of a step's reasoning, folded.
   thought: "Thought",
   // Many finished calls of one kind in a row become one node with this title.
@@ -811,12 +822,110 @@ export const PROGRESS_PANEL = {
   groupOutline: "Outlined {n} files",
   groupSymbol: "Looked up {n} names",
   groupProblems: "Read the editor's problems {n} times",
+  groupCommand: "Ran {n} commands",
   groupOther: "Used a tool {n} times",
   // Added to a group's title when some of its calls failed, so a closed group never looks clean.
   groupFailed: "{n} failed",
   // With the display off: the steps of the answer that is coming wait behind this title.
   workingSteps: "Working: {n} steps so far",
 } as const;
+
+/**
+ * Lot P5b (D-073): the card of a command, the list of the commands that run without a question, and
+ * the copy of a whole answer. Sent to the webview with the other labels.
+ */
+export const COMMAND_PANEL = {
+  commandRun: "Run",
+  commandReject: "Reject",
+  commandFolder: "In the folder",
+  commandWhy: "Why it asks",
+  commandOdd: "Characters that may look like others",
+  commandList: "Add to the list",
+  commandListLine:
+    "In Auto, a command of the list runs without a question. A test command runs the project's code, so also the code the agent has just written.",
+  commandListed: "On the list: in Auto it will run without a question. Click Run to run it now.",
+  commandStop: "Stop",
+  commandStopping: "Stopping",
+  commandWaitMore: "Wait",
+  commandLong: "The command has run for a long time. Wait, or stop it?",
+  commandTurn: "Waiting for the command of another conversation to end",
+  commandOutput: "Output",
+  commandNoOutput: "No output yet",
+  commandSeeTerminal: "The whole output is in the terminal.",
+  // The line of the list, above the input.
+  listOne: "1 command runs without a question in Auto",
+  listMany: "{n} commands run without a question in Auto",
+  listEmpty: "Empty the list",
+  // The tools' line, once a terminal of this window could not run a command.
+  noTerminal:
+    "Commands are off in this window: the terminal gave the editor no shell integration. The model can still read and change files. Reload the window to try again.",
+  // In a message's menu, when a command ran after that message.
+  commandsAfter: "A command ran after this message: the panel does not undo what it changed.",
+  // Copy a whole answer.
+  copyAnswer: "Copy the answer",
+} as const;
+
+/** Lot P5b: the name of the terminal a command runs in. */
+export const TERMINAL_NAME = "Cabinet Coder";
+
+/** Why a command waits for the user's click, in the card. */
+export const COMMAND_ASK_NOTES: Record<AskReason, string> = {
+  network: "It may use the network: install, send or download something.",
+  deletes: "It deletes files.",
+  secret_file: "It names a file that may hold keys or passwords.",
+  outside_project: "It names a place outside the project.",
+  odd_characters: "It holds letters outside plain English text, which may look like others.",
+  substitution: "The shell replaces a part of it before it runs.",
+  redirection: "It writes to a file, or reads from one.",
+  chained: "It holds several commands.",
+  unreadable: "The panel cannot read it with certainty.",
+  other_shell: "The panel does not know this terminal's shell, so it always asks.",
+  definition_changed: "It is on the list, but the file that defines it has changed since.",
+  not_listed: "It is not on your list.",
+  mode_asks: "In this mode, every command asks.",
+};
+
+/** The note beside a command that never runs. */
+export const COMMAND_REFUSED_NOTES: Record<RefusedReason, string> = {
+  plan_mode: "not run: no command in Plan mode",
+  empty: "not run: the command is empty",
+  too_long: "not run: the command is too long",
+  hidden_characters: "not run: it holds hidden characters",
+  administrator: "not run: administrator rights are never given",
+  git_writes: "not run: git commands that change the repository are yours",
+  repository_internals: "not run: it touches the repository's internals (.git)",
+  deletes_too_much: "not run: it would delete the project, or files outside it",
+  sends_secret: "not run: a file of keys or passwords with the network",
+};
+
+/** The note beside a command that ended. An unknown code is never called a success. */
+export function describeCommandEnd(end: CommandEnd): string {
+  switch (end.kind) {
+    case "exit":
+      return `exit code ${end.code}`;
+    case "unknown":
+      return "ended, result unknown";
+    case "stopped":
+      return end.ended ? "stopped" : "stopped, the program may still be running";
+    case "timeout":
+      return end.ended
+        ? "stopped after a long time"
+        : "stopped after a long time, the program may still be running";
+  }
+}
+
+/** The note beside a command whose end nobody saw: the window closed while it ran. */
+export const COMMAND_INTERRUPTED_NOTE = "the window closed while it ran: result unknown";
+
+const MAX_LAST_COMMAND_CHARS = 80;
+
+/** How the last command of an answer ended, beside the answer, whatever the model says of it. */
+export function describeLastCommand(command: string, note: string): string {
+  const line = command.replace(/\s+/g, " ");
+  const shown =
+    line.length > MAX_LAST_COMMAND_CHARS ? `${line.slice(0, MAX_LAST_COMMAND_CHARS - 3)}...` : line;
+  return `Last command: ${shown} (${note})`;
+}
 
 /** A duration the way the thread shows it: "14 s", "2 min 14 s", "1 h 05 min". */
 export function formatDuration(ms: number): string {

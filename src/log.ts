@@ -41,8 +41,8 @@ export type CallName = (typeof CALL_NAMES)[number];
 
 /**
  * The names a log line may carry for a tool of the panel (Lot P0b): the extension's own four, the
- * three of Lot P2c, the image tool of Lot P2a, the problems' tool of Lot P4c, and `other` for any
- * name a model invents (that name is never written).
+ * three of Lot P2c, the image tool of Lot P2a, the problems' tool of Lot P4c, the commands' tool of
+ * Lot P5b, and `other` for any name a model invents (that name is never written).
  */
 export const LOG_TOOL_NAMES = [
   "read_file",
@@ -54,6 +54,7 @@ export const LOG_TOOL_NAMES = [
   "find_symbol",
   "view_image",
   "list_problems",
+  "run_command",
   "other",
 ] as const;
 /**
@@ -96,6 +97,9 @@ export const LOG_TOOL_REASONS = [
   "role_tool",
   // Lot P2w: a call whose arguments are out of proportion with the window.
   "call_too_large",
+  // Lot P5b: a command the rules never run, and a terminal that cannot run one.
+  "command_refused",
+  "no_terminal",
   // Lot P2e: a document the desktop application did not give (`desktop.DESKTOP_REASONS`).
   "desktop_busy",
   "desktop_outside",

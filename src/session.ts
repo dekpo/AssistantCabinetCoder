@@ -31,14 +31,44 @@ import {
   type ReasoningCard,
 } from "./models";
 import { codeOf, type FailureReason } from "./codes";
+import {
+  COMMAND_TIME_LIMIT_MS,
+  CommandTurns,
+  INTERRUPTED_COMMAND_RESULT,
+  NO_TERMINAL_RESULT,
+  OutputKeeper,
+  REFUSED_RESULTS,
+  REJECTED_COMMAND_RESULT,
+  RUN_COMMAND,
+  canBeListed,
+  cleanOutput,
+  commandResult,
+  definitionFile,
+  judgeCommand,
+  listedAs,
+  maskedCommandResult,
+  oddCharacters,
+  outputOfResult,
+  parseListed,
+  stateOfEnd,
+  withListed,
+  type AskReason,
+  type CommandEnd,
+  type CommandJudgement,
+  type CommandRunner,
+  type ListedCommand,
+  type RunningCommand,
+} from "./commands";
 import type { DesktopBridge } from "./desktop";
 import {
+  COMMAND_NOTE,
   addNote,
   addRoundTime,
   addTimings,
   beginTurn,
   closeInterrupted,
   closeOpenCalls,
+  commandRanAfter,
   cutConversation,
   finishAnswer,
   forkConversation,
@@ -120,6 +150,10 @@ import {
 import {
   AGENT_PANEL,
   CHECKPOINT_PANEL,
+  COMMAND_ASK_NOTES,
+  COMMAND_INTERRUPTED_NOTE,
+  COMMAND_PANEL,
+  COMMAND_REFUSED_NOTES,
   COMPOSER_PANEL,
   EDITOR_PANEL,
   MENTION_PANEL,
@@ -137,6 +171,8 @@ import {
   describeWaitingModel,
   describeWritingChange,
   describeCheckpointNote,
+  describeCommandEnd,
+  describeLastCommand,
   describeUndoAll,
   describeWorked,
   describeCode,
@@ -172,6 +208,7 @@ import {
   appliedEditChars,
   appliesAtOnce,
   boundCheckpoints,
+  digestOf,
   editRisk,
   isAsBefore,
   keepable,
@@ -202,6 +239,7 @@ import {
   MAX_MESSAGE_CHARS,
   MAX_QUEUED_MESSAGES,
   parseWebviewMessage,
+  type CommandClick,
   type SendOptions,
   type HostMessage,
   type ImageData,
@@ -209,6 +247,7 @@ import {
   type ProgressDisplay,
   type ToolIcon,
   type ViewCall,
+  type ViewCommand,
   type ViewEditorContext,
   type ViewImage,
   type ViewMenuItem,
@@ -319,7 +358,38 @@ export interface SessionWorkspace {
    * tests, the bench unless played): no `list_problems`, and an edit's result says nothing of them.
    */
   problems?: ProblemSource;
+  /**
+   * Lot P5b (D-073): the editor's terminal, for `run_command`. Absent (most tests, the bench unless
+   * played): no command is offered.
+   */
+  commands?: CommandRunner;
 }
+
+/** Lot P5b: the command of the open answer, from its question to its end. One at most. */
+interface CommandCard {
+  callId: string;
+  /** Never used twice in a window: a click names this very card. */
+  ask: number;
+  /** The text judged, shown and given to the terminal. */
+  command: string;
+  folder: string;
+  state: "asking" | "turn" | "running" | "long" | "stopping";
+  reasons: AskReason[];
+  list?: "offered" | "listed";
+  keeper?: OutputKeeper;
+  since?: number;
+  decide?(run: boolean): void;
+  stop?(): void;
+  wait?(): void;
+}
+
+/** Lot P5b: the number of the last card, over every tab of the window. */
+let lastAsk = 0;
+
+/** Lot P5b: how often the output of a running command reaches its card. */
+const OUTPUT_UPDATE_MS = 200;
+/** Lot P5b: the most characters of an output the panel shows: its end (the terminal has it all). */
+export const VIEW_OUTPUT_CHARS = 4000;
 
 /** A change waiting for the user's decision. */
 interface Awaiting {
@@ -427,6 +497,15 @@ export interface SessionHost {
    * `features.caller_fairness`. Never logged, never shown.
    */
   workstationId?(): string | undefined;
+  /**
+   * Lot P5b (D-073): the project's list of the commands that run without a question in Auto, as the
+   * editor's storage of this workspace kept it (checked here), and the place to keep it. A file of
+   * the project is never read for it. Absent: nothing can be listed, every command asks.
+   */
+  commandList?(): unknown;
+  saveCommandList?(list: readonly ListedCommand[]): void;
+  /** Lot P5b: one command at a time for the window; absent: this session's own turn. */
+  commandTurns?: CommandTurns;
 }
 
 /** Lot P2g: what the adapter tells of the editor (read again at each look, never kept). */
@@ -467,6 +546,8 @@ export interface SessionOptions {
   random?: () => number;
   /** Lot P4f: how often the server's line is read while a request waits (`STATUS_EVERY_MS`). */
   statusEveryMs?: number;
+  /** Lot P5b: when the user is asked to wait or stop (`COMMAND_TIME_LIMIT_MS`). */
+  commandLimitMs?: number;
 }
 
 /** The pauses before a request the engine failed goes again (Lot P2r, D-053). */
@@ -674,6 +755,16 @@ export class ChatSession {
   private sending = 0;
   private closing = false;
   private diffLater = false;
+  /** Lot P5b: the command that asks, waits its turn or runs, if one does. */
+  private card: CommandCard | undefined;
+  private outputTimer: ReturnType<typeof setTimeout> | undefined;
+  private readonly commandTurns: CommandTurns;
+  private readonly commandLimitMs: number;
+  /**
+   * Lot P5b: the digest of each file as the agent last read or wrote it, by conversation and path,
+   * in memory only: a file changed on disk since counts as not read.
+   */
+  private readonly knownFiles = new Map<string, string>();
 
   constructor(
     private readonly host: SessionHost,
@@ -683,6 +774,8 @@ export class ChatSession {
     // Lot P4f: every request of the session, summaries included, goes through the server's line.
     this.send = (...request) => this.sendInLine(send, ...request);
     this.line = host.line ?? new WindowLine();
+    this.commandTurns = host.commandTurns ?? new CommandTurns();
+    this.commandLimitMs = options.commandLimitMs ?? COMMAND_TIME_LIMIT_MS;
     this.random = options.random ?? Math.random;
     this.statusEveryMs = options.statusEveryMs ?? STATUS_EVERY_MS;
     this.answerUpdateMs = options.answerUpdateMs ?? ANSWER_UPDATE_MS;
@@ -749,9 +842,16 @@ export class ChatSession {
     return this.busy || this.sending > 0 || this.acting;
   }
 
-  /** Whether a change or a plan of the open answer waits for the user's decision. */
+  /** Whether a change or a command of the open answer waits for the user's decision. */
   get waitingForUser(): boolean {
-    return this.awaiting !== undefined;
+    return (
+      this.awaiting !== undefined || this.card?.state === "asking" || this.card?.state === "long"
+    );
+  }
+
+  /** Lot P5b: this tab's command waits for the one of another tab to end. */
+  get waitingForCommand(): boolean {
+    return this.card?.state === "turn";
   }
 
   /** Lot P4f: whether the server shares its line between requests, so that tabs send together. */
@@ -1579,6 +1679,25 @@ export class ChatSession {
         }
         return;
       }
+      case "copyAnswer": {
+        // Lot P5b: the ended answer's own text, as the model wrote it, from the extension's copy.
+        const turn = this.current.turns[message.turn];
+        if (turn?.role === "assistant" && turn.state !== "pending" && turn.text.trim() !== "") {
+          await this.host.copyText?.(turn.text).catch(() => undefined);
+        }
+        return;
+      }
+      case "commandRun":
+      case "commandReject":
+      case "commandList":
+      case "commandStop":
+      case "commandWait":
+        await this.commandClick(message.type, message.ask);
+        return;
+      case "emptyCommandList":
+        this.host.saveCommandList?.([]);
+        this.postState();
+        return;
       case "attachImage":
         // The webview's type and size are checked again on the bytes themselves.
         this.notice = this.visionNow()
@@ -1939,14 +2058,24 @@ export class ChatSession {
       rewind = await this.rewindCode(conversation, index);
     }
     let fork = 0;
+    // Lot P5b: what a command changed after that point is not undone, and both are told so.
+    const ran = commandRanAfter(conversation, index);
     if (action === "rewind" && rewind !== undefined) {
       addNote(conversation, rewind.note);
+      if (ran) {
+        addNote(conversation, COMMAND_NOTE);
+      }
       this.save(conversation);
-      this.notice = describeCheckpointNote(rewind.note);
+      this.notice = [rewind.note, ...(ran ? [COMMAND_NOTE] : [])]
+        .map(describeCheckpointNote)
+        .join(" ");
     } else if (action === "fork" || action === "fork_rewind") {
       if (rewind !== undefined) {
         // The original keeps the whole conversation and learns what became of the files.
         addNote(conversation, rewind.note);
+        if (ran) {
+          addNote(conversation, COMMAND_NOTE);
+        }
         this.save(conversation);
       }
       this.fork(conversation, index, rewind?.note);
@@ -2098,7 +2227,12 @@ export class ChatSession {
    */
   private keepNote(conversation: Conversation, note: CheckpointNote): void {
     if (!addNote(conversation, note)) {
-      this.pendingNotes = { id: conversation.id, notes: [note] };
+      // Lot P5b: the note of a command is added to the one of the files, never in its place.
+      const before =
+        note.kind === "command" && this.pendingNotes?.id === conversation.id
+          ? this.pendingNotes.notes
+          : [];
+      this.pendingNotes = { id: conversation.id, notes: [...before, note] };
     }
   }
 
@@ -2133,6 +2267,10 @@ export class ChatSession {
       this.keepNote(fork, { kind: "kept", back: [], removed: [], changed, missing: [] });
     }
     this.notice = CHECKPOINT_PANEL.forked;
+    if (commandRanAfter(conversation, index)) {
+      this.keepNote(fork, COMMAND_NOTE);
+      this.notice = `${this.notice} ${describeCheckpointNote(COMMAND_NOTE)}`;
+    }
     if (fork.turns.length > 0) {
       this.save(fork);
       this.saveCheckpoints(fork.id, edits);
@@ -2148,6 +2286,7 @@ export class ChatSession {
    */
   private restore(conversation: Conversation, index: number, rewound?: CheckpointNote): void {
     const changed = rewound === undefined ? this.changedAfter(conversation, index).paths : [];
+    const ran = commandRanAfter(conversation, index);
     this.backInComposer(conversation, index);
     cutConversation(conversation, index, this.host.clock());
     // The places of the removed turns may be used again by the next messages.
@@ -2170,6 +2309,10 @@ export class ChatSession {
       rewound === undefined
         ? CHECKPOINT_PANEL.restored
         : `${describeCheckpointNote(rewound)} ${CHECKPOINT_PANEL.restored}`;
+    if (ran) {
+      this.keepNote(conversation, COMMAND_NOTE);
+      this.notice = `${this.notice} ${describeCheckpointNote(COMMAND_NOTE)}`;
+    }
     this.save(conversation);
     this.upsertSummary(conversation);
   }
@@ -2548,8 +2691,11 @@ export class ChatSession {
 
   /**
    * Lot P2t: whether the agent read the file of a change with `read_file` earlier in the
-   * conversation (any answer: a plan's reads count for the message that carries it out). A stale
-   * read cannot do harm: the edit's text must still be found, exactly and once, in the file.
+   * conversation (any answer: a plan's reads count for the message that carries it out).
+   *
+   * Lot P5b: a file changed on disk since the agent read it counts as not read (a command, or the
+   * user, may have changed it): its digest then is not the one noted. Without a digest (a
+   * reference, or a read of before a reload), a command that ran after the read is enough to doubt.
    */
   private async wasRead(conversation: Conversation, proposal: EditProposal): Promise<boolean> {
     const workspace = this.host.workspace;
@@ -2557,47 +2703,65 @@ export class ChatSession {
       return false;
     }
     const roots = workspace.roots();
-    const seen = new Set<string>();
+    /** Whether each path named so far is the change's file, resolved once. */
+    const known = new Map<string, boolean>();
+    const names = async (path: string, places: readonly string[][]): Promise<boolean> => {
+      const before = known.get(path);
+      if (before !== undefined) {
+        return before;
+      }
+      let found = false;
+      for (const place of places) {
+        try {
+          found ||=
+            (await resolvePath(workspace.fs, place, path, false)).absolute === proposal.absolute;
+        } catch {
+          // A path that no longer resolves names no file of this change.
+        }
+      }
+      known.set(path, found);
+      return found;
+    };
+    let read = false;
+    let commandSince = false;
     for (const turn of conversation.turns) {
       // Lot P2f (D-062 (8)): a file whose content a reference gave the model counts as read.
       for (const record of turn.role === "user" ? (turn.mentions ?? []) : []) {
-        if (!gaveContent(record) || record.path === undefined || seen.has(record.path)) {
-          continue;
-        }
-        seen.add(record.path);
-        for (const root of roots) {
-          try {
-            const target = await resolvePath(workspace.fs, [root], record.path);
-            if (target.absolute === proposal.absolute) {
-              return true;
-            }
-          } catch {
-            // A path that no longer resolves names no file of this change.
-          }
+        if (
+          gaveContent(record) &&
+          record.path !== undefined &&
+          (await names(
+            record.path,
+            roots.map((root) => [root]),
+          ))
+        ) {
+          read = true;
+          commandSince = false;
         }
       }
       for (const round of turn.role === "assistant" ? (turn.steps ?? []) : []) {
         for (const call of round.calls) {
-          if (call.name !== "read_file" || call.status !== "done") {
-            continue;
-          }
-          const path = targetOf(call.name, call.arguments);
-          if (path === "" || seen.has(path)) {
-            continue;
-          }
-          seen.add(path);
-          try {
-            const target = await resolvePath(workspace.fs, roots, path, false);
-            if (target.absolute === proposal.absolute) {
-              return true;
+          if (call.command !== undefined) {
+            commandSince = true;
+          } else if (call.name === "read_file" && call.status === "done") {
+            const path = targetOf(call.name, call.arguments);
+            if (path !== "" && (await names(path, [roots]))) {
+              read = true;
+              commandSince = false;
             }
-          } catch {
-            // A path that no longer resolves names no file of this change.
           }
         }
       }
     }
-    return false;
+    if (!read) {
+      return false;
+    }
+    const digest = this.knownFiles.get(`${conversation.id}\n${proposal.absolute}`);
+    if (digest === undefined) {
+      return !commandSince;
+    }
+    const bytes = await workspace.fs.readFile(proposal.absolute).catch(() => undefined);
+    return bytes !== undefined && digestOfBytes(bytes) === digest;
   }
 
   /** Shows a proposed change and waits for Accept, Reject or Stop. Nothing is written before. */
@@ -2654,6 +2818,427 @@ export class ChatSession {
         void workspace?.showProposal(proposal).catch(() => undefined);
       }
     });
+  }
+
+  // --- Lot P5b (D-073): the commands --------------------------------------------------------------
+
+  /** The project's list, read again at each look (every tab of the window shares it). */
+  private listed(): ListedCommand[] {
+    return parseListed(this.host.commandList?.());
+  }
+
+  /** The digest of the file that defines a command, as it is now; `none`: no such file. */
+  private async definitionDigest(command: string, folder: string): Promise<string | undefined> {
+    const file = definitionFile(command);
+    const workspace = this.host.workspace;
+    if (file === undefined || workspace === undefined) {
+      return undefined;
+    }
+    try {
+      const target = await resolvePath(workspace.fs, [folder], file);
+      return digestOfBytes(await workspace.fs.readFile(target.absolute));
+    } catch {
+      return "none";
+    }
+  }
+
+  /** What the rules say of a command now, and whether it is on the list as it was listed. */
+  private async judge(
+    command: string,
+    mode: Mode,
+    folder: string,
+    roots: readonly string[],
+    runner: CommandRunner,
+  ): Promise<{ judged: CommandJudgement; listed: boolean }> {
+    const list = this.listed();
+    const entry = listedAs(command, list);
+    const changed =
+      entry !== undefined && entry.digest !== (await this.definitionDigest(command, folder));
+    const judged = judgeCommand(command, {
+      mode,
+      allowList: list.map((each) => each.command),
+      roots,
+      posixShell: runner.posixShell(),
+      definitionChanged: changed,
+    });
+    return { judged, listed: entry !== undefined && !changed };
+  }
+
+  /**
+   * One `run_command` call, from its judgement to its result: refused, or asked on its card, then
+   * run in the editor's terminal once no other command of the window runs. What runs is the very
+   * text that was judged and shown.
+   */
+  private async runCommand(
+    call: RawToolCall,
+    step: ToolStep | undefined,
+    command: string,
+    mode: Mode,
+    conversation: Conversation,
+    maxChars: number,
+    signal: AbortSignal,
+  ): Promise<ToolOutcome> {
+    const workspace = this.host.workspace;
+    const runner = workspace?.commands;
+    const roots = workspace?.roots() ?? [];
+    const folder = roots[0];
+    if (workspace === undefined || runner?.available() !== true || folder === undefined) {
+      return noTerminal();
+    }
+    const stopped: ToolOutcome = {
+      status: "stopped",
+      result: STOPPED_RESULT,
+      note: TOOL_NOTES.stopped,
+    };
+    lastAsk += 1;
+    const card: CommandCard = {
+      callId: call.id,
+      ask: lastAsk,
+      command,
+      folder,
+      state: "turn",
+      reasons: [],
+    };
+    let clicked = false;
+    let release: (() => void) | undefined;
+    try {
+      for (;;) {
+        const { judged, listed } = await this.judge(command, mode, folder, roots, runner);
+        if (signal.aborted) {
+          return stopped;
+        }
+        if (judged.verdict === "refused") {
+          return {
+            status: "failed",
+            result: REFUSED_RESULTS[judged.reason],
+            note: COMMAND_REFUSED_NOTES[judged.reason],
+            reason: "command_refused",
+          };
+        }
+        if (judged.verdict === "ask" && !clicked) {
+          // The turn is given back while the user thinks.
+          release?.();
+          release = undefined;
+          card.reasons = judged.reasons;
+          const canList =
+            this.host.saveCommandList !== undefined &&
+            runner.posixShell() &&
+            canBeListed(command, roots);
+          if (canList) {
+            card.list = listed ? "listed" : "offered";
+          } else {
+            delete card.list;
+          }
+          const answer = await this.askCommand(card, signal);
+          if (answer === "stopped") {
+            return stopped;
+          }
+          if (answer === "rejected") {
+            return {
+              status: "rejected",
+              result: REJECTED_COMMAND_RESULT,
+              note: TOOL_NOTES.rejected,
+            };
+          }
+          clicked = true;
+        }
+        if (release !== undefined) {
+          break;
+        }
+        release = await this.takeCommandTurn(card, signal);
+        if (release === undefined) {
+          return stopped;
+        }
+        // A command that runs without a question is judged again once its turn has come: the
+        // command before it may have changed the file that defines this one.
+        if (clicked) {
+          break;
+        }
+      }
+      if (signal.aborted) {
+        return stopped;
+      }
+      // The folder may have lost the user's trust, or been closed, while the card waited.
+      if (workspace.availability() !== "on" || !workspace.roots().includes(folder)) {
+        return noTerminal();
+      }
+      return await this.runOnCard(card, step, runner, conversation, maxChars, signal);
+    } finally {
+      release?.();
+      clearTimeout(this.outputTimer);
+      this.outputTimer = undefined;
+      if (this.card === card) {
+        this.card = undefined;
+      }
+    }
+  }
+
+  /** Shows the card with its question and waits for Run, Reject or the answer's Stop. */
+  private askCommand(
+    card: CommandCard,
+    signal: AbortSignal,
+  ): Promise<"run" | "rejected" | "stopped"> {
+    return new Promise((resolve) => {
+      const asked = this.host.clock();
+      const settle = (answer: "run" | "rejected" | "stopped"): void => {
+        if (card.decide === undefined) {
+          return;
+        }
+        delete card.decide;
+        signal.removeEventListener("abort", onAbort);
+        this.waited += Math.max(0, this.host.clock() - asked);
+        this.phase = "tool";
+        // From here on this card takes no other answer.
+        card.state = "turn";
+        resolve(answer);
+      };
+      const onAbort = (): void => settle("stopped");
+      card.state = "asking";
+      card.decide = (run) => settle(run ? "run" : "rejected");
+      signal.addEventListener("abort", onAbort);
+      this.card = card;
+      this.phase = "approval";
+      this.showBadge(true);
+      this.postState();
+    });
+  }
+
+  /** Waits until no other command of the window runs; `undefined`: stopped meanwhile. */
+  private async takeCommandTurn(
+    card: CommandCard,
+    signal: AbortSignal,
+  ): Promise<(() => void) | undefined> {
+    card.state = "turn";
+    this.card = card;
+    const asked = this.host.clock();
+    if (this.commandTurns.busy) {
+      this.postState();
+    }
+    const release = await this.commandTurns.take(signal);
+    this.waited += Math.max(0, this.host.clock() - asked);
+    return release;
+  }
+
+  /** Runs the card's command and follows it to its end. */
+  private async runOnCard(
+    card: CommandCard,
+    step: ToolStep | undefined,
+    runner: CommandRunner,
+    conversation: Conversation,
+    maxChars: number,
+    signal: AbortSignal,
+  ): Promise<ToolOutcome> {
+    const keeper = new OutputKeeper();
+    card.keeper = keeper;
+    card.state = "running";
+    card.since = this.host.clock();
+    this.phase = "tool";
+    this.since = card.since;
+    // Kept on disk before the start: a window that closes now leaves a command whose end nobody
+    // saw, never one that "did not run".
+    if (step !== undefined) {
+      step.command = "running";
+    }
+    this.save(conversation);
+    await this.saving;
+    this.postState();
+    let running: RunningCommand | undefined;
+    try {
+      running = await runner.start(
+        card.command,
+        card.folder,
+        (piece) => {
+          keeper.add(piece);
+          this.scheduleOutput(card);
+        },
+        signal,
+      );
+    } catch {
+      running = undefined;
+    }
+    if (running === undefined) {
+      if (step !== undefined) {
+        delete step.command;
+      }
+      return signal.aborted
+        ? { status: "stopped", result: STOPPED_RESULT, note: TOOL_NOTES.stopped }
+        : noTerminal();
+    }
+    const end = await this.followCommand(card, running, signal);
+    const state = stateOfEnd(end);
+    return {
+      status:
+        state === "failed"
+          ? "failed"
+          : state === "stopped" || state === "still_running"
+            ? "stopped"
+            : "done",
+      result: commandResult(end, keeper, maxChars),
+      note: describeCommandEnd(end),
+      command: state,
+    };
+  }
+
+  /** The end of a running command: its own, or the one the user's Stop brings. */
+  private followCommand(
+    card: CommandCard,
+    running: RunningCommand,
+    signal: AbortSignal,
+  ): Promise<CommandEnd> {
+    return new Promise((resolve) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let stopping = false;
+      const finish = (end: CommandEnd): void => {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", stop);
+        delete card.stop;
+        delete card.wait;
+        resolve(end);
+      };
+      const stop = (): void => {
+        if (stopping) {
+          return;
+        }
+        stopping = true;
+        clearTimeout(timer);
+        const late = card.state === "long";
+        card.state = "stopping";
+        this.phase = "tool";
+        this.postState();
+        void running
+          .stop()
+          .catch(() => false)
+          .then((ended) => finish({ kind: late ? "timeout" : "stopped", ended }));
+      };
+      const arm = (): void => {
+        timer = setTimeout(() => {
+          card.state = "long";
+          this.phase = "approval";
+          this.showBadge(true);
+          this.postState();
+        }, this.commandLimitMs);
+      };
+      card.stop = stop;
+      card.wait = () => {
+        card.state = "running";
+        this.phase = "tool";
+        arm();
+        this.postState();
+      };
+      signal.addEventListener("abort", stop);
+      arm();
+      void running.ended.then((end) => {
+        if (!stopping) {
+          finish(end);
+        }
+      });
+      if (signal.aborted) {
+        stop();
+      }
+    });
+  }
+
+  /** A click on a card: it acts only on the card it was made on, in a state that expects it. */
+  private async commandClick(click: CommandClick, ask: number): Promise<void> {
+    const card = this.card;
+    if (card === undefined || card.ask !== ask) {
+      return;
+    }
+    switch (click) {
+      case "commandRun":
+      case "commandReject":
+        if (card.state === "asking") {
+          card.decide?.(click === "commandRun");
+        }
+        return;
+      case "commandList": {
+        if (card.state !== "asking" || this.listOffer(card) !== "offered") {
+          return;
+        }
+        const digest = await this.definitionDigest(card.command, card.folder);
+        this.host.saveCommandList?.(
+          withListed(this.listed(), {
+            command: card.command,
+            ...(digest === undefined ? {} : { digest }),
+          }),
+        );
+        card.list = "listed";
+        this.postState();
+        return;
+      }
+      case "commandStop":
+        if (card.state === "running" || card.state === "long") {
+          card.stop?.();
+        }
+        return;
+      case "commandWait":
+        if (card.state === "long") {
+          card.wait?.();
+        }
+    }
+  }
+
+  /** The running command's output for its card alone, a few times a second at most. */
+  private scheduleOutput(card: CommandCard): void {
+    this.outputTimer ??= setTimeout(() => {
+      this.outputTimer = undefined;
+      if (this.card === card) {
+        this.host.post({ type: "commandOutput", ask: card.ask, output: liveOutput(card) });
+      }
+    }, OUTPUT_UPDATE_MS);
+  }
+
+  /** What an asking card says of the list: listed, then the list emptied, it can be added again. */
+  private listOffer(card: CommandCard): CommandCard["list"] {
+    return card.list === "listed" && listedAs(card.command, this.listed()) === undefined
+      ? "offered"
+      : card.list;
+  }
+
+  /** The open card as the panel draws it. */
+  private cardView(): ViewContext["command"] {
+    const card = this.card;
+    if (card === undefined) {
+      return undefined;
+    }
+    const list = this.listOffer(card);
+    const inList = listedAs(card.command, this.listed()) !== undefined;
+    const odd = oddCharacters(card.command);
+    const view: ViewCommand = {
+      text: card.command,
+      state: card.state,
+      ask: card.ask,
+      folder: card.folder,
+      ...(card.state === "asking"
+        ? {
+            reasons: card.reasons
+              // Just put on the list from this card: what it says of the list is no longer true.
+              .filter(
+                (reason) =>
+                  list !== "listed" || (reason !== "not_listed" && reason !== "definition_changed"),
+              )
+              // The list emptied while the card waits: nothing on it has changed, it is gone.
+              .map((reason) => (reason === "definition_changed" && !inList ? "not_listed" : reason))
+              .map((reason) => COMMAND_ASK_NOTES[reason]),
+          }
+        : {}),
+      ...(odd.length === 0 ? {} : { odd }),
+      ...(card.state === "asking" && list !== undefined ? { list } : {}),
+      ...(card.since === undefined ? {} : { since: card.since }),
+      ...(card.keeper === undefined ? {} : { output: liveOutput(card) }),
+    };
+    return { callId: card.callId, view };
+  }
+
+  /** The digest of a file as the agent just read or wrote it. */
+  private async noteFile(conversation: Conversation, absolute: string): Promise<void> {
+    const key = `${conversation.id}\n${absolute}`;
+    const bytes = await this.host.workspace?.fs.readFile(absolute).catch(() => undefined);
+    if (bytes === undefined) {
+      this.knownFiles.delete(key);
+    } else {
+      this.knownFiles.set(key, digestOfBytes(bytes));
+    }
   }
 
   private async load(): Promise<void> {
@@ -2794,6 +3379,19 @@ export class ChatSession {
         this.postState();
       }
       return;
+    }
+    // Lot P5b: a command that ran when the window closed: nobody saw its end.
+    for (const turn of loaded.turns) {
+      for (const round of turn.role === "assistant" ? (turn.steps ?? []) : []) {
+        for (const call of round.calls) {
+          if (call.command === "running") {
+            call.command = "unknown";
+            call.result = INTERRUPTED_COMMAND_RESULT;
+            call.status = "stopped";
+            call.note = COMMAND_INTERRUPTED_NOTE;
+          }
+        }
+      }
     }
     // A call that a closed window left without a result gets one, before its answer is closed.
     closeOpenCalls(loaded, INTERRUPTED_RESULT, TOOL_NOTES.stopped);
@@ -3007,12 +3605,18 @@ export class ChatSession {
       const mode = this.mode;
       const problemsTool = this.problemsTool();
       const tools = filterTools(
-        toolDefinitionsFor(this.visionModels.has(model), mode, problemsTool),
+        toolDefinitionsFor(this.visionModels.has(model), mode, problemsTool, this.commandsTool()),
         this.roleAllowed(conversation),
       );
       fixed =
         withMemory(
-          systemPromptFor(this.visionModels.has(model), mode, this.answerLanguage, problemsTool),
+          systemPromptFor(
+            this.visionModels.has(model),
+            mode,
+            this.answerLanguage,
+            problemsTool,
+            tools.some((tool) => tool.function.name === RUN_COMMAND),
+          ),
           memory,
         ).length +
         (this.rolePartOf(conversation, model, undefined)?.length ?? 0) +
@@ -3376,9 +3980,24 @@ export class ChatSession {
     }
     const mode = this.messageMode(conversation);
     return filterTools(
-      toolDefinitionsFor(this.visionModels.has(model), mode, this.problemsTool()),
+      toolDefinitionsFor(
+        this.visionModels.has(model),
+        mode,
+        this.problemsTool(),
+        this.commandsTool(),
+      ),
       allowed,
     ).map((tool) => tool.function.name);
+  }
+
+  /**
+   * Lot P5b: the listed commands' texts when this window can run commands (the tool is then
+   * offered); `undefined`: it is not.
+   */
+  private commandsTool(): string[] | undefined {
+    return this.host.workspace?.commands?.available() === true
+      ? this.listed().map((entry) => entry.command)
+      : undefined;
   }
 
   /** Lot P4c: whether the editor gives its problems, so that `list_problems` is offered. */
@@ -3442,7 +4061,7 @@ export class ChatSession {
     const mode = this.messageMode(conversation);
     // Lot P4c: `list_problems`, and its sentence, only when the editor gives its problems.
     const problemsTool = this.problemsTool();
-    const modeTools = toolDefinitionsFor(imageTool, mode, problemsTool);
+    const modeTools = toolDefinitionsFor(imageTool, mode, problemsTool, this.commandsTool());
     // Lot P3 (D-060): a role filters the mode's tools and adds its part after the memory.
     const tools = filterTools(modeTools, this.roleAllowed(conversation));
     const system = withRole(
@@ -3452,6 +4071,8 @@ export class ChatSession {
           mode,
           this.answerLanguage,
           problemsTool && tools.some((tool) => tool.function.name === "list_problems"),
+          // Lot P5b: the commands' sentence only with the tool (the mode, the role, the terminal).
+          tools.some((tool) => tool.function.name === RUN_COMMAND),
         ),
         memory,
       ),
@@ -3475,7 +4096,12 @@ export class ChatSession {
           system,
           tools,
           images,
-          { before, text: maskedResult },
+          {
+            before,
+            // Lot P5b: a command's result keeps how it ended, and never invites to run it again.
+            text: (name, result) =>
+              name === RUN_COMMAND ? maskedCommandResult(result) : maskedResult(name),
+          },
           { reasoning, ...shape },
         ),
       );
@@ -4440,6 +5066,14 @@ export class ChatSession {
           const position = current.filter((step) => step.status !== undefined).length;
           // Lot P2w: a call out of proportion with the window is refused before it runs.
           const bound = this.oversized(model, call);
+          // Lot P5b: what `read_file` reads is noted, so that a file changed since is known.
+          const noting = Object.assign(Object.create(workspace.fs) as WorkspaceFs, {
+            readFile: async (target: string): Promise<Uint8Array> => {
+              const bytes = await workspace.fs.readFile(target);
+              this.knownFiles.set(`${conversation.id}\n${target}`, digestOfBytes(bytes));
+              return bytes;
+            },
+          });
           const outcome: ToolOutcome =
             position >= MAX_CALLS_PER_STEP
               ? {
@@ -4463,7 +5097,7 @@ export class ChatSession {
                       reason: "repeated_call",
                     }
                   : await runToolCall(call.name, call.arguments, {
-                      fs: workspace.fs,
+                      fs: call.name === "read_file" ? noting : workspace.fs,
                       roots: workspace.roots(),
                       proposeEdit: async (proposal) => {
                         const decision = await this.decideEdit(
@@ -4476,6 +5110,8 @@ export class ChatSession {
                         );
                         if (decision === "applied" || decision === "applied_at_once") {
                           applied.set(call.id, appliedEdit(proposal));
+                          // Lot P5b: the agent knows the file as its own edit left it.
+                          await this.noteFile(conversation, proposal.absolute);
                         }
                         return decision;
                       },
@@ -4488,6 +5124,24 @@ export class ChatSession {
                       ...(workspace.problems === undefined
                         ? {}
                         : { problems: workspace.problems, signal }),
+                      // Lot P5b: only where the terminal can run commands; otherwise the tool is
+                      // unknown, as it was before.
+                      ...(workspace.commands?.available() === true
+                        ? {
+                            runCommand: (command: string) =>
+                              this.runCommand(
+                                call,
+                                current.find(
+                                  (each) => each.id === call.id && each.status === undefined,
+                                ),
+                                command,
+                                mode,
+                                conversation,
+                                this.stepResultLimitChars(model, current.length),
+                                signal,
+                              ),
+                          }
+                        : {}),
                     });
           // Lot P2s: the tool's time (without the user's wait) joins its step's time.
           addRoundTime(conversation, this.host.clock() - started - (this.waited - waitedBefore));
@@ -4514,6 +5168,10 @@ export class ChatSession {
             step.result = outcome.result;
             step.status = outcome.status;
             step.note = outcome.note;
+            // Lot P5b: how a command that started ended.
+            if (outcome.command !== undefined) {
+              step.command = outcome.command;
+            }
             // Lot P2t: an edit the panel applied can be undone from its line in this session.
             const edit = applied.get(call.id);
             applied.delete(call.id);
@@ -4631,6 +5289,10 @@ export class ChatSession {
     if (this.phase === "thinking" && this.liveReasoning !== "" && this.progress() === "full") {
       context.thinking = this.liveReasoning;
     }
+    const command = this.cardView();
+    if (command !== undefined) {
+      context.command = command;
+    }
     return context;
   }
 
@@ -4668,8 +5330,20 @@ export class ChatSession {
     if (progress !== "full") {
       state.progress = progress;
     }
+    // Lot P5b: the commands that run without a question, or why this window runs none.
+    const commands = this.host.workspace?.commands;
+    if (commands !== undefined && this.model !== undefined && this.toolsFor(this.model)) {
+      const listed = this.listed().map((entry) => entry.command);
+      if (!commands.available()) {
+        state.commandsNote = COMMAND_PANEL.noTerminal;
+      } else if (listed.length > 0) {
+        state.commandList = listed;
+      }
+    }
     if (this.phase === "tool") {
-      const activity = activityOf(this.current.turns[this.current.turns.length - 1]);
+      const activity = this.waitingForCommand
+        ? COMMAND_PANEL.commandTurn
+        : activityOf(this.current.turns[this.current.turns.length - 1]);
       if (activity !== undefined) {
         state.activity = activity;
       }
@@ -4854,6 +5528,7 @@ export class ChatSession {
       if (idle) {
         view.menu = {
           ...(newestEdit > index ? { code: true as const } : {}),
+          ...(commandRanAfter(conversation, index) ? { commands: true as const } : {}),
           ...(this.canSummarize(conversation, index) ? { summarize: true as const } : {}),
         };
       }
@@ -4909,6 +5584,38 @@ export class ChatSession {
  */
 export function undoKey(conversationId: string, turn: number, round: number, call: number): string {
   return `${conversationId}/${turn}/${round}/${call}`;
+}
+
+/** Lot P5b: the digest of a file's bytes. */
+function digestOfBytes(bytes: Uint8Array): string {
+  return digestOf(Buffer.from(bytes).toString("latin1"));
+}
+
+/** Lot P5b: a command that cannot run in this window; the model goes on without it. */
+function noTerminal(): ToolOutcome {
+  return {
+    status: "failed",
+    result: NO_TERMINAL_RESULT,
+    note: TOOL_NOTES.reason("no_terminal"),
+    reason: "no_terminal",
+  };
+}
+
+/** Lot P5b: the end of a running command's output, cleaned, from a whole line when it is cut. */
+function liveOutput(card: CommandCard): string {
+  const keeper = card.keeper;
+  return keeper === undefined
+    ? ""
+    : viewOutput(cleanOutput(keeper.latest(VIEW_OUTPUT_CHARS * 2)), keeper.total);
+}
+
+function viewOutput(text: string, total: number): string {
+  if (text.length <= VIEW_OUTPUT_CHARS && total <= VIEW_OUTPUT_CHARS * 2) {
+    return text;
+  }
+  const end = text.slice(-VIEW_OUTPUT_CHARS);
+  const line = end.indexOf("\n");
+  return line >= 0 && line < VIEW_OUTPUT_CHARS / 2 ? end.slice(line + 1) : end;
 }
 
 /** Lot P2k: the undo key of a checkpoint of a conversation. */
@@ -5138,16 +5845,19 @@ function callKey(name: string, argumentsText: string): string {
 
 /**
  * How many times the open answer already ran this exact call, counted since the last edit the
- * user accepted (after an accepted edit, reading the same file again is new information).
+ * user accepted (after an accepted edit, reading the same file again is new information). Lot P5b:
+ * a command that ran may have changed files too, so it starts the count of every other call again;
+ * its own count goes on, or a model could run the same command for ever.
  */
 export function timesCalled(answer: AssistantTurn | undefined, call: RawToolCall): number {
   const key = callKey(call.name, call.arguments);
   let count = 0;
   for (const round of answer?.steps ?? []) {
     for (const step of round.calls) {
-      if (step.status === "accepted") {
+      const same = callKey(step.name, step.arguments) === key;
+      if (step.status === "accepted" || (step.command !== undefined && !same)) {
         count = 0;
-      } else if (step.result !== undefined && callKey(step.name, step.arguments) === key) {
+      } else if (step.result !== undefined && same) {
         count += 1;
       }
     }
@@ -5170,6 +5880,7 @@ export function labels(): Record<string, string> {
     ...Object.entries(MODEL_PANEL),
     ...Object.entries(COMPOSER_PANEL),
     ...Object.entries(TABS_PANEL),
+    ...Object.entries(COMMAND_PANEL),
   ]) {
     if (typeof value === "string") {
       out[key] = value;
@@ -5199,6 +5910,8 @@ export interface ViewContext {
   conversationId?: string;
   /** Lot P2s: the newest lines of the reasoning that is coming, for the open answer (display `full`). */
   thinking?: string;
+  /** Lot P5b: the card of the open answer's command, and the call it is for. */
+  command?: { callId: string; view: ViewCommand };
 }
 
 /** Lot P2s: an answer with at least this many steps folds them into one line when it ends. */
@@ -5326,11 +6039,23 @@ export function viewTurn(turn: Turn, awaitingCallId?: string, context: ViewConte
         budget -= shown.length;
       }
     }
+    // Lot P5b: the open card stands on the first call of its id that has not ended yet.
+    const openCommand =
+      turn.state === "pending" && context.command !== undefined
+        ? turn.steps[turn.steps.length - 1]?.calls.find(
+            (call) => call.id === context.command?.callId && call.status === undefined,
+          )
+        : undefined;
     view.steps = turn.steps.map((round, index) => {
       const shown: ViewRound = {
         blocks: renderBlocks(round.text),
         calls: round.calls.map((call) =>
-          viewCall(call, turn.state === "pending" && call.id === awaitingCallId, context.folder),
+          viewCall(
+            call,
+            turn.state === "pending" && call.id === awaitingCallId,
+            context.folder,
+            call === openCommand ? context.command?.view : undefined,
+          ),
         ),
       };
       const reasoning = reasonings.get(index);
@@ -5380,7 +6105,28 @@ export function viewTurn(turn: Turn, awaitingCallId?: string, context: ViewConte
   if (notes.length > 0 && view.role === "assistant") {
     view.checkpointNotes = notes;
   }
+  // Lot P5b: how the last command ended, whatever the model says of it.
+  const last = turn.state === "pending" ? undefined : lastCommandOf(turn);
+  if (last !== undefined) {
+    view.lastCommand = {
+      line: describeLastCommand(targetOf(last.name, last.arguments), last.note ?? ""),
+      ...(last.command === "passed" ? { passed: true as const } : {}),
+    };
+  }
   return view;
+}
+
+/** Lot P5b: the last command the model asked for in an answer: run, rejected or refused. */
+function lastCommandOf(turn: AssistantTurn): ToolStep | undefined {
+  return (turn.steps ?? [])
+    .flatMap((round) => round.calls)
+    .filter(
+      (call) =>
+        call.name === RUN_COMMAND &&
+        call.status !== undefined &&
+        targetOf(call.name, call.arguments) !== "",
+    )
+    .pop();
 }
 
 /**
@@ -5461,6 +6207,13 @@ const TOOL_VIEWS: Record<
     doing: PROGRESS_PANEL.doingProblems,
     group: "groupProblems",
   },
+  // Lot P5b: an existing icon, so the pinned icon sets do not change.
+  [RUN_COMMAND]: {
+    icon: "tool",
+    label: AGENT_PANEL.toolCommand,
+    doing: PROGRESS_PANEL.doingCommand,
+    group: "groupCommand",
+  },
 };
 
 /** The keys of `PROGRESS_PANEL` that title a group of calls. */
@@ -5477,7 +6230,12 @@ const FOLDER_ITSELF = new Set([".", "./", ".\\"]);
  * A listing of the workspace folder itself shows the folder's name (`folder`), or a word when it
  * is not known, never a lone dot that reads like punctuation (Lot P1).
  */
-export function viewCall(call: ToolStep, awaiting = false, folder?: string): ViewCall {
+export function viewCall(
+  call: ToolStep,
+  awaiting = false,
+  folder?: string,
+  card?: ViewCommand,
+): ViewCall {
   const known = Object.prototype.hasOwnProperty.call(TOOL_VIEWS, call.name)
     ? TOOL_VIEWS[call.name]
     : undefined;
@@ -5486,7 +6244,7 @@ export function viewCall(call: ToolStep, awaiting = false, folder?: string): Vie
     call.name === "list_files" && FOLDER_ITSELF.has(raw)
       ? (folder ?? AGENT_PANEL.projectFolder)
       : raw;
-  return {
+  const view: ViewCall = {
     icon: known?.icon ?? "tool",
     label: known?.label ?? AGENT_PANEL.toolOther,
     target:
@@ -5496,4 +6254,24 @@ export function viewCall(call: ToolStep, awaiting = false, folder?: string): Vie
     // Lot P2s: the title of the group this call joins when many of its kind come in a row.
     group: known?.group ?? "groupOther",
   };
+  if (call.name !== RUN_COMMAND) {
+    return view;
+  }
+  // Lot P5b: the card, open or ended: the whole command as it was judged, never cut.
+  if (card !== undefined && call.status === undefined) {
+    view.command = card;
+    if (card.state === "asking" || card.state === "long") {
+      view.status = "awaiting";
+    }
+  } else if (call.status !== undefined) {
+    const text = targetOf(call.name, call.arguments);
+    const output = call.command === undefined ? undefined : outputOfResult(call.result ?? "");
+    view.command = {
+      text,
+      state: "ended",
+      ...(output === undefined ? {} : { output: viewOutput(output, output.length) }),
+      ...(call.command === undefined || call.command === "running" ? {} : { end: call.command }),
+    };
+  }
+  return view;
 }

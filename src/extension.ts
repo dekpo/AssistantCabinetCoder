@@ -12,6 +12,7 @@ import {
   type ConnectionState,
 } from "./client";
 import { codeOf } from "./codes";
+import type { CommandEnd, CommandRunner } from "./commands";
 import { createDesktopBridge, nodeDesktopFiles, openDesktopIndex } from "./desktop";
 import { discoverServer, readTextFile, type NoServerReason, type Target } from "./discovery";
 import {
@@ -36,6 +37,7 @@ import {
   PROBLEMS_PANEL,
   STATUS_LABELS,
   STATUS_TOOLTIP,
+  TERMINAL_NAME,
   UI,
 } from "./messages";
 import { isMode, planUndo } from "./modes";
@@ -384,6 +386,146 @@ function editorLanguage(): LanguageService {
   };
 }
 
+/** How long a new terminal has to give its shell integration (ready in 0.4 s when there is one). */
+const INTEGRATION_WAIT_MS = 10_000;
+/** After Ctrl+C, the time a command has to end before its terminal is closed. */
+const STOP_WAIT_MS = 3_000;
+/** After its end, the time the last pieces of an output have to arrive. */
+const LAST_OUTPUT_MS = 500;
+const CTRL_C = String.fromCharCode(3);
+
+/** Waits for `work`, at most `ms`; whether it came in time. */
+function inTime(work: Promise<unknown>, ms: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(false), ms);
+    const came = (): void => {
+      clearTimeout(timer);
+      resolve(true);
+    };
+    work.then(came, came);
+  });
+}
+
+/**
+ * Lot P5b (D-073): the commands, each in a new visible terminal of the editor, through its shell
+ * integration; the extension starts no process itself. A program is stopped only by its terminal:
+ * Ctrl+C, then the terminal closed, never by a process number. The terminal is transient: it goes
+ * with a reload of the window, and its program with it (measured), so nothing runs on unwatched.
+ */
+function editorCommands(): { runner: CommandRunner; registration: vscode.Disposable } {
+  let usable = true;
+  let terminal: vscode.Terminal | undefined;
+  const closeLast = (): void => {
+    terminal?.dispose();
+    terminal = undefined;
+  };
+
+  const runner: CommandRunner = {
+    available: () => usable,
+    // Measured on macOS only (docs/COMMANDS-DESIGN.md): elsewhere a listed command asks too.
+    posixShell: () => process.platform === "darwin" && /\/(zsh|bash)$/.test(vscode.env.shell),
+    start: async (line, folder, onOutput, signal) => {
+      // The terminal of the command before stayed visible until now.
+      closeLast();
+      const shown = vscode.window.createTerminal({
+        name: TERMINAL_NAME,
+        cwd: folder,
+        // No colours, no pager that waits for a key, no watch mode.
+        env: { NO_COLOR: "1", PAGER: "cat", GIT_PAGER: "cat", CI: "1" },
+        isTransient: true,
+      });
+      terminal = shown;
+      shown.show(true);
+      const integration = await integrationOf(shown, signal);
+      if (integration === undefined) {
+        usable = signal.aborted;
+        closeLast();
+        return undefined;
+      }
+      let gone = false;
+      const listeners: vscode.Disposable[] = [];
+      const ending = new Promise<CommandEnd>((resolve) => {
+        listeners.push(
+          vscode.window.onDidEndTerminalShellExecution((event) => {
+            if (event.execution === execution) {
+              resolve(
+                event.exitCode === undefined
+                  ? { kind: "unknown" }
+                  : { kind: "exit", code: event.exitCode },
+              );
+            }
+          }),
+          // The user closed the terminal: nobody will say how the command ended.
+          vscode.window.onDidCloseTerminal((closed) => {
+            if (closed === shown) {
+              gone = true;
+              resolve({ kind: "unknown" });
+            }
+          }),
+        );
+      });
+      const execution = integration.executeCommand(line);
+      const reading = (async () => {
+        for await (const piece of execution.read()) {
+          onOutput(piece);
+        }
+      })();
+      const ended = ending.then(async (end) => {
+        listeners.forEach((listener) => listener.dispose());
+        await inTime(reading, LAST_OUTPUT_MS);
+        return end;
+      });
+      return {
+        ended,
+        stop: async () => {
+          shown.sendText(CTRL_C, false);
+          const came = await inTime(ended, STOP_WAIT_MS);
+          // A terminal closed by hand says nothing of its program.
+          const said = came && !gone;
+          if (!said) {
+            shown.dispose();
+          }
+          return said;
+        },
+      };
+    },
+  };
+  return { runner, registration: { dispose: closeLast } };
+}
+
+/** The shell integration of a new terminal, or `undefined` when none comes in time. */
+function integrationOf(
+  terminal: vscode.Terminal,
+  signal: AbortSignal,
+): Promise<vscode.TerminalShellIntegration | undefined> {
+  return new Promise((resolve) => {
+    if (terminal.shellIntegration !== undefined || signal.aborted) {
+      resolve(signal.aborted ? undefined : terminal.shellIntegration);
+      return;
+    }
+    const finish = (found: vscode.TerminalShellIntegration | undefined): void => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", leave);
+      listener.dispose();
+      closed.dispose();
+      resolve(found);
+    };
+    const leave = (): void => finish(undefined);
+    const timer = setTimeout(leave, INTEGRATION_WAIT_MS);
+    const listener = vscode.window.onDidChangeTerminalShellIntegration((event) => {
+      if (event.terminal === terminal) {
+        finish(event.shellIntegration);
+      }
+    });
+    const closed = vscode.window.onDidCloseTerminal((gone) => {
+      if (gone === terminal) {
+        finish(undefined);
+      }
+    });
+    signal.addEventListener("abort", leave);
+  });
+}
+
 /**
  * The editor side of the panel's tools (Lot P0b): whether they may run, the workspace folders, the
  * read-only file system, the diff view of a proposed change (a read-only virtual document on the
@@ -397,6 +539,7 @@ function editorWorkspace(excluded: (relative: string) => boolean): {
   const contents = new Map<string, string>();
   const views = new WeakMap<EditProposal, { left: vscode.Uri; right: vscode.Uri }>();
   let counter = 0;
+  const commands = editorCommands();
 
   function viewOf(proposal: EditProposal): { left: vscode.Uri; right: vscode.Uri } {
     let view = views.get(proposal);
@@ -438,6 +581,8 @@ function editorWorkspace(excluded: (relative: string) => boolean): {
     language: editorLanguage(),
     // Lot P4c: the editor's problems, for `list_problems` and an applied edit's result.
     problems: editorProblems(),
+    // Lot P5b (D-073): the commands, in the editor's own visible terminal.
+    commands: commands.runner,
     // Lot P2f (D-062): the `@` menu asks the editor, as the reference's extension does.
     fileSource: {
       find: async (search, limit) => {
@@ -587,7 +732,7 @@ function editorWorkspace(excluded: (relative: string) => boolean): {
   const registration = vscode.workspace.registerTextDocumentContentProvider(PROPOSAL_SCHEME, {
     provideTextDocumentContent: (uri) => contents.get(uri.toString()) ?? "",
   });
-  return { workspace, registration };
+  return { workspace, registration: vscode.Disposable.from(registration, commands.registration) };
 }
 
 export function activate(context: vscode.ExtensionContext): void {
