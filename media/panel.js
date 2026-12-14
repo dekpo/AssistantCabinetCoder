@@ -115,6 +115,8 @@
   commandsNote.hidden = true;
   const commandListView = el("div", "command-list-view");
   commandListView.hidden = true;
+  const filesView = el("div", "changed-view");
+  filesView.hidden = true;
   const localError = el("div", "local-error");
   const composer = el("div", "composer");
   const input = el("textarea", "input");
@@ -209,6 +211,7 @@
     memoryNote,
     commandsNote,
     commandListView,
+    filesView,
     localError,
     heldView,
     pasteNote,
@@ -1767,6 +1770,124 @@
     return node;
   }
 
+  // --- Lot P5c (D-075): an edit change by change, and the files the conversation changed ----------
+
+  // The list of the edit that waits, kept through a redraw: its place and the button in use.
+  let changesList = undefined;
+  const changeButtons = new Map();
+
+  /** Lines put in and taken out, as figures. */
+  function countsNode(added, removed) {
+    const counts = el("span", "line-counts");
+    counts.append(el("span", "added", "+" + added), el("span", "removed", "-" + removed));
+    return counts;
+  }
+
+  /** A button of one change: its icon, and whether it is the choice made. */
+  function changeButton(name, key, type, review, change, chosen) {
+    const button = el("button", "icon-button change-choice " + name + (chosen ? " chosen" : ""));
+    setIcon(button, name, key);
+    button.setAttribute("aria-pressed", chosen ? "true" : "false");
+    button.addEventListener("click", function () {
+      post({ type: type, ask: review.ask, change: change.id });
+    });
+    changeButtons.set(type + ":" + review.ask + ":" + change.id, button);
+    return button;
+  }
+
+  /** The changes of an edit that waits: where each is, what was chosen, Accept and Reject. */
+  function reviewNode(review) {
+    const node = el("div", "changes");
+    node.append(el("div", "changes-title", review.title));
+    const list = el("div", "changes-list");
+    for (const change of review.changes) {
+      const row = el("div", "change " + change.state);
+      const place = el("button", "change-place", change.place);
+      place.title = label("changeShow");
+      place.addEventListener("click", function () {
+        post({ type: "changeShow", ask: review.ask, change: change.id });
+      });
+      changeButtons.set("changeShow:" + review.ask + ":" + change.id, place);
+      row.append(place, countsNode(change.added, change.removed));
+      const said = [
+        change.state === "kept" ? label("changeAccepted") : "",
+        change.state === "refused" ? label("changeRejected") : "",
+        change.own === true ? label("changeOwn") : "",
+      ].filter(function (word) {
+        return word !== "";
+      });
+      if (said.length > 0) {
+        row.append(el("span", "change-state", said.join(", ")));
+      }
+      const choices = el("span", "change-choices");
+      const refused = change.state === "refused";
+      const kept = change.state === "kept";
+      choices.append(
+        changeButton("reject", "changeReject", "changeReject", review, change, refused),
+        changeButton("accept", "changeAccept", "changeAccept", review, change, kept),
+      );
+      row.append(choices);
+      list.append(row);
+    }
+    node.append(list);
+    changesList = list;
+    return node;
+  }
+
+  /** The files the conversation changed, above the composer: one folded line. */
+  function drawFiles() {
+    const files = Array.isArray(state.files) ? state.files : [];
+    filesView.hidden = files.length === 0;
+    filesView.replaceChildren();
+    if (files.length === 0) {
+      return;
+    }
+    const title =
+      files.length === 1
+        ? label("changedOne")
+        : label("changedMany").replace("{n}", String(files.length));
+    const fold = foldNode("changed-files", "changed-files", title, false);
+    const total = { added: 0, removed: 0 };
+    files.forEach(function (file, index) {
+      total.added += file.added;
+      total.removed += file.removed;
+      const row = el("div", "file-row");
+      if (file.changed === true) {
+        row.append(
+          el("span", "file-name", file.display),
+          el("span", "file-state", label("fileChanged")),
+        );
+      } else {
+        const name = el("button", "file-name", file.display);
+        name.title = label("fileShow");
+        name.addEventListener("click", function () {
+          post({ type: "showFileChanges", file: index });
+        });
+        row.append(name, countsNode(file.added, file.removed));
+        if (file.created === true) {
+          row.append(el("span", "file-state", label("fileCreated")));
+        }
+        if (file.partial === true) {
+          row.append(el("span", "file-state", label("filePartial")));
+        }
+      }
+      fold.append(row);
+    });
+    fold.children[0].append(countsNode(total.added, total.removed));
+    if (
+      files.some(function (file) {
+        return file.changed !== true;
+      })
+    ) {
+      const all = el("button", "command-button changed-review", label("changedReview"));
+      all.addEventListener("click", function () {
+        post({ type: "showChanges" });
+      });
+      fold.append(all);
+    }
+    filesView.append(fold);
+  }
+
   /** The line of the user's list above the composer: how many, which, and how to empty it. */
   function drawCommands() {
     const note = typeof state.commandsNote === "string" ? state.commandsNote : "";
@@ -1834,6 +1955,9 @@
       node.append(actions);
       if (typeof call.risk === "string" && call.risk !== "") {
         node.append(el("div", "tool-risk", call.risk));
+      }
+      if (call.review && Array.isArray(call.review.changes)) {
+        node.append(reviewNode(call.review));
       }
     }
     if (call.undo === true && place) {
@@ -2454,6 +2578,16 @@
         focused = key;
       }
     }
+    // Lot P5c: the list of changes keeps its place, and the keyboard the button it is on.
+    const listTop = changesList === undefined ? 0 : changesList.scrollTop;
+    let choice = undefined;
+    for (const [key, button] of changeButtons) {
+      if (button === document.activeElement) {
+        choice = key;
+      }
+    }
+    changesList = undefined;
+    changeButtons.clear();
     turnsView.replaceChildren();
     turnNodes = [];
     phaseNode = undefined;
@@ -2481,6 +2615,12 @@
     }
     if (focused !== undefined && thumbButtons.get(focused) !== document.activeElement) {
       thumbButtons.get(focused).focus({ preventScroll: true });
+    }
+    if (changesList !== undefined && listTop > 0) {
+      changesList.scrollTop = listTop;
+    }
+    if (choice !== undefined && changeButtons.has(choice)) {
+      changeButtons.get(choice).focus({ preventScroll: true });
     }
     showNewestOutput();
     if (follow || busy()) {
@@ -3421,6 +3561,7 @@
     drawQueue();
     drawHeld();
     drawCommands();
+    drawFiles();
     drawContext();
     drawMentions();
     drawAttachments();

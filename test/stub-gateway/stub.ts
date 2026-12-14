@@ -178,7 +178,10 @@ function commandScript(text: string): { name: string; args: string }[] {
     } else if (line.startsWith("< ")) {
       calls.push({ name: "read_file", args: JSON.stringify({ path: rest }) });
     } else if (line.startsWith("~ ")) {
-      const [path = "", old_text = "", new_text = ""] = rest.split(" | ");
+      // Lot P5c: `\n` written in a text is a line end, so that one call changes several places.
+      const [path = "", old_text = "", new_text = ""] = rest
+        .split(" | ")
+        .map((part) => part.replaceAll("\\n", "\n"));
       calls.push({ name: "propose_edit", args: JSON.stringify({ path, old_text, new_text }) });
     }
   }
