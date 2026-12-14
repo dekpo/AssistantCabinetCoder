@@ -14,6 +14,8 @@
  * checks again; the attach button asks the extension, which opens the editor's file dialog. An
  * image is drawn on a canvas from its bytes (no address, so the page's policy stays closed); the
  * bytes are kept in memory only while a state shows the image.
+ * The enlarged view (Lot P4i, D-072): a click on an image opens it over the whole panel, drawn on a
+ * canvas from the same bytes; nothing is asked of the extension, written or logged.
  */
 (function () {
   "use strict";
@@ -26,11 +28,14 @@
   let maxChars = 0;
   let maxImageBytes = 0;
   let tooLongSentence = "";
-  // The bytes of the images a state shows, by key: { mediaType, data, bitmap, waiting }.
+  // The bytes of the images a state shows, by key: { mediaType, data, bitmap, failed, waiting }.
   const imageCache = new Map();
   const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
   const TURN_THUMB_PX = 96;
   const COMPOSER_THUMB_PX = 48;
+  // Lot P4i: the enlarged image's canvas is never larger than this (about 64 MB of memory).
+  const VIEWER_MAX_SIDE = 16384;
+  const VIEWER_MAX_PIXELS = 16777216;
   let state = undefined;
   let showingHistory = false;
   let ticker = undefined;
@@ -169,6 +174,27 @@
   const statusView = el("div", "sr-status");
   statusView.setAttribute("role", "status");
   statusView.setAttribute("aria-live", "polite");
+  // Lot P4i (D-072): the enlarged image, over the whole panel. Built once, outside what a state
+  // redraws: a bar (previous, the place, next, close), then the stage with the image.
+  const viewer = el("div", "viewer");
+  viewer.setAttribute("role", "dialog");
+  viewer.setAttribute("aria-modal", "true");
+  viewer.setAttribute("tabindex", "-1");
+  viewer.hidden = true;
+  const viewerBar = el("div", "viewer-bar");
+  const viewerPrevious = el("button", "icon-button viewer-previous");
+  const viewerPlace = el("span", "viewer-place");
+  viewerPlace.setAttribute("aria-live", "polite");
+  const viewerNext = el("button", "icon-button viewer-next");
+  const viewerClose = el("button", "icon-button viewer-close");
+  viewerBar.append(viewerPrevious, viewerPlace, viewerNext, viewerClose);
+  const viewerStage = el("div", "viewer-stage");
+  const viewerPicture = el("button", "viewer-picture");
+  const viewerCanvas = el("canvas", "viewer-canvas");
+  viewerPicture.append(viewerCanvas);
+  const viewerMessage = el("div", "viewer-message");
+  viewerStage.append(viewerPicture, viewerMessage);
+  viewer.append(viewerBar, viewerStage);
   app.append(
     header,
     notice,
@@ -185,6 +211,7 @@
     attachmentsView,
     composer,
     statusView,
+    viewer,
     dropOverlay,
   );
 
@@ -214,9 +241,16 @@
     );
   }
 
-  /** Draws a decoded image on a canvas, `size` pixels high, keeping its proportions. */
+  function screenRatio() {
+    return (window && window.devicePixelRatio) || 1;
+  }
+
+  /**
+   * Draws a decoded image on a thumbnail's canvas, `size` pixels high, keeping its shape: an image
+   * much wider than high (or the reverse) is cut to the frame around its middle, never squeezed.
+   */
   function drawBitmap(canvas, bitmap, size) {
-    const ratio = (window && window.devicePixelRatio) || 1;
+    const ratio = screenRatio();
     const width = Math.max(
       16,
       Math.min(size * 3, Math.round((bitmap.width * size) / Math.max(1, bitmap.height))),
@@ -227,33 +261,55 @@
     canvas.style.height = size + "px";
     const context = canvas.getContext ? canvas.getContext("2d") : null;
     if (context) {
-      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      const scale = Math.max(width / bitmap.width, size / bitmap.height);
+      const cutWidth = Math.min(bitmap.width, width / scale);
+      const cutHeight = Math.min(bitmap.height, size / scale);
+      context.drawImage(
+        bitmap,
+        (bitmap.width - cutWidth) / 2,
+        (bitmap.height - cutHeight) / 2,
+        cutWidth,
+        cutHeight,
+        0,
+        0,
+        canvas.width,
+        canvas.height,
+      );
     }
   }
 
-  /** Decodes an image once; every canvas waiting for it is drawn when it is ready. */
-  function paint(canvas, entry, size) {
-    if (entry.bitmap) {
-      drawBitmap(canvas, entry.bitmap, size);
+  /**
+   * Decodes an image once; `ready` gets its bitmap, or `undefined` when it cannot be decoded (at
+   * once when that is already known). An image no longer shown calls nobody back.
+   */
+  function decode(entry, ready) {
+    if (entry.bitmap || entry.failed) {
+      ready(entry.bitmap);
       return;
     }
-    entry.waiting.push({ canvas: canvas, size: size });
+    entry.waiting.push(ready);
     if (entry.decoding) {
       return;
     }
     entry.decoding = true;
-    const done = function (bitmap) {
-      entry.bitmap = bitmap;
-      for (const waiting of entry.waiting) {
-        drawBitmap(waiting.canvas, bitmap, waiting.size);
-      }
+    const answer = function () {
+      const waiting = entry.waiting;
       entry.waiting = [];
+      for (const callback of waiting) {
+        callback(entry.bitmap);
+      }
+    };
+    const done = function (bitmap) {
+      if (entry.dropped) {
+        closeBitmap(bitmap);
+        return;
+      }
+      entry.bitmap = bitmap;
+      answer();
     };
     const failed = function () {
-      for (const waiting of entry.waiting) {
-        waiting.canvas.classList.toggle("failed", true);
-      }
-      entry.waiting = [];
+      entry.failed = true;
+      answer();
     };
     try {
       const binary = atob(entry.data);
@@ -267,6 +323,64 @@
     }
   }
 
+  function closeBitmap(bitmap) {
+    if (bitmap && bitmap.close) {
+      bitmap.close();
+    }
+  }
+
+  /** Forgets an image's bytes; a decoding still on its way is closed when it arrives. */
+  function dropImage(key) {
+    const entry = imageCache.get(key);
+    if (entry !== undefined) {
+      entry.dropped = true;
+      entry.waiting = [];
+      closeBitmap(entry.bitmap);
+      imageCache.delete(key);
+    }
+  }
+
+  /** Draws a thumbnail as soon as its image is decoded. */
+  function paint(canvas, entry, size) {
+    decode(entry, function (bitmap) {
+      if (bitmap) {
+        drawBitmap(canvas, bitmap, size);
+      } else {
+        canvas.classList.toggle("failed", true);
+      }
+    });
+  }
+
+  // Lot P4i: the buttons of the images drawn, by key: the focus goes back to them.
+  const thumbButtons = new Map();
+
+  /** The text of an image's place among those it is walked with, for example "2 of 5". */
+  function placeText(at, total) {
+    return label("viewerPlace")
+      .replace("{n}", String(at + 1))
+      .replace("{total}", String(total));
+  }
+
+  /**
+   * Lot P4i: the image at `at` of `images` as a button that enlarges it. `turn` is the place of
+   * its message, or `undefined` for the images waiting to be sent.
+   */
+  function thumbButton(images, at, size, turn) {
+    const image = images[at];
+    const button = el("button", "thumb-button");
+    button.title = label("enlargeImage");
+    button.setAttribute(
+      "aria-label",
+      label("enlargeImage") + (images.length > 1 ? ", " + placeText(at, images.length) : ""),
+    );
+    button.append(thumbnail(image, size));
+    button.addEventListener("click", function () {
+      openViewer(turn, image.key);
+    });
+    thumbButtons.set(image.key, button);
+    return button;
+  }
+
   /** An image of a message or of the composer: drawn from its bytes, or an icon when it cannot be. */
   function thumbnail(image, size) {
     const entry = image && typeof image.key === "string" ? imageCache.get(image.key) : undefined;
@@ -278,7 +392,6 @@
       return chip;
     }
     const canvas = el("canvas", "thumb");
-    canvas.title = label("image");
     canvas.setAttribute("role", "img");
     canvas.setAttribute("aria-label", label("image"));
     paint(canvas, entry, size);
@@ -298,11 +411,12 @@
     }
     for (const key of Array.from(imageCache.keys())) {
       if (!shown.has(key)) {
-        const entry = imageCache.get(key);
-        if (entry.bitmap && entry.bitmap.close) {
-          entry.bitmap.close();
-        }
-        imageCache.delete(key);
+        dropImage(key);
+      }
+    }
+    for (const key of Array.from(thumbButtons.keys())) {
+      if (!shown.has(key)) {
+        thumbButtons.delete(key);
       }
     }
   }
@@ -315,21 +429,55 @@
         typeof image.data === "string" &&
         IMAGE_TYPES.indexOf(image.mediaType) >= 0
       ) {
+        // The same key sent again (another tab's waiting image): the old bytes are let go.
+        dropImage(image.key);
         imageCache.set(image.key, {
           mediaType: image.mediaType,
           data: image.data,
           bitmap: undefined,
           decoding: false,
+          failed: false,
+          dropped: false,
           waiting: [],
         });
       }
     }
   }
 
-  /** The images waiting to be sent, each with its remove button, above the composer. */
+  // Lot P4i: the images waiting as last drawn ({ key, entry } each); `undefined`: nothing drawn yet
+  // for this conversation.
+  let attachmentsDrawn = undefined;
+
+  /**
+   * The images waiting to be sent, each with its remove button, above the composer, on one line
+   * that scrolls sideways (Lot P4i). A state that changes none of them leaves the line as it is, so
+   * its scroll position, the focus and a click on its way are kept; a new image is brought into view.
+   */
   function drawAttachments() {
-    attachmentsView.replaceChildren();
     const attachments = state.attachments || [];
+    const before = attachmentsDrawn;
+    const now = attachments.map(function (image) {
+      return { key: image.key, entry: imageCache.get(image.key) };
+    });
+    if (
+      before !== undefined &&
+      before.length === now.length &&
+      now.every(function (one, index) {
+        return one.key === before[index].key && one.entry === before[index].entry;
+      })
+    ) {
+      return;
+    }
+    const added =
+      before !== undefined &&
+      now.some(function (one) {
+        return !before.some(function (old) {
+          return old.key === one.key;
+        });
+      });
+    const left = before === undefined ? 0 : attachmentsView.scrollLeft;
+    attachmentsDrawn = now;
+    attachmentsView.replaceChildren();
     attachmentsView.hidden = attachments.length === 0;
     attachments.forEach(function (image, index) {
       const item = el("div", "attachment");
@@ -338,10 +486,262 @@
       remove.addEventListener("click", function () {
         post({ type: "removeAttachment", index: index });
       });
-      item.append(thumbnail(image, COMPOSER_THUMB_PX), remove);
+      item.append(thumbButton(attachments, index, COMPOSER_THUMB_PX, undefined), remove);
       attachmentsView.append(item);
     });
+    attachmentsView.scrollLeft = added ? attachmentsView.scrollWidth : left;
   }
+
+  // Lot P4i: the lines of images of the messages drawn, by their first image's key.
+  const imageRows = new Map();
+
+  /** The images of a message, on one line that scrolls sideways. */
+  function userImages(images, turn) {
+    const row = el("div", "user-images");
+    images.forEach(function (image, at) {
+      row.append(thumbButton(images, at, TURN_THUMB_PX, turn));
+    });
+    imageRows.set(images[0].key, row);
+    return row;
+  }
+
+  // --- Lot P4i (D-072): the enlarged image --------------------------------------------------------
+
+  /**
+   * What the enlarged view shows, or `undefined` while it is closed: `turn` the message's place
+   * (`undefined`: the images waiting), `opened` the key it was opened on, `key` the one shown, `at`
+   * its place in its group, `entry` its bytes, `real` true at its real size, `drawn` the size drawn,
+   * `fits` true when the whole image fits at its real size (`undefined`: not drawn).
+   */
+  let viewing = undefined;
+
+  /** The images the enlarged view walks through: those of its message, or those waiting. */
+  function viewedGroup() {
+    if (viewing.turn === undefined) {
+      return state.attachments || [];
+    }
+    const turn = state.turns[viewing.turn];
+    return (turn && turn.role === "user" && turn.images) || [];
+  }
+
+  /** The rest of the panel takes no key, click or focus while an image is enlarged. */
+  function setBehind(behind) {
+    for (const part of app.children) {
+      if (part === viewer || part === statusView) {
+        continue;
+      }
+      if (behind) {
+        part.setAttribute("inert", "");
+      } else {
+        part.removeAttribute("inert");
+      }
+    }
+  }
+
+  function openViewer(turn, key) {
+    viewing = { turn: turn, opened: key, key: key, at: 0, entry: undefined, real: false };
+    viewer.setAttribute("aria-label", label("viewerTitle"));
+    viewer.hidden = false;
+    setBehind(true);
+    syncViewer();
+    viewer.focus();
+  }
+
+  /** Closes the enlarged view; the focus goes back to the image it was opened on. */
+  function closeViewer() {
+    if (viewing === undefined) {
+      return;
+    }
+    const button = thumbButtons.get(viewing.opened) || thumbButtons.get(viewing.key);
+    viewing = undefined;
+    viewer.hidden = true;
+    setBehind(false);
+    // Frees the canvas's memory.
+    viewerCanvas.width = 0;
+    viewerCanvas.height = 0;
+    if (button) {
+      button.focus({ preventScroll: true });
+    } else {
+      input.focus();
+    }
+  }
+
+  /**
+   * Follows the state: the image shown is kept while it is there. An image waiting that leaves
+   * gives its place to its neighbour; when the whole group left (sent, another conversation), or
+   * when its message did, the view closes.
+   */
+  function syncViewer() {
+    if (viewing === undefined) {
+      return;
+    }
+    const images = viewedGroup();
+    let at = images.findIndex(function (image) {
+      return image.key === viewing.key;
+    });
+    if (at < 0 && viewing.turn === undefined) {
+      at = Math.min(viewing.at, images.length - 1);
+    }
+    if (at < 0) {
+      closeViewer();
+      return;
+    }
+    showViewed(images, at);
+  }
+
+  /** Shows the image at `at` of the group; the same image with the same bytes is not drawn again. */
+  function showViewed(images, at) {
+    const key = images[at].key;
+    const entry = imageCache.get(key);
+    const same = viewing.key === key && viewing.drawn !== undefined && viewing.entry === entry;
+    if (viewing.key !== key) {
+      viewing.real = false;
+    }
+    viewing.key = key;
+    viewing.at = at;
+    viewing.entry = entry;
+    const several = images.length > 1;
+    viewerPlace.textContent = several ? placeText(at, images.length) : "";
+    setIcon(viewerPrevious, "back", "viewerPrevious");
+    setIcon(viewerNext, "back", "viewerNext");
+    setIcon(viewerClose, "reject", "viewerClose");
+    viewerPrevious.hidden = !several;
+    viewerNext.hidden = !several;
+    // At an end the button goes off, by its attribute: `disabled` would lose the keyboard's focus.
+    viewerPrevious.setAttribute("aria-disabled", at === 0 ? "true" : "false");
+    viewerNext.setAttribute("aria-disabled", at === images.length - 1 ? "true" : "false");
+    if (same) {
+      return;
+    }
+    viewing.drawn = "";
+    viewing.fits = undefined;
+    viewerPicture.hidden = true;
+    viewerMessage.hidden = true;
+    const current = viewing;
+    const shown = function (bitmap) {
+      if (viewing !== current || viewing.entry !== entry || viewing.key !== key) {
+        return;
+      }
+      viewerPicture.hidden = !bitmap;
+      viewerMessage.hidden = Boolean(bitmap);
+      viewerMessage.textContent = bitmap ? "" : label("viewerCannotShow");
+      fitViewed();
+    };
+    if (entry === undefined || !canDrawImages()) {
+      shown(undefined);
+    } else {
+      decode(entry, shown);
+    }
+  }
+
+  /**
+   * Draws the image shown: fitted to the stage and never blown up, or at its real size (one pixel
+   * of the image for one of the page), which the stage scrolls. The canvas holds no more pixels
+   * than the screen shows or the image has, within its bound.
+   */
+  function fitViewed() {
+    const bitmap = viewing && viewing.entry && viewing.entry.bitmap;
+    if (!bitmap) {
+      return;
+    }
+    // The stage's whole size, its scroll bars included: they come only at the real size.
+    const fitted = Math.min(
+      1,
+      (viewerStage.offsetWidth || 1) / bitmap.width,
+      (viewerStage.offsetHeight || 1) / bitmap.height,
+    );
+    viewing.fits = fitted === 1;
+    const real = viewing.real && fitted < 1;
+    viewerStage.classList.toggle("real", real);
+    viewerPicture.classList.toggle("fits", fitted === 1);
+    const name = fitted === 1 ? "image" : real ? "viewerFit" : "viewerRealSize";
+    viewerPicture.title = fitted === 1 ? "" : label(name);
+    viewerPicture.setAttribute("aria-label", label(name));
+    const scale = real ? 1 : fitted;
+    const width = Math.max(1, Math.round(bitmap.width * scale));
+    const height = Math.max(1, Math.round(bitmap.height * scale));
+    const drawn = width + "x" + height;
+    if (viewing.drawn === drawn) {
+      return;
+    }
+    viewing.drawn = drawn;
+    let density = Math.min(screenRatio(), 1 / scale);
+    density = Math.min(
+      density,
+      VIEWER_MAX_SIDE / Math.max(width, height),
+      Math.sqrt(VIEWER_MAX_PIXELS / (width * height)),
+    );
+    viewerCanvas.width = Math.max(1, Math.floor(width * density));
+    viewerCanvas.height = Math.max(1, Math.floor(height * density));
+    viewerCanvas.style.width = width + "px";
+    viewerCanvas.style.height = height + "px";
+    const context = viewerCanvas.getContext ? viewerCanvas.getContext("2d") : null;
+    if (context) {
+      context.imageSmoothingQuality = "high";
+      context.drawImage(bitmap, 0, 0, viewerCanvas.width, viewerCanvas.height);
+    }
+  }
+
+  /** The previous (-1) or the next (1) image of the group; it stops at each end. */
+  function walkViewer(step) {
+    const images = viewedGroup();
+    const at = viewing.at + step;
+    if (at >= 0 && at < images.length) {
+      showViewed(images, at);
+    }
+  }
+
+  viewerPrevious.addEventListener("click", function () {
+    walkViewer(-1);
+  });
+  viewerNext.addEventListener("click", function () {
+    walkViewer(1);
+  });
+  viewerClose.addEventListener("click", closeViewer);
+  // A click beside the image closes the view (the stage's scroll bars send no click).
+  viewerStage.addEventListener("click", function (event) {
+    if (event.target === viewerStage) {
+      closeViewer();
+    }
+  });
+  // A click on the image shows it at its real size, around the place clicked; another fits it.
+  viewerPicture.addEventListener("click", function (event) {
+    if (viewing === undefined || viewing.fits !== false) {
+      return;
+    }
+    // Read before the image is drawn again: the page works these out from the layout of the moment.
+    const x = event.offsetX || 0;
+    const y = event.offsetY || 0;
+    const before = viewerCanvas.clientWidth || 1;
+    viewing.real = !viewing.real;
+    fitViewed();
+    // `detail` is 0 for a click made with the keyboard: the image is then read from its start.
+    const scale = event.detail ? (viewerCanvas.clientWidth || 1) / before : 0;
+    viewerStage.scrollLeft = x * scale - viewerStage.clientWidth / 2;
+    viewerStage.scrollTop = y * scale - viewerStage.clientHeight / 2;
+  });
+  // Before any other listener, wherever the focus is: Escape closes the view and nothing else (it
+  // never stops the answer), the left and right arrows walk. Every other key is left alone.
+  window.addEventListener(
+    "keydown",
+    function (event) {
+      if (viewing === undefined || event.altKey || event.ctrlKey || event.metaKey) {
+        return;
+      }
+      const step = event.key === "ArrowLeft" ? -1 : event.key === "ArrowRight" ? 1 : 0;
+      if (event.key !== "Escape" && step === 0) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      if (step === 0) {
+        closeViewer();
+      } else {
+        walkViewer(step);
+      }
+    },
+    true,
+  );
 
   // Lot P2f (D-062): references to files and folders with @.
   const MENU_DELAY_MS = 60;
@@ -1039,6 +1439,8 @@
 
   /** Lot P2g: the extension's references for the composer, and the files a drop left to attach. */
   function onInsert(message) {
+    // Lot P4i: what is inserted goes to the composer, which an enlarged image would keep closed.
+    closeViewer();
     insertTexts(message.texts);
     if (message.attachFiles === true && droppedFiles.length > 0) {
       attachFiles(droppedFiles);
@@ -1617,11 +2019,7 @@
     if (turn.role === "user") {
       const node = el("div", "turn user");
       if (Array.isArray(turn.images) && turn.images.length > 0) {
-        const images = el("div", "user-images");
-        for (const image of turn.images) {
-          images.append(thumbnail(image, TURN_THUMB_PX));
-        }
-        node.append(images);
+        node.append(userImages(turn.images, index));
       }
       node.append(el("div", "user-text", turn.text));
       // Lot P2f: the files and folders the message referred to, as small marks.
@@ -1785,15 +2183,34 @@
     atEnd = nearBottom();
   });
   if (typeof ResizeObserver === "function") {
-    new ResizeObserver(function () {
+    const sizes = new ResizeObserver(function () {
       if (atEnd) {
         scrollToEnd();
       }
-    }).observe(turnsView);
+      // Lot P4i: an enlarged image follows the panel's size.
+      fitViewed();
+    });
+    sizes.observe(turnsView);
+    sizes.observe(viewerStage);
   }
 
   function drawTurns() {
     const follow = nearBottom();
+    // Lot P4i: each line of images keeps its scroll position through the redraw, and an image that
+    // had the focus keeps it.
+    const scrolled = [];
+    for (const [key, row] of imageRows) {
+      if (row.scrollLeft > 0) {
+        scrolled.push({ key: key, left: row.scrollLeft });
+      }
+    }
+    imageRows.clear();
+    let focused = undefined;
+    for (const [key, button] of thumbButtons) {
+      if (button === document.activeElement) {
+        focused = key;
+      }
+    }
     turnsView.replaceChildren();
     turnNodes = [];
     phaseNode = undefined;
@@ -1811,6 +2228,15 @@
       const node = turnNode(turn, index);
       turnNodes.push(node);
       turnsView.append(node);
+    }
+    for (const place of scrolled) {
+      const row = imageRows.get(place.key);
+      if (row) {
+        row.scrollLeft = place.left;
+      }
+    }
+    if (focused !== undefined && thumbButtons.get(focused) !== document.activeElement) {
+      thumbButtons.get(focused).focus({ preventScroll: true });
     }
     if (follow || busy()) {
       scrollToEnd();
@@ -1851,6 +2277,9 @@
 
   /** What belongs to the tab left in the page is reset: its menus, its lines, its place. */
   function leaveTab() {
+    // Lot P4i: the enlarged image, and the place of the line of the images waiting.
+    closeViewer();
+    attachmentsDrawn = undefined;
     closeModeMenu(false);
     closeRoleMenu(false);
     closeMessageMenu(false);
@@ -2763,6 +3192,7 @@
       fitInput();
     }
     drawAll();
+    syncViewer();
     // Lot P4e: a tab just entered is shown from its end.
     if (tabEntered) {
       tabEntered = false;
@@ -3042,6 +3472,7 @@
       maxChars = Number(message.maxChars) || 0;
       maxImageBytes = Number(message.maxImageBytes) || 0;
       tooLongSentence = String(message.tooLong || "");
+      attachmentsDrawn = undefined;
       drawTabs();
       drawAll();
     } else if (message.type === "tabs") {
@@ -3058,7 +3489,8 @@
     } else if (message.type === "insert") {
       onInsert(message);
     } else if (message.type === "focus") {
-      // Lot P4d: Focus Input.
+      // Lot P4d: Focus Input (Lot P4i: an enlarged image closes first, it keeps the composer closed).
+      closeViewer();
       input.focus();
     }
   });
