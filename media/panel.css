@@ -1076,14 +1076,23 @@ button.mention-mark:hover {
   font-size: 0.95em;
 }
 
-.attachments {
+/* One line that scrolls sideways (Lot P4i): its height never grows with the images (D-048). */
+.attachments,
+.user-images {
   display: flex;
-  flex-wrap: wrap;
   gap: 6px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+}
+
+.attachments {
+  flex: none;
   padding: 2px 0;
 }
 
 .attachment {
+  flex: none;
   position: relative;
   display: flex;
   align-items: flex-start;
@@ -1099,11 +1108,108 @@ button.mention-mark:hover {
   height: 18px;
 }
 
+/* The margin at the right is the room of the message's button (Lot P2k). */
 .user-images {
+  margin: 0 30px 4px 0;
+}
+
+.thumb-button {
+  flex: none;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  cursor: zoom-in;
+}
+
+/* Inside the image: the line that scrolls would cut an outline around it. */
+.thumb-button:focus-visible {
+  outline: 2px solid var(--vscode-focusBorder);
+  outline-offset: -2px;
+}
+
+/* Lot P4i (D-072): the enlarged image, over the whole panel. */
+.viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-bottom: 4px;
+  flex-direction: column;
+  color: var(--vscode-foreground);
+  background: var(--vscode-editor-background);
+  outline: none;
+}
+
+.viewer-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  padding: 6px 10px;
+}
+
+.viewer-next svg {
+  transform: scaleX(-1);
+}
+
+.viewer-bar .icon-button[aria-disabled="true"] {
+  opacity: 0.4;
+  background: transparent;
+  cursor: default;
+}
+
+.viewer-close {
+  margin-left: auto;
+}
+
+.viewer-stage {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+  margin: 0 10px 10px;
+  overflow: hidden;
+}
+
+.viewer-stage.real {
+  overflow: auto;
+}
+
+/* Automatic margins keep the start of an image larger than the stage within reach. */
+.viewer-picture,
+.viewer-message {
+  flex: none;
+  margin: auto;
+}
+
+.viewer-picture {
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: zoom-in;
+}
+
+.viewer-stage.real .viewer-picture {
+  cursor: zoom-out;
+}
+
+.viewer-picture.fits {
+  cursor: default;
+}
+
+.viewer-picture:focus-visible {
+  outline: 2px solid var(--vscode-focusBorder);
+  outline-offset: -2px;
+}
+
+.viewer-canvas {
+  display: block;
+}
+
+.viewer-message {
+  max-width: 100%;
+  color: var(--vscode-descriptionForeground);
+  text-align: center;
 }
 
 .thumb {
