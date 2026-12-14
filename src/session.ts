@@ -15,6 +15,17 @@ import {
   type ServerPhase,
 } from "./chat";
 import {
+  changePlaces,
+  decideChange,
+  fileChanges,
+  isReviewable,
+  reviewedEdit,
+  setReviewedText,
+  startReview,
+  type FileChanges,
+  type Review,
+} from "./changes";
+import {
   getAgents,
   getHealth,
   getModels,
@@ -149,6 +160,7 @@ import {
 } from "./composer";
 import {
   AGENT_PANEL,
+  CHANGE_PANEL,
   CHECKPOINT_PANEL,
   COMMAND_ASK_NOTES,
   COMMAND_INTERRUPTED_NOTE,
@@ -160,6 +172,7 @@ import {
   MODE_PANEL,
   MODEL_PANEL,
   PANEL,
+  REVIEW_EDITOR,
   PROGRESS_PANEL,
   RISK_NOTES,
   ROLE_PANEL,
@@ -181,6 +194,8 @@ import {
   describeNoServer,
   describeOverflow,
   describeResends,
+  describeChangePlace,
+  describeReview,
   describeRetries,
   describeSummary,
 } from "./messages";
@@ -239,6 +254,7 @@ import {
   MAX_MESSAGE_CHARS,
   MAX_QUEUED_MESSAGES,
   parseWebviewMessage,
+  type ChangeClick,
   type CommandClick,
   type SendOptions,
   type HostMessage,
@@ -249,6 +265,8 @@ import {
   type ViewCall,
   type ViewCommand,
   type ViewEditorContext,
+  type ViewFileChanges,
+  type ViewReview,
   type ViewImage,
   type ViewMenuItem,
   type ViewMention,
@@ -287,6 +305,7 @@ import {
 import {
   MAX_IMAGE_BYTES,
   imageTypeOf,
+  readWorkspaceText,
   resolvePath,
   type ImageMediaType,
   type WorkspaceFs,
@@ -321,8 +340,16 @@ export interface SessionWorkspace {
   /** The open workspace folders, absolute. */
   roots(): string[];
   fs: WorkspaceFs;
-  /** Opens the editor's diff view of a proposed change (it may be called again). */
-  showProposal(proposal: EditProposal): Promise<void>;
+  /**
+   * Opens the editor's diff view of a proposed change (it may be called again). Lot P5c: `desk` is
+   * its review, for the bars, the typing and the buttons of the diff; `change`, the number of the
+   * one to bring in view.
+   */
+  showProposal(proposal: EditProposal, desk?: ReviewDesk, change?: number): Promise<void>;
+  /** Lot P5c: the review of the change changed: the diff, when it is open, follows it. */
+  updateProposal?(proposal: EditProposal): Promise<void>;
+  /** Lot P5c: shows what the conversation changed in these files, in the editor. */
+  showFiles?(files: readonly FileChanges[]): Promise<void>;
   /** Closes that diff view once the user decided. */
   closeProposal(proposal: EditProposal): Promise<void>;
   /** Applies the change through the editor (so Undo reverts it). */
@@ -383,18 +410,38 @@ interface CommandCard {
   wait?(): void;
 }
 
-/** Lot P5b: the number of the last card, over every tab of the window. */
+/** Lot P5b: the number of the last card (P5c: or edit that waited), over every tab of the window. */
 let lastAsk = 0;
+
+/** Lot P5c: a file of the conversation's list: its changes, or only its name when it moved on. */
+type FileOfList = FileChanges | { changed: true; display: string };
 
 /** Lot P5b: how often the output of a running command reaches its card. */
 const OUTPUT_UPDATE_MS = 200;
 /** Lot P5b: the most characters of an output the panel shows: its end (the terminal has it all). */
 export const VIEW_OUTPUT_CHARS = 4000;
 
+/**
+ * Lot P5c (D-075): the review of a waiting edit as the editor's diff sees it. Each call comes from
+ * a gesture of the user there, and does nothing once the edit is answered.
+ */
+export interface ReviewDesk {
+  readonly review: Review;
+  decide(change: number, state: "kept" | "refused"): void;
+  /** The whole text of the diff's right side, as the user left it. */
+  typed(text: string): void;
+  accept(): void;
+  reject(): void;
+}
+
 /** A change waiting for the user's decision. */
 interface Awaiting {
   callId: string;
   proposal: EditProposal;
+  /** Lot P5c: this edit's number, which the clicks on its changes name, and its review. */
+  ask: number;
+  review: Review;
+  desk: ReviewDesk;
   settle(decision: EditDecision): void;
   applying: boolean;
   /** Lot P2t: why it waits, in a mode that applies edits at once. */
@@ -765,6 +812,9 @@ export class ChatSession {
    * in memory only: a file changed on disk since counts as not read.
    */
   private readonly knownFiles = new Map<string, string>();
+  /** Lot P5c: the files the open conversation changed, as read last. */
+  private files: FileOfList[] = [];
+  private filesTicket = 0;
 
   constructor(
     private readonly host: SessionHost,
@@ -1573,7 +1623,9 @@ export class ChatSession {
         if (this.diffLater) {
           this.diffLater = false;
           if (this.awaiting !== undefined) {
-            void this.host.workspace?.showProposal(this.awaiting.proposal).catch(() => undefined);
+            void this.host.workspace
+              ?.showProposal(this.awaiting.proposal, this.awaiting.desk)
+              .catch(() => undefined);
           }
         }
         await this.editorChanged();
@@ -1667,8 +1719,21 @@ export class ChatSession {
         return;
       case "showDiff":
         if (this.awaiting !== undefined) {
-          await this.host.workspace?.showProposal(this.awaiting.proposal).catch(() => undefined);
+          await this.host.workspace
+            ?.showProposal(this.awaiting.proposal, this.awaiting.desk)
+            .catch(() => undefined);
         }
+        return;
+      case "changeAccept":
+      case "changeReject":
+      case "changeShow":
+        await this.changeClick(message.type, message.ask, message.change);
+        return;
+      case "showChanges":
+        await this.showFiles();
+        return;
+      case "showFileChanges":
+        await this.showFiles(message.file);
         return;
       case "copyCode": {
         // The text comes from the extension's own copy of the conversation, never from the page.
@@ -1958,6 +2023,7 @@ export class ChatSession {
 
   /** Lot P2k: saves a conversation's checkpoints in the background, after the saves before. */
   private saveCheckpoints(id: string, edits: readonly SavedEdit[]): void {
+    void this.readFiles();
     const copy = [...edits];
     const started = this.host.clock();
     this.saving = this.saving
@@ -1990,6 +2056,8 @@ export class ChatSession {
       this.dropUndo(key);
       this.keepUndo(key, edit);
     }
+    this.files = [];
+    void this.readFiles();
   }
 
   /**
@@ -2633,18 +2701,166 @@ export class ChatSession {
     if (awaiting === undefined || awaiting.applying || workspace === undefined) {
       return;
     }
-    if (!accept) {
+    // Lot P5c: what is applied is what the review left; an edit with nothing left is rejected.
+    const edit = accept ? reviewedEdit(awaiting.proposal, awaiting.review) : undefined;
+    if (edit === undefined) {
       awaiting.settle("rejected");
       return;
     }
     awaiting.applying = true;
     let decision: EditDecision;
     try {
-      decision = await workspace.applyProposal(awaiting.proposal);
+      decision = await workspace.applyProposal(edit);
     } catch {
       decision = "not_applied";
     }
-    awaiting.settle(decision);
+    awaiting.settle(
+      decision === "applied" && edit !== awaiting.proposal ? { review: awaiting.review } : decision,
+    );
+  }
+
+  /** Lot P5c: a click on one change of the waiting edit; one on an edit already answered is void. */
+  private async changeClick(type: ChangeClick, ask: number, change: number): Promise<void> {
+    const awaiting = this.awaiting;
+    if (awaiting === undefined || awaiting.ask !== ask) {
+      return;
+    }
+    if (type !== "changeShow") {
+      awaiting.desk.decide(change, type === "changeAccept" ? "kept" : "refused");
+      return;
+    }
+    await this.host.workspace
+      ?.showProposal(awaiting.proposal, awaiting.desk, change)
+      .catch(() => undefined);
+  }
+
+  /** Lot P5c: the review of an edit for the editor's diff: every gesture ends with the session. */
+  private deskOf(proposal: EditProposal, review: Review): ReviewDesk {
+    const open = (): boolean => this.awaiting?.review === review && !this.awaiting.applying;
+    return {
+      review,
+      decide: (change, state) => {
+        if (open() && decideChange(review, change, state)) {
+          void this.host.workspace?.updateProposal?.(proposal).catch(() => undefined);
+          this.postState();
+        }
+      },
+      typed: (text) => {
+        if (open() && setReviewedText(review, text)) {
+          void this.host.workspace?.updateProposal?.(proposal).catch(() => undefined);
+          this.postState();
+        }
+      },
+      accept: () => {
+        if (open()) {
+          void this.decide(true);
+        }
+      },
+      reject: () => {
+        if (open()) {
+          void this.decide(false);
+        }
+      },
+    };
+  }
+
+  /** Lot P5c: the waiting edit's changes as the panel lists them, when there is a choice. */
+  private reviewView(): ViewReview | undefined {
+    const awaiting = this.awaiting;
+    if (awaiting === undefined || !isReviewable(awaiting.review)) {
+      return undefined;
+    }
+    const { changes } = awaiting.review;
+    const places = changePlaces(awaiting.review);
+    return {
+      ask: awaiting.ask,
+      title: describeReview(
+        changes.length,
+        changes.filter((change) => change.state === "refused").length,
+      ),
+      changes: changes.map((change) => ({
+        id: change.id,
+        place: describeChangePlace(places.get(change.id) ?? change.line, change.added),
+        added: change.added,
+        removed: change.removed,
+        state: change.state,
+        ...(change.own === true ? { own: true as const } : {}),
+      })),
+    };
+  }
+
+  /**
+   * Lot P5c: what the conversation changed, file by file, read again from the checkpoints and the
+   * files as they are now. Drawn only when it differs from the list shown.
+   */
+  private async readFiles(): Promise<void> {
+    this.filesTicket += 1;
+    const ticket = this.filesTicket;
+    const { id } = this.checkpoints;
+    const byFile = new Map<string, SavedEdit[]>();
+    for (const edit of [...this.checkpoints.edits].reverse()) {
+      byFile.set(edit.absolute, [edit, ...(byFile.get(edit.absolute) ?? [])]);
+    }
+    const files: FileOfList[] = [];
+    for (const [absolute, edits] of byFile) {
+      const last = edits[edits.length - 1];
+      const found = fileChanges(edits, await this.textNow(last));
+      if (found !== undefined) {
+        files.push(
+          found === "changed" ? { changed: true, display: last?.display ?? absolute } : found,
+        );
+      }
+    }
+    if (ticket !== this.filesTicket || id !== this.current.id) {
+      return;
+    }
+    const before = JSON.stringify(this.filesView());
+    this.files = files;
+    if (JSON.stringify(this.filesView()) !== before) {
+      this.postState();
+    }
+  }
+
+  /** Lot P5c: the text of an edit's file now; `undefined` when it cannot be read or followed. */
+  private async textNow(edit: SavedEdit | undefined): Promise<string | undefined> {
+    const workspace = this.host.workspace;
+    if (edit === undefined || workspace === undefined || !(await this.sameFile(edit))) {
+      return undefined;
+    }
+    return readWorkspaceText(workspace.fs, edit.absolute).then(
+      (read) => read.text,
+      () => undefined,
+    );
+  }
+
+  private filesView(): ViewFileChanges[] {
+    return this.files.map((file) =>
+      "changed" in file
+        ? { display: file.display, added: 0, removed: 0, changed: true }
+        : {
+            display: file.display,
+            added: file.added,
+            removed: file.removed,
+            ...(file.created ? { created: true as const } : {}),
+            ...(file.partial === true ? { partial: true as const } : {}),
+          },
+    );
+  }
+
+  /** Lot P5c: shows in the editor the files the conversation changed, or the one at `index`. */
+  private async showFiles(index?: number): Promise<void> {
+    const wanted = index === undefined ? undefined : this.files[index]?.display;
+    // The files may have changed since the list was drawn.
+    await this.readFiles();
+    const files = this.files.filter(
+      (file): file is FileChanges =>
+        !("changed" in file) && (index === undefined || file.display === wanted),
+    );
+    if (files.length === 0) {
+      this.host.notify?.("information", REVIEW_EDITOR.nothing);
+      return;
+    }
+    await this.host.workspace?.showFiles?.(files).catch(() => undefined);
   }
 
   /**
@@ -2795,9 +3011,16 @@ export class ChatSession {
           settle("stopped");
         }
       };
+      // Lot P5c: the changes of the edit, to keep, refuse or correct one by one.
+      const review = startReview(proposal.before, proposal.after);
+      const desk = this.deskOf(proposal, review);
+      lastAsk += 1;
       this.awaiting = {
         callId,
         proposal,
+        ask: lastAsk,
+        review,
+        desk,
         settle,
         applying: false,
         ...(risk === undefined ? {} : { risk }),
@@ -2815,7 +3038,7 @@ export class ChatSession {
       if (this.host.tabShown?.() === false) {
         this.diffLater = true;
       } else {
-        void workspace?.showProposal(proposal).catch(() => undefined);
+        void workspace?.showProposal(proposal, desk).catch(() => undefined);
       }
     });
   }
@@ -3342,6 +3565,8 @@ export class ChatSession {
       this.model,
     );
     this.checkpoints = { id: this.current.id, edits: [] };
+    this.files = [];
+    this.filesTicket += 1;
     this.pendingNotes = undefined;
     this.notice = undefined;
     this.draft = "";
@@ -5108,8 +5333,15 @@ export class ChatSession {
                           conversation,
                           risks,
                         );
-                        if (decision === "applied" || decision === "applied_at_once") {
-                          applied.set(call.id, appliedEdit(proposal));
+                        // Lot P5c: after a review, the edit applied is what it left of it.
+                        const edit =
+                          typeof decision === "object"
+                            ? reviewedEdit(proposal, decision.review)
+                            : decision === "applied" || decision === "applied_at_once"
+                              ? proposal
+                              : undefined;
+                        if (edit !== undefined) {
+                          applied.set(call.id, appliedEdit(edit));
                           // Lot P5b: the agent knows the file as its own edit left it.
                           await this.noteFile(conversation, proposal.absolute);
                         }
@@ -5157,6 +5389,7 @@ export class ChatSession {
             ...(outcome.problems === undefined
               ? {}
               : { problems: outcome.problems.problems, errors: outcome.problems.errors }),
+            ...(outcome.review ?? {}),
           });
           return outcome;
         },
@@ -5426,6 +5659,10 @@ export class ChatSession {
     if (this.host.escapeStops?.() === false) {
       state.escapeStops = false;
     }
+    // Lot P5c: the files this conversation changed.
+    if (this.files.length > 0) {
+      state.files = this.filesView();
+    }
     this.postImages(state);
     this.host.post({ type: "state", state });
   }
@@ -5469,6 +5706,7 @@ export class ChatSession {
    */
   private markModes(turns: ViewTurn[]): void {
     const risk = this.awaiting?.risk;
+    const review = this.reviewView();
     turns.forEach((view, turnIndex) => {
       if (view.role !== "assistant") {
         return;
@@ -5478,6 +5716,9 @@ export class ChatSession {
         round.calls.forEach((call, callIndex) => {
           if (call.status === "awaiting" && risk !== undefined) {
             call.risk = RISK_NOTES[risk];
+          }
+          if (call.status === "awaiting" && review !== undefined && call.command === undefined) {
+            call.review = review;
           }
           const key = undoKey(this.current.id, turnIndex, roundIndex, callIndex);
           if (!this.busy && this.undoable.has(key)) {
@@ -5881,6 +6122,7 @@ export function labels(): Record<string, string> {
     ...Object.entries(COMPOSER_PANEL),
     ...Object.entries(TABS_PANEL),
     ...Object.entries(COMMAND_PANEL),
+    ...Object.entries(CHANGE_PANEL),
   ]) {
     if (typeof value === "string") {
       out[key] = value;

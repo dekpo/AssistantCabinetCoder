@@ -744,6 +744,10 @@ describe("the manifest's commands, key and menus (Lot P2g)", () => {
     const menus = manifest.contributes.menus ?? {};
     assert.deepEqual(Object.keys(menus).sort(), [
       "commandPalette",
+      // Lot P5c (the owner's go of 14 December 2026: the list lengthened, never weakened).
+      "comments/commentThread/title",
+      "editor/context",
+      "editor/title",
       "explorer/context",
       "scm/resourceState/context",
     ]);
@@ -757,6 +761,11 @@ describe("the manifest's commands, key and menus (Lot P2g)", () => {
       { command: "assistantCabinetCoder.addToChat", when: "false" },
       // Lot P4c (the owner's go of 8 December 2026: the list lengthened, never weakened).
       { command: "assistantCabinetCoder.fixWith", when: "false" },
+      // Lot P5c (the owner's go of 14 December 2026: the list lengthened, never weakened).
+      ...["acceptEdit", "rejectEdit", "acceptChange", "rejectChange"].map((name) => ({
+        command: `assistantCabinetCoder.${name}`,
+        when: "resourceScheme == assistant-cabinet-coder-proposal",
+      })),
     ]);
   });
 

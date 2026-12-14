@@ -5,6 +5,15 @@
  */
 import * as vscode from "vscode";
 import {
+  activeChanges,
+  changeAtLine,
+  changePlaces,
+  isReviewable,
+  replacementOf,
+  reviewedText,
+  type FileChanges,
+} from "./changes";
+import {
   checkConnection,
   getModels,
   stateFromCode,
@@ -35,6 +44,7 @@ import {
   formatReport,
   PANEL,
   PROBLEMS_PANEL,
+  REVIEW_EDITOR,
   STATUS_LABELS,
   STATUS_TOOLTIP,
   TERMINAL_NAME,
@@ -52,7 +62,13 @@ import {
   type EditorProblem,
   type ProblemSource,
 } from "./problems";
-import type { EditorSource, PickedImage, SessionResolution, SessionWorkspace } from "./session";
+import type {
+  EditorSource,
+  PickedImage,
+  ReviewDesk,
+  SessionResolution,
+  SessionWorkspace,
+} from "./session";
 import type { EditProposal } from "./tools";
 import { closeAgents, loadCaFile } from "./transport";
 import { IMAGE_EXTENSIONS, MAX_IMAGE_BYTES, nodeWorkspaceFs } from "./workspace";
@@ -106,6 +122,12 @@ const COMMANDS = {
   // Lot P4d: the reference's Focus Input and its opt-in key for a new conversation.
   focusInput: `${PREFIX}.focusInput`,
   newConversation: `${PREFIX}.newConversation`,
+  // Lot P5c: the review of a proposed edit in its diff, and the conversation's changes.
+  acceptEdit: `${PREFIX}.acceptEdit`,
+  rejectEdit: `${PREFIX}.rejectEdit`,
+  acceptChange: `${PREFIX}.acceptChange`,
+  rejectChange: `${PREFIX}.rejectChange`,
+  reviewChanges: `${PREFIX}.reviewChanges`,
 } as const;
 
 /**
@@ -314,8 +336,428 @@ function toSignal(token: vscode.CancellationToken): AbortSignal {
   return controller.signal;
 }
 
-/** The scheme of the read-only documents that show a proposed change in the diff view. */
+/** The scheme of the documents, held in memory only, that show a proposed change in the diff view. */
 const PROPOSAL_SCHEME = "assistant-cabinet-coder-proposal";
+
+/** Lot P5c: the texts of those documents that stay once their diff is left (the newest). */
+const MAX_ORIGINALS = 60;
+
+/**
+ * Lot P5c (D-075): the documents of the diffs, held in memory: the right side of a proposal, which
+ * the user may correct, and read-only texts (an empty left side, a file as it was). Nothing reaches
+ * the disk: saving such a document only tells the editor that it is saved. The bytes carry the
+ * UTF-8 mark, so that no encoding setting of the user changes the text.
+ */
+function memoryDocuments(): {
+  provider: vscode.FileSystemProvider;
+  set(uri: vscode.Uri, text: string, readOnly?: boolean): void;
+  forget(uri: vscode.Uri): void;
+} {
+  const kept = new Map<string, { bytes: Uint8Array; readOnly: boolean; mtime: number }>();
+  const changed = new vscode.EventEmitter<vscode.FileChangeEvent[]>();
+  const find = (uri: vscode.Uri): { bytes: Uint8Array; readOnly: boolean; mtime: number } => {
+    const found = kept.get(uri.toString());
+    if (found === undefined) {
+      throw vscode.FileSystemError.FileNotFound(uri);
+    }
+    return found;
+  };
+  const refuse = (): never => {
+    throw vscode.FileSystemError.NoPermissions();
+  };
+  return {
+    provider: {
+      onDidChangeFile: changed.event,
+      watch: () => ({ dispose: () => undefined }),
+      stat: (uri) => {
+        const { bytes, readOnly, mtime } = find(uri);
+        return {
+          type: vscode.FileType.File,
+          ctime: 0,
+          mtime,
+          size: bytes.length,
+          ...(readOnly ? { permissions: vscode.FilePermission.Readonly } : {}),
+        };
+      },
+      readFile: (uri) => find(uri).bytes,
+      readDirectory: () => [],
+      createDirectory: refuse,
+      writeFile: (uri, bytes) => {
+        const found = find(uri);
+        kept.set(uri.toString(), { ...found, bytes, mtime: found.mtime + 1 });
+      },
+      delete: refuse,
+      rename: refuse,
+    },
+    set: (uri, text, readOnly = false) => {
+      const mark = String.fromCharCode(0xfeff);
+      kept.set(uri.toString(), {
+        bytes: new TextEncoder().encode(mark + text),
+        readOnly,
+        mtime: kept.get(uri.toString())?.mtime ?? 1,
+      });
+    },
+    forget: (uri) => void kept.delete(uri.toString()),
+  };
+}
+
+/** Lot P5c: a proposal shown in a diff: its two sides, its review and the bars under its changes. */
+interface ProposalView {
+  proposal: EditProposal;
+  left: vscode.Uri;
+  right: vscode.Uri;
+  desk?: ReviewDesk;
+  bars: Map<number, vscode.CommentThread>;
+  /** The extension itself is changing the right side: that is not the user's typing. */
+  writing: boolean;
+  closing: boolean;
+  /** The changes of the right side, one after the other. */
+  work: Promise<void>;
+}
+
+/**
+ * Lot P5c (D-075): the diff of a proposed edit, change by change, as the reference shows it: a bar
+ * under each change with Accept and Reject, the same for the whole edit in the title, and the right
+ * side that the user may correct; saving it accepts the edit. The session holds the review and
+ * decides; here each gesture is passed on, and the diff follows.
+ */
+function proposalDiffs(): {
+  show: SessionWorkspace["showProposal"];
+  update(proposal: EditProposal): Promise<void>;
+  close(proposal: EditProposal): Promise<void>;
+  showFiles(files: readonly FileChanges[]): Promise<void>;
+  registration: vscode.Disposable;
+} {
+  const documents = memoryDocuments();
+  const views = new Map<EditProposal, ProposalView>();
+  const originals: vscode.Uri[] = [];
+  const controller = vscode.comments.createCommentController(
+    `${PREFIX}.changes`,
+    REVIEW_EDITOR.controller,
+  );
+  let counter = 0;
+
+  function uriOf(display: string, side: string): vscode.Uri {
+    counter += 1;
+    return vscode.Uri.from({
+      scheme: PROPOSAL_SCHEME,
+      path: `/${display.replace(/\\/g, "/")}`,
+      query: `${side}-${counter}`,
+    });
+  }
+
+  function viewOf(proposal: EditProposal): ProposalView {
+    const known = views.get(proposal);
+    if (known !== undefined) {
+      return known;
+    }
+    const right = uriOf(proposal.display, "proposal");
+    documents.set(right, proposal.after);
+    let left = vscode.Uri.file(proposal.absolute);
+    if (proposal.kind === "create") {
+      left = uriOf(proposal.display, "empty");
+      documents.set(left, "", true);
+    }
+    const view: ProposalView = {
+      proposal,
+      left,
+      right,
+      bars: new Map(),
+      writing: false,
+      closing: false,
+      work: Promise.resolve(),
+    };
+    views.set(proposal, view);
+    return view;
+  }
+
+  const viewAt = (uri: vscode.Uri | undefined): ProposalView | undefined =>
+    uri === undefined
+      ? undefined
+      : [...views.values()].find((view) => view.right.toString() === uri.toString());
+
+  const documentOf = (uri: vscode.Uri): vscode.TextDocument | undefined =>
+    vscode.workspace.textDocuments.find((each) => each.uri.toString() === uri.toString());
+
+  /** The lines of a change in the right side; a removal stands at the line before it. */
+  function rangeOf(view: ProposalView, id: number): vscode.Range | undefined {
+    const review = view.desk?.review;
+    const change = review?.changes.find((each) => each.id === id);
+    if (review === undefined || change === undefined) {
+      return undefined;
+    }
+    const first = (changePlaces(review).get(id) ?? change.line) - 1;
+    const none = change.added === 0 || change.state === "refused";
+    const from = none ? Math.max(0, first - 1) : first;
+    return new vscode.Range(from, 0, none ? from : first + change.added - 1, 0);
+  }
+
+  /** The bars follow the review: one under each change still in the text, when there is a choice. */
+  function drawBars(view: ProposalView): void {
+    const review = view.desk?.review;
+    const shown =
+      review !== undefined && !view.closing && isReviewable(review) ? activeChanges(review) : [];
+    for (const [id, bar] of view.bars) {
+      if (!shown.some((change) => change.id === id)) {
+        bar.dispose();
+        view.bars.delete(id);
+      }
+    }
+    for (const change of shown) {
+      const range = rangeOf(view, change.id);
+      if (range === undefined) {
+        continue;
+      }
+      const comments: vscode.Comment[] = [
+        {
+          author: { name: REVIEW_EDITOR.author },
+          body: "",
+          mode: vscode.CommentMode.Preview,
+          label: REVIEW_EDITOR.bar(change.added, change.removed, change.state === "kept"),
+        },
+      ];
+      const known = view.bars.get(change.id);
+      if (known === undefined) {
+        const bar = controller.createCommentThread(view.right, range, comments);
+        bar.canReply = false;
+        bar.collapsibleState = vscode.CommentThreadCollapsibleState.Expanded;
+        view.bars.set(change.id, bar);
+        continue;
+      }
+      if (known.range?.isEqual(range) !== true) {
+        known.range = range;
+      }
+      if (known.comments[0]?.label !== comments[0]?.label) {
+        known.comments = comments;
+      }
+    }
+  }
+
+  /** Makes the right side the text the review leaves, when a choice was made elsewhere than in it. */
+  async function follow(view: ProposalView): Promise<void> {
+    const { desk } = view;
+    if (desk === undefined || view.closing) {
+      return;
+    }
+    const text = reviewedText(desk.review);
+    const document = documentOf(view.right);
+    if (document === undefined) {
+      documents.set(view.right, text);
+    } else if (document.getText() !== text) {
+      documents.set(view.right, text);
+      const change = replacementOf(document.getText(), text);
+      const edit = new vscode.WorkspaceEdit();
+      edit.replace(
+        view.right,
+        new vscode.Range(document.positionAt(change.start), document.positionAt(change.end)),
+        change.text,
+      );
+      view.writing = true;
+      try {
+        await vscode.workspace.applyEdit(edit);
+      } finally {
+        view.writing = false;
+      }
+      // What the diff shows is what is accepted, whatever was typed meanwhile.
+      if (document.getText() !== reviewedText(desk.review)) {
+        desk.typed(document.getText());
+      }
+    }
+    drawBars(view);
+  }
+
+  async function closeTabs(keep: (right: vscode.Uri) => boolean): Promise<void> {
+    const tabs = vscode.window.tabGroups.all
+      .flatMap((group) => group.tabs)
+      .filter(
+        (tab) =>
+          tab.input instanceof vscode.TabInputTextDiff &&
+          tab.input.modified.scheme === PROPOSAL_SCHEME &&
+          !keep(tab.input.modified),
+      );
+    for (const tab of tabs) {
+      // A corrected side is saved first (in memory), so that the editor asks nothing.
+      const document = documentOf((tab.input as vscode.TabInputTextDiff).modified);
+      if (document?.isDirty === true) {
+        await document.save();
+      }
+    }
+    if (tabs.length > 0) {
+      await vscode.window.tabGroups.close(tabs, true);
+    }
+  }
+
+  /** The change a command names: the bar clicked, or the one at the cursor. */
+  function decide(target: unknown, state: "kept" | "refused"): void {
+    const bar = target as vscode.CommentThread | undefined;
+    for (const view of views.values()) {
+      for (const [id, thread] of view.bars) {
+        if (thread === bar) {
+          answer(view, id, state);
+          return;
+        }
+      }
+    }
+    const editor = vscode.window.activeTextEditor;
+    const view = viewAt(editor?.document.uri);
+    const review = view?.desk?.review;
+    const change =
+      editor === undefined || review === undefined || !isReviewable(review)
+        ? undefined
+        : changeAtLine(review, editor.selection.active.line + 1);
+    if (view === undefined || change === undefined) {
+      vscode.window.setStatusBarMessage(REVIEW_EDITOR.noChange, 3000);
+      return;
+    }
+    answer(view, change.id, state);
+  }
+
+  function answer(view: ProposalView, id: number, state: "kept" | "refused"): void {
+    view.desk?.decide(id, state);
+    const left = view.desk === undefined ? [] : activeChanges(view.desk.review);
+    if (left.every((change) => change.state === "kept")) {
+      vscode.window.setStatusBarMessage(
+        left.length === 0 ? REVIEW_EDITOR.allRejected : REVIEW_EDITOR.allReviewed,
+        5000,
+      );
+    }
+  }
+
+  /** The whole edit, from the title of its diff: its document, or the one in front. */
+  function whole(target: unknown): ReviewDesk | undefined {
+    const uri =
+      target instanceof vscode.Uri ? target : vscode.window.activeTextEditor?.document.uri;
+    return viewAt(uri)?.desk;
+  }
+
+  // A window closed while an edit waited: its diff has nothing to show any more.
+  for (const tab of vscode.window.tabGroups.all.flatMap((group) => group.tabs)) {
+    if (
+      tab.input instanceof vscode.TabInputTextDiff &&
+      tab.input.modified.scheme === PROPOSAL_SCHEME
+    ) {
+      documents.set(tab.input.modified, "");
+    }
+  }
+
+  const registration = vscode.Disposable.from(
+    vscode.workspace.registerFileSystemProvider(PROPOSAL_SCHEME, documents.provider, {
+      isCaseSensitive: true,
+    }),
+    controller,
+    vscode.workspace.onDidChangeTextDocument((event) => {
+      const view = viewAt(event.document.uri);
+      if (view !== undefined && !view.writing && !view.closing && event.contentChanges.length > 0) {
+        view.desk?.typed(event.document.getText());
+      }
+    }),
+    vscode.workspace.onWillSaveTextDocument((event) => {
+      // The user's own save accepts the edit, as in the reference; an automatic one never does.
+      const view = viewAt(event.document.uri);
+      if (
+        view !== undefined &&
+        !view.closing &&
+        event.reason === vscode.TextDocumentSaveReason.Manual
+      ) {
+        view.desk?.accept();
+      }
+    }),
+    vscode.commands.registerCommand(COMMANDS.acceptEdit, (uri: unknown) => whole(uri)?.accept()),
+    vscode.commands.registerCommand(COMMANDS.rejectEdit, (uri: unknown) => whole(uri)?.reject()),
+    vscode.commands.registerCommand(COMMANDS.acceptChange, (bar: unknown) => decide(bar, "kept")),
+    vscode.commands.registerCommand(COMMANDS.rejectChange, (bar: unknown) =>
+      decide(bar, "refused"),
+    ),
+  );
+  void closeTabs((right) => viewAt(right) !== undefined).then(undefined, () => undefined);
+  // Nor has a view of the conversation's changes: the texts it compared with were in memory.
+  const stale = vscode.window.tabGroups.all
+    .flatMap((group) => group.tabs)
+    .filter((tab) =>
+      tab.input instanceof vscode.TabInputTextDiff
+        ? tab.input.original.scheme === PROPOSAL_SCHEME && tab.input.modified.scheme === "file"
+        : tab.label.startsWith(REVIEW_EDITOR.sessionTitle) && !tab.isDirty,
+    );
+  if (stale.length > 0) {
+    void vscode.window.tabGroups.close(stale, true).then(undefined, () => undefined);
+  }
+
+  return {
+    show: async (proposal, desk, change) => {
+      const view = viewOf(proposal);
+      if (desk !== undefined) {
+        view.desk = desk;
+      }
+      const selection = change === undefined ? undefined : rangeOf(view, change);
+      await vscode.commands.executeCommand(
+        "vscode.diff",
+        view.left,
+        view.right,
+        describeProposalTitle(proposal.display),
+        {
+          preview: true,
+          preserveFocus: true,
+          ...(selection === undefined
+            ? {}
+            : { selection: new vscode.Range(selection.start, selection.start) }),
+        },
+      );
+      drawBars(view);
+    },
+    update: async (proposal) => {
+      const view = views.get(proposal);
+      if (view !== undefined) {
+        view.work = view.work.then(() => follow(view)).catch(() => undefined);
+        await view.work;
+      }
+    },
+    close: async (proposal) => {
+      const view = views.get(proposal);
+      if (view === undefined) {
+        return;
+      }
+      view.closing = true;
+      drawBars(view);
+      await view.work;
+      await closeTabs((right) => right.toString() !== view.right.toString());
+      views.delete(proposal);
+      documents.forget(view.right);
+      if (proposal.kind === "create") {
+        documents.forget(view.left);
+      }
+    },
+    showFiles: async (files) => {
+      const sides = files.map((file) => {
+        const right = vscode.Uri.file(file.absolute);
+        // The same path on both sides: the editor would otherwise call the file renamed.
+        const left = uriOf(file.display, "original").with({ path: right.path });
+        documents.set(left, file.before, true);
+        originals.push(left);
+        return { file, left, right };
+      });
+      while (originals.length > Math.max(MAX_ORIGINALS, sides.length)) {
+        documents.forget(originals.shift() as vscode.Uri);
+      }
+      const [only] = sides;
+      if (sides.length === 1 && only !== undefined) {
+        await vscode.commands.executeCommand(
+          "vscode.diff",
+          only.left,
+          only.right,
+          REVIEW_EDITOR.fileTitle(only.file.display),
+          { preview: true, preserveFocus: true },
+        );
+        return;
+      }
+      await vscode.commands.executeCommand(
+        "vscode.changes",
+        REVIEW_EDITOR.sessionTitle,
+        sides.map(({ file, left, right }) => [right, file.created ? undefined : left, right]),
+      );
+    },
+    registration,
+  };
+}
 
 /**
  * The editor's language services for the panel's `outline` and `find_symbol` (Lot P2c): the stable
@@ -536,35 +978,8 @@ function editorWorkspace(excluded: (relative: string) => boolean): {
   workspace: SessionWorkspace;
   registration: vscode.Disposable;
 } {
-  const contents = new Map<string, string>();
-  const views = new WeakMap<EditProposal, { left: vscode.Uri; right: vscode.Uri }>();
-  let counter = 0;
+  const diffs = proposalDiffs();
   const commands = editorCommands();
-
-  function viewOf(proposal: EditProposal): { left: vscode.Uri; right: vscode.Uri } {
-    let view = views.get(proposal);
-    if (view === undefined) {
-      counter += 1;
-      const right = vscode.Uri.from({
-        scheme: PROPOSAL_SCHEME,
-        path: `/${proposal.display}`,
-        query: `proposal-${counter}`,
-      });
-      const left =
-        proposal.kind === "edit"
-          ? vscode.Uri.file(proposal.absolute)
-          : vscode.Uri.from({
-              scheme: PROPOSAL_SCHEME,
-              path: `/${proposal.display}`,
-              query: `empty-${counter}`,
-            });
-      contents.set(right.toString(), proposal.after);
-      contents.set(left.toString(), "");
-      view = { left, right };
-      views.set(proposal, view);
-    }
-    return view;
-  }
 
   const workspace: SessionWorkspace = {
     availability: () =>
@@ -633,34 +1048,11 @@ function editorWorkspace(excluded: (relative: string) => boolean): {
       open: openDesktopIndex,
       files: nodeDesktopFiles,
     }),
-    showProposal: async (proposal) => {
-      const { left, right } = viewOf(proposal);
-      await vscode.commands.executeCommand(
-        "vscode.diff",
-        left,
-        right,
-        describeProposalTitle(proposal.display),
-        { preview: true, preserveFocus: true },
-      );
-    },
-    closeProposal: async (proposal) => {
-      const view = views.get(proposal);
-      if (view === undefined) {
-        return;
-      }
-      const tabs = vscode.window.tabGroups.all
-        .flatMap((group) => group.tabs)
-        .filter(
-          (tab) =>
-            tab.input instanceof vscode.TabInputTextDiff &&
-            tab.input.modified.toString() === view.right.toString(),
-        );
-      contents.delete(view.right.toString());
-      contents.delete(view.left.toString());
-      if (tabs.length > 0) {
-        await vscode.window.tabGroups.close(tabs, true);
-      }
-    },
+    // Lot P5c: the diff of a proposal, change by change, and the conversation's changes.
+    showProposal: diffs.show,
+    updateProposal: diffs.update,
+    closeProposal: diffs.close,
+    showFiles: diffs.showFiles,
     applyProposal: async (proposal) => {
       const uri = vscode.Uri.file(proposal.absolute);
       const edit = new vscode.WorkspaceEdit();
@@ -729,10 +1121,10 @@ function editorWorkspace(excluded: (relative: string) => boolean): {
     },
   };
 
-  const registration = vscode.workspace.registerTextDocumentContentProvider(PROPOSAL_SCHEME, {
-    provideTextDocumentContent: (uri) => contents.get(uri.toString()) ?? "",
-  });
-  return { workspace, registration: vscode.Disposable.from(registration, commands.registration) };
+  return {
+    workspace,
+    registration: vscode.Disposable.from(diffs.registration, commands.registration),
+  };
 }
 
 export function activate(context: vscode.ExtensionContext): void {
@@ -998,6 +1390,10 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand(COMMANDS.focusInput, () => chatView.session.focusInput()),
     vscode.commands.registerCommand(COMMANDS.newConversation, () =>
       chatView.session.newConversationKey(),
+    ),
+    // Lot P5c: what the conversation shown changed, file by file.
+    vscode.commands.registerCommand(COMMANDS.reviewChanges, () =>
+      chatView.session.receive({ type: "showChanges" }),
     ),
     // Lot P2g: the editor's context, looked at again a moment after a burst of events.
     editorEvents,

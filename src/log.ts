@@ -242,6 +242,13 @@ export interface CallRecord {
   problems?: number | undefined;
   errors?: number | undefined;
   /**
+   * Lot P5c: on `call=tool` of an edit accepted in part or corrected by the user: the changes the
+   * model proposed, those refused and those the user wrote. Never a path, a line or a text.
+   */
+  changes?: number | undefined;
+  refused?: number | undefined;
+  corrected?: number | undefined;
+  /**
    * Lot P4d: on `call=queue`, the messages waiting, or those that joined the open answer; on
    * `call=held`, the characters the request would have had and the limit it was measured against,
    * and `queued=1` when the held message came from the queue. Never a text.
@@ -358,6 +365,9 @@ export function formatCallLine(record: CallRecord, now: Date): string {
     ["insert", count(record.insert)],
     ["problems", count(record.problems)],
     ["errors", count(record.errors)],
+    ["changes", count(record.changes)],
+    ["refused", count(record.refused)],
+    ["corrected", count(record.corrected)],
     ["queued", count(record.queued)],
     ["joined", count(record.joined)],
     ["chars", count(record.chars)],

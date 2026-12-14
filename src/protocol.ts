@@ -4,6 +4,7 @@
  * it; a message of any other shape is dropped and only counted, never echoed or logged.
  * The messages to the webview are typed only: the extension builds them itself.
  */
+import type { ChangeState } from "./changes";
 import type { CommandState } from "./commands";
 import {
   MAX_TITLE_CHARS,
@@ -110,7 +111,20 @@ export type WebviewMessage =
   /** Lot P5b: empties the project's list of the commands that run without a question in Auto. */
   | { type: "emptyCommandList" }
   /** Lot P5b: copy the text of the whole answer at turn `turn`, as the model wrote it. */
-  | { type: "copyAnswer"; turn: number };
+  | { type: "copyAnswer"; turn: number }
+  /**
+   * Lot P5c (D-075): a click on one change of the edit that waits: accept it, reject it, or show it
+   * in the diff. `ask` is the number the extension gave this very edit and `change` the change's in
+   * it, so that a click on an edit already answered names nothing. Nothing is written by it.
+   */
+  | { type: ChangeClick; ask: number; change: number }
+  /** Lot P5c: the changes this conversation made, all of them or one file of the list drawn. */
+  | { type: "showChanges" }
+  | { type: "showFileChanges"; file: number };
+
+/** Lot P5c: what a click on one change of a waiting edit asks. */
+export const CHANGE_CLICKS = ["changeAccept", "changeReject", "changeShow"] as const;
+export type ChangeClick = (typeof CHANGE_CLICKS)[number];
 
 /**
  * Lot P5b: what a click on a command's card asks: run it, reject it, put it on the list (it still
@@ -250,6 +264,7 @@ const NO_FIELDS = new Set([
   "dropHint",
   "queueSendNow",
   "emptyCommandList",
+  "showChanges",
 ]);
 
 function exactKeys(record: Record<string, unknown>, keys: readonly string[]): boolean {
@@ -372,6 +387,25 @@ export function parseWebviewMessage(value: unknown): WebviewMessage | undefined 
         ask > 0
         ? { type, ask }
         : undefined;
+    }
+    case "changeAccept":
+    case "changeReject":
+    case "changeShow": {
+      const ask = record["ask"];
+      const change = record["change"];
+      return exactKeys(record, ["type", "ask", "change"]) &&
+        typeof ask === "number" &&
+        Number.isSafeInteger(ask) &&
+        ask > 0 &&
+        typeof change === "number" &&
+        Number.isSafeInteger(change) &&
+        change > 0
+        ? { type, ask, change }
+        : undefined;
+    }
+    case "showFileChanges": {
+      const file = record["file"];
+      return exactKeys(record, ["type", "file"]) && isIndex(file) ? { type, file } : undefined;
     }
     case "attachImage": {
       const mediaType = record["mediaType"];
@@ -562,6 +596,35 @@ export interface ViewCall {
   group?: string;
   /** Lot P5b: the card of a command (`run_command`); absent for every other tool. */
   command?: ViewCommand;
+  /** Lot P5c: the changes of an edit that waits, when there is more than one to choose from. */
+  review?: ViewReview;
+}
+
+/** Lot P5c (D-075): an edit that waits, change by change: places and counts, never its text. */
+export interface ViewReview {
+  /** The edit's number, which a click sends back. */
+  ask: number;
+  title: string;
+  changes: {
+    id: number;
+    place: string;
+    added: number;
+    removed: number;
+    state: ChangeState;
+    /** Written by the user in the diff. */
+    own?: true;
+  }[];
+}
+
+/** Lot P5c: a file this conversation changed, with its counts of lines. */
+export interface ViewFileChanges {
+  display: string;
+  added: number;
+  removed: number;
+  created?: true;
+  /** The file is no longer as the conversation left it: it is not compared. */
+  changed?: true;
+  partial?: true;
 }
 
 /**
@@ -812,6 +875,8 @@ export interface ViewState {
   commandList?: string[];
   /** Lot P5b: why the window runs no command (no shell integration); absent otherwise. */
   commandsNote?: string;
+  /** Lot P5c: the files this conversation changed, while nothing runs; absent when none. */
+  files?: ViewFileChanges[];
 }
 
 /** Lot P4a: an alias of the tested range, as the model menu shows it. */

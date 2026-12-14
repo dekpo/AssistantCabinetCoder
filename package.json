@@ -2,7 +2,7 @@
   "name": "assistant-cabinet-coder",
   "displayName": "Assistant Cabinet Coder",
   "description": "A chat panel with a coding agent for the models of an Assistant Cabinet server.",
-  "version": "0.25.0",
+  "version": "0.26.0",
   "publisher": "assistantcabinet",
   "icon": "images/icon.png",
   "license": "MIT",
@@ -124,6 +124,35 @@
         "command": "assistantCabinetCoder.newConversation",
         "title": "New Conversation",
         "category": "Assistant Cabinet Coder"
+      },
+      {
+        "command": "assistantCabinetCoder.acceptEdit",
+        "title": "Accept the Proposed Edit",
+        "category": "Assistant Cabinet Coder",
+        "icon": "$(check)"
+      },
+      {
+        "command": "assistantCabinetCoder.rejectEdit",
+        "title": "Reject the Proposed Edit",
+        "category": "Assistant Cabinet Coder",
+        "icon": "$(discard)"
+      },
+      {
+        "command": "assistantCabinetCoder.acceptChange",
+        "title": "Accept This Change",
+        "category": "Assistant Cabinet Coder",
+        "icon": "$(check)"
+      },
+      {
+        "command": "assistantCabinetCoder.rejectChange",
+        "title": "Reject This Change",
+        "category": "Assistant Cabinet Coder",
+        "icon": "$(discard)"
+      },
+      {
+        "command": "assistantCabinetCoder.reviewChanges",
+        "title": "Review the Conversation's Changes",
+        "category": "Assistant Cabinet Coder"
       }
     ],
     "keybindings": [
@@ -169,6 +198,58 @@
         {
           "command": "assistantCabinetCoder.fixWith",
           "when": "false"
+        },
+        {
+          "command": "assistantCabinetCoder.acceptEdit",
+          "when": "resourceScheme == assistant-cabinet-coder-proposal"
+        },
+        {
+          "command": "assistantCabinetCoder.rejectEdit",
+          "when": "resourceScheme == assistant-cabinet-coder-proposal"
+        },
+        {
+          "command": "assistantCabinetCoder.acceptChange",
+          "when": "resourceScheme == assistant-cabinet-coder-proposal"
+        },
+        {
+          "command": "assistantCabinetCoder.rejectChange",
+          "when": "resourceScheme == assistant-cabinet-coder-proposal"
+        }
+      ],
+      "comments/commentThread/title": [
+        {
+          "command": "assistantCabinetCoder.acceptChange",
+          "when": "commentController == assistantCabinetCoder.changes",
+          "group": "inline@1"
+        },
+        {
+          "command": "assistantCabinetCoder.rejectChange",
+          "when": "commentController == assistantCabinetCoder.changes",
+          "group": "inline@2"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "assistantCabinetCoder.acceptEdit",
+          "when": "resourceScheme == assistant-cabinet-coder-proposal",
+          "group": "navigation@-20"
+        },
+        {
+          "command": "assistantCabinetCoder.rejectEdit",
+          "when": "resourceScheme == assistant-cabinet-coder-proposal",
+          "group": "navigation@-19"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "assistantCabinetCoder.acceptChange",
+          "when": "resourceScheme == assistant-cabinet-coder-proposal",
+          "group": "1_cabinet@1"
+        },
+        {
+          "command": "assistantCabinetCoder.rejectChange",
+          "when": "resourceScheme == assistant-cabinet-coder-proposal",
+          "group": "1_cabinet@2"
         }
       ]
     },

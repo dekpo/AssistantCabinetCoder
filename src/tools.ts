@@ -12,6 +12,7 @@
  * Malformed arguments are never thrown: they become a result the model reads
  * ("invalid arguments: ...") so that it can correct itself.
  */
+import { reviewOutcome, reviewResult, withLineEndsOf, type Review } from "./changes";
 import {
   REFUSED_RESULTS,
   RUN_COMMAND,
@@ -839,7 +840,16 @@ export type EditDecision =
   | "stopped"
   | "file_changed"
   | "unsaved_changes"
-  | "not_applied";
+  | "not_applied"
+  | ReviewedDecision;
+
+/**
+ * Lot P5c: applied after the user refused some of its changes or corrected its text: the review,
+ * which says what is in the file and what the model is told.
+ */
+export interface ReviewedDecision {
+  review: Review;
+}
 
 export interface ToolDeps {
   fs: WorkspaceFs;
@@ -1029,6 +1039,8 @@ export interface ToolOutcome {
   problems?: { problems: number; errors: number } | undefined;
   /** Lot P5b: what became of a command that started; absent when none did. */
   command?: CommandState | undefined;
+  /** Lot P5c: an edit accepted in part or corrected: its counts, for the log. */
+  review?: { changes: number; refused: number; corrected: number } | undefined;
 }
 
 /** The result the model reads for a refusal of the workspace rules. */
@@ -1297,7 +1309,7 @@ function documentBound(deps: ToolDeps): number | undefined {
 }
 
 const DECISIONS: Record<
-  Exclude<EditDecision, "applied" | "applied_at_once" | "rejected">,
+  Exclude<EditDecision, "applied" | "applied_at_once" | "rejected" | ReviewedDecision>,
   string
 > = {
   stopped: "Not applied: the user stopped the request.",
@@ -1700,7 +1712,9 @@ async function proposeEdit(
   const current = target.exists
     ? (await readWorkspaceText(deps.fs, target.absolute)).text
     : undefined;
-  const plan = planEdit(current, request.oldText, request.newText);
+  // Lot P5c: the model reads and writes plain line ends; the file keeps its own.
+  const newText = withLineEndsOf(current, request.newText);
+  const plan = planEdit(current, withLineEndsOf(current, request.oldText), newText);
   if (!plan.ok) {
     return failure(plan.reason, REFUSALS[plan.reason]);
   }
@@ -1712,8 +1726,20 @@ async function proposeEdit(
     after: plan.after,
     start: plan.start,
     end: plan.end,
-    newText: request.newText,
+    newText,
   });
+  if (typeof decision === "object") {
+    const problems = await problemsAfterEdit(target.absolute, target.display, deps);
+    const told = reviewResult(target.display, decision.review);
+    const { proposed, applied, refused, corrected } = reviewOutcome(decision.review);
+    return {
+      status: "accepted",
+      result: problems.text === "" ? told : `${told}\n${problems.text}`,
+      note: TOOL_NOTES.reviewed(applied, proposed, corrected.length),
+      review: { changes: proposed, refused: refused.length, corrected: corrected.length },
+      ...(problems.counts === undefined ? {} : { problems: problems.counts }),
+    };
+  }
   switch (decision) {
     case "applied":
     case "applied_at_once": {

@@ -419,6 +419,59 @@ export function describeProposalTitle(display: string): string {
   return `${display} (proposed change)`;
 }
 
+/**
+ * Lot P5c (D-075): the review of an edit change by change, in the panel and in the diff, and the
+ * list of the files the conversation changed. The strings go to the webview with the other labels.
+ */
+export const CHANGE_PANEL = {
+  changeAccept: "Accept this change",
+  changeReject: "Reject this change",
+  changeShow: "Show this change in the diff",
+  changeAccepted: "accepted",
+  changeRejected: "rejected",
+  changeOwn: "written by you",
+  /** The files the conversation changed, above the input. */
+  changedOne: "1 file changed",
+  changedMany: "{n} files changed",
+  changedReview: "Review the changes",
+  fileShow: "Show the changes of this file",
+  fileCreated: "new",
+  fileChanged: "changed since, not compared",
+  filePartial: "the latest edits only",
+} as const;
+
+/** Lot P5c: the place of a change in the proposed file. */
+export function describeChangePlace(line: number, count: number): string {
+  return count <= 1 ? `Line ${line}` : `Lines ${line}-${line + count - 1}`;
+}
+
+/** Lot P5c: the line above the list of an edit's changes. */
+export function describeReview(total: number, rejected: number): string {
+  const changes = total === 1 ? "1 change" : `${total} changes`;
+  return rejected === 0
+    ? changes
+    : rejected === total
+      ? `${changes}, all rejected: the file will stay as it is.`
+      : `${changes}, ${rejected} rejected: Accept applies the others.`;
+}
+
+/** Lot P5c: the texts of the diff's own bars and of the changes' view, in the editor. */
+export const REVIEW_EDITOR = {
+  controller: "Cabinet Coder: proposed changes",
+  author: "Cabinet Coder",
+  bar: (added: number, removed: number, kept: boolean): string => {
+    const lines = Math.max(added, removed);
+    const what = added === 0 ? "removed" : removed === 0 ? "added" : "changed";
+    return `${lines} ${lines === 1 ? "line" : "lines"} ${what}${kept ? ", accepted" : ""}`;
+  },
+  noChange: "Cabinet Coder: no change at the cursor.",
+  allRejected: "Cabinet Coder: every change is rejected. Reject the edit to finish.",
+  allReviewed: "Cabinet Coder: every change is reviewed. Accept the edit to apply it.",
+  sessionTitle: "Changes of this conversation",
+  fileTitle: (display: string): string => `${display} (this conversation)`,
+  nothing: "No change of this conversation can be shown.",
+} as const;
+
 const TOOL_REASON_NOTES: Record<ToolReason, string> = {
   unknown_tool: "unknown tool",
   invalid_arguments: "invalid arguments",
@@ -1053,6 +1106,9 @@ export const TOOL_NOTES = {
   definitions: (count: number): string =>
     count === 0 ? "none found" : count === 1 ? "1 definition" : `${count} definitions`,
   accepted: "accepted",
+  // Lot P5c: accepted in part, or corrected by the user first.
+  reviewed: (applied: number, proposed: number, corrected: number): string =>
+    `${applied} of ${proposed} ${proposed === 1 ? "change" : "changes"} accepted${corrected === 0 ? "" : ", with your own text"}`,
   // Lot P2t: applied without asking (a mode that applies edits at once), and undone since.
   appliedAtOnce: "applied automatically",
   undone: "undone",

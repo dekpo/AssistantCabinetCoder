@@ -523,3 +523,21 @@ A command against the file and the code found all three before the report reache
 14 December 2026, Lot P5b. Part 3 proved what only the Auto mode does, and its first step asked the owner to choose that mode. The step was missed, everything asked as in Manual, which is right there, and the owner found that all had gone as written. The screenshots showed the mode, so the agent asked for the part again; the second time the test profile started in Auto, and it passed at once. The missed step was not lost: it showed a fault that the planned path does not reach.
 
 **Rule:** a state that a part depends on (mode, setting, model when it can be) is set by the agent in the test profile, and the first step only asks the owner to check it. Each screenshot is read for that state before a part is called passed.
+
+## 87. A script changed a tracked file again
+
+14 December 2026, Lot P5c. Two small renames in `src/session.ts` were made with a script, against lesson 62. The difference was read again and was right, and the owner was told, but the rule is there because nobody sees what a script replaces.
+
+**Rule:** a rename of two places is two edits with the editing tool. A script only reads, the formatter apart.
+
+## 88. An exception in the model's instruction described the very case it was meant to stop
+
+14 December 2026, Lot P5c. The result of a partial acceptance said not to propose a refused change again "unless the user asks for it". The user's first message had asked for it: the model proposed it again in 5 runs of 5. Every test was green, since they check the text and not what a model does with it. Only the trial with a real model showed it, and a second wording was measured before it shipped.
+
+**Rule:** a new sentence that a model reads is tried on a real model in the case it is written for, a few runs, before the human test. An "unless" is read as the model reads it: is the exception already true?
+
+## 89. An icon named by its shape was not found
+
+14 December 2026, Lot P5c. A step of the human test said "on the bar 2 lines changed, click the round arrow". The owner did not know what a bar was, refused another change than the one meant and said that the step was not clear. The result proved the same thing, by luck.
+
+**Rule:** a step says where to look first (the panel at the right, the row **Line 10**), then what stands there, then what each sign means. A word invented for the test (bar, card) is explained or not used.
