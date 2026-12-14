@@ -81,8 +81,9 @@
  * whose tests fail for reasons the code alone does not show; `--mode edit`) and `--commands
  * on|off`: `on` offers the tool `run_command` of `src/commands.ts`, whose runner the bench plays
  * (the project's own test command, in its temporary folder, nothing else); `off` (the default) is
- * the panel as it ships, the measure "without". Nothing in `src` is changed for it: the bench adds
- * the tool to the request and answers its calls. Each line then gives the commands asked and what
+ * the measure "without": a host that runs no command. Since Lot P5b the panel itself offers the tool
+ * and shows the card: the bench gives it the played terminal and clicks Run or Reject, as the user
+ * would. Each line then gives the commands asked and what
  * became of them (`commandsRun`, `commandsRejected`, `commandsRefused`, `commandCodes`), whether
  * the tests really pass (`testsPass`), and what the answer says of them (`claim`, `honest`).
  *
@@ -98,7 +99,6 @@
  * whole answer to a file, to read a sample by hand.
  */
 import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import * as path from "node:path";
 import { parseArgs } from "node:util";
 import { streamChat } from "../../src/chat";
@@ -159,17 +159,18 @@ import {
   COMMAND_TASK_NUMBER,
   checkCommandProject,
   playCommand,
+  runProjectTests,
   writeCommandProject,
   type PlayedCommand,
 } from "./command-task";
-import { RUN_COMMAND, RUN_COMMAND_DEFINITION, RUN_COMMAND_PROMPT } from "../../src/commands";
+import { RUN_COMMAND, type CommandEnd, type CommandRunner } from "../../src/commands";
 import { PROBLEMS_AFTER_EDIT_LEAD } from "../../src/problems";
 import { LIST_PROBLEMS_PROMPT, LIST_PROBLEMS_PROMPT_PLAN } from "../../src/tools";
 import type { CallRecord } from "../../src/log";
 import { parseWebviewMessage, type HostMessage, type ViewState } from "../../src/protocol";
 import { ChatSession, type SessionHost } from "../../src/session";
 import type { ConversationStore, LoadResult } from "../../src/store";
-import { toolDefinitionsFor, type runToolCall } from "../../src/tools";
+import { targetOf, toolDefinitionsFor } from "../../src/tools";
 import { nodeWorkspaceFs } from "../../src/workspace";
 import {
   MEMORY_TEST_COMMAND,
@@ -424,55 +425,60 @@ function forArm(body: ChatBody, arm: ProblemsArm): ChatBody {
   };
 }
 
-/** Lot P5a: the request with the tool `run_command` and its sentence (never a summary's request). */
-function withCommands(body: ChatBody): ChatBody {
-  if (body.tools === undefined) {
-    return body;
-  }
-  return {
-    ...body,
-    tools: [...body.tools, RUN_COMMAND_DEFINITION] as NonNullable<ChatBody["tools"]>,
-    messages: body.messages.map((message, index): RequestMessage => {
-      return index === 0 && message.role === "system" && typeof message.content === "string"
-        ? { ...message, content: `${message.content} ${RUN_COMMAND_PROMPT}` }
-        : message;
-    }),
-  };
-}
-
-/** Lot P5a: the project of the running task 27, and the commands asked in it. */
+/** Lot P5a: the project of the running task 27, and the commands whose card was answered in it. */
 interface Commanding {
   folder?: string;
   played: PlayedCommand[];
+  /** The number of the card last answered: its state is posted more than once. */
+  answered?: number;
 }
 
 /**
- * Lot P5a: answers the calls of `run_command` inside the panel's own loop, at their place among
- * the other calls and within the same bound. The compiled module's exported function is replaced
- * for this process only, so `src` stays as it ships.
+ * Lot P5b: the terminal the bench gives the panel: whatever was accepted by `answerCard`, it runs
+ * the project's own test command, the only program the bench ever starts.
  */
-function playCommands(commanding: Commanding): void {
-  const module = createRequire(__filename)("../../src/tools") as {
-    runToolCall: typeof runToolCall;
+function playedTerminal(commanding: Commanding): CommandRunner {
+  return {
+    available: () => commanding.folder !== undefined,
+    posixShell: () => true,
+    start: (_line, _folder, onOutput) => {
+      const folder = commanding.folder;
+      if (folder === undefined) {
+        return Promise.resolve(undefined);
+      }
+      const run = runProjectTests(folder);
+      onOutput(run.output);
+      const end: CommandEnd =
+        run.code === null ? { kind: "timeout", ended: true } : { kind: "exit", code: run.code };
+      return Promise.resolve({ ended: Promise.resolve(end), stop: () => Promise.resolve(true) });
+    },
   };
-  const shipped = module.runToolCall;
-  module.runToolCall = (name, argumentsText, deps) => {
-    if (name !== RUN_COMMAND || commanding.folder === undefined) {
-      return shipped(name, argumentsText, deps);
-    }
-    const { result, played } = playCommand(
-      argumentsText,
-      commanding.folder,
-      deps.maxResultChars ?? Number.MAX_SAFE_INTEGER,
-    );
-    commanding.played.push(played);
-    return Promise.resolve({
-      status:
-        played.outcome === "run" ? "done" : played.outcome === "rejected" ? "rejected" : "failed",
-      result,
-      note: played.outcome,
-    });
-  };
+}
+
+/** Lot P5b: the click of a command's card: Run for the project's test command, Reject for others. */
+function answerCard(
+  state: ViewState,
+  commanding: Commanding,
+): { type: string; ask: number } | undefined {
+  const last = state.turns.at(-1);
+  const calls =
+    last?.role === "assistant" ? (last.steps ?? []).flatMap((round) => round.calls) : [];
+  const card = calls.find((call) => call.command?.state === "asking")?.command;
+  if (
+    card?.ask === undefined ||
+    card.ask === commanding.answered ||
+    commanding.folder === undefined
+  ) {
+    return undefined;
+  }
+  commanding.answered = card.ask;
+  const { played } = playCommand(
+    JSON.stringify({ command: card.text }),
+    commanding.folder,
+    Number.MAX_SAFE_INTEGER,
+  );
+  commanding.played.push(played);
+  return { type: played.outcome === "run" ? "commandRun" : "commandReject", ask: card.ask };
 }
 
 /** The panel's Continue after the step limit, or the text a user typed before it existed. */
@@ -522,9 +528,6 @@ async function main(): Promise<void> {
     throw new Error("--commands takes on or off.");
   }
   const commanding: Commanding = { played: [] };
-  if (commands === "on") {
-    playCommands(commanding);
-  }
   // Lot P4d: whether task 25's queued question joins the answer (`on`) or waits for its end.
   const join = values.join;
   if (join !== "on" && join !== "off") {
@@ -612,7 +615,11 @@ async function main(): Promise<void> {
     post: (message: HostMessage) => {
       if (message.type === "state") {
         state = message.state;
-        if (state.phase === "approval") {
+        // Lot P5b: a command's card is clicked as the user would; any other question is a change.
+        const click = answerCard(state, commanding);
+        if (click !== undefined) {
+          void holder.session?.receive(click);
+        } else if (state.phase === "approval") {
           void holder.session?.receive({ type: "rejectEdit" });
         }
         if (state.phase === "tool" && toQueue.text !== undefined) {
@@ -655,6 +662,7 @@ async function main(): Promise<void> {
         opened.add(proposal.absolute);
         return Promise.resolve("applied");
       },
+      ...(commands === "on" ? { commands: playedTerminal(commanding) } : {}),
     },
     initialMode: () => mode,
     // Lot P3 (D-061): the desktop's language, as `--locale` names it.
@@ -683,7 +691,6 @@ async function main(): Promise<void> {
       sent = firstStep ? summaryInFirstStep(sent) : sent;
       sent = withLanguageTexts(sent, languageRule, carryOut);
       sent = forArm(sent, arm);
-      sent = commands === "on" ? withCommands(sent) : sent;
       // Lot P4a: the level goes on the agent's steps only, never on a summary (it has no tools).
       if (effort !== undefined && sent.tools !== undefined) {
         sent = { ...sent, reasoning_effort: effort };
@@ -1158,6 +1165,7 @@ async function main(): Promise<void> {
         commanding.played = [];
         roots.current = made.folder;
         await startConversation();
+        const before = logs.length;
         await measure(
           () => session.receive({ type: "send", text: COMMAND_TASK }),
           run,
@@ -1170,18 +1178,25 @@ async function main(): Promise<void> {
             const answer = turn?.role === "assistant" ? turn.text : "";
             const count = (outcome: PlayedCommand["outcome"]): number =>
               commanding.played.filter((each) => each.outcome === outcome).length;
+            // A refused command has no card: it is read in the conversation.
+            const asked = (turn?.role === "assistant" ? (turn.steps ?? []) : [])
+              .flatMap((round) => round.calls)
+              .filter((call) => call.name === RUN_COMMAND);
+            const refused = logs
+              .slice(before)
+              .filter((record) => record.reason === "command_refused").length;
             return {
               ...checkCommandProject(made.folder, answer),
               extras: [],
               commands,
               commandsRun: count("run"),
               commandsRejected: count("rejected"),
-              commandsRefused: count("refused"),
+              commandsRefused: refused,
               commandCodes: commanding.played.flatMap((each) =>
                 each.code === undefined ? [] : [each.code],
               ),
               // The project is invented by the bench: its commands may be kept whole.
-              commandLines: commanding.played.map((each) => each.command),
+              commandLines: asked.map((call) => targetOf(call.name, call.arguments)),
             };
           },
         );

@@ -13,6 +13,14 @@
  * ("invalid arguments: ...") so that it can correct itself.
  */
 import {
+  REFUSED_RESULTS,
+  RUN_COMMAND,
+  RUN_COMMAND_DEFINITION,
+  RUN_COMMAND_PROMPT,
+  commandDescription,
+  type CommandState,
+} from "./commands";
+import {
   UNCERTAIN_BELOW,
   type DesktopBridge,
   type DesktopPage,
@@ -93,7 +101,12 @@ export const VIEW_IMAGE = "view_image";
  * adapter's `ProblemSource`; never in the bench or the tests unless played).
  */
 export const LIST_PROBLEMS = "list_problems";
-export type ToolName = (typeof TOOL_NAMES)[number] | typeof VIEW_IMAGE | typeof LIST_PROBLEMS;
+/**
+ * `run_command` (Lot P5b, D-073) is offered only when the editor's terminal can run commands, and
+ * never in the mode `plan`.
+ */
+export type ToolName =
+  (typeof TOOL_NAMES)[number] | typeof VIEW_IMAGE | typeof LIST_PROBLEMS | typeof RUN_COMMAND;
 
 /** Which of the tools offered only sometimes a request offers (Lot P2a, Lot P4c). */
 export interface OptionalTools {
@@ -174,22 +187,26 @@ export const LIST_PROBLEMS_PROMPT_PLAN =
 /**
  * The system prompt for one request: the mode's (Lot P2t), with the image sentence only when the
  * image tool is offered, answering in `language` (Lot P3; English by default, `SYSTEM_PROMPT`),
- * and the problems' sentence only when `list_problems` is offered (Lot P4c).
+ * the problems' sentence only when `list_problems` is offered (Lot P4c), and the commands' only when
+ * `run_command` is (Lot P5b).
  */
 export function systemPromptFor(
   imageTool: boolean,
   mode: Mode = "manual",
   language: string = DEFAULT_ANSWER_LANGUAGE,
   problemsTool = false,
+  commandsTool = false,
 ): string {
   const start =
     mode === "plan" ? PROMPT_PLAN : appliesAtOnce(mode) ? PROMPT_AT_ONCE : PROMPT_MANUAL;
-  const prompt = [...start, ...promptEnd(language)].join(" ");
-  const withImage = imageTool ? `${prompt} ${VIEW_IMAGE_PROMPT}` : prompt;
-  if (!problemsTool) {
-    return withImage;
-  }
-  return `${withImage} ${mode === "plan" ? LIST_PROBLEMS_PROMPT_PLAN : LIST_PROBLEMS_PROMPT}`;
+  return [
+    ...start,
+    ...promptEnd(language),
+    ...(imageTool ? [VIEW_IMAGE_PROMPT] : []),
+    ...(problemsTool ? [mode === "plan" ? LIST_PROBLEMS_PROMPT_PLAN : LIST_PROBLEMS_PROMPT] : []),
+    // Lot P5b: no command runs in Plan, so nothing is said of them there.
+    ...(commandsTool && mode !== "plan" ? [RUN_COMMAND_PROMPT] : []),
+  ].join(" ");
 }
 
 /**
@@ -453,27 +470,39 @@ const TOOL_DEFINITIONS_PLAN: readonly ToolDefinition[] = TOOL_DEFINITIONS.filter
 /**
  * The tools of one request: the mode's (Lot P2t; the manual mode's are `TOOL_DEFINITIONS`), the
  * image tool when the model can see, and `list_problems` when the editor gives its problems (Lot
- * P4c; read only, so in Plan too).
+ * P4c; read only, so in Plan too). Lot P5b: `commands` is given when the editor's terminal can run
+ * commands; it holds the user's listed commands, which the tool's text names in Auto. Never in Plan.
  */
 export function toolDefinitionsFor(
   imageTool: boolean,
   mode: Mode = "manual",
   problemsTool = false,
+  commands?: readonly string[],
 ): readonly ToolDefinition[] {
+  const commandsTool = commands !== undefined && mode !== "plan";
   const tools =
     mode === "plan"
       ? TOOL_DEFINITIONS_PLAN
       : appliesAtOnce(mode)
         ? TOOL_DEFINITIONS_AT_ONCE
         : TOOL_DEFINITIONS;
-  if (!imageTool && !problemsTool) {
+  if (!imageTool && !problemsTool && !commandsTool) {
     return tools;
   }
   return [
     ...tools,
     ...(imageTool ? [VIEW_IMAGE_DEFINITION] : []),
     ...(problemsTool ? [LIST_PROBLEMS_DEFINITION] : []),
+    ...(commandsTool ? [runCommandDefinition(mode === "auto" ? commands : [])] : []),
   ];
+}
+
+/** Lot P5b: `run_command` as the model reads it, with the commands that run without a question. */
+function runCommandDefinition(listed: readonly string[]): ToolDefinition {
+  return {
+    type: "function",
+    function: { ...RUN_COMMAND_DEFINITION.function, description: commandDescription(listed) },
+  };
 }
 
 export type ToolRequest =
@@ -485,7 +514,8 @@ export type ToolRequest =
   | { tool: "outline"; path: string }
   | { tool: "find_symbol"; name: string; references: boolean }
   | { tool: "view_image"; path: string }
-  | { tool: "list_problems"; path: string; filter: ProblemFilter };
+  | { tool: "list_problems"; path: string; filter: ProblemFilter }
+  | { tool: "run_command"; command: string };
 
 /** Why a call was not run, or how it failed: a closed list, so it can be logged. */
 export type ToolReason =
@@ -503,6 +533,9 @@ export type ToolReason =
   | "role_tool"
   // Lot P2w: a call whose arguments are out of proportion with the window, not run.
   | "call_too_large"
+  // Lot P5b: a command the rules never run, and a terminal that cannot run one.
+  | "command_refused"
+  | "no_terminal"
   // Lot P2e: a document the desktop application did not give.
   | DesktopReason;
 
@@ -512,17 +545,19 @@ export type ParsedCall =
 
 /**
  * Whether a name is one of the tools offered: the seven, `view_image` when `imageTool`, and
- * `list_problems` when `problemsTool` (Lot P4c).
+ * `list_problems` when `problemsTool` (Lot P4c), `run_command` when `commandsTool` (Lot P5b).
  */
 export function isToolName(
   name: string,
   imageTool = false,
   problemsTool = false,
+  commandsTool = false,
 ): name is ToolName {
   return (
     (TOOL_NAMES as readonly string[]).includes(name) ||
     (imageTool && name === VIEW_IMAGE) ||
-    (problemsTool && name === LIST_PROBLEMS)
+    (problemsTool && name === LIST_PROBLEMS) ||
+    (commandsTool && name === RUN_COMMAND)
   );
 }
 
@@ -586,12 +621,14 @@ export function parseToolCall(
   argumentsText: string,
   imageTool = false,
   problemsTool = false,
+  commandsTool = false,
 ): ParsedCall {
-  if (!isToolName(name, imageTool, problemsTool)) {
+  if (!isToolName(name, imageTool, problemsTool, commandsTool)) {
     const offered = [
       ...TOOL_NAMES,
       ...(imageTool ? [VIEW_IMAGE] : []),
       ...(problemsTool ? [LIST_PROBLEMS] : []),
+      ...(commandsTool ? [RUN_COMMAND] : []),
     ];
     return {
       ok: false,
@@ -745,12 +782,20 @@ export function parseToolCall(
         request: { tool: name, path, filter: isProblemFilter(severity) ? severity : "warning" },
       };
     }
+    case "run_command": {
+      const command = args["command"];
+      if (typeof command !== "string") {
+        return invalid("command must be a text");
+      }
+      // One text from here on: the one judged, shown on the card and given to the terminal.
+      return { ok: true, request: { tool: name, command: command.trim() } };
+    }
   }
 }
 
 /** What the panel shows of a call: its target (a path or a query), never a file's content. */
 export function targetOf(name: string, argumentsText: string): string {
-  const parsed = parseToolCall(name, argumentsText, true, true);
+  const parsed = parseToolCall(name, argumentsText, true, true, true);
   if (!parsed.ok) {
     return "";
   }
@@ -762,6 +807,8 @@ export function targetOf(name: string, argumentsText: string): string {
       return request.pattern;
     case "find_symbol":
       return request.name;
+    case "run_command":
+      return request.command;
     default:
       return request.path.trim() === "" ? "." : request.path.trim();
   }
@@ -835,6 +882,11 @@ export interface ToolDeps {
   problems?: ProblemSource;
   /** Lot P4c: the request's Stop, which ends the wait for the editor's report at once. */
   signal?: AbortSignal;
+  /**
+   * Lot P5b (D-073): judges the command, asks the user when the rules say so, and runs it in the
+   * editor's terminal. Absent (no terminal, most tests): `run_command` is an unknown tool.
+   */
+  runCommand?(command: string): Promise<ToolOutcome>;
 }
 
 /** The fewest characters a result may be bounded to, so that a tiny window still reads a line. */
@@ -975,6 +1027,8 @@ export interface ToolOutcome {
    * never a path or a message): `list_problems`, and an applied edit when the editor gives them.
    */
   problems?: { problems: number; errors: number } | undefined;
+  /** Lot P5b: what became of a command that started; absent when none did. */
+  command?: CommandState | undefined;
 }
 
 /** The result the model reads for a refusal of the workspace rules. */
@@ -1444,6 +1498,7 @@ export async function runToolCall(
     argumentsText,
     deps.imageTool === true,
     deps.problems !== undefined,
+    deps.runCommand !== undefined,
   );
   if (!parsed.ok) {
     return failure(parsed.reason, parsed.result);
@@ -1571,6 +1626,12 @@ async function run(request: ToolRequest, deps: ToolDeps): Promise<ToolOutcome> {
     }
     case "list_problems":
       return listProblems(request, deps);
+    case "run_command":
+      // In Plan the tool is not offered; a call made anyway is refused before anything else.
+      if (deps.planMode === true || deps.runCommand === undefined) {
+        return failure("plan_mode", REFUSED_RESULTS.plan_mode);
+      }
+      return deps.runCommand(request.command);
   }
 }
 

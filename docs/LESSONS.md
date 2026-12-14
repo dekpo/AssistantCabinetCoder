@@ -505,3 +505,21 @@ A command against the file and the code found all three before the report reache
 13 December 2026, Lot P5a. Before each run the sitting looked at the server's line (empty) and at the other benches (none). At the end, two models it had not asked for at that moment (`medgemma2:26b`, `cabinet-xxl`) were in the engine's memory: somebody had used the server during the runs, between two looks. The scores do not depend on the speed, but the times do, and they could only be given as an order of size.
 
 **Rule:** the engine's loaded models are written down before and after **each run**, not at each change of model. A model that the bench did not ask for marks that run's time as not measured, and the report says so.
+
+## 84. Two faults of the card showed only in the real window
+
+14 December 2026, Lot P5b. With 1 541 tests green, the agent drove the packaged extension in a VS Code of its own (a separate profile, the stub, the editor started with `--remote-debugging-port`), clicked the real buttons and read screenshots. Two faults came out in ten minutes: a sentence contradicted by the line under it, and an output that jumped back to its first lines. Each part was right by itself; only the whole card, with a real output longer than its frame, showed them. The fake document has no layout and the tests read one line at a time.
+
+**Rule:** before a human test of something drawn, the packaged extension is walked in a real window, with real programs and with contents longer than their frame, and the screenshots are read as a user would. Each fault found becomes a test.
+
+## 85. The agent's own walk replaced the user's clipboard
+
+14 December 2026, Lot P5b. To check the copy of an answer, the walk clicked the icon: the Mac's clipboard is shared by every window, so what the owner had copied was replaced by a sentence of the stub. Nothing else was lost, and the owner was told.
+
+**Rule:** a walk that writes to the clipboard saves its text first and puts it back, or the step is left to the human test.
+
+## 86. A part of the human test was played in the wrong mode, and proved nothing
+
+14 December 2026, Lot P5b. Part 3 proved what only the Auto mode does, and its first step asked the owner to choose that mode. The step was missed, everything asked as in Manual, which is right there, and the owner found that all had gone as written. The screenshots showed the mode, so the agent asked for the part again; the second time the test profile started in Auto, and it passed at once. The missed step was not lost: it showed a fault that the planned path does not reach.
+
+**Rule:** a state that a part depends on (mode, setting, model when it can be) is set by the agent in the test profile, and the first step only asks the owner to check it. Each screenshot is read for that state before a part is called passed.

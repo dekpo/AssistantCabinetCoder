@@ -531,9 +531,29 @@ describe("the module's closed lists and texts", () => {
     assert.equal(/cabinet|doctor|lawyer|patient|client|company|developer/i.test(texts), false);
   });
 
-  it("is used by nothing in the panel before Lot P5b", () => {
-    for (const file of listFiles("src", [".ts"])) {
-      assert.equal(/from "\.\/commands"/.test(readText(file)), false, file);
-    }
+  it("is imported only by the modules that offer, judge, run, keep or draw a command", () => {
+    const importing = listFiles("src", [".ts"])
+      .filter((file) => /from "\.\/commands"/.test(readText(file)))
+      .map((file) => file.replace(/^.*[\\/]/, ""))
+      .sort();
+    assert.deepEqual(importing, [
+      "conversation.ts",
+      "extension.ts",
+      "history.ts",
+      "messages.ts",
+      "protocol.ts",
+      "roles.ts",
+      "session.ts",
+      "tabs.ts",
+      "tools.ts",
+    ]);
+    // The rules themselves decide in one place.
+    const judging = listFiles("src", [".ts"]).filter(
+      (file) => /\bjudgeCommand\(/.test(readText(file)) && !file.endsWith("commands.ts"),
+    );
+    assert.deepEqual(
+      judging.map((file) => file.replace(/^.*[\\/]/, "")),
+      ["session.ts"],
+    );
   });
 });

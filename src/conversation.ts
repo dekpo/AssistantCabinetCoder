@@ -5,6 +5,7 @@
  * system prompt, the tool definitions and the steps taken with tools (`agentRequestBody`).
  */
 import { isMachineCode, type FailureReason, type MachineCode, type OverflowNumbers } from "./codes";
+import type { CommandState } from "./commands";
 import type { Mode } from "./modes";
 import type { AnswerNote } from "./protocol";
 import {
@@ -160,8 +161,12 @@ export function mentionBlock(
  * a change for made when it is gone, or for gone when it is still there. Paths only, never text.
  */
 export interface CheckpointNote {
-  /** `rewind`: the code was put back; `kept`: the conversation went back and the code did not. */
-  kind: "rewind" | "kept";
+  /**
+   * `rewind`: the code was put back; `kept`: the conversation went back and the code did not;
+   * `command` (Lot P5b): a command ran after that point, and what it changed is not undone (its
+   * lists are empty: the panel does not know those files).
+   */
+  kind: "rewind" | "kept" | "command";
   /** Files back as they were before that point. */
   back: string[];
   /** Files created after that point, now removed. */
@@ -303,6 +308,8 @@ export interface ToolStep {
   note?: string;
   /** The image a `view_image` call read (Lot P2a), sent in a user message after the results. */
   image?: ImageAttachment;
+  /** Lot P5b: what became of a command that started; absent when none did (format 2 unchanged). */
+  command?: CommandState;
 }
 
 export type ToolStepStatus = "done" | "failed" | "accepted" | "rejected" | "stopped";
@@ -592,12 +599,13 @@ interface ImagePlan {
 
 /**
  * Which old tool results a request leaves out (Lot P2b): the results of the first `before` rounds
- * of the conversation (every answer's steps, in order) are replaced by `text(name)`. The calls
- * themselves stay, so the model knows what it asked; the saved conversation keeps everything.
+ * of the conversation (every answer's steps, in order) are replaced by `text(name, result)`. The
+ * calls themselves stay, so the model knows what it asked; the saved conversation keeps everything.
  */
 export interface ResultMask {
   before: number;
-  text(name: string): string;
+  /** Lot P5b: `result` is the one left out: a command's keeps how it ended. */
+  text(name: string, result: string): string;
 }
 
 /** Counts the rounds a request has gone through, across the turns, for the mask. */
@@ -678,7 +686,7 @@ function roundMessages(
     for (const call of round.calls) {
       let content =
         hidden && mask !== undefined && call.result !== undefined
-          ? mask.text(call.name)
+          ? mask.text(call.name, call.result)
           : (call.result ?? "");
       if (content !== (call.result ?? "") && counter !== undefined) {
         counter.masked += 1;
@@ -1185,9 +1193,31 @@ export function boundedNote(note: CheckpointNote): CheckpointNote {
   };
 }
 
-/** Whether a note says anything (a list that is not empty). */
+/** Whether a note says anything (a list that is not empty, or a command that ran). */
 export function noteSaysSomething(note: CheckpointNote): boolean {
-  return note.back.length + note.removed.length + note.changed.length + note.missing.length > 0;
+  return (
+    note.kind === "command" ||
+    note.back.length + note.removed.length + note.changed.length + note.missing.length > 0
+  );
+}
+
+/** Lot P5b: the note of a command that ran after the point the user went back to. */
+export const COMMAND_NOTE: CheckpointNote = {
+  kind: "command",
+  back: [],
+  removed: [],
+  changed: [],
+  missing: [],
+};
+
+/** Lot P5b: whether a command started in an answer after the turn at `index`. */
+export function commandRanAfter(conversation: Conversation, index: number): boolean {
+  return conversation.turns.some(
+    (turn, place) =>
+      place > index &&
+      turn.role === "assistant" &&
+      (turn.steps ?? []).some((round) => round.calls.some((call) => call.command !== undefined)),
+  );
 }
 
 /**

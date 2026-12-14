@@ -27,6 +27,11 @@ const MODEL_KEY = "assistantCabinetCoder.panelModel";
 /** Lot P4e (D-069): the open tabs (conversation ids, their order, the one shown), ids only. */
 const TABS_KEY = "assistantCabinetCoder.panelTabs";
 /**
+ * Lot P5b (D-073): the commands the user put on this project's list, with a digest of the file that
+ * defines each: in the editor's storage of this workspace, on this machine, never in the project.
+ */
+const COMMANDS_KEY = "assistantCabinetCoder.commandList";
+/**
  * Lot P4f (server D-140): a random label of this workstation, made once and kept in the
  * extension's own storage (not synchronised), so that the server's line can tell its requests from
  * another's. It names nobody; never logged, never shown.
@@ -100,6 +105,9 @@ export function registerChatView(
       }
       return label;
     },
+    commandList: () => context.workspaceState.get<unknown>(COMMANDS_KEY),
+    saveCommandList: (list) =>
+      void context.workspaceState.update(COMMANDS_KEY, list.length === 0 ? undefined : list),
     copyText: async (text) => {
       await vscode.env.clipboard.writeText(text);
     },

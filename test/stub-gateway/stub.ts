@@ -156,7 +156,34 @@ export type AgentScenario =
   | "agent-reason"
   | "agent-modes"
   | "agent-big-edit"
-  | "agent-problems";
+  | "agent-problems"
+  | "agent-commands";
+
+/**
+ * `agent-commands` (Lot P5b, D-073): the model's calls are the lines of the user's message, one per
+ * step: `$ npm test` calls `run_command`, `< src/a.js` calls `read_file`, and
+ * `~ src/a.js | old text | new text` calls `propose_edit`. It closes with the first line of the
+ * last result (`STUB_READ_LEAD`), so that the answer shows what the model was told. A request that
+ * offers no `run_command` closes at a `$` line with `STUB_NO_COMMAND_TEXT`.
+ */
+export const STUB_READ_LEAD = "The last result I read starts with:";
+export const STUB_NO_COMMAND_TEXT = "I was not offered a tool to run commands.";
+
+function commandScript(text: string): { name: string; args: string }[] {
+  const calls: { name: string; args: string }[] = [];
+  for (const line of text.split("\n")) {
+    const rest = line.slice(2).trim();
+    if (line.startsWith("$ ")) {
+      calls.push({ name: "run_command", args: JSON.stringify({ command: rest }) });
+    } else if (line.startsWith("< ")) {
+      calls.push({ name: "read_file", args: JSON.stringify({ path: rest }) });
+    } else if (line.startsWith("~ ")) {
+      const [path = "", old_text = "", new_text = ""] = rest.split(" | ");
+      calls.push({ name: "propose_edit", args: JSON.stringify({ path, old_text, new_text }) });
+    }
+  }
+  return calls;
+}
 
 /**
  * `agent-problems` (Lot P4c, D-067): `read_file` of the path; then a `propose_edit` that adds
@@ -216,6 +243,7 @@ export const AGENT_SCENARIOS: readonly AgentScenario[] = [
   "agent-modes",
   "agent-big-edit",
   "agent-problems",
+  "agent-commands",
 ];
 
 /**
@@ -870,6 +898,13 @@ function agentCall(request: ChatRequest): { name: string; args: string } | undef
         ? { name: "list_problems", args: JSON.stringify({ path: target }) }
         : undefined;
     }
+    case "agent-commands": {
+      const call = commandScript(request.lastUserText)[step];
+      return call?.name === "run_command" &&
+        !request.tools.some((tool) => tool.name === "run_command")
+        ? undefined
+        : call;
+    }
     case "agent-loop":
       return { name: "read_file", args: JSON.stringify({ path: target }) };
     case "agent-reason":
@@ -1452,6 +1487,7 @@ async function chat(
     case "agent-modes":
     case "agent-big-edit":
     case "agent-problems":
+    case "agent-commands":
     case "agent-reason": {
       // Lot P2w: the scenario of the big edit meets the server's guard, as on the real server.
       if (request.scenario === "agent-big-edit" && request.promptChars / 2 > STUB_GUARD_WINDOW) {
@@ -1499,7 +1535,12 @@ async function chat(
               request.toolMessages === 2 &&
               !request.lastToolResult.includes(PROBLEMS_AFTER_EDIT_LEAD)
             ? STUB_NO_PROBLEM_TEXT
-            : CLOSING_TEXT;
+            : // Lot P5b: `agent-commands` repeats what it was told, or that no command was offered.
+              request.scenario === "agent-commands"
+              ? request.tools.some((tool) => tool.name === "run_command")
+                ? `${STUB_READ_LEAD} ${request.lastToolResult.split("\n", 1)[0] ?? ""}`
+                : STUB_NO_COMMAND_TEXT
+              : CLOSING_TEXT;
       sse(res);
       res.end(
         call === undefined

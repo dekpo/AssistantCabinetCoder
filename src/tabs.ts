@@ -22,8 +22,16 @@
  */
 import { WindowLine } from "./chat";
 import type { ModelsResult } from "./client";
+import { CommandTurns } from "./commands";
 import { summaryOf, type ConversationSummary } from "./history";
-import { COMPOSER_PANEL, PANEL, TABS_PANEL, describeInLine, tabName } from "./messages";
+import {
+  COMMAND_PANEL,
+  COMPOSER_PANEL,
+  PANEL,
+  TABS_PANEL,
+  describeInLine,
+  tabName,
+} from "./messages";
 import type { EditorProblem } from "./problems";
 import {
   CONVERSATION_ID_PATTERN,
@@ -147,7 +155,7 @@ export function nextInLine<T extends { since: number }>(waiting: readonly T[]): 
 /** What every tab's session shares, from the adapter (the store and the page's post apart). */
 export type SharedHost = Omit<
   SessionHost,
-  "store" | "post" | "badge" | "waitFor" | "tabShown" | "workEnded" | "line"
+  "store" | "post" | "badge" | "waitFor" | "tabShown" | "workEnded" | "line" | "commandTurns"
 >;
 
 export interface TabsHost {
@@ -187,6 +195,8 @@ export class ConversationTabs {
   private counter = 0;
   /** Lot P4f: the window's requests with the server, counted for every tab together. */
   private readonly line = new WindowLine();
+  /** Lot P5b: one command at a time for every tab together. */
+  private readonly commandTurns = new CommandTurns();
   private starting: Promise<void> | undefined;
   private viewReady = false;
   private restored = false;
@@ -616,6 +626,7 @@ export class ConversationTabs {
         this.changed(false);
       },
       line: this.line,
+      commandTurns: this.commandTurns,
       waitFor: () => this.waitingFor(tab),
       tabShown: () => tab === this.active,
       workEnded: () => {
@@ -726,7 +737,10 @@ export class ConversationTabs {
         return "waiting";
       }
       if (tab.session.working) {
-        return tab.session.inLine === undefined ? "working" : "line";
+        // Lot P5b: a command that waits for another tab's stands in a line too.
+        return tab.session.inLine === undefined && !tab.session.waitingForCommand
+          ? "working"
+          : "line";
       }
     }
     if (tab.unseen !== undefined) {
@@ -744,11 +758,17 @@ export class ConversationTabs {
       const status = this.statusOf(tab);
       // Lot P4f: the mark of a tab in the server's line says its place.
       const place = status === "line" ? tab.session.inLine?.position : undefined;
+      const note =
+        status === "line" && tab.session.waitingForCommand
+          ? COMMAND_PANEL.commandTurn
+          : place === undefined
+            ? undefined
+            : describeInLine(place);
       return {
         tab: tab.key,
         title: this.titleOf(tab),
         ...(status === undefined ? {} : { status }),
-        ...(place === undefined ? {} : { note: describeInLine(place) }),
+        ...(note === undefined ? {} : { note }),
       };
     });
     const message: HostMessage = {

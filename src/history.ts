@@ -5,6 +5,7 @@
  * file of another shape or of a newer format is "unreadable" and is left on disk untouched.
  */
 import { isFailureReason, isMachineCode, type OverflowNumbers } from "./codes";
+import { isCommandState } from "./commands";
 import {
   IMAGE_NAME_PATTERN,
   MAX_CHECKPOINT_NOTES,
@@ -396,7 +397,7 @@ function readNotes(value: unknown): CheckpointNote[] | undefined {
   for (const item of value) {
     const record = asRecord(item);
     const kind = record?.["kind"];
-    if (record === undefined || (kind !== "rewind" && kind !== "kept")) {
+    if (record === undefined || (kind !== "rewind" && kind !== "kept" && kind !== "command")) {
       return undefined;
     }
     const lists = (["back", "removed", "changed", "missing"] as const).map((key) =>
@@ -508,6 +509,10 @@ function readCall(value: unknown): ToolStep | undefined {
       return undefined;
     }
     call.image = image;
+  }
+  // Lot P5b: what became of a command, dropped when it is not one of the known words.
+  if (isCommandState(record["command"])) {
+    call.command = record["command"];
   }
   return call;
 }
