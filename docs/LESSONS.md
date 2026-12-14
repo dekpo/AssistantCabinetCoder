@@ -487,3 +487,21 @@ A command against the file and the code found all three before the report reache
 14 December 2026, Lot P4i. The steps said "click the first picture (red, Picture 1)". The owner attached the six files in the reverse order, so the first picture was the green one. Nothing was lost, because each picture held its own number and its own secret word and the screenshots could be read all the same; with six pictures alike, the part would have been played again.
 
 **Rule:** in a human test, each file made by the agent carries its name in what it shows, and a step that depends on an order says how to get it or accepts any order.
+
+## 81. A process number read in a terminal's text stopped a program that was not ours
+
+13 December 2026, Lot P5a. The throw-away probe of the terminal looked for its own program's number in the raw output, with a search for digits. The editor's marker `]633;C` came first: the probe took 633 for its program and sent it SIGKILL. 633 was a service of macOS (`com.apple.voicebankingd`), which the system starts again on demand; the owner was told, and nothing was lost. The raw output of a terminal holds the editor's own marks, with numbers in them, and a program can write any text there, the end marker included.
+
+**Rule:** a process number never comes from a terminal's text. A program of ours writes its number to a file of ours, and its command line is read (`ps -p <number> -o command=`) and recognised before any signal. Otherwise no signal is sent.
+
+## 82. The trial ran on one model, and the bench rejected another one's spelling in every counted run
+
+13 December 2026, Lot P5a. The bench's played user accepted `npm test`, `npm run test` and `npm t`. `cabinet-xxl` asks for `npm test --silent`: rejected five times of five, it stopped and asked for permission, as it should, and scored 0 of 5. The trial runs had been made on `coder-medium` alone, which writes `npm test`. The five runs measured the bench; they stay in the table as they are, and the repeat made once the results were known could only be reported apart.
+
+**Rule:** the trial before a comparison is one run **on each model**, and every call the bench rejected or refused in it is read: would a real person have refused it? A list of accepted spellings is compared with what the models really write before the first counted run.
+
+## 83. Somebody else's use of the server was not seen by the check made between two runs
+
+13 December 2026, Lot P5a. Before each run the sitting looked at the server's line (empty) and at the other benches (none). At the end, two models it had not asked for at that moment (`medgemma2:26b`, `cabinet-xxl`) were in the engine's memory: somebody had used the server during the runs, between two looks. The scores do not depend on the speed, but the times do, and they could only be given as an order of size.
+
+**Rule:** the engine's loaded models are written down before and after **each run**, not at each change of model. A model that the bench did not ask for marks that run's time as not measured, and the report says so.
