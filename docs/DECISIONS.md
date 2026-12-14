@@ -1187,3 +1187,32 @@ All four are in lesson 72.
 **The licence, read in the desktop's `docs/SESSION-BILLING/` on 12 December 2026** (read only): a server without a valid licence will answer 402 with the code `licence_required`, `data.reason` (`missing`, `ended`, `released`, `invalid`) and `data.valid_until` on the chat and the document analysis of the editor's door; the lists, the status and the health stay open. Today the panel would show a general sentence. Lot P4l says it in plain words, once the server has written its contract.
 
 **Human test:** `docs/human-tests/P4m-vision-model-trials.md`, **passed on 12 December 2026** (VS Code 1.150.0, the Mac's server 0.1.19).
+
+## D-072 The pictures of the panel, on one line, enlarged and walked (Lot P4i, 13 December 2026)
+
+13 December 2026, Lot P4i, branch `feat/p4i-image-viewer` from `develop` (`1c204a3`), version 0.23.0 to **0.24.0**. **Baseline 1 291 tests; at the end 1 318, all passing** (27 new in `test/webview-viewer.test.ts`; the one line changed in an existing test is the version in `test/manifest.test.ts`). The request is the owner's, made during P4m's human test. Only the page changed (`media/panel.js`, `media/panel.css`) and nine sentences of `messages.PANEL`: no message of the protocol, no field of the state, no request, no log line.
+
+**The owner's decisions (the recommended choice each time):**
+
+1. **The previous and the next picture are those of the same group**: the pictures of the same message, or those waiting above the message box. Never the whole conversation.
+2. **The walk stops at the last one**: the button goes off; it does not start again at the first.
+3. **A second click shows the real size**, and another one fits the picture again.
+
+**Chosen by the agent:**
+
+- **One line everywhere**, waiting and sent, that scrolls sideways and takes a fixed height, so the conversation is never cut (D-048). A new waiting picture is brought into view; a redraw keeps the place of every line.
+- **A thumbnail is a button** named for what it does and for its place; a very wide or very tall picture is cut to the frame around its middle, never squeezed.
+- **The enlarged view covers the panel, not the editor**: a webview draws nowhere else. A fitted picture is as sharp as the screen, and a small one is never blown up. Real size is one pixel of the picture for one pixel of the page. The canvas is bounded at 16 384 pixels a side and 16 777 216 in all.
+- **Escape closes the picture and nothing else**: the answer that runs goes on (D-068 gave Escape to Stop). While the view is open only Escape and the plain left and right arrows are its own; every other key stays the editor's.
+- **The view follows the state**: a waiting picture removed gives its place to its neighbour; when the group is sent, or its message or its tab leaves, the view closes. Focus Input and a reference put in the message close it too.
+- **A picture that cannot be drawn says so** in the view, and the walk goes on past it.
+
+**The reference:** its public pages, read on 12 December 2026, describe neither the enlarged picture nor the walk. The behaviour is built from the owner's description; two screenshots of the reference were asked of the owner and had not come at the end of the lot. If they show a difference, it goes to the release's list.
+
+**Not built:** a zoom by steps, a copy or a save of the picture, opening it in an editor tab.
+
+**The licence (for Lot P4l), read on 14 December 2026, read only:** the server built its part on 13 December on its branch `feat/core-server-licence` (its D-154) and merged it into its `develop` the same evening at 23:42 (`34cd470`), earlier than its own prompt says; **no package carries it before 20 December**. A fifth reason exists, `this_computer_only`. The prompt of P4l is written from what is built, not from the plan of 12 December.
+
+**The contract guard is red since that merge**: the last full run of this lot gives 1 317 of 1 318, the one failure being the comparison of our `docs/IDE-CONTRACT.md` with the server's. It is not this lot's code (1 318 of 1 318 before the merge), and the test was not touched. The server's lot is done, so the copy may be made: by the owner, in a commit of its own after the merge of P4i.
+
+**Human test:** `docs/human-tests/P4i-image-viewer.md`, **passed in the night of 13 to 14 December 2026** (VS Code 1.150.0, against the stub).

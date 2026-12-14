@@ -475,3 +475,15 @@ A command against the file and the code found all three before the report reache
 12 December 2026, Lot P4m. The rule for `low` against `medium` was written before the 40 runs, as it should be: an answer is right or not. On the list of callers, one file too many then counted exactly like ten files too many, no answer of either level was right, and half of the runs could not tell the two levels apart. The check that accepted the one doubtful file gave 8 against 16 of 20, but a criterion chosen after the results proves nothing, so the question stayed open after 40 runs.
 
 **Rule:** before a comparison, the rule is tried on answers already at hand: if both arms get nothing or everything on a task, that task measures nothing and the rule is made finer, or the task is changed, before the runs.
+
+## 79. The place of a click is read before the page is changed
+
+13 December 2026, Lot P4i. A click on an enlarged picture shows its real size around the clicked point. The code changed the picture's size, then read `offsetX` and `offsetY`: Chrome works them out when they are read, so they were those of the new layout and the view scrolled to the wrong place. The fake document of the tests gives fixed numbers and saw nothing; the walk in a real browser, with a real click, showed it at once.
+
+**Rule:** a position taken from an event (`offsetX`, `offsetY`) is read first, before any change of size, class or scroll. And whatever depends on a real layout (a scroll, a size, a click's place) is walked in a real browser before the owner's test (lesson 66): the fake document proves the logic, never the geometry.
+
+## 80. A step of a human test names what is seen, not a file
+
+14 December 2026, Lot P4i. The steps said "click the first picture (red, Picture 1)". The owner attached the six files in the reverse order, so the first picture was the green one. Nothing was lost, because each picture held its own number and its own secret word and the screenshots could be read all the same; with six pictures alike, the part would have been played again.
+
+**Rule:** in a human test, each file made by the agent carries its name in what it shows, and a step that depends on an order says how to get it or accepts any order.
