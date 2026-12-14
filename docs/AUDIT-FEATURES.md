@@ -645,3 +645,15 @@ The lines of section 2 keep what was read on 7 December 2026; this table replace
 | C7   | None: `@terminal` was left out of the lot                                                                                                                                   | missing                                                         |
 
 Where the card differs from section 9.9: it stays in the thread, where the command will also show its output, instead of above the composer; the panel scrolls to it and the tab is marked while it waits. Run is never the answer to the Enter key.
+
+### 9.11 What Lot P5c changed in the table (0.26.0, 14 December 2026, D-075)
+
+| Line | Ours since 0.26.0                                                                                                                                                   | Status                              |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| F2   | Accept and Reject under each change in the diff, at the cursor from the palette, and in a list of the panel; under 100 changes; a rejected change can be taken back | same                                |
+| F3   | The right side of the diff can be edited; the model is told which text is the user's                                                                                | same                                |
+| F5   | A line above the composer with the files and the counts of lines, one view of them all, a command                                                                   | same purpose, another place         |
+| F8   | Saving the diff accepts the edit; an automatic save never does                                                                                                      | same                                |
+| E11  | None                                                                                                                                                                | missing, left for after the release |
+
+What section 9.9 could not see (one change refused, the others kept) was settled by us: the others are applied as one edit, and the model is told which lines still read as before.

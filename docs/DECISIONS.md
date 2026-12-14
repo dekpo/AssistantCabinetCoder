@@ -1274,3 +1274,43 @@ All four are in lesson 72.
 **Left out, said in the README:** commands in the background, `@terminal`, a sandbox of the system, patterns in the list.
 
 **Human test:** `docs/human-tests/P5b-commands.md`, **passed on 14 December 2026**, its five parts; part 3 was played twice, the first time in Manual instead of Auto. With `coder-medium`, the model ran the tests, corrected the file, and after a rejected command said that the tests had not been run again instead of claiming success.
+
+## D-075 An edit reviewed change by change (Lot P5c, 14 December 2026)
+
+14 December 2026, Lot P5c, branch `feat/p5c-review-by-change` from `develop` (`1e6ea59`), version 0.25.0 to **0.26.0**. **Baseline 1 545 tests; 1 599 at the end of the code, all passing.** The data flow is in `docs/ARCHITECTURE.md`; what the user reads is the README's section **The review of an edit**.
+
+**The owner's decisions (14 December 2026, the recommended choice each time):**
+
+1. **The proposal can be corrected in the diff**, in this lot.
+2. **Accept edits and Auto do not change:** an edit applied at once is taken back with Undo.
+3. **Saving the diff accepts the edit**, as in the reference; only the user's own save, never an automatic one.
+4. **Three existing tests were changed, and only those:** the version and the list of commands in `test/manifest.test.ts`, the list of menus in `test/editorcontext.test.ts`, lengthened and never weakened.
+
+**The rules:**
+
+- Accepting a change only marks it, and rejecting one takes it out of the diff: **nothing is written before the edit itself is accepted** (the reference's rule).
+- What is applied is **one edit**, from the first change left to the last, through the path of every edit. Undo, Undo all, the checkpoints and the checks before writing are those of before; their tests are unchanged. An edit accepted whole is the very object proposed, with the result of before.
+- The state of the review lives in the session, pure and tested (`src/changes.ts`); the diff and the panel only show it and pass gestures on.
+- An edit of more than 100 changes is reviewed as one (the reference's bound).
+
+**What the model is told was measured** on `coder-medium`, an edit of three changes with one refused, 20 runs, 16 of them with a partial acceptance (in the 4 others no edit matched the file's text; the script is in `/Users/ydekpo/p5c-bench-results`). Told not to propose a refused change again "unless the user asks for it", the model proposed it again in **5 runs of 5**: the user's first message did ask for it. Told that the refusal is the user's last word, also on a change they had asked for before, in **none of 11**, and its answer said what was not applied. The second wording ships.
+
+**Chosen by the agent:**
+
+- **The right side of the diff is a document in memory** (a file system provider of the extension's own scheme): the editor lets the user type in it and save it, and nothing reaches the disk.
+- **A change taken out by hand is a refused change** (the editor's own arrow in the margin does it too): it stays in the list and can be taken back.
+- **A file whose lines all end with CR LF keeps them.** This also corrects a fault of before: an edit of several lines was never found in such a file.
+- **The files of the conversation** come from the checkpoints, against the files as they are: a file changed since by someone else is named, not compared. What a command changed is not counted.
+
+**Deviations from the reference, each on purpose:** the changes are listed in the panel too, where a rejected one can be taken back; the count of the conversation's changed files is a line above the composer, not the header of the view.
+
+**Found by walking the real window, which the tests had not shown:** the editor's own arrow made a change vanish from the list; a refused change vanished when the user wrote on the line beside it; the files of the view were marked as renamed; an empty view stayed after a reload. All corrected, the first two each with a test.
+
+**Known and left as they are:**
+
+- **A model may claim an edit that was never made:** in 2 of the 20 runs no edit matched the file's text and the answer said that the file was changed. It is not new with this lot. The line of the changed files, absent then, is the only sign. Proposed for the release or after it: a line written by the panel when every edit of an answer failed, as it does for the last command.
+- Windows is untried. The diff closed with a correction in it asks the editor's own question.
+
+**Left out:** deleting, renaming and moving files (the audit's line E11), left for after the release: small models misuse such tools, which asks for a measure of its own.
+
+**Human test:** `docs/human-tests/P5c-review-by-change.md`, **passed on 14 December 2026**, its four parts.
