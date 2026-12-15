@@ -10,6 +10,7 @@ import {
   busyFrom,
   codeFromEnvelope,
   codeOf,
+  licenceFrom,
   overflowFrom,
   reasonFrom,
   type MachineCode,
@@ -143,11 +144,14 @@ export function failureFromResponse(
     const overflow = fromBody === "context_too_large" ? overflowFrom(envelope.data) : undefined;
     const reason = reasonFrom(fromBody, envelope.data);
     const busy = busyFrom(fromBody, envelope.data);
+    // Lot P4l: the reason and the end date of a refusal for want of a licence.
+    const licence = licenceFrom(fromBody, envelope.data);
     return new CabinetError(fromBody, {
       status,
       ...(overflow === undefined ? {} : { overflow }),
       ...(reason === undefined ? {} : { reason }),
       ...(busy === undefined ? {} : { busy }),
+      ...(licence === undefined ? {} : { licence }),
     });
   }
   if (status === 429) {

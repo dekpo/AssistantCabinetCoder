@@ -4,7 +4,7 @@
  * documentation links.
  */
 import type { ConnectionReport, ConnectionState } from "./client";
-import type { FailureReason, MachineCode } from "./codes";
+import type { FailureReason, LicenceFacts, LicenceReason, MachineCode } from "./codes";
 import type { OverflowNumbers } from "./codes";
 import type { AskReason, CommandEnd, RefusedReason } from "./commands";
 import { MAX_STEPS } from "./agent";
@@ -14,6 +14,17 @@ import { MAX_IMAGES_PER_REQUEST } from "./conversation";
 import { MAX_IMAGE_BYTES } from "./workspace";
 import { MAX_QUEUED_MESSAGES } from "./protocol";
 import { MAX_REMOVED_LINES, type EditRisk } from "./modes";
+
+/**
+ * Lot P4l: what every sentence of a refusal for want of a licence ends with: nothing the user
+ * wrote is lost, and nothing needs a reload.
+ */
+export const LICENCE_TAIL =
+  "Your conversation is kept: once this is solved, send your message again.";
+
+function licenceSentence(start: string): string {
+  return `${start} ${LICENCE_TAIL}`;
+}
 
 /** One sentence per machine code. */
 export const CODE_MESSAGES: Record<MachineCode, string> = {
@@ -71,7 +82,57 @@ export const CODE_MESSAGES: Record<MachineCode, string> = {
   server_silent:
     "The connection to the server was lost: nothing came from it, and sending the request again did not help. Check that the server is running, then try again.",
   rate_limited: "Too many requests were sent. Wait a moment and try again.",
+  // Lot P4l: the general case of a refusal for want of a licence (an unknown or absent reason).
+  licence_required: licenceSentence(
+    "The AI server's licence is not valid, so it answers no new request. Ask the person who manages the server.",
+  ),
 };
+
+/**
+ * Lot P4l (server D-154): one sentence per reason of a `licence_required` refusal, each saying who
+ * can act. `ended` has two: with the end date (`{date}`) and without it. `this_computer_only` never
+ * names a date: the server's is in the future, not an end.
+ */
+export const LICENCE_MESSAGES: Record<LicenceReason, string> & { endedOn: string } = {
+  missing: licenceSentence(
+    "The AI server has no licence yet, so it answers no new request. The person who manages the server can enter its activation code there.",
+  ),
+  ended: licenceSentence(
+    "The AI server's licence has ended, so it answers no new request until it is renewed. Ask the person who manages the server.",
+  ),
+  endedOn: licenceSentence(
+    "The AI server's licence ended on {date}, so it answers no new request until it is renewed. Ask the person who manages the server.",
+  ),
+  released: licenceSentence(
+    "The AI server's licence is now used by another server, so this one answers no new request. Ask the person who manages the server.",
+  ),
+  invalid: CODE_MESSAGES.licence_required,
+  this_computer_only: licenceSentence(
+    "This AI server answers only on its own computer: its licence does not include a shared server. Use the panel on the server's computer, or ask the person who manages the server about a licence with a shared server.",
+  ),
+};
+
+/**
+ * Lot P4l: the sentence of a `licence_required` refusal. The end date of `ended` is written in the
+ * user's own format, its month in words so that it is never ambiguous; `format` is for the tests.
+ */
+export function describeLicence(
+  licence: LicenceFacts | undefined,
+  format: { locale?: string; timeZone?: string } = {},
+): string {
+  const reason = licence?.reason;
+  if (reason === undefined) {
+    return CODE_MESSAGES.licence_required;
+  }
+  if (reason === "ended" && licence?.validUntil !== undefined) {
+    const date = new Intl.DateTimeFormat(format.locale, {
+      dateStyle: "long",
+      ...(format.timeZone === undefined ? {} : { timeZone: format.timeZone }),
+    }).format(new Date(licence.validUntil * 1000));
+    return LICENCE_MESSAGES.endedOn.replace("{date}", date);
+  }
+  return LICENCE_MESSAGES[reason];
+}
 
 export function describeCode(code: MachineCode): string {
   return CODE_MESSAGES[code];

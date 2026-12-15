@@ -4,7 +4,13 @@
  * A plain chat sends the user's and the model's turns only; the agent loop (Lot P0b) adds a short
  * system prompt, the tool definitions and the steps taken with tools (`agentRequestBody`).
  */
-import { isMachineCode, type FailureReason, type MachineCode, type OverflowNumbers } from "./codes";
+import {
+  isMachineCode,
+  type FailureReason,
+  type LicenceFacts,
+  type MachineCode,
+  type OverflowNumbers,
+} from "./codes";
 import type { CommandState } from "./commands";
 import type { Mode } from "./modes";
 import type { AnswerNote } from "./protocol";
@@ -218,6 +224,12 @@ export interface AssistantTurn {
   reasoning?: string;
   /** Lot P2r: for a failed answer, the kind of the engine's failure, as the server named it. */
   failure?: FailureReason;
+  /**
+   * Lot P4l: for an answer refused `licence_required`, the refusal's reason and the end date of
+   * `ended`, so that the sentence is the same after a reload. Saved (format 2 unchanged: an older
+   * version ignores the field).
+   */
+  licence?: LicenceFacts;
   /** Lot P2r: how many times a step was tried again after its resends failed. */
   retries?: number;
   /** Lot P2r: the loop ended by itself because it went round in circles. */
@@ -1053,6 +1065,8 @@ export interface AnswerEnd {
   reasoning?: string | undefined;
   /** Lot P2r: the kind of the engine's failure. */
   reason?: FailureReason | undefined;
+  /** Lot P4l: what a `licence_required` refusal said. */
+  licence?: LicenceFacts | undefined;
   /** Lot P2r: the loop ended by itself, going round in circles. */
   circles?: boolean | undefined;
   /** Lot P2s: how long the answer waited for the user's decisions, left out of its working time. */
@@ -1076,6 +1090,18 @@ export function finishAnswer(conversation: Conversation, end: AnswerEnd, now: nu
     }
     if (end.reason !== undefined) {
       answer.failure = end.reason;
+    }
+    if (end.code === "licence_required" && end.licence !== undefined) {
+      const kept: LicenceFacts = {};
+      if (end.licence.reason !== undefined) {
+        kept.reason = end.licence.reason;
+      }
+      if (end.licence.validUntil !== undefined) {
+        kept.validUntil = end.licence.validUntil;
+      }
+      if (Object.keys(kept).length > 0) {
+        answer.licence = kept;
+      }
     }
   }
   if (end.outcome !== "failed" && end.reasoning !== undefined && end.reasoning !== "") {

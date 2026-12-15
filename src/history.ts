@@ -4,7 +4,14 @@
  * it is rebuilt from the conversation files whenever it disagrees with them. Reading is strict: a
  * file of another shape or of a newer format is "unreadable" and is left on disk untouched.
  */
-import { isFailureReason, isMachineCode, type OverflowNumbers } from "./codes";
+import {
+  isFailureReason,
+  isLicenceDate,
+  isLicenceReason,
+  isMachineCode,
+  type LicenceFacts,
+  type OverflowNumbers,
+} from "./codes";
 import { isCommandState } from "./commands";
 import {
   IMAGE_NAME_PATTERN,
@@ -261,6 +268,21 @@ function readTurn(value: unknown): Turn | undefined {
   }
   if (state === "failed" && isFailureReason(record["failure"])) {
     turn.failure = record["failure"];
+  }
+  // Lot P4l: a refusal for want of a licence keeps its reason, and the end date of `ended`; each
+  // read strictly, a value of another shape dropped (the general sentence is then shown).
+  const licence = asRecord(record["licence"]);
+  if (state === "failed" && turn.code === "licence_required" && licence !== undefined) {
+    const kept: LicenceFacts = {};
+    if (isLicenceReason(licence["reason"])) {
+      kept.reason = licence["reason"];
+      if (kept.reason === "ended" && isLicenceDate(licence["validUntil"])) {
+        kept.validUntil = licence["validUntil"];
+      }
+    }
+    if (Object.keys(kept).length > 0) {
+      turn.licence = kept;
+    }
   }
   const retries = record["retries"];
   if (isCount(retries) && retries > 0) {

@@ -2,7 +2,13 @@
  * The content-free log: one line per call, built from a closed list of fields. A value that does
  * not have the expected shape is dropped, so no text can reach the output channel through here.
  */
-import { SERVER_PHASES, isFailureReason, isMachineCode, type MachineCode } from "./codes";
+import {
+  LICENCE_REASONS,
+  SERVER_PHASES,
+  isFailureReason,
+  isMachineCode,
+  type MachineCode,
+} from "./codes";
 import { CHECKPOINT_ACTIONS, EDIT_RISKS, MODES } from "./modes";
 
 export const CALL_NAMES = [
@@ -188,6 +194,11 @@ export interface CallRecord {
   risk?: string | undefined;
   /** Lot P2w: the highest rung of the window's ladder a request of the loop used (`LOG_RUNGS`). */
   rung?: string | undefined;
+  /**
+   * Lot P4l: why the server refused for want of a licence (`codes.LICENCE_REASONS`); absent for
+   * the general case. The end date is never logged.
+   */
+  licence?: string | undefined;
   /** Lot P2w: how many earlier calls' arguments a request left out. */
   argsMasked?: number | undefined;
   /** Lot P2w: after a hand-over to a fresh window, how many of the answer's steps it stands for. */
@@ -410,6 +421,7 @@ export function formatCallLine(record: CallRecord, now: Date): string {
     ["mode", oneOf(record.mode, MODES)],
     ["risk", oneOf(record.risk, EDIT_RISKS)],
     ["rung", oneOf(record.rung, LOG_RUNGS)],
+    ["licence", oneOf(record.licence, LICENCE_REASONS)],
     [
       "action",
       record.call === "tab"

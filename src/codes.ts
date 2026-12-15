@@ -19,6 +19,8 @@ export const CONTRACT_ERROR_CODES = [
   "user_busy",
   "rate_limited",
   "unauthorized",
+  // Lot P4l (server D-154): the server has no usable licence and refuses new model requests.
+  "licence_required",
 ] as const;
 
 export type ContractErrorCode = (typeof CONTRACT_ERROR_CODES)[number];
@@ -219,6 +221,67 @@ export function busyFrom(code: MachineCode, data: unknown): BusyNumbers | undefi
 }
 
 /**
+ * Lot P4l (server D-154): why a server refused a request `licence_required` 402, a machine word
+ * of the contract's `data.reason`: never activated, ended, now serving another server, not valid,
+ * or a licence without a shared server asked from another computer. An unknown word is the
+ * general case (no reason kept).
+ */
+export const LICENCE_REASONS = [
+  "missing",
+  "ended",
+  "released",
+  "invalid",
+  "this_computer_only",
+] as const;
+export type LicenceReason = (typeof LICENCE_REASONS)[number];
+
+export function isLicenceReason(value: unknown): value is LicenceReason {
+  return typeof value === "string" && (LICENCE_REASONS as readonly string[]).includes(value);
+}
+
+/**
+ * Lot P4l: the end date a refusal may carry is kept only when it is a sound number of Unix
+ * seconds, from 1 January 2020 to 1 January 2100 (UTC): a date in milliseconds, a negative or a
+ * fractional number is dropped.
+ */
+export const LICENCE_DATE_FROM = 1_577_836_800;
+export const LICENCE_DATE_UNTIL = 4_102_444_800;
+
+export function isLicenceDate(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isSafeInteger(value) &&
+    value >= LICENCE_DATE_FROM &&
+    value < LICENCE_DATE_UNTIL
+  );
+}
+
+/**
+ * Lot P4l: what the panel keeps of a `licence_required` refusal: the reason when it is one of the
+ * contract's words, and the end date (`valid_until`, Unix seconds) only with `ended`, the one
+ * reason whose sentence shows it. With `this_computer_only` the server's date is in the future and
+ * is never read as an end; with the others it says nothing the user needs.
+ */
+export interface LicenceFacts {
+  reason?: LicenceReason;
+  validUntil?: number;
+}
+
+/** The facts of a `licence_required` envelope (an empty object for the general case). */
+export function licenceFrom(code: MachineCode, data: unknown): LicenceFacts | undefined {
+  if (code !== "licence_required") {
+    return undefined;
+  }
+  const fields = fieldsOf(data);
+  const reason = fields?.["reason"];
+  if (!isLicenceReason(reason)) {
+    return {};
+  }
+  const validUntil = fields?.["valid_until"];
+  return reason === "ended" && isLicenceDate(validUntil) ? { reason, validUntil } : { reason };
+}
+
+/**
  * The only error type the extension throws on purpose. `message` is the machine code itself, so
  * nothing the server (or the user) wrote can reach a log or a stack trace through it.
  * `detail` is a Node error code such as `ECONNREFUSED`, never text from a response.
@@ -232,6 +295,8 @@ export class CabinetError extends Error {
   readonly reason: FailureReason | undefined;
   /** Lot P4f: what a refusal of the editor's line said. */
   readonly busy: BusyNumbers | undefined;
+  /** Lot P4l: what a `licence_required` refusal said. */
+  readonly licence: LicenceFacts | undefined;
 
   constructor(
     code: MachineCode,
@@ -241,6 +306,7 @@ export class CabinetError extends Error {
       overflow?: OverflowNumbers;
       reason?: FailureReason;
       busy?: BusyNumbers;
+      licence?: LicenceFacts;
     } = {},
   ) {
     super(code);
@@ -251,6 +317,7 @@ export class CabinetError extends Error {
     this.overflow = options.overflow;
     this.reason = options.reason;
     this.busy = options.busy;
+    this.licence = options.licence;
   }
 }
 
