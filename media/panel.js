@@ -1447,11 +1447,31 @@
     post({ type: "dropFiles", uris: addresses, files: droppedFiles.length > 0 });
   });
 
+  /**
+   * Lot P6a: the extension asks for the composer, then reveals the view: the editor takes the focus
+   * from the input and gives it back, some 50 ms later, to the page alone. For a moment the page
+   * hands it to the composer again.
+   */
+  const COMPOSER_FOCUS_MS = 1000;
+  let composerWanted = 0;
+
+  function focusComposer() {
+    composerWanted = Date.now() + COMPOSER_FOCUS_MS;
+    input.focus();
+  }
+
+  window.addEventListener("focus", function () {
+    if (Date.now() < composerWanted) {
+      input.focus();
+    }
+  });
+
   /** Lot P2g: the extension's references for the composer, and the files a drop left to attach. */
   function onInsert(message) {
     // Lot P4i: what is inserted goes to the composer, which an enlarged image would keep closed.
     closeViewer();
     insertTexts(message.texts);
+    focusComposer();
     if (message.attachFiles === true && droppedFiles.length > 0) {
       attachFiles(droppedFiles);
     }
@@ -3887,7 +3907,7 @@
     } else if (message.type === "focus") {
       // Lot P4d: Focus Input (Lot P4i: an enlarged image closes first, it keeps the composer closed).
       closeViewer();
-      input.focus();
+      focusComposer();
     }
   });
 

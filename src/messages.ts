@@ -1019,6 +1019,8 @@ export function describeCommandEnd(end: CommandEnd): string {
       return `exit code ${end.code}`;
     case "unknown":
       return "ended, result unknown";
+    case "not_read":
+      return "not run: PowerShell could not read the line";
     case "stopped":
       return end.ended ? "stopped" : "stopped, the program may still be running";
     case "timeout":

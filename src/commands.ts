@@ -14,6 +14,7 @@
  */
 import { withoutInvisible } from "./composer";
 import { editRisk, type Mode } from "./modes";
+import type { WindowsShell } from "./platform";
 
 /** The tool's name, as the model calls it. */
 export const RUN_COMMAND = "run_command";
@@ -80,15 +81,25 @@ export interface CommandContext {
   roots: readonly string[];
   /** Whether the terminal's shell reads a line as zsh and bash do (others were never measured). */
   posixShell: boolean;
+  /**
+   * Lot P6a: a shell of Windows that was measured. A listed command then runs only when it is the
+   * listed text to the character: these rules read a line as zsh and bash do, so two spellings
+   * they find equal are not known to be equal there.
+   */
+  windowsShell?: WindowsShell;
   /** Whether the file that defines this listed command changed since it was listed. */
   definitionChanged?: boolean;
 }
 
-/** Programs that give the rights of another user. */
-const ADMINISTRATOR = new Set(["sudo", "su", "doas", "pkexec", "runas"]);
+/** Programs that give the rights of another user (`runas` is also a word of `Start-Process`). */
+const ADMINISTRATOR = new Set(["sudo", "su", "doas", "pkexec", "runas", "gsudo"]);
 
 /** Programs that delete. */
-const DELETERS = new Set(["rm", "rmdir", "unlink", "shred", "srm", "dd", "truncate", "del"]);
+const DELETERS = new Set([
+  ...["rm", "rmdir", "unlink", "shred", "srm", "dd", "truncate", "del"],
+  // Lot P6a: the names of Windows.
+  ...["remove-item", "ri", "rd", "erase", "clear-content", "clc", "format", "format-volume"],
+]);
 
 /** Programs whose work is the network. */
 const NETWORK = new Set([
@@ -96,6 +107,11 @@ const NETWORK = new Set([
   ...["ssh", "scp", "rsync", "ping", "dig", "nslookup", "host", "open", "xdg-open", "start"],
   ...["gh", "glab", "aws", "gcloud", "az", "kubectl", "helm", "terraform", "docker", "podman"],
   ...["npx", "pnpx", "bunx", "uvx", "pipx", "brew", "apt", "apt-get", "dnf", "yum", "pacman"],
+  // Lot P6a: the names of Windows.
+  ...["invoke-webrequest", "iwr", "invoke-restmethod", "irm", "start-bitstransfer", "bitsadmin"],
+  ...["certutil", "test-netconnection", "tnc", "test-connection", "resolve-dnsname", "tracert"],
+  ...["winget", "choco", "scoop", "install-module", "install-package", "install-script"],
+  ...["update-module", "invoke-item", "ii", "explorer", "net", "net1", "enter-pssession"],
 ]);
 
 /** Subcommands that install, send or download, by program. */
@@ -132,6 +148,10 @@ const CARRIERS = new Set([
   // The words of the shell after which a command comes.
   ...["if", "then", "else", "elif", "while", "until", "do", "for", "case", "function", "coproc"],
   ...["!", "repeat", "select", "alias", "trap"],
+  // Lot P6a: the names of Windows.
+  ...["invoke-expression", "iex", "invoke-command", "icm", "start-process", "saps", "start"],
+  ...["start-job", "sajb", "foreach-object", "where-object", "wsl", "py", "cscript", "wscript"],
+  ...["mshta", "rundll32", "msiexec", "schtasks", "forfiles", "call"],
 ]);
 
 /** Package managers that run a program by name with one of these subcommands. */
@@ -362,10 +382,42 @@ function isOutside(path: string, roots: readonly string[]): boolean {
   if (path.split(/[\\/]/).includes("..") || path.startsWith("~")) {
     return true;
   }
+  if (onWindows(roots)) {
+    const named = windowsPath(path);
+    return (
+      /^(\/|[a-z]:)/.test(named) &&
+      !roots.map(windowsPath).some((root) => named === root || named.startsWith(`${root}/`))
+    );
+  }
   if (!path.startsWith("/") && !/^[A-Za-z]:[\\/]/.test(path) && !path.startsWith("\\\\")) {
     return false;
   }
   return !roots.some((root) => path === root || path.startsWith(`${root.replace(/\/$/, "")}/`));
+}
+
+/** Lot P6a: whether the project's folders are those of Windows (`C:\` or `\\server`). */
+function onWindows(roots: readonly string[]): boolean {
+  return roots.some((root) => /^([A-Za-z]:|\\\\)/.test(root));
+}
+
+/**
+ * A line as a shell of Windows may read it: no backtick (PowerShell's escape), a backslash as the
+ * border of two folders, and a quoted path in one word (`& 'C:\Program Files\Git\bin\git.exe'`).
+ */
+function windowsLine(line: string): string {
+  return line
+    .replace(/`/g, "")
+    .replace(/\\/g, "/")
+    .replace(/(['"])([^'"]*\/[^'"]*)\1/g, (quoted) => quoted.replace(/ /g, "_"));
+}
+
+/** A path of Windows in one spelling: Git Bash's `/c/` as a drive, slashes, lower case. */
+function windowsPath(path: string): string {
+  return path
+    .replace(/\\/g, "/")
+    .replace(/^\/([A-Za-z])(?=\/|$)/, "$1:")
+    .replace(/\/+$/, "")
+    .toLowerCase();
 }
 
 /** What a path alone says: the edit's safety check already knows the secret files and `.git`. */
@@ -384,11 +436,12 @@ function pathRisk(path: string): ReturnType<typeof editRisk> {
 
 /** Whether a word names the whole project, or everything in a folder above all others. */
 function isEverything(word: string, roots: readonly string[]): boolean {
-  const path = word.replace(/\/+$/, "");
+  const windows = onWindows(roots);
+  const path = windows ? windowsPath(word) : word.replace(/\/+$/, "");
   return (
-    ["", ".", "*", "./*", ".*", "**"].includes(path) ||
+    ["", ".", "*", "./*", ".*", "**", ...(windows ? ["*.*", "./*.*"] : [])].includes(path) ||
     roots.some((root) => {
-      const bare = root.replace(/\/$/, "");
+      const bare = windows ? windowsPath(root) : root.replace(/\/$/, "");
       return path === bare || path === `${bare}/*`;
     })
   );
@@ -419,7 +472,13 @@ export function judgeCommand(line: string, context: CommandContext): CommandJudg
   // One plain command is judged on its own words; any other line on all that may hide in it.
   const plain =
     doubts.size === 0 && !runsAnother({ name: programName(words[0] ?? ""), rest: words.slice(1) });
-  const parts = plain ? [{ words, redirected: false }] : readLoosely(command);
+  const parts = plain
+    ? [{ words, redirected: false }]
+    : [
+        ...readLoosely(command),
+        // Lot P6a: on Windows a backslash also parts folders, and PowerShell's escape is a backtick.
+        ...(context.windowsShell === undefined ? [] : readLoosely(windowsLine(command))),
+      ];
   const programs = parts.flatMap(programsOf);
   const paths = parts.flatMap((part) => part.words.slice(1)).flatMap(pathsIn);
   // The first word is a program: a path to it counts too, except in the system's own folders.
@@ -466,14 +525,11 @@ export function judgeCommand(line: string, context: CommandContext): CommandJudg
   add("deletes", deletes);
   add("secret_file", secret);
   add("outside_project", outside);
-  add("other_shell", !context.posixShell);
+  add("other_shell", !context.posixShell && context.windowsShell === undefined);
   add("definition_changed", context.definitionChanged === true);
   if (context.mode === "auto") {
-    const listed = context.allowList.some((entry) => {
-      const reading = readStrictly(entry.trim());
-      return reading.doubts.size === 0 && sameWords(reading.words, words);
-    });
-    add("not_listed", !listed);
+    const list = context.allowList.map((entry) => ({ command: entry }));
+    add("not_listed", listedAs(command, list, context.windowsShell !== undefined) === undefined);
   } else {
     reasons.add("mode_asks");
   }
@@ -585,6 +641,8 @@ export type CommandEnd =
   | { kind: "exit"; code: number }
   /** The terminal gave no exit code. */
   | { kind: "unknown" }
+  /** Lot P6a: PowerShell could not read the line, so nothing of it ran (`notRead`). */
+  | { kind: "not_read" }
   /** The user stopped it, or it ran out of time; `ended`: the terminal said that it ended. */
   | { kind: "stopped"; ended: boolean }
   | { kind: "timeout"; ended: boolean };
@@ -600,11 +658,29 @@ export function describeEnd(end: CommandEnd): string {
         : `The command failed; the terminal reports exit code ${end.code}.`;
     case "unknown":
       return "The command ended, but the terminal gave no exit code: whether it succeeded is unknown. Do not say that it passed.";
+    case "not_read":
+      return "Nothing ran: PowerShell could not read this line. Do not say that it passed. Write one plain command, without && or ||.";
     case "stopped":
       return `The user stopped the command before its end.${end.ended ? "" : STILL_RUNNING}`;
     case "timeout":
       return `The command was stopped because it took too long.${end.ended ? "" : STILL_RUNNING}`;
   }
+}
+
+/**
+ * Lot P6a: the end of a command in PowerShell. Measured: a line it cannot read (`a && b` in Windows
+ * PowerShell 5.1) runs nothing and is reported with the code 0, a success. Its output is then only
+ * the parser's error, whose second line quotes the command and whose category is never translated.
+ */
+export function powershellEnd(end: CommandEnd, line: string, output: OutputKeeper): CommandEnd {
+  if (end.kind !== "exit" || end.code !== 0 || output.dropped > 0) {
+    return end;
+  }
+  const lines = cleanOutput(output.parts().start).split("\n");
+  const quoted = (lines[1] ?? "").replace(/^\+ /, "").trim();
+  const ownLine = quoted.startsWith("...") || line.trim().startsWith(quoted.slice(0, 40));
+  const parser = lines.join("").replace(/\s+/g, "").includes("CategoryInfo:ParserError:");
+  return lines[1]?.startsWith("+ ") === true && ownLine && parser ? { kind: "not_read" } : end;
 }
 
 export const OUTPUT_LEAD =
@@ -709,14 +785,19 @@ export const RUN_COMMAND_DEFINITION = {
 
 // --- Lot P5b: the commands in the panel ------------------------------------------------------------
 
+/** Lot P6a: added to the tool's text when its terminal is Windows PowerShell. */
+export const POWERSHELL_NOTE =
+  " The terminal is Windows PowerShell: a failure is always reported as exit code 1.";
+
 /** The most characters of listed commands named in the tool's text. */
 const MAX_NAMED_CHARS = 600;
 
 /**
  * The tool's text in Auto: the user's listed commands are named, to be written as they are (the
- * list is word for word, and the models write one command in several ways).
+ * list is word for word, and the models write one command in several ways). Lot P6a: PowerShell is
+ * named, since the models write for a Unix shell.
  */
-export function commandDescription(listed: readonly string[]): string {
+export function commandDescription(listed: readonly string[], powershell = false): string {
   const named: string[] = [];
   let chars = 0;
   for (const command of listed) {
@@ -726,7 +807,7 @@ export function commandDescription(listed: readonly string[]): string {
     }
     named.push(command);
   }
-  const base = RUN_COMMAND_DEFINITION.function.description;
+  const base = `${RUN_COMMAND_DEFINITION.function.description}${powershell ? POWERSHELL_NOTE : ""}`;
   return named.length === 0
     ? base
     : `${base} These run without asking the user, only when written exactly like this: ${named.join(" ; ")}`;
@@ -766,6 +847,8 @@ export function stateOfEnd(end: CommandEnd): CommandState {
       return end.code === 0 ? "passed" : "failed";
     case "unknown":
       return "unknown";
+    case "not_read":
+      return "failed";
     default:
       return end.ended ? "stopped" : "still_running";
   }
@@ -829,15 +912,26 @@ export function parseListed(value: unknown): ListedCommand[] {
   return out;
 }
 
-/** The entry of the list this line matches, word for word as `judgeCommand` does. */
-export function listedAs(line: string, list: readonly ListedCommand[]): ListedCommand | undefined {
+/**
+ * The entry of the list this line matches, word for word as `judgeCommand` does; `exact`: to the
+ * character (Lot P6a, the shells of Windows).
+ */
+export function listedAs(
+  line: string,
+  list: readonly ListedCommand[],
+  exact = false,
+): ListedCommand | undefined {
   const reading = readStrictly(line.trim());
   if (reading.doubts.size > 0) {
     return undefined;
   }
   return list.find((entry) => {
     const other = readStrictly(entry.command.trim());
-    return other.doubts.size === 0 && sameWords(other.words, reading.words);
+    return (
+      other.doubts.size === 0 &&
+      sameWords(other.words, reading.words) &&
+      (!exact || entry.command.trim() === line.trim())
+    );
   });
 }
 
@@ -864,6 +958,8 @@ export interface CommandRunner {
   available(): boolean;
   /** Whether the shell was measured to read a line as zsh and bash do. */
   posixShell(): boolean;
+  /** Lot P6a: the measured shell of Windows its terminal opens; `undefined` anywhere else. */
+  windowsShell?(): WindowsShell | undefined;
   /**
    * Runs the line, exactly as given, in a new visible terminal in `folder`; `undefined`: the
    * terminal cannot run commands and nothing was started.

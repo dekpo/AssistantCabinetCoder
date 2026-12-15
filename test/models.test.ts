@@ -459,6 +459,14 @@ describe("the panel's model menu against a server that marks its range", () => {
     );
   });
 
+  it("starts a new tab on the server's default model as well (Lot P6a)", async () => {
+    const { host, session } = await setup("range-server");
+    const second = new ChatSession(host);
+    sessions.push(second);
+    second.shareFrom(session);
+    assert.equal(host.lastState().model, STUB_RANGE_DEFAULT);
+  });
+
   it("draws nothing new for a server that marks no range", async () => {
     const { host } = await setup("ok");
     const state = host.lastState();

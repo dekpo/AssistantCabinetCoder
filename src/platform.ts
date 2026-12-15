@@ -133,3 +133,65 @@ export function desktopPlaces(nodePlatform: string, env: Environment): DesktopPl
       return undefined;
   }
 }
+
+/**
+ * Lot P6a: whether two absolute paths name the same file as the system compares names. On Windows
+ * the editor writes a drive in lower case (`c:\`) and the disk gives it in upper case (`C:\`), so a
+ * comparison of the texts never matched there.
+ */
+export function samePath(a: string, b: string, nodePlatform: string): boolean {
+  if (platformKind(nodePlatform) !== "windows") {
+    return a === b;
+  }
+  const fold = (file: string): string => path.win32.normalize(file).toLowerCase();
+  return fold(a) === fold(b);
+}
+
+/** The shells of Windows whose terminal was measured (docs/COMMANDS-DESIGN.md section 3.3). */
+export type WindowsShell = "powershell" | "bash";
+
+/** How the terminal of a command is opened on this system. */
+export interface CommandTerminal {
+  /** The program to open; absent: the user's own default. */
+  shellPath?: string;
+  /** What the terminal's environment holds beyond the command's own variables. */
+  env: Record<string, string>;
+  /** Absent: not Windows, or a shell that was not measured there. */
+  windowsShell?: WindowsShell;
+}
+
+const WINDOWS_POWERSHELL = ["System32", "WindowsPowerShell", "v1.0", "powershell.exe"];
+
+/**
+ * Lot P6a: the terminal of a command, from the user's default shell. On Windows the editor cannot
+ * follow a command in Command Prompt, so PowerShell, which is always there, takes its place; and
+ * Windows refuses every script by default, the editor's own included, so PowerShell may run local
+ * scripts in this terminal alone (`RemoteSigned`, read by PowerShell from its environment: nothing
+ * is changed on the machine, and an organisation's policy still wins).
+ */
+export function commandTerminal(
+  nodePlatform: string,
+  shell: string,
+  env: Environment,
+): CommandTerminal {
+  if (platformKind(nodePlatform) !== "windows") {
+    return { env: {} };
+  }
+  const name = path.win32.basename(shell).toLowerCase();
+  const scripts = { PSExecutionPolicyPreference: "RemoteSigned" };
+  if (name === "cmd.exe") {
+    const root = absoluteEnv(env, "SystemRoot", path.win32.isAbsolute) ?? "C:\\Windows";
+    const shellPath = path.win32.join(root, ...WINDOWS_POWERSHELL);
+    return { shellPath, env: scripts, windowsShell: "powershell" };
+  }
+  if (name === "powershell.exe") {
+    return { env: scripts, windowsShell: "powershell" };
+  }
+  if (name === "pwsh.exe") {
+    return { env: scripts };
+  }
+  // The `bash.exe` of System32 opens WSL, another system with its own folders.
+  return name === "bash.exe" && !/[\\/]system32[\\/]/i.test(shell)
+    ? { env: {}, windowsShell: "bash" }
+    : { env: {} };
+}

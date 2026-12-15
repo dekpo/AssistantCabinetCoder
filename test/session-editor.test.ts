@@ -128,7 +128,7 @@ class Host implements SessionHost {
   readonly notes: { kind: string; text: string }[] = [];
   reveals = 0;
   now = 1_700_000_000_000;
-  platform: NodeJS.Platform = "darwin";
+  platform: NodeJS.Platform = process.platform;
 
   constructor(
     readonly store: ConversationStore,

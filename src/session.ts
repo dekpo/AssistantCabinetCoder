@@ -57,6 +57,7 @@ import {
   definitionFile,
   judgeCommand,
   listedAs,
+  powershellEnd,
   maskedCommandResult,
   oddCharacters,
   outputOfResult,
@@ -657,6 +658,8 @@ export class ChatSession {
   private history: ConversationSummary[] = [];
   private models: string[] = [];
   private model: string | undefined;
+  /** The model a workspace starts with while the user has chosen none (`models.startModel`). */
+  private firstModel: string | undefined;
   private phase: Phase = "idle";
   private since: number | undefined;
   /** Lot P2s: when the step in progress began, and how long the open answer waited for the user. */
@@ -953,7 +956,9 @@ export class ChatSession {
       this.lastPick = source.lastPick;
     }
     if (this.models.length > 0) {
-      this.chooseModel(this.model);
+      // Lot P6a: a new tab starts as the first one did, on the server's default model.
+      this.firstModel = source.firstModel;
+      this.chooseModel(this.model, this.firstModel);
     }
     this.postState();
   }
@@ -1497,7 +1502,8 @@ export class ChatSession {
       // Lot P4a: an engine that is down is said as such, not as models without tools.
       this.runtimeDown = runtimeLooksDown(result.models);
       this.connectionNotice = this.runtimeDown ? PANEL.runtimeDown : undefined;
-      this.chooseModel(this.model, startModel(menu, serverDefault));
+      this.firstModel = startModel(menu, serverDefault);
+      this.chooseModel(this.model, this.firstModel);
       // Lot P3: the catalogue of roles, when the server says it has one.
       this.agentsFeature = result.features.agents;
       await this.fetchRoles(resolved.options);
@@ -3078,7 +3084,8 @@ export class ChatSession {
     runner: CommandRunner,
   ): Promise<{ judged: CommandJudgement; listed: boolean }> {
     const list = this.listed();
-    const entry = listedAs(command, list);
+    const windowsShell = runner.windowsShell?.();
+    const entry = listedAs(command, list, windowsShell !== undefined);
     const changed =
       entry !== undefined && entry.digest !== (await this.definitionDigest(command, folder));
     const judged = judgeCommand(command, {
@@ -3086,6 +3093,7 @@ export class ChatSession {
       allowList: list.map((each) => each.command),
       roots,
       posixShell: runner.posixShell(),
+      ...(windowsShell === undefined ? {} : { windowsShell }),
       definitionChanged: changed,
     });
     return { judged, listed: entry !== undefined && !changed };
@@ -3149,7 +3157,7 @@ export class ChatSession {
           card.reasons = judged.reasons;
           const canList =
             this.host.saveCommandList !== undefined &&
-            runner.posixShell() &&
+            (runner.posixShell() || runner.windowsShell?.() !== undefined) &&
             canBeListed(command, roots);
           if (canList) {
             card.list = listed ? "listed" : "offered";
@@ -3291,7 +3299,9 @@ export class ChatSession {
         ? { status: "stopped", result: STOPPED_RESULT, note: TOOL_NOTES.stopped }
         : noTerminal();
     }
-    const end = await this.followCommand(card, running, signal);
+    const said = await this.followCommand(card, running, signal);
+    const end =
+      runner.windowsShell?.() === "powershell" ? powershellEnd(said, card.command, keeper) : said;
     const state = stateOfEnd(end);
     return {
       status:
@@ -3417,9 +3427,13 @@ export class ChatSession {
 
   /** What an asking card says of the list: listed, then the list emptied, it can be added again. */
   private listOffer(card: CommandCard): CommandCard["list"] {
-    return card.list === "listed" && listedAs(card.command, this.listed()) === undefined
-      ? "offered"
-      : card.list;
+    return card.list === "listed" && !this.inList(card.command) ? "offered" : card.list;
+  }
+
+  /** Whether a command is on the list, to the character in a shell of Windows (Lot P6a). */
+  private inList(command: string): boolean {
+    const exact = this.host.workspace?.commands?.windowsShell?.() !== undefined;
+    return listedAs(command, this.listed(), exact) !== undefined;
   }
 
   /** The open card as the panel draws it. */
@@ -3429,7 +3443,7 @@ export class ChatSession {
       return undefined;
     }
     const list = this.listOffer(card);
-    const inList = listedAs(card.command, this.listed()) !== undefined;
+    const inList = this.inList(card.command);
     const odd = oddCharacters(card.command);
     const view: ViewCommand = {
       text: card.command,
@@ -3834,7 +3848,7 @@ export class ChatSession {
       const mode = this.mode;
       const problemsTool = this.problemsTool();
       const tools = filterTools(
-        toolDefinitionsFor(this.visionModels.has(model), mode, problemsTool, this.commandsTool()),
+        this.modeTools(this.visionModels.has(model), mode),
         this.roleAllowed(conversation),
       );
       fixed =
@@ -4213,15 +4227,21 @@ export class ChatSession {
       return undefined;
     }
     const mode = this.messageMode(conversation);
-    return filterTools(
-      toolDefinitionsFor(
-        this.visionModels.has(model),
-        mode,
-        this.problemsTool(),
-        this.commandsTool(),
-      ),
-      allowed,
-    ).map((tool) => tool.function.name);
+    return filterTools(this.modeTools(this.visionModels.has(model), mode), allowed).map(
+      (tool) => tool.function.name,
+    );
+  }
+
+  /** The tools of a mode, with what this window gives: its problems, its commands, their shell. */
+  private modeTools(imageTool: boolean, mode: Mode): ReturnType<typeof toolDefinitionsFor> {
+    const powershell = this.host.workspace?.commands?.windowsShell?.() === "powershell";
+    return toolDefinitionsFor(
+      imageTool,
+      mode,
+      this.problemsTool(),
+      this.commandsTool(),
+      powershell,
+    );
   }
 
   /**
@@ -4295,7 +4315,7 @@ export class ChatSession {
     const mode = this.messageMode(conversation);
     // Lot P4c: `list_problems`, and its sentence, only when the editor gives its problems.
     const problemsTool = this.problemsTool();
-    const modeTools = toolDefinitionsFor(imageTool, mode, problemsTool, this.commandsTool());
+    const modeTools = this.modeTools(imageTool, mode);
     // Lot P3 (D-060): a role filters the mode's tools and adds its part after the memory.
     const tools = filterTools(modeTools, this.roleAllowed(conversation));
     const system = withRole(

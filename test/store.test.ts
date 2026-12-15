@@ -39,7 +39,7 @@ async function filesBelow(folder: string): Promise<string[]> {
       if (entry.isDirectory()) {
         await walk(full);
       } else {
-        found.push(path.relative(folder, full));
+        found.push(path.relative(folder, full).split(path.sep).join("/"));
       }
     }
   };

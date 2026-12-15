@@ -175,8 +175,12 @@ export async function isGitIgnored(
   return isIgnored(ignores, parts.join("/"), false);
 }
 
-function inside(root: string, candidate: string): boolean {
-  return candidate.startsWith(root.endsWith(path.sep) ? root : root + path.sep);
+/** The path of `candidate` below `root`, as the system compares names; `undefined` when outside. */
+function below(root: string, candidate: string): string | undefined {
+  const rel = path.relative(root, candidate);
+  return rel === "" || rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)
+    ? undefined
+    : rel.split(path.sep).join("/");
 }
 
 /**
@@ -193,9 +197,13 @@ export async function searchMenu(
   rules: MenuRules,
 ): Promise<MenuResult> {
   const real: string[] = [];
+  // Lot P6a: the editor names its files under the folder as it was opened, which may differ from
+  // the disk's own name of it (a link; on Windows, the case of the drive).
+  const opened: string[] = [];
   for (const root of roots) {
     try {
       real.push(await fs.realpath(root));
+      opened.push(root);
     } catch {
       // A folder that no longer exists offers nothing.
     }
@@ -204,22 +212,14 @@ export async function searchMenu(
     return { items: [], complete: true, indexed: 0 };
   }
   const own = (absolute: string): { root: string; rel: string; index: number } | undefined => {
-    let best = -1;
+    let best: { root: string; rel: string; index: number } | undefined;
     for (const [index, root] of real.entries()) {
-      if (inside(root, absolute) && (best < 0 || root.length > (real[best] as string).length)) {
-        best = index;
+      const rel = below(root, absolute) ?? below(opened[index] as string, absolute);
+      if (rel !== undefined && (best === undefined || root.length > best.root.length)) {
+        best = { root, rel, index };
       }
     }
-    return best < 0
-      ? undefined
-      : {
-          root: real[best] as string,
-          rel: path
-            .relative(real[best] as string, absolute)
-            .split(path.sep)
-            .join("/"),
-          index: best,
-        };
+    return best;
   };
   const ruleSets: RootRules[] = [];
   for (const root of real) {
