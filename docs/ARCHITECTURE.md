@@ -130,6 +130,15 @@ The design and its facts are `docs/COMMANDS-DESIGN.md`; the rules are `src/comma
 5. **The model** reads `reviewResult`: the counts, the lines refused as they still read, the user's own text, bounded; the log has `changes=`, `refused=`, `corrected=`.
 6. **The conversation's files** are read again after each edit, Undo and rewind (`session.readFiles`): `fileChanges` takes the checkpoints' edits back from the text of the file now, only while it is exactly as they left it. `showFiles` opens one diff, or the editor's view of several; both end with the window, so they are closed at the next start.
 
+## Windows (Lot P6a, D-078)
+
+1. **Names of files.** The editor writes a drive in lower case (`c:\`), the disk answers in upper case (`C:\`). Two paths are compared by `platform.samePath`, and "inside this folder" is read with `path.relative`, never with the start of a text (`fileindex`, `workspace`, the unsaved files and the problems of `extension`).
+2. **The terminal of a command** is chosen by `platform.commandTerminal` from the user's default shell: PowerShell (its environment alone allows local scripts), PowerShell instead of Command Prompt, or Git Bash. `windowsShell` names a measured shell; another one asks for every command.
+3. **The rules** read each line a second time as Windows would (`windowsLine`, `windowsPath`), and a listed command must be the same to the character (`listedAs(..., exact)`).
+4. **The end.** `powershellEnd` turns a code 0 that only reports PowerShell's own parser error into `not_read`.
+5. **The store.** Node's file modes (`0600`, `0700`) do nothing on Windows: the conversations are protected by the rights they inherit from the user's profile (read on 15 December 2026: the user, the administrators and the system).
+6. **The composer's focus.** The editor, revealing the view, gives the focus to the page and not to its input. `media/panel.js` (`focusComposer`) hands it to the composer for one second after the extension asked for it. This holds on every system.
+
 ## A server without a valid licence (Lot P4l, D-076)
 
 1. **The refusal** is a 402 before any answer. `client.failureFromResponse` reads its envelope; `codes.licenceFrom` keeps a known reason (`LICENCE_REASONS`) and, with `ended` only, a plausible date. The rest is dropped.

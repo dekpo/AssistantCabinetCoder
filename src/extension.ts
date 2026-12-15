@@ -51,7 +51,7 @@ import {
   UI,
 } from "./messages";
 import { isMode, planUndo } from "./modes";
-import { desktopPlaces } from "./platform";
+import { commandTerminal, desktopPlaces, samePath } from "./platform";
 import { isProgressDisplay } from "./protocol";
 import type { LanguageService, ServiceLocation, ServiceSymbol } from "./navigation";
 import { registerChatView } from "./panel";
@@ -141,6 +141,11 @@ function readExcludes(): SafePattern[] {
   ]);
 }
 
+/** Lot P6a: whether the editor's path and the disk's name the same file on this system. */
+function isSame(fsPath: string, absolute: string): boolean {
+  return samePath(fsPath, absolute, process.platform);
+}
+
 /** Lot P4c: a diagnostic's code as text (a number, a word, or a code with a link). */
 function codeText(code: vscode.Diagnostic["code"]): string | undefined {
   const value = typeof code === "object" && code !== null ? code.value : code;
@@ -194,7 +199,7 @@ function editorProblems(): ProblemSource {
       waitForQuiet(
         (listener) => {
           const subscription = vscode.languages.onDidChangeDiagnostics((event) => {
-            if (event.uris.some((uri) => uri.scheme === "file" && uri.fsPath === absolute)) {
+            if (event.uris.some((uri) => uri.scheme === "file" && isSame(uri.fsPath, absolute))) {
               listener();
             }
           });
@@ -861,19 +866,24 @@ function editorCommands(): { runner: CommandRunner; registration: vscode.Disposa
     terminal?.dispose();
     terminal = undefined;
   };
+  /** The terminal of a command, from the user's default shell as it is now (Lot P6a). */
+  const opened = () => commandTerminal(process.platform, vscode.env.shell, process.env);
 
   const runner: CommandRunner = {
     available: () => usable,
-    // Measured on macOS only (docs/COMMANDS-DESIGN.md): elsewhere a listed command asks too.
+    // Measured on macOS and Windows (docs/COMMANDS-DESIGN.md): elsewhere a listed command asks too.
     posixShell: () => process.platform === "darwin" && /\/(zsh|bash)$/.test(vscode.env.shell),
+    windowsShell: () => opened().windowsShell,
     start: async (line, folder, onOutput, signal) => {
       // The terminal of the command before stayed visible until now.
       closeLast();
+      const { shellPath, env } = opened();
       const shown = vscode.window.createTerminal({
         name: TERMINAL_NAME,
         cwd: folder,
+        ...(shellPath === undefined ? {} : { shellPath }),
         // No colours, no pager that waits for a key, no watch mode.
-        env: { NO_COLOR: "1", PAGER: "cat", GIT_PAGER: "cat", CI: "1" },
+        env: { NO_COLOR: "1", PAGER: "cat", GIT_PAGER: "cat", CI: "1", ...env },
         isTransient: true,
       });
       terminal = shown;
@@ -1020,7 +1030,7 @@ function editorWorkspace(excluded: (relative: string) => boolean): {
     }),
     isUnsaved: (absolute) =>
       vscode.workspace.textDocuments.some(
-        (document) => document.isDirty && document.uri.fsPath === absolute,
+        (document) => document.isDirty && isSame(document.uri.fsPath, absolute),
       ),
     openPath: async (absolute, folder, line) => {
       const uri = vscode.Uri.file(absolute);

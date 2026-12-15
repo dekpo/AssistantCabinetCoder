@@ -212,8 +212,11 @@ export async function resolvePath(
     if (!mayBeMissing) {
       // A missing path inside the workspace is "not found"; outside it, the answer is the same
       // refusal as for an existing one, so the model learns nothing about the rest of the disk.
+      // Compared as the system compares names (`path.relative`): nothing is read on this answer.
       throw new WorkspaceError(
-        folders.some((root) => inside(root, candidate)) ? "not_found" : "outside_workspace",
+        folders.some((root) => inside(root, path.resolve(root, path.relative(root, candidate))))
+          ? "not_found"
+          : "outside_workspace",
       );
     }
     exists = false;

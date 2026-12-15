@@ -294,7 +294,7 @@ describe("the panel's loop with the new tools", () => {
     const asked: string[] = [];
     const language: LanguageService = {
       documentSymbols: (absolute) => {
-        asked.push(`symbols ${path.relative(root, absolute)}`);
+        asked.push(`symbols ${path.relative(root, absolute).split(path.sep).join("/")}`);
         return Promise.resolve([{ name: "add", kind: 11, startLine: 0, endLine: 1, children: [] }]);
       },
       workspaceSymbols: (query) => {

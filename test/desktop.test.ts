@@ -60,7 +60,7 @@ import { listFiles, readText } from "./support/repo";
 function bridgeOver(desktop: FakeDesktop, open: DesktopOpener = openDesktopIndex): DesktopBridge {
   return createDesktopBridge({
     places: desktop.places,
-    windows: false,
+    windows: process.platform === "win32",
     open,
     files: nodeDesktopFiles,
   });
@@ -689,7 +689,7 @@ describe("the bench's document tasks", () => {
     try {
       const bridge = createDesktopBridge({
         places: made.places,
-        windows: false,
+        windows: process.platform === "win32",
         open: openDesktopIndex,
         files: nodeDesktopFiles,
       });

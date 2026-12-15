@@ -473,12 +473,14 @@ const TOOL_DEFINITIONS_PLAN: readonly ToolDefinition[] = TOOL_DEFINITIONS.filter
  * image tool when the model can see, and `list_problems` when the editor gives its problems (Lot
  * P4c; read only, so in Plan too). Lot P5b: `commands` is given when the editor's terminal can run
  * commands; it holds the user's listed commands, which the tool's text names in Auto. Never in Plan.
+ * Lot P6a: `powershell` when that terminal is Windows PowerShell, which the tool's text then says.
  */
 export function toolDefinitionsFor(
   imageTool: boolean,
   mode: Mode = "manual",
   problemsTool = false,
   commands?: readonly string[],
+  powershell = false,
 ): readonly ToolDefinition[] {
   const commandsTool = commands !== undefined && mode !== "plan";
   const tools =
@@ -494,16 +496,14 @@ export function toolDefinitionsFor(
     ...tools,
     ...(imageTool ? [VIEW_IMAGE_DEFINITION] : []),
     ...(problemsTool ? [LIST_PROBLEMS_DEFINITION] : []),
-    ...(commandsTool ? [runCommandDefinition(mode === "auto" ? commands : [])] : []),
+    ...(commandsTool ? [runCommandDefinition(mode === "auto" ? commands : [], powershell)] : []),
   ];
 }
 
 /** Lot P5b: `run_command` as the model reads it, with the commands that run without a question. */
-function runCommandDefinition(listed: readonly string[]): ToolDefinition {
-  return {
-    type: "function",
-    function: { ...RUN_COMMAND_DEFINITION.function, description: commandDescription(listed) },
-  };
+function runCommandDefinition(listed: readonly string[], powershell: boolean): ToolDefinition {
+  const description = commandDescription(listed, powershell);
+  return { type: "function", function: { ...RUN_COMMAND_DEFINITION.function, description } };
 }
 
 export type ToolRequest =

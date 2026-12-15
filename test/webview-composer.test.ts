@@ -277,6 +277,41 @@ describe("Focus Input and the thread (Lot P4d)", () => {
     assert.equal(input.focused, true);
   });
 
+  it("takes the input back when the editor returns the focus to the page alone (Lot P6a)", () => {
+    const page = fakeWindow();
+    const window = page.sandbox["window"] as {
+      addEventListener: (type: string, listener: (event: unknown) => void) => void;
+    };
+    const listen = window.addEventListener.bind(window);
+    const returned: ((event: unknown) => void)[] = [];
+    window.addEventListener = (type, listener) => {
+      if (type === "focus") {
+        returned.push(listener);
+      }
+      listen(type, listener);
+    };
+    vm.runInNewContext(SCRIPT, page.sandbox);
+    page.receive({
+      type: "labels",
+      labels: labels(),
+      maxChars: MAX_MESSAGE_CHARS,
+      tooLong: PANEL.tooLong(MAX_MESSAGE_CHARS),
+    });
+    page.receive({ type: "state", state: state() });
+    const input = one(page, "input");
+    const giveBack = (): boolean => {
+      input.focused = false;
+      returned.forEach((listener) => listener({}));
+      return input.focused;
+    };
+    // Nothing was asked: coming back to the page moves nothing.
+    assert.equal(giveBack(), false);
+    for (const asked of [{ type: "focus" }, { type: "insert", texts: ["@src/app.ts"] }]) {
+      page.receive(asked);
+      assert.equal(giveBack(), true, asked.type);
+    }
+  });
+
   it("draws a joined message inside the answer, after its step", () => {
     const page = start();
     const turn = answer("done", {

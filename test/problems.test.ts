@@ -140,7 +140,7 @@ function playedSource(
         ? problems().map((entry) => entry.absolute)
         : open.map((file) => path.join(root, file)),
     nextReport: (absolute) => {
-      waits.push(path.relative(root, absolute));
+      waits.push(path.relative(root, absolute).split(path.sep).join("/"));
       return Promise.resolve("reported");
     },
   };
