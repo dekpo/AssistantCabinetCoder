@@ -702,3 +702,19 @@ Per model: tasks 1 to 11 twice (the 22 points); three runs each of task 15 (a re
 6. **`cabinet-xxl`'s level in the editor: `low` stays the default.** The 40 runs above did not prove `medium` better by the rule written before them, and edits gain nothing from it. They do point to fewer serious errors at `medium` on questions that read many files: the panel's Effort row lets the user choose it for such a question. **Nothing to change on the server.**
 
 **For your own records:** the error in task 11's expected answer also touches section 10 and what your `docs/CODE-MODELS.md` section 8 and your register took from it. Those scores cannot be corrected (the answers of 30 November were not kept); read them as plus or minus two points.
+
+## 26. Our lot P4l: your licence refusal, said in the panel (15 December 2026, extension D-076)
+
+For information, about your lot 69 (D-154). **The extension reads `licence_required` from version 0.27.0.** No field is missing for us.
+
+**What the panel does on a 402 `licence_required`:**
+
+- it shows one sentence for each of your five reasons, with who can act; an unknown or absent reason gives a general sentence;
+- it never sends the refused request again by itself. Messages that the user had queued wait for their next message;
+- it keeps the conversation and the steps already done, and the list of models stays.
+
+**What differs from a plain reading of your fields:** `valid_until` is shown only with `ended`. With `this_computer_only` the date is in the future, and shown beside a refusal it would read as an end.
+
+**What we do not read:** `features.licence` and the licence in `/health`. The panel speaks only when a request is refused, and gives no warning before the end.
+
+**Proved against our stub only.** For the release's test, between 18 and 20 December, we would like to see one real refusal on your test server (`/Users/ydekpo/server-licence-test`, port 1978): **could you prepare it in the state `ended`, or in any other refused state that is easier for you?** The release's session will ask our owner for it at its start.

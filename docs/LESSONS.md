@@ -541,3 +541,15 @@ A command against the file and the code found all three before the report reache
 14 December 2026, Lot P5c. A step of the human test said "on the bar 2 lines changed, click the round arrow". The owner did not know what a bar was, refused another change than the one meant and said that the step was not clear. The result proved the same thing, by luck.
 
 **Rule:** a step says where to look first (the panel at the right, the row **Line 10**), then what stands there, then what each sign means. A word invented for the test (bar, card) is explained or not used.
+
+## 90. The keys of a walk went to another program's chat box
+
+15 December 2026, Lot P4l. The agent drove its own test window with simulated keys. The shortcut of the command palette did nothing, and the command's name was typed into the box of VS Code's own chat, which opened its sign-in dialog. Nothing was signed in and the text was harmless, but a message meant for our panel could have gone to another service.
+
+**Rule:** a test profile hides the editor's own chat (`chat.disableAIFeatures`) before the first key is sent, and a walk checks which box has the focus before it types.
+
+## 91. A text that ends with a file reference is not sent by Enter
+
+15 December 2026, Lot P4l. A text of the human test ended with `@src/app.ts`. The file menu was open at that moment, so Enter chose the file instead of sending the message. It is the right behaviour of the panel, but the step would have failed for the owner.
+
+**Rule:** a text to paste never ends with an `@` reference: words follow it. Each text of a human test is played once, as written, before it is given.

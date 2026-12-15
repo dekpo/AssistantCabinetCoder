@@ -1314,3 +1314,35 @@ All four are in lesson 72.
 **Left out:** deleting, renaming and moving files (the audit's line E11), left for after the release: small models misuse such tools, which asks for a measure of its own.
 
 **Human test:** `docs/human-tests/P5c-review-by-change.md`, **passed on 14 December 2026**, its four parts.
+
+## D-076 A server without a valid licence, said in plain words (Lot P4l, 15 December 2026)
+
+15 December 2026, Lot P4l, branch `feat/p4l-licence` from `develop` (`ec67511`), version 0.26.0 to **0.27.0**. **Baseline 1 599 tests; 1 622 at the end of the code, all passing.** The contract is the server's D-154 (402 `licence_required`, `data.reason`, `data.valid_until`); the data flow is in `docs/ARCHITECTURE.md`; what the user reads is the README's section **When the server has no valid licence**.
+
+**The owner's decisions (the recommended choice each time):**
+
+1. **The messages queued while the agent worked stay in the queue, unsent.** They go with the next message the user sends, or with **Send now**.
+2. **The proof is made on the stub in this lot.** One look at a real refusal, on the server project's test server and prepared by that project, belongs to the release's test (P4b).
+
+**The rules:**
+
+- The extension has no licence of its own and checks nothing: it says what the server answered.
+- One sentence per reason, each with who can act. A reason that is unknown or absent gives the general sentence.
+- **A refused request is never sent again by itself**, and nothing is lost: the steps done, the message, the queue, the list of models.
+- The end date is kept and shown only with the reason `ended`. For `this_computer_only` the server's date is in the future: shown, it would read as an end.
+- The log has the code and the reason, never the date.
+
+**Chosen by the agent:**
+
+- **The sentence is made when it is shown**, from the reason and the date saved with the answer (an optional field, format 2 unchanged), so a conversation reopened later says the same thing.
+- **The date is in the user's own format, the month in words:** `01/12/2026` would be read in two ways.
+- **A refusal while the panel sums up the conversation ends the work there.** Before, the panel would have gone on and sent a second request, refused too.
+
+**Known and left as they are:**
+
+- The sentence is English and the date follows the computer's own format: on a French Mac, the month is written in French in the middle of the English sentence.
+- A `licence_required` inside a stream that has begun would give the general sentence. The contract says that it never happens there: the licence is checked before the answer starts.
+
+**Not built, on purpose:** entering an activation code, any call to the licence service, a warning before the end. They belong to the server and to the person who manages it.
+
+**Human test:** `docs/human-tests/P4l-licence.md`, **passed on 15 December 2026**, its two parts; the end of part 2 was played twice.
