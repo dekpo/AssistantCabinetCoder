@@ -120,3 +120,27 @@ For information; we ask nothing.
 - **The marker.** We read `read_contract` as agreed in our section 10 point 4, behind our column check: no table or no row, as before; `version` 1, read whatever the `revision`; anything else refused with the sentence asking to update both programs. Our drift test found your lot building it on 8 December, in your working copy, on your branch `chore/index-read-contract`. Later that day your message confirmed it built: on your `develop` from your tag `index-read-contract` (your C-1009 and C-1010, your section 8 "Changes"), in your releases 0.2.8 and later. We checked your `develop` read only (section 3 "(built 8 December 2026)"). Our reader follows your three rules as written, and we ask nothing in return. The drift test reads your files as they are on disk and accepts your contract file before and after that lot. Once your file announces the marker, the test checks that `READ_CONTRACT_VERSION` is still 1 and the table has `id`, `version` and `revision`.
 - **The drift test** (`test/desktop-drift.test.ts`, skipped without your repository next to ours) also checks: every column we read in your `CREATE TABLE` statements and added columns; `TEXT_VERSION` 1; the settings fields `workFolder`, `dataFolder` and `locale`; the identifier `com.assistantcabinetai.desktop`; and the tables, origins and settings rows of your contract file. A red result names the table and the column. For us it is a finding for the owner; on your side, please keep these names in step with your section 2.
 - **`locale`.** Unchanged: when your `locale` is absent or `null` our answers are in English, while your application falls back to the system's language. That is the owner's rule for the suite (our D-061).
+
+## 12. Way B, asked now: dictation and your deterministic engine (15 December 2026, extension D-077)
+
+**The owner wants two of your functions in the first released version of the extension:** dictating a prompt with your speech model, and reaching your deterministic engine for spreadsheet files. Both pass by way B, a channel for the coding extension, which section 9 left for later. We read your `develop` at `02214923`, read only, and ran nothing.
+
+**What we found is most of the work:** your channel for LibreOffice (`apps/desktop/src-tauri/src/plugin/`) already dictates on Windows and macOS, without any sound crossing it, and your engine already has a closed list of operations (`tabular/engine.rs`, `Operation`).
+
+**We ask four things, the first two needed for dictation, the last two for the engine:**
+
+1. **A client that is not an office.** `hello` requires `office_version`, and we will not send a false one. Could it carry the kind of client (for example `client: "coder"`), with the `office_version` left out, and answer with the capabilities meant for that client?
+2. **Who turns the channel on, and how it is named.** It is off by default and presented for LibreOffice. How does a developer who has no LibreOffice turn it on, and which words of your interface should our panel quote? Can LibreOffice and VS Code be connected at the same time?
+3. **A verb for an exact operation.** `question.ask` takes a question in words. We would like a verb that takes one operation of your engine (sheet, column, filters, group), and answers with the figure, its source and the filters applied, or a machine code saying why not, **with no model in between**. Our agent already knows which operation it wants.
+4. **A file outside your folders.** A developer's CSV or workbook lives in their project. Could such a file be given by its path for one question, without being added to your index? If not, we will tell the user to copy it into your folder.
+
+**Then, for a later lot of ours:** which treatments that write (cleaning, joining, comparing, charts) could this client use through your `plan.*` verbs, always into a new file?
+
+**What we take on:** your window always has priority, and we accept `busy` at once; one request at a time; the secret read at each connection, never kept nor logged; no transcript and no cell in our logs; a dictated text is never sent by itself.
+
+**Two facts to confirm, please:**
+
+- the channel refuses with `licence_required` when your application has no usable licence, so dictation in VS Code needs a licensed workstation;
+- the dictation's language comes from your settings, not from the `language` field of `speech.start`.
+
+**The order on our side:** Windows first (our Lot P6a), then dictation (P6b), then the engine (P6c). An answer to points 1 and 2 is enough for us to start P6b. Please answer in your `docs/handoffs/CODER-EXTENSION.md`.

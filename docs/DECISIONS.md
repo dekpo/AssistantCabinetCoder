@@ -1346,3 +1346,29 @@ All four are in lesson 72.
 **Not built, on purpose:** entering an activation code, any call to the licence service, a warning before the end. They belong to the server and to the person who manages it.
 
 **Human test:** `docs/human-tests/P4l-licence.md`, **passed on 15 December 2026**, its two parts; the end of part 2 was played twice.
+
+## D-077 The first release waits for Windows, dictation and the spreadsheet engine (the owner, 15 December 2026)
+
+Said by the owner after Lot P4l was merged into `develop` (`1d6487d`, 0.27.0). It replaces the order of 12 December 2026, which placed the release between 18 and 20 December.
+
+**The owner's decisions:**
+
+1. **The release (Lot P4b) is not launched now.** The three works below are in the first released version.
+2. **The work moves to the owner's Windows PC**, with VS Code for Windows: everything built since the panel (0.3.0 and later) was only ever run on the Mac.
+3. **Dictation is in the first version, and is very important:** developers dictate their prompts. It uses the speech recognition model of the desktop application, through the desktop's channel.
+4. **The desktop's deterministic engine is in the first version:** the extension reaches it for every treatment it can do on spreadsheet files.
+5. The Mac and the PC exchange the work through `develop` on GitHub: each machine starts from an up-to-date `develop`.
+
+**The lots** (proposed by the agent, to confirm with the owner at the start of each; `docs/SESSION/PLAN-EXTENSION.md`): **P6a** Windows, **P6b** the channel and dictation, **P6c** the spreadsheet engine, then **P4b** the release.
+
+**Read in the desktop's code on 15 December 2026** (its `develop` at `02214923`, read only, nothing was run):
+
+- A local channel exists, built for the LibreOffice extension: a named pipe on Windows, a Unix socket on macOS, no network port, off by default, opened with a secret of the installation (`apps/desktop/src-tauri/src/plugin/`).
+- **Dictation is already one of its verbs** (`speech.start` with the purpose `dictation`, then `speech.stop`), on both platforms. The desktop holds the microphone and the model, and only the text crosses the channel. Our extension therefore records no sound.
+- Its `hello` asks for an `office_version`: it knows one kind of client, LibreOffice.
+- Its `question.ask` takes a question in words. No verb takes an exact operation (sum this column, with this filter) and promises that no model was used.
+- The channel needs a desktop application that is running, with a usable licence (`licence_required`).
+
+What we ask of the desktop project is in `docs/handoffs/DESKTOP.md` section 12.
+
+**Open, for the owner:** sales open on 24 December 2026. The extension is free and is not sold, but any page that announces it must not give a date before P4b is planned again.
