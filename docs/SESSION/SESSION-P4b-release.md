@@ -1,6 +1,6 @@
 # Lot P4b: security review, release 1.0.0 and the full human test
 
-> **DO NOT LAUNCH YET (the owner, 15 December 2026, D-077).** The first release waits for three lots: **P6a** (Windows), **P6b** (the desktop's channel and dictation) and **P6c** (the desktop's spreadsheet engine). The dates given below are void. Each of these lots aligns this file at its end. **P6a is built (0.28.0, D-078); the next file to launch is `SESSION-P6b-dictation.md`.**
+> **DO NOT LAUNCH YET (the owner, 15 December 2026, D-077).** The first release waits for four lots: **P6a** (Windows, merged), **P6d** (nothing limited in silence, D-079), **P6b** (the desktop's channel and dictation) and **P6c** (the desktop's spreadsheet engine). The dates given below are void. Each of these lots aligns this file at its end. **P6a is built (0.28.0, D-078); the next file to launch is `SESSION-P6b-dictation.md`.**
 >
 > **From P6a, to add to this lot:** in the **security review**, the terminal of Windows (`platform.commandTerminal`: local scripts allowed in our terminal alone), the rules' second reading of a line, and the rights of the saved conversations, inherited from the user's profile; in the **README**, the paragraph **On Windows** exists; in the **human test**, one pass on each system; and the Mac's own suite, which P6a did not run.
 

@@ -1409,3 +1409,13 @@ Built and measured on the owner's PC (Windows 11, VS Code 1.143.1), version 0.28
 **Not proved:** PowerShell 7 and WSL (every command asks there), a project on a network drive, paths of more than 260 characters, and the Mac, where the suite was not run again.
 
 **Two things on this PC, not faults of the extension:** the server's clone is behind its remote and holds work in progress, so the contract guard fails here although our copy is the newer one; and the files that the formatter ignores had CR LF in this clone, which `.gitattributes` corrects when they are written again.
+
+## D-079 Nothing limited in silence: Lot P6d (15 December 2026)
+
+1. **The owner's rule.** The product must work with every release of the family. A function may be limited for people who have no administrator account on their computer, but the panel must tell them, with what to do.
+2. **A rejected edit is said under the answer** (the owner's yes): a line made from the steps, like the one of the last command, because a model wrote that all its edits were applied after one was rejected (D-078).
+3. **Read in our code on the same day, two gaps with the Personal edition of the server:** the extension looks for a server in `%ProgramData%` only, while this edition lives in `%LOCALAPPDATA%`; and its sentences say "ask the administrator" where the user can act alone. A third gap on managed computers: when scripts are blocked, the panel speaks of "shell integration" and advises a reload that cannot help.
+4. **Lot P6d, before P6b**: proposed by the agent, since P6d waits for nobody and the human test of P6b waits for the desktop application 0.2.8. Version 0.28.1.
+5. **What the extension needs on Windows:** no administrator rights (the whole of P6a ran without them) and **no Developer Mode**, which was turned on for four of our test files only (they create symbolic links; a guard test forbids the sources to).
+6. **The answers owed on the Personal edition were not in the files of the two other projects**, although the agent had told the owner so. They are now in `docs/handoffs/SERVER.md` section 27 and `docs/handoffs/DESKTOP.md` section 14.
+7. **The owner's computer** (rule in `AGENTS.md`): the agent removes by itself what it put there, and explains every change it asks for: what it does, why, whether users need it, how to undo it.

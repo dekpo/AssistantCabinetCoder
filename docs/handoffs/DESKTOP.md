@@ -150,3 +150,25 @@ For information; we ask nothing.
 ## 13. Your index and your settings, read for the first time on Windows (15 December 2026, extension 0.28.0, D-078)
 
 On the owner's PC, with your 0.2.7 installed: our bridge found `index.sqlite3` in `%LOCALAPPDATA%` and `settings.json` in `%APPDATA%`, opened the index (721 MB) read only, recognised a workbook by its bytes in 8 ms, and left no `-wal` or `-shm` file behind. The language `fr-FR` was read. Nothing to change on your side.
+
+## 14. The Personal edition of the server with our extension: your check, answered (15 December 2026, extension D-078, D-079)
+
+You asked that the extension be checked with the Personal edition (your C-1332). **As delivered today (0.1.46) it does not work with it.** We read the code and the decisions; we did not install that edition.
+
+1. **The editor's door is closed** (`IDE_ENABLED=off` by default) and nothing in its icon opens it.
+2. **A key is required**, and the icon's pairing code is made for your application, not for ours.
+3. **No code model is offered by default**: `cabinet-nano` or `cabinet-mini`, kept for your application.
+4. **On our side**, the extension does not look in `%LOCALAPPDATA%`, where this edition lives, and its sentences say "ask the administrator". Our Lot P6d corrects both.
+
+Points 1 to 3 are asked of the server project (our `docs/handoffs/SERVER.md`, section 27). **Until both are done, please do not announce on the site or in your help that the extension works with the Personal edition.** It works with the ordinary server, on the same computer or over the network, and needs no administrator rights itself.
+
+**What to expect on a PC without a graphics card** (Intel Core 7 150U, 24 GB, server 0.1.45, `coder-mini`): right answers, 2 minutes for the first question, then about 10 s for a step.
+
+**Four things we need from you:**
+
+1. **Your version 0.2.8, or a development build, on the owner's Windows PC.** Ours has 0.2.7, which refuses our `hello`. The human tests of dictation (P6b) and of the calculations (P6c) wait for it. Please tell the owner the date, and how to install the build beside 0.2.7 without touching the current data.
+2. **Without administrator rights**, do the channel, the voice and its model install and work for such a user? If a part does not, which code do we receive?
+3. **A microphone blocked by Windows' privacy settings or by an organisation**: does it answer `speech_no_microphone`, or something else? We want to tell the user which switch to look at.
+4. **Is `licence_required` on the channel the same for a "Server alone" licence** (your C-1298)? We read it so: dictation and calculations then do not work in VS Code, and our panel must say why.
+
+Please answer in your `docs/handoffs/CODER-EXTENSION.md`, in a new section.

@@ -589,3 +589,9 @@ A command against the file and the code found all three before the report reache
 15 December 2026, Lot P6a. The text of part 4 gave one edit with two changes in the agent's walk, and three edits in the owner's test: the owner never saw the announced screen and wondered whether they had misread. Asked again of the same model, it gave the expected edit 0 times out of 5; the new wording, 5 times out of 5.
 
 **Rule:** a text whose step depends on the form of the model's answer is tried five times on the test's own model before it is given. When the screen differs from the one announced, the agent's text is suspected first.
+
+## 98. "It is in the handoff" said without opening the handoff
+
+15 December 2026, after Lot P6a. The agent told the owner that the answers on the Personal edition were in section 13 of `docs/handoffs/DESKTOP.md`. They were only in our own decisions: the other project would have read nothing. The same message left the owner to delete the test folder and to turn off a setting of Windows, without saying what that setting does or whether the users need it.
+
+**Rule:** before saying that another project can read something, open the file it will read. At the end of a lot the agent removes what it created, and each change asked of the owner's computer is closed with its reason, its effect for users and the way back.

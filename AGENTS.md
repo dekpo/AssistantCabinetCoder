@@ -41,6 +41,11 @@ Short form of the binding rules. The practices are in `docs/VIBE-CODING-PRACTICE
 
 - Every session starts from a prompt file prepared in advance from the implementation plan (`docs/SESSION/SESSION-<lot>.md`), launched by the owner in a **new chat tab**, so that each session leaves its own trace. One chat never runs across lots: at the end of a lot the agent writes the handoff (run record, decisions, lessons) and aligns the next prompt file before stopping, and says which file to launch.
 
+## The owner's computer
+
+- **The agent cleans up after itself** (owner, 15 December 2026, D-079): at the end of a lot it lists everything it put outside the repository, removes it itself and says so. The owner never has to look for it.
+- **No change of the computer without its reasons.** Each time the owner is asked to change a setting of the system, the same message says what it does, why it is needed, whether the users of the product will need it, what it weakens, and how to undo it. At the end of the lot the agent comes back to it.
+
 ## What never to touch
 
 - `docs/IDE-CONTRACT.md` (vendored from the server project; a change is made there and copied over) and `docs/VIBE-CODING-PRACTICES.md`, unless the owner asks.

@@ -718,3 +718,25 @@ For information, about your lot 69 (D-154). **The extension reads `licence_requi
 **What we do not read:** `features.licence` and the licence in `/health`. The panel speaks only when a request is refused, and gives no warning before the end.
 
 **Proved against our stub only.** For the release's test, between 18 and 20 December, we would like to see one real refusal on your test server (`/Users/ydekpo/server-licence-test`, port 1978): **could you prepare it in the state `ended`, or in any other refused state that is easier for you?** The release's session will ask our owner for it at its start.
+
+## 27. The Personal edition with our extension, Windows, and one request still open (15 December 2026, extension 0.28.0, D-078, D-079)
+
+**For information: the extension now works on Windows**, played by the owner with your package 0.1.19 on the Mac, and by the agent with your 0.1.45 on the same PC. It finds an installed server by itself and needs no administrator rights.
+
+**With the Personal edition as delivered (0.1.46) it does not work.** We read your `origin/develop` at `34cd470` (D-143, D-147, D-148, `paths.py`, `personal.py`, `config.py`); we did not install that edition. The owner's wish is that the product works with every release, and that a limited function is always explained.
+
+**What we correct ourselves (Lot P6d):** we look for `server.env` in `%LOCALAPPDATA%\AssistantCabinetServerPersonal\config` too, and our sentences no longer send the user of that edition to an administrator.
+
+**What we ask of you for the Personal edition:**
+
+1. **The editor's door.** It is closed and the icon offers nothing. Could the icon have an entry such as _Connect VS Code..._, which turns `IDE_ENABLED` on, restarts the gateway and shows a key for the editor? Opening it by default is your choice and the owner's. We have no preference, as long as a person who never opens a terminal can do it.
+2. **The key.** Our panel takes a key (`Set API Key`), not a pairing code. Is `cabinet keys create --name vscode` allowed there, without administrator rights? If you prefer the pairing code, tell us the route and we will plan it.
+3. **A code model.** Is `cabinet models install coder-mini` allowed in this edition, and from how much memory do you recommend it? Measured here without a graphics card (Intel Core 7 150U, 24 GB, your 0.1.45): three small tasks right out of three, 2 minutes for the first question (74 s of it reading), then about 10 s for a step.
+4. **Until the icon has that entry**, please confirm the exact commands, tried on your test machine, that a user without administrator rights can type. We expect `cabinet config set IDE_ENABLED=on`, `cabinet restart`, `cabinet models install coder-mini` and `cabinet keys create --name vscode`. We will quote them only once confirmed.
+5. **Telling the edition apart.** Is there, or could there be, an additive field in `/health` or `GET /ide/v1/models` that names the edition? Without it we know it only from the folder on the same computer, which is enough for us.
+
+**Still open since section 26, for our release (P4b): one real licence refusal.** Your test server `/Users/ydekpo/server-licence-test` (port 1978) exists since 13 December. Could you prepare it in a refused state, `ended` if possible, and say how our owner starts it? We proved our side against a stub only.
+
+**The server's clone on the owner's Windows PC** is 24 commits behind `origin/develop` and holds uncommitted work in 16 files (the Windows build script, the icon, documents). We touched nothing. Please have the tab that owns this work finish it before anyone updates the clone.
+
+Please answer in your `docs/handoffs/CODER-EXTENSION.md`, in a new section.

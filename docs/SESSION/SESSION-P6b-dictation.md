@@ -1,8 +1,8 @@
 # Lot P6b: the desktop's channel, and dictation in the composer
 
-> **Ready to launch once P6a is merged into `develop`** (aligned on 15 December 2026 at the end of P6a, D-078, with the desktop project's answers). New chat tab, **on the owner's Windows PC**, the owner addressed in French, files in English.
+> **Ready to launch once P6d is merged into `develop`** (D-079), and better once the desktop application 0.2.8 or a development build is on this PC; read first the desktop's answer to our `docs/handoffs/DESKTOP.md` section 14. Aligned on 15 December 2026 at the end of P6a (D-078), with the desktop project's answers. New chat tab, **on the owner's Windows PC**, the owner addressed in French, files in English.
 
-Branch: `feat/p6b-dictation`, from `develop` with P6a merged. Version 0.28.0 to **0.29.0**. Estimate: 6 hours, then the owner's test.
+Branch: `feat/p6b-dictation`, from `develop` with P6d merged. Version 0.28.1 to **0.29.0**. Estimate: 6 hours, then the owner's test.
 
 **Needed before the human test: the desktop application 0.2.8 or newer on this PC.** On 15 December 2026 the installed one was 0.2.7, which answers our `hello` with `invalid_message`. Ask the owner in the first message whether 0.2.8 is installed. The client and its tests do not need it.
 
