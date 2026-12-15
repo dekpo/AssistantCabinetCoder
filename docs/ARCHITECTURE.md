@@ -130,6 +130,13 @@ The design and its facts are `docs/COMMANDS-DESIGN.md`; the rules are `src/comma
 5. **The model** reads `reviewResult`: the counts, the lines refused as they still read, the user's own text, bounded; the log has `changes=`, `refused=`, `corrected=`.
 6. **The conversation's files** are read again after each edit, Undo and rewind (`session.readFiles`): `fileChanges` takes the checkpoints' edits back from the text of the file now, only while it is exactly as they left it. `showFiles` opens one diff, or the editor's view of several; both end with the window, so they are closed at the next start.
 
+## A server without a valid licence (Lot P4l, D-076)
+
+1. **The refusal** is a 402 before any answer. `client.failureFromResponse` reads its envelope; `codes.licenceFrom` keeps a known reason (`LICENCE_REASONS`) and, with `ended` only, a plausible date. The rest is dropped.
+2. **The answer** ends as failed with `licence_required`. `conversation.finishAnswer` keeps the facts in `AssistantTurn.licence`; `history` reads them back strictly. The log line has `licence=<reason>`.
+3. **The session** sends nothing more by itself: no resend, and the queue waits for the user's next message or **Send now**. A refused summary ends the work too (`summarise`, `summariseSteps`).
+4. **The sentence** is made when it is shown, by `messages.describeLicence`, from `LICENCE_MESSAGES`.
+
 ## The window budget of the agent loop (Lot P2b, D-040)
 
 Measured first: on a throw-away copy of the server's sources and documents, `gpt-oss:20b` (window 32768) overflowed the window after reading two large parts of one file, and stopped at the 12-step limit on a listing task (`test/bench/context-bench.ts`, the numbers in `docs/handoffs/SERVER.md`).
@@ -414,6 +421,7 @@ Run on the compiled output with Node's built-in runner (`npm test`, which first 
 - **Lot P4i's tests** in `test/webview-viewer.test.ts` (the fake document): the lines and their place through a redraw, the thumbnails, the enlarged view (the fit, the real size, the bounds, a picture that cannot be drawn), the walk, the keys, the view while the state changes, and that it posts nothing.
 - **Lot P5b's tests**: `test/session-commands.test.ts` (a scripted model and a played terminal: what must never happen first, then each end, Stop, the two minutes, a reload, the list, the turns of two tabs, the files changed by a command, the notes of a rewind, the copy of an answer), `test/webview-commands.test.ts` (the card, the list's line and the copy icon in the fake document). The real terminal is tried by hand, in a window of its own (`docs/human-tests/P5b-commands.md`).
 - **Lot P5c's tests**: `test/changes.test.ts` (the pure module: the difference against random texts, the choices, a corrected text, what the model is told, the conversation's files), `test/session-review.test.ts` (the panel against the stub and a real temporary project: partial, refused, corrected, stale clicks, Undo, Undo all, the rewind after a reload, the files' line, CR LF, the log's privacy), `test/webview-review.test.ts` (the list and the files' line in the fake document, the manifest's menus). The diff itself is tried by hand (`docs/human-tests/P5c-review-by-change.md`).
+- **Lot P4l's tests** in `test/licence.test.ts`: the facts read from an envelope, each sentence, the panel against the stub (each reason refused once, a refusal in the middle of the agent's work or of a summary, the queue kept, a reload, the licence back), and the log without the date.
 - **The stub's own tests**: `test/stub-gateway.test.ts`, `test/stub-scenarios.test.ts`, `test/stub-small-model.test.ts`, `test/stub-images.test.ts`.
 
 ## Where to add a feature

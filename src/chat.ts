@@ -18,6 +18,7 @@ import {
   codeOf,
   type BusyNumbers,
   type FailureReason,
+  type LicenceFacts,
   type MachineCode,
   type OverflowNumbers,
   type ServerPhaseWord,
@@ -92,6 +93,8 @@ export interface ChatResult {
   busy?: BusyNumbers | undefined;
   /** Lot P4f: the server's durations, when the request asked for its phases and completed. */
   timings?: ServerTimings | undefined;
+  /** Lot P4l: what a `licence_required` refusal said (its reason, the end date of `ended`). */
+  licence?: LicenceFacts | undefined;
 }
 
 type Loose = Record<string, unknown>;
@@ -501,6 +504,11 @@ export async function streamChat(
     if (error instanceof CabinetError && error.busy !== undefined && code !== "cancelled") {
       result.busy = error.busy;
       record.limit = error.busy.limit;
+    }
+    // Lot P4l: the log keeps the reason only, never the date.
+    if (error instanceof CabinetError && error.licence !== undefined && code !== "cancelled") {
+      result.licence = error.licence;
+      record.licence = error.licence.reason;
     }
   }
   record.position = position;

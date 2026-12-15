@@ -64,6 +64,11 @@
  * full);
  * `user-busy` (`user_busy` 429 while a request of `phases` is being answered, else a text);
  * `silent` (every other request, from the first: one phase, then nothing for `silentMs`).
+ * Lot P4l adds `licence_required` 402 to `refuse` (no `data`: the general case), the scenario
+ * `licence` (`[stub:licence:<reason>]`: the 402 of a server without a usable licence, with that
+ * `data.reason` and the date `STUB_LICENCE_VALID_UNTIL`; `ended` when none; `-no-date` after the
+ * word leaves the date out; `general` sends no `data`) and the agent scenario `agent-licence`
+ * (`STUB_LICENCE_STEPS` reads, each after `loopStepMs`, then the 402 of `ended`).
  */
 import * as http from "node:http";
 import * as https from "node:https";
@@ -126,6 +131,7 @@ export type Scenario =
   | "busy"
   | "user-busy"
   | "silent"
+  | "licence"
   | AgentScenario;
 
 /**
@@ -157,7 +163,8 @@ export type AgentScenario =
   | "agent-modes"
   | "agent-big-edit"
   | "agent-problems"
-  | "agent-commands";
+  | "agent-commands"
+  | "agent-licence";
 
 /**
  * `agent-commands` (Lot P5b, D-073): the model's calls are the lines of the user's message, one per
@@ -247,7 +254,30 @@ export const AGENT_SCENARIOS: readonly AgentScenario[] = [
   "agent-big-edit",
   "agent-problems",
   "agent-commands",
+  "agent-licence",
 ];
+
+/**
+ * Lot P4l: the end date the scenarios `licence` and `agent-licence` give a licence (1 December
+ * 2026 at noon UTC), and the steps `agent-licence` reads before the server refuses (with
+ * `npm run stub`, 45 seconds: time enough for a person to queue a message meanwhile).
+ */
+export const STUB_LICENCE_VALID_UNTIL = 1_796_126_400;
+export const STUB_LICENCE_STEPS = 8;
+
+/**
+ * Lot P4l: the `data` of a `licence_required` refusal for the marker's word: the word as the
+ * reason (`ended` when none); a date with every reason, as a server holding a verified licence
+ * sends it, unless the word ends with `-no-date`; `general` sends no `data` at all.
+ */
+export function stubLicenceData(word: string | undefined): Record<string, unknown> | undefined {
+  if (word === "general") {
+    return undefined;
+  }
+  const undated = word?.endsWith("-no-date") === true;
+  const reason = (undated ? word.slice(0, -"-no-date".length) : word) ?? "ended";
+  return undated ? { reason } : { reason, valid_until: STUB_LICENCE_VALID_UNTIL };
+}
 
 /**
  * The image limits the stub applies like the server (Lot P2a), at the contract's defaults:
@@ -284,6 +314,7 @@ export const SCENARIOS: readonly Scenario[] = [
   "busy",
   "user-busy",
   "silent",
+  "licence",
   ...AGENT_SCENARIOS,
 ];
 
@@ -316,6 +347,7 @@ export const REFUSAL_STATUS: Readonly<Record<string, number>> = {
   user_busy: 429,
   rate_limited: 429,
   unauthorized: 401,
+  licence_required: 402,
 };
 
 /** What the stub tells `onChat` about one chat request: names of its own scenarios and counts. */
@@ -910,6 +942,8 @@ function agentCall(request: ChatRequest): { name: string; args: string } | undef
     }
     case "agent-loop":
       return { name: "read_file", args: JSON.stringify({ path: target }) };
+    case "agent-licence":
+      return { name: "read_file", args: JSON.stringify({ path: target, start_line: step + 1 }) };
     case "agent-reason":
       return step < 2 && (step === 0 || request.lastReasoning === stubReasoning(step - 1))
         ? { name: "read_file", args: JSON.stringify({ path: target, start_line: step + 1 }) }
@@ -1417,7 +1451,10 @@ async function chat(
       id: chatCount,
       phase: "start",
       scenario: request.scenario ?? "text",
-      code: request.scenario === "refuse" ? request.wantedTool : undefined,
+      code:
+        request.scenario === "refuse" || request.scenario === "licence"
+          ? request.wantedTool
+          : undefined,
       model: request.model,
       tools: request.tools.length,
       ...(request.images === 0 ? {} : { images: request.images, imageBytes: request.imageBytes }),
@@ -1491,6 +1528,7 @@ async function chat(
     case "agent-big-edit":
     case "agent-problems":
     case "agent-commands":
+    case "agent-licence":
     case "agent-reason": {
       // Lot P2w: the scenario of the big edit meets the server's guard, as on the real server.
       if (request.scenario === "agent-big-edit" && request.promptChars / 2 > STUB_GUARD_WINDOW) {
@@ -1521,11 +1559,16 @@ async function chat(
         res.end(withUsage(reasoningStream(step, rest), usage(CLOSING_TEXT.length)).join(""));
         return;
       }
-      if (request.scenario === "agent-loop") {
+      if (request.scenario === "agent-loop" || request.scenario === "agent-licence") {
         await sleep(options.loopStepMs ?? 1000);
         if (res.destroyed) {
           return;
         }
+      }
+      // Lot P4l: after its reads, `agent-licence` meets a server whose licence ended.
+      if (request.scenario === "agent-licence" && request.toolMessages >= STUB_LICENCE_STEPS) {
+        sendJson(res, 402, envelope("licence_required", stubLicenceData("ended")));
+        return;
       }
       const call = agentCall(request);
       // Lot P2t: `agent-modes` closes with a plan when no edit tool was offered.
@@ -1565,6 +1608,9 @@ async function chat(
       sendJson(res, REFUSAL_STATUS[code] ?? 400, envelope(code, data));
       return;
     }
+    case "licence":
+      sendJson(res, 402, envelope("licence_required", stubLicenceData(request.wantedTool)));
+      return;
     case "fail": {
       const reason = request.wantedTool ?? "runtime_error";
       sendJson(res, 502, envelope(failureCode(reason), { reason, upstream_status: 500 }));

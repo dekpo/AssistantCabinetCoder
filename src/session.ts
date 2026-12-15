@@ -190,6 +190,7 @@ import {
   describeWorked,
   describeCode,
   describeFailure,
+  describeLicence,
   describeMemory,
   describeNoServer,
   describeOverflow,
@@ -2435,6 +2436,9 @@ export class ChatSession {
     if (result.outcome === "complete" && summary !== "") {
       last.summary = { text: summary, turns: index, asked: true };
       this.save(conversation);
+    } else if (result.code === "licence_required") {
+      // Lot P4l: the server's licence is said as such, not as a summary that failed.
+      this.notice = describeLicence(result.licence);
     } else if (result.outcome !== "stopped") {
       this.notice = CHECKPOINT_PANEL.summaryFailed;
     }
@@ -4087,6 +4091,7 @@ export class ChatSession {
         stepLimit,
         circles,
         reason: result.reason,
+        licence: result.licence,
         // The reasoning before the final text; an answer that ended on tool calls has none.
         reasoning: stepLimit || circles ? undefined : result.reasoning,
         waitedMs: this.waited,
@@ -4108,7 +4113,11 @@ export class ChatSession {
     }
     // Lot P4d (D-068): the messages queued meanwhile go now, as one message, without another key
     // press (the reference's rule; after a stop too). A queue taken back while the answer ended
-    // (Edit, Remove) is not sent.
+    // (Edit, Remove) is not sent. Lot P4l (D-076): after a refusal for want of a licence they stay
+    // queued, unsent, and go with the user's next message (or Send now).
+    if (result.code === "licence_required") {
+      return;
+    }
     await this.sendQueued(conversation);
   }
 
@@ -5052,7 +5061,8 @@ export class ChatSession {
     }
     this.phase = "reading";
     this.postState();
-    if (result.outcome === "stopped") {
+    // Lot P4l: a server without a licence ends the answer here: no other request follows it.
+    if (result.outcome === "stopped" || result.code === "licence_required") {
       return result;
     }
     const summary = text.trim().slice(0, MAX_SUMMARY_CHARS);
@@ -5123,7 +5133,8 @@ export class ChatSession {
     }
     this.phase = "reading";
     this.postState();
-    if (result.outcome === "stopped") {
+    // Lot P4l: a server without a licence ends the answer here: no other request follows it.
+    if (result.outcome === "stopped" || result.code === "licence_required") {
       return result;
     }
     const summary = text.trim().slice(0, MAX_SUMMARY_CHARS);
@@ -6253,7 +6264,9 @@ export function viewTurn(turn: Turn, awaitingCallId?: string, context: ViewConte
               turn.overflow,
               maxContextWindow === undefined ? undefined : { alias: turn.model, maxContextWindow },
             )
-          : describeFailure(turn.code ?? "unexpected_response", turn.failure),
+          : turn.code === "licence_required"
+            ? describeLicence(turn.licence)
+            : describeFailure(turn.code ?? "unexpected_response", turn.failure),
   };
   // Lot P2d: the resends; Lot P2r: the step tried again after a pause.
   const resent = [
