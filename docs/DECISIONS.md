@@ -1372,3 +1372,40 @@ Said by the owner after Lot P4l was merged into `develop` (`1d6487d`, 0.27.0). I
 What we ask of the desktop project is in `docs/handoffs/DESKTOP.md` section 12.
 
 **Open, for the owner:** sales open on 24 December 2026. The extension is free and is not sold, but any page that announces it must not give a date before P4b is planned again.
+
+## D-078 The extension on Windows (Lot P6a, 15 December 2026)
+
+Built and measured on the owner's PC (Windows 11, VS Code 1.143.1), version 0.28.0.
+
+**The owner's answers:**
+
+1. **The server for the test:** the Mac's, over the network.
+2. **The shells, in order:** PowerShell, Command Prompt, then Git Bash, "which is not always installed on the customers' machines".
+3. **Windows' refusal of scripts:** PowerShell is allowed to run local scripts **in our terminal alone**. Windows as it comes refuses the editor's own script (`Restricted`), so no command could be followed. The terminal's environment gets `PSExecutionPolicyPreference=RemoteSigned`; no setting of the computer or of the editor changes, and a company's policy wins. Command Prompt as the default terminal: PowerShell is opened.
+4. **The list in Auto:** allowed in PowerShell and Git Bash, for a command equal **to the character**. On macOS two spellings that the shell reads alike are one command; on Windows that is not proved, so they ask.
+5. **Five tests that assumed the Mac** were adapted (`session-editor`, `desktop`, `navigation-tools`, `problems`, `store`): separators and the platform, never what they expect.
+
+**What was broken on Windows, and is corrected with a test (`test/windows.test.ts`):**
+
+- the `@` menu was empty, an unsaved file was not noticed, and the wait for the editor's problems always lasted its whole 3 seconds: the editor writes `c:\`, the disk `C:\`;
+- commands did not work in PowerShell as Windows ships it, nor in Command Prompt;
+- PowerShell reports the code 0 for a line it could not read (`a && b`): the panel said "passed" although nothing had run;
+- the rules of the commands did not read Windows' paths and program names: a deletion outside the project, or a `git push` through a quoted path, was asked and not named or refused.
+
+**Found on the way, on every system:** while the user had chosen no model, a new tab started on the first model of the list instead of the server's default one, as the first tab did. Corrected with a test (`models.test.ts`).
+
+**Found by the owner in the human test:** Alt+Y opened the panel without putting the cursor in the message box. The page took the focus, then the editor, revealing the view, took it away and gave it back to the page alone about 50 ms later. Reproduced three times out of three with real key strokes. For one second after the extension asks (Focus Input, or a reference inserted), `media/panel.js` now hands the returned focus to the composer. Corrected with a test (`webview-composer.test.ts`). Measured on Windows only; the order of the two calls is the same on macOS.
+
+**Seen in the same test, the model's fault, nothing changed:** after one edit of three was rejected, `cabinet-small` wrote that all were applied, although the result it received said "Rejected by the user". The panel's steps tell the truth, but they are folded above the answer. A line under the answer for rejected edits, like the one of the last command, is a possible addition for the owner to decide.
+
+**The server and the desktop application on Windows:** the extension finds a server installed on the PC by itself (an ordinary user can read its `server.env`), reads the desktop's index read only, and answers in the desktop's language.
+
+**The check owed to the desktop project (the Personal edition), answered in part:**
+
+- **Read in the server's code and decisions (its D-143, D-147):** the Personal edition has the same gateway, so the editor's door exists, but it is **closed by default** (`IDE_ENABLED=off`); it asks for a key; and its models are `cabinet-nano` and `cabinet-mini`, none of them a code model. As delivered, the extension does not work with it.
+- **Measured on this PC** (Intel Core 7 150U, 24 GB, no graphics card) with the ordinary server 0.1.45, its editor's door open and `coder-mini`: three small tasks right out of three. A question on a file: 2 minutes the first time, of which 74 s to read the first request; then about 10 s for a step. Running the tests: 34 s. A comment added: 80 s.
+- **Not done:** installing the Personal edition. What is missing is on the server's side: the door, and a code model offered by that edition.
+
+**Not proved:** PowerShell 7 and WSL (every command asks there), a project on a network drive, paths of more than 260 characters, and the Mac, where the suite was not run again.
+
+**Two things on this PC, not faults of the extension:** the server's clone is behind its remote and holds work in progress, so the contract guard fails here although our copy is the newer one; and the files that the formatter ignores had CR LF in this clone, which `.gitattributes` corrects when they are written again.

@@ -144,3 +144,9 @@ For information; we ask nothing.
 - the dictation's language comes from your settings, not from the `language` field of `speech.start`.
 
 **The order on our side:** Windows first (our Lot P6a), then dictation (P6b), then the engine (P6c). An answer to points 1 and 2 is enough for us to start P6b. Please answer in your `docs/handoffs/CODER-EXTENSION.md`.
+
+**Answer read on 15 December 2026** (your section 9): the four points are answered, and our prompts of P6b and P6c follow it. We accept the question in words; if our measure shows that the models word it badly, we will send you the sentences.
+
+## 13. Your index and your settings, read for the first time on Windows (15 December 2026, extension 0.28.0, D-078)
+
+On the owner's PC, with your 0.2.7 installed: our bridge found `index.sqlite3` in `%LOCALAPPDATA%` and `settings.json` in `%APPDATA%`, opened the index (721 MB) read only, recognised a workbook by its bytes in 8 ms, and left no `-wal` or `-shm` file behind. The language `fr-FR` was read. Nothing to change on your side.

@@ -553,3 +553,39 @@ A command against the file and the code found all three before the report reache
 15 December 2026, Lot P4l. A text of the human test ended with `@src/app.ts`. The file menu was open at that moment, so Enter chose the file instead of sending the message. It is the right behaviour of the panel, but the step would have failed for the owner.
 
 **Rule:** a text to paste never ends with an `@` reference: words follow it. Each text of a human test is played once, as written, before it is given.
+
+## 92. On Windows the editor and the disk do not write the same drive letter
+
+15 December 2026, Lot P6a. VS Code gives `c:\project\a.js`, `fs.realpath` gives `C:\project\a.js`. Every comparison of the two texts was false, without an error: an empty `@` menu, unsaved files not noticed, a wait that always lasted its maximum.
+
+**Rule:** two paths are compared with `platform.samePath`, and "inside" is read with `path.relative`. Never `===` nor `startsWith` on paths that come from two sources.
+
+## 93. The default terminal of Windows cannot be followed as it comes
+
+15 December 2026, Lot P6a. Windows refuses every script, so VS Code's shell integration never starts in PowerShell, and it does not exist for Command Prompt. Any feature that rests on it is dead on a new PC, while it works on a developer's PC whose policy was changed long ago.
+
+**Rule:** a feature that uses the terminal is measured with the policy of a new Windows.
+
+## 94. The exit code 0 of PowerShell can mean that nothing ran
+
+15 December 2026, Lot P6a. Windows PowerShell 5.1 does not know `&&`. It prints a parser error and the editor reports the code 0. A model writes `&&` often, and would have been told that the tests pass.
+
+**Rule:** in a new shell, the end of a command is measured with a failure, an unknown program **and a line the shell cannot read**.
+
+## 95. A blank panel that was not ours, and a first explanation that was wrong
+
+15 December 2026, Lot P6a. In a new test profile the right side bar was blank under the title **Cabinet Coder**. The first explanation (a window covered by another one is not drawn) seemed proved, because a second launch worked. The cause was another: the profile hides the editor's own chat (`chat.disableAIFeatures`), whose empty place stays open at the first launch, while our tab is the only one named. A click on the tab, or Alt+Y, opens the panel, and the editor then remembers it.
+
+**Rule:** "it works after a relaunch" proves no cause; the page's own content is read first. In a test profile that hides the editor's chat, the first step is a click on the tab **Cabinet Coder**. And on this PC the command `code` opens Cursor: VS Code is called by its full path.
+
+## 96. A shortcut that the agent had called right, and that did not work
+
+15 December 2026, Lot P6a. The agent's walk pressed Alt+Y, then inserted a text by the debugger, and found it in the message box: the step was called right. The owner pressed the same keys and the cursor was not there. The walk's own output already said so (the page's focused element was `BODY`), but the debugger's insertion puts the focus back by itself and hid it.
+
+**Rule:** for a focus, read `document.activeElement` after the key, never a text inserted by the debugger. A shortcut is tried with real key strokes of the system at least once.
+
+## 97. A text to paste that worked once is not a text that works
+
+15 December 2026, Lot P6a. The text of part 4 gave one edit with two changes in the agent's walk, and three edits in the owner's test: the owner never saw the announced screen and wondered whether they had misread. Asked again of the same model, it gave the expected edit 0 times out of 5; the new wording, 5 times out of 5.
+
+**Rule:** a text whose step depends on the form of the model's answer is tried five times on the test's own model before it is given. When the screen differs from the one announced, the agent's text is suspected first.

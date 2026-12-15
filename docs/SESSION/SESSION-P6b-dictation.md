@@ -1,25 +1,38 @@
 # Lot P6b: the desktop's channel, and dictation in the composer
 
-> **A plan, written on 15 December 2026 (D-077); aligned at the end of P6a.** Not launched before the desktop project has answered `docs/handoffs/DESKTOP.md` section 12. New chat tab, the owner addressed in French, files in English.
+> **Ready to launch once P6a is merged into `develop`** (aligned on 15 December 2026 at the end of P6a, D-078, with the desktop project's answers). New chat tab, **on the owner's Windows PC**, the owner addressed in French, files in English.
 
-Branch: `feat/p6b-dictation`, from `develop` with P6a merged. Version **0.29.0**. Estimate: 6 hours, then the owner's test.
+Branch: `feat/p6b-dictation`, from `develop` with P6a merged. Version 0.28.0 to **0.29.0**. Estimate: 6 hours, then the owner's test.
+
+**Needed before the human test: the desktop application 0.2.8 or newer on this PC.** On 15 December 2026 the installed one was 0.2.7, which answers our `hello` with `invalid_message`. Ask the owner in the first message whether 0.2.8 is installed. The client and its tests do not need it.
+
+## Read first
+
+`AGENTS.md`, `docs/SESSION/COMMON-RULES.md`, `docs/DECISIONS.md` (D-077, D-078), `docs/LESSONS.md`. Then, **read only**, in `../AssistantCabinetDesktop`: `docs/handoffs/CODER-EXTENSION.md` **section 9 (the contract; it wins over this file)**, `docs/handoffs/CODER-PROMPT-channel.md`, `apps/libreoffice/contracts/protocol-1.schema.json` and `protocol-1.examples.json`.
 
 ## Goal and why
 
 Developers dictate their prompts (the owner: a very important function). The desktop application already has the microphone, the speech model and a local channel with a dictation verb. The extension adds a client of that channel and a microphone button.
 
-## What exists (read in the desktop's code, `02214923`, nothing was run)
+## What the desktop built for us (its section 9, 15 December 2026)
 
-- **Finding it:** `endpoint.json` in the desktop's local data folder (protocol, `pipe` or `unix`, the address, the process). It is written when the channel starts and removed when it stops.
-- **Opening it:** the channel sends a nonce; the client answers in `hello` with an HMAC-SHA-256 made from the file `plugin-secret`. One JSON object per line.
-- **Dictating:** `speech.start` with the purpose `dictation` and the target `question` (the text as heard) or `document` (spoken punctuation applied). Events give the session, the seconds, the loudness, then `transcribing`; the reply gives `text` and `language`. `speech.stop` ends the listening, `cancel` drops it.
-- **Limits:** one request at a time on a connection, 30 a minute, closed after 10 minutes without a request. The desktop's own window has priority and stops our dictation.
-- **Refusals to say in plain words:** the application closed, the channel off, no microphone, no speech model installed, busy, nothing heard, no usable licence, another protocol version.
+- **Finding it:** `endpoint.json` and `plugin-secret` in the desktop's **local data** folder, the one of `index.sqlite3` (`platform.desktopPlaces` knows it). `endpoint.json` holds `protocol` 1, `transport` (`pipe` or `unix`), `address` (given to `net.connect` as it is), `pid`, `started_at`. Both files are there only while the application runs with its channel on, and the secret is new at each start: **read both at each connection, keep neither.** No `endpoint.json`, or nobody behind it: the application is closed or its channel is off; say both.
+- **Opening it:** one JSON object per line, UTF-8, at most 1 048 576 bytes. The application speaks first (`challenge`, a `nonce`). `hello` carries `protocol` 1, `client` **`"coding"`**, `extension_version`, `interface_language` and `proof`, **without `office_version`**. `proof` is HMAC-SHA-256 in lowercase hexadecimal: the key is the **32 bytes** written as 64 hexadecimal characters in `plugin-secret`, the message is the nonce's **64 characters as text**.
+- **The reply** gives `language`, `rows_mode`, `limits` and `capabilities` (`dictation`, `table_compute`): offer nothing it does not name. An older application answers `invalid_message`: ask to update it.
+- **Dictating:** `speech.start` with `{"purpose": "dictation", "target": "question"}`. The first `transcript` event names the session and says that the microphone listens; `progress` events give the seconds (`done`, `total` 120, `seconds_left`) and the loudness (`level`, 0 to 100). `speech.stop` with the session ends the listening, and the reply to `speech.start` then gives `end`, `text`, `audio_ms` and `language`. `cancel` with the `request_id` drops it (`cancelled`, nothing written out).
+- **`end`:** `stopped`; `limit` (the cap was reached, the text is what was heard); `window` (the application took the microphone, no text); `failed` (with a `code`).
+- **The text is as it was heard:** a spoken "comma" stays a word. Only text crosses the channel, never sound. **The language is the one of the application's settings**; ours is not read.
+- **Limits:** one request in flight, except `cancel` and `speech.stop`, sent beside it; 30 requests a minute; closed after 600 seconds without a request. Closing the connection cancels what was in flight. LibreOffice may be connected at the same time.
+- **Codes:** `busy`, `speech_busy` (another extension dictates), `speech_unavailable` (the voice is off or not installed), `speech_no_microphone`, `speech_not_heard`, `speech_session_unknown`, `language_not_supported`, `licence_required` (the workstation needs a usable licence of the desktop application). An unknown code gives a general sentence. After `busy`, no new try by itself: at most one, on the user's action.
+- **The words to quote for the switch**, off by default: "Settings" › "Extensions" › "Extension channel (LibreOffice and VS Code)".
+- **Measured by the desktop on this PC:** connection and `hello` 13 ms; listening 3 ms after the request; the text 4.1 s after `speech.stop` for 7 s of sound. The quality of a dictation was not measured: it is ours to measure, with a real voice.
+
+**Seen on this PC in P6a:** the folder `%LOCALAPPDATA%\com.assistantcabinetai.desktop` is where `platform.desktopPlaces` says, the index opens read only from the extension, and the desktop's language (`fr-FR`) is read.
 
 ## Tasks
 
-1. The channel's client, a pure module tested against a scripted channel: find, open, prove, ask, cancel, every refusal, a channel that closes halfway.
-2. The composer's microphone button: listening, the seconds, transcribing; a click or Escape stops; the text lands at the cursor, beside what was already written. **It is never sent by itself.**
+1. The channel's client, a module tested against a scripted channel (a pipe on Windows, a socket on macOS): find, open, prove, ask, cancel, every refusal, an older application, a channel that closes halfway. P6c reuses it.
+2. The composer's microphone button: listening, the seconds and the loudness, transcribing; a click finishes (`speech.stop`), Escape drops (`cancel`); the text lands at the cursor, beside what was already written. **It is never sent by itself.** Escape also stops an answer (D-068): while a dictation listens, it drops the dictation only.
 3. The command and its key, compared with the reference's dictation (audit line C24); what is missing said in one sentence that names the desktop application.
 4. Privacy: no sound in the extension, no transcript and no secret in a log, the secret read at each connection and never kept.
 5. A real dictation by the owner, in French and in English, with code words (file names, `camelCase`): the rate of words to correct is written down.
@@ -29,7 +42,8 @@ Developers dictate their prompts (the owner: a very important function). The des
 
 1. **The guard test** allows a closed list of Node modules in `src/`, and `node:net` (needed for a local pipe) is not in it. It opens no network connection here, but the rule changes: the owner's agreement, then `node:net` in the channel's module alone, with a test that it opens only the address of `endpoint.json`.
 2. **Press to start and press to stop** (recommended, what the desktop does), or hold a key while speaking.
-3. **The target:** `question` (recommended: the words as heard), or `document` (spoken punctuation applied).
+
+Settled by the desktop's answers, not to ask again: the text as heard, the language of the application's settings, one switch for both extensions.
 
 ## Limits known in advance
 

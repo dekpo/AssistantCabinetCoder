@@ -92,12 +92,34 @@ Public pages `tools-reference`, `permissions`, `permission-modes` and `sandboxin
 | Output                  | 30 000 characters, or 10 000 with its start and end for a failure | 10 000 with its start and end, at most a quarter of the window | Windows of 32 768 tokens                                           |
 | Where it runs           | A process of its own, shown under the card                        | The editor's visible terminal                                  | The owner's answer                                                 |
 
+### 3.3 Windows (measured in Lot P6a)
+
+VS Code 1.143.1, Windows 11, 15 December 2026, by a throw-away extension in a separate profile, then the panel itself in each of the three. Not measured: PowerShell 7 (`pwsh`), WSL, remote windows.
+
+| Question                        | Windows PowerShell 5.1                                                                                | Command Prompt (`cmd`)  | Git Bash                       |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------- | ----------------------- | ------------------------------ |
+| Integration, as Windows comes   | **None after 10 s**: the default policy (`Restricted`) refuses the editor's script, and `npm.ps1` too | **None**: not supported | Ready in 285 to 338 ms         |
+| With `RemoteSigned` (see D-078) | Ready in 411 to 502 ms                                                                                | No change               | Not needed                     |
+| The exit code                   | **0 or 1 only**: 3 and 127 are reported as 1                                                          |                         | Right for 0, 3, 4, 127 and 128 |
+| A line the shell cannot read    | **Code 0 although nothing ran** (`a && b` in PowerShell 5.1)                                          |                         | A failure                      |
+| Ctrl+C                          | Ends in 35 ms, code 1; the program is dead                                                            |                         | Ends in 24 ms, code 130; dead  |
+| Closing the terminal            | The program is dead                                                                                   |                         | The program is dead            |
+| Accents in the output           | Right                                                                                                 |                         | Right                          |
+
+What follows from them:
+
+- `platform.commandTerminal` opens PowerShell with `PSExecutionPolicyPreference=RemoteSigned` in **that terminal's environment alone**. No setting of Windows or of the editor changes, and a policy set by a company wins over it. Command Prompt as the default terminal: PowerShell is opened. Git Bash as the default: it is kept.
+- A code 0 is not enough in PowerShell. `powershellEnd` reads the shell's own parser error about the very line that was sent, and the end becomes `not_read`: "Nothing ran". The model is told to write one plain command.
+- The tool's description says that a failure is always reported as code 1 there.
+- The rules of `judgeCommand` read a line a second time the Windows way (backslashes, quotes, `C:\`, `/c/`, `\\server`), and the stricter of the two readings wins. The names of Windows' own programs that delete, reach the network, carry another command or ask for administrator rights are in the same lists as the others.
+- A shell that was not measured asks for every command, as before.
+
 ## 4. What Lot P5b must build, beyond the rules
 
 - **An environment for the command**: `NO_COLOR` and a pager that does not wait (`PAGER` and `GIT_PAGER` set to `cat`); `CI` set, so that a test runner does not stay in its watch mode because it sees a terminal. To be checked on real projects.
 - **The repeat rule of the agent** (`session.timesCalled`): the third same call is refused unless an edit was accepted in between. A command that ran may have changed files: it must reset that count as an accepted edit does.
 - **The masked result** keeps how the command ended (`commands.maskedCommandResult`), and does not invite the model to run it again.
-- **The forms not measured** (Windows, PowerShell, Linux): nothing runs from the list there until it is measured (`other_shell`).
+- **The forms not measured** (Linux, PowerShell 7, WSL): nothing runs from the list there until it is measured (`other_shell`). Windows PowerShell and Git Bash are measured since Lot P6a (section 3.3).
 - **Left out of 1.0.0**: commands in the background, the user's own terminal in a message, a sandbox of the system, patterns in the list.
 
 ## 5. The measure (bench task 27, 13 December 2026)
