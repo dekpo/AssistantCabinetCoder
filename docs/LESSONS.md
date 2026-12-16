@@ -607,3 +607,21 @@ A command against the file and the code found all three before the report reache
 15 December 2026, Lot P6d. The agent's script clicked **+** before each trial. With eight tabs open, the maximum, nothing opened, and several trials in a row were played in the same conversation. Their results were nearly written down as fresh ones.
 
 **Rule:** a trial script checks its starting point (no message in the conversation) and not only its click. A trial whose start was not checked is not counted.
+
+## 101. A condition of the editor that its documentation gives, and that is false
+
+16 December 2026, Lot P6b. The key Alt+D was tied to `focusedView`, as its documentation says. All the tests passed and the key did nothing in the real editor: for a webview view, after a click, that condition stays empty. The shortcut of an earlier lot had the same fault, unseen.
+
+**Rule:** a key is pressed in the real editor before it is called done, after a real click in the panel. When it does nothing, `workbench.action.toggleKeybindingsLog` says which condition failed. The panel's keys use `assistantCabinetCoder.panelFocused`.
+
+## 102. A field called "language" that names another language
+
+16 December 2026, Lot P6b. The panel showed "Listening (French)" from the language of the `hello` reply. It is the language of the interface; the voice has a setting of its own. Both were French on this PC, so every check looked right. It was seen only because the next step of the test asked to change the language.
+
+**Rule:** before a value of another program is shown to the user, read where that program takes it, and try it once with a different value.
+
+## 103. A command that waits for ever
+
+16 December 2026, Lot P6b. Three commands of the agent hung on this PC: `python` fed by a heredoc (twice), and a `cat >` without input.
+
+**Rule:** on this PC, scripts are written to a file and run with `node`, with `< /dev/null` when nothing is to be read. A long text goes through the Write tool. A process is ended only when it is proved to be ours.

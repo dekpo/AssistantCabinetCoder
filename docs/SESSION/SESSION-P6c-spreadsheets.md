@@ -1,8 +1,8 @@
 # Lot P6c: the desktop's deterministic engine on spreadsheet files
 
-> **A plan, aligned on 15 December 2026 at the end of P6a with the desktop project's answers (D-078); to align once more at the end of P6b**, whose channel client it reuses. Not launched before P6b is merged. It needs the desktop application 0.2.8 or newer. The contract is `../AssistantCabinetDesktop/docs/handoffs/CODER-EXTENSION.md` section 9 (read only); it wins over this file. New chat tab, the owner addressed in French, files in English.
+> **Ready to launch once P6b is merged into `develop`.** Aligned on 16 December 2026 at the end of P6b (D-081). It needs the desktop application with its channel on: 0.2.8, or the development build (see below). The contract is `../AssistantCabinetDesktop/docs/handoffs/CODER-EXTENSION.md` sections 9 and 10 (read only); it wins over this file. New chat tab, on the owner's Windows PC, the owner addressed in French, files in English.
 
-Branch: `feat/p6c-spreadsheets`, from `develop` with P6b merged. Version **0.30.0**. Estimate: 6 hours for the figures; the other treatments may ask for a second lot.
+Branch: `feat/p6c-spreadsheets`, from `develop` with P6b merged. Version **0.30.0**. Estimate: 6 hours for the figures; the other treatments may ask for a second lot. **Baseline on this PC:** 1 710 tests, 1 701 passed, 8 skipped with their reason, 1 failed: the contract guard, because the server's clone is behind (D-080). Any other failure is new.
 
 ## Goal and why
 
@@ -21,6 +21,18 @@ Today (P2e) the extension reads only a workbook's structure from the desktop's i
 - **Codes of a failure:** `document_not_in_folders` (put it in the Data folder, then Analyse), `document_unknown` (Analyse), `document_changed` (Analyse again), `busy` (never again in a loop; at most one new try, on the user's action), `licence_required`, `invalid_message` (our defect).
 - **Offered only** when the capability `table_compute` is in the `hello` reply.
 - **Measured by the desktop on the owner's PC:** 1.6 s then 0.9 s for a workbook of 38 rows; 5.7 s then 1.3 to 4.1 s for a CSV of 52 040 rows found by its SHA-256.
+
+## What P6b leaves to this lot (D-081)
+
+- **The client is there:** `src/channel.ts`. `openChannel({places, platform, extensionVersion, readText})` gives a `Channel`: `hello` (`language`, `capabilities`), `request("table.compute", payload)` whose `reply` resolves with the payload or throws a `ChannelError` with its `code`, and `close()`. `TabsHost.openChannel` is wired by `extension`. One connection for one use, closed at its end. `node:net` stays in that module alone.
+- **`hello.language` is the language of the interface**, and it is the one that the question must be written in. It is not the language of the voice.
+- **The scripted application** `test/support/fake-desktop.ts` answers `not_supported` to `table.compute`: add its script there.
+- **The sentences** of the channel's failures in `messages.describeDictation` speak of dictation and of the microphone. Do not reuse them for a figure: share what is common, word the rest.
+- **`licence_required`:** the sentence names the Workstation licence (a server's licence does not cover it). Never received from the real application: a development build does not give it.
+- **Dictation and a calculation may ask at the same time:** two connections. Check what the application answers (`busy`) and say it.
+- **The development build on this PC** (its section 10): the owner closes the installed application, then in Git Bash `cd /c/Users/elise/Documents/CURSOR/AssistantCabinetDesktop/apps/desktop && pnpm tauri dev`, and the channel is switched on in "Settings" > "Extensions". It works on the owner's real settings and index: nothing is written there. The 0.2.8 installer was planned for 20 December 2026, not guaranteed.
+- **To ask with the first questions, one word is enough:** the shortcut New Conversation (Ctrl+N, off by default) does not work after a click in the panel. The repair is the condition `assistantCabinetCoder.panelFocused` in `package.json`, and its text in `test/editorcontext.test.ts`, which needs the owner's go (not to ask if the owner already answered, see D-081).
+- **A walk in the real editor:** lessons 101 to 103.
 
 ## Order
 
