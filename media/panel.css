@@ -701,6 +701,7 @@ svg {
 .context-fill {
   /* Last in the row, beside the send button, while the chips stay beside the model list. */
   order: 1;
+  align-self: center;
   margin-left: auto;
   padding: 0 6px;
   font-size: 0.85em;
@@ -756,7 +757,10 @@ svg {
 
 /* Lot P6b (D-081): the dictation's microphone, beside the send button, and its line. */
 .mic {
+  /* Always at the right, beside the send button; the context's share, when shown, comes before it
+     and takes the free room in its place. */
   order: 2;
+  margin-left: auto;
   flex: none;
   display: flex;
   align-items: center;
@@ -768,6 +772,10 @@ svg {
   background: transparent;
   border: none;
   border-radius: 5px;
+}
+
+.context-fill:not([hidden]) ~ .mic {
+  margin-left: 0;
 }
 
 .mic:hover {

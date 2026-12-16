@@ -2,7 +2,7 @@
 
 > **Ready to launch once P6b is merged into `develop`.** Aligned on 16 December 2026 at the end of P6b (D-081). It needs the desktop application with its channel on: 0.2.8, or the development build (see below). The contract is `../AssistantCabinetDesktop/docs/handoffs/CODER-EXTENSION.md` sections 9 and 10 (read only); it wins over this file. New chat tab, on the owner's Windows PC, the owner addressed in French, files in English.
 
-Branch: `feat/p6c-spreadsheets`, from `develop` with P6b merged. Version **0.30.0**. Estimate: 6 hours for the figures; the other treatments may ask for a second lot. **Baseline on this PC:** 1 710 tests, 1 701 passed, 8 skipped with their reason, 1 failed: the contract guard, because the server's clone is behind (D-080). Any other failure is new.
+Branch: `feat/p6c-spreadsheets`, from `develop` with P6b merged. Version **0.30.0**. Estimate: 6 hours for the figures; the other treatments may ask for a second lot. **Baseline on this PC:** 1 711 tests, 1 702 passed, 8 skipped with their reason, 1 failed: the contract guard, because the server's clone is behind (D-080). Any other failure is new.
 
 ## Goal and why
 
@@ -31,7 +31,7 @@ Today (P2e) the extension reads only a workbook's structure from the desktop's i
 - **`licence_required`:** the sentence names the Workstation licence (a server's licence does not cover it). Never received from the real application: a development build does not give it.
 - **Dictation and a calculation may ask at the same time:** two connections. Check what the application answers (`busy`) and say it.
 - **The development build on this PC** (its section 10): the owner closes the installed application, then in Git Bash `cd /c/Users/elise/Documents/CURSOR/AssistantCabinetDesktop/apps/desktop && pnpm tauri dev`, and the channel is switched on in "Settings" > "Extensions". It works on the owner's real settings and index: nothing is written there. The 0.2.8 installer was planned for 20 December 2026, not guaranteed.
-- **To ask with the first questions, one word is enough:** the shortcut New Conversation (Ctrl+N, off by default) does not work after a click in the panel. The repair is the condition `assistantCabinetCoder.panelFocused` in `package.json`, and its text in `test/editorcontext.test.ts`, which needs the owner's go (not to ask if the owner already answered, see D-081).
+- **First task, agreed by the owner on 16 December 2026, not to ask again:** the shortcut New Conversation (Ctrl+N, off by default) does not work after a click in the panel. In `package.json`, replace `focusedView == assistantCabinetCoder.chat` by `assistantCabinetCoder.panelFocused` in its condition, and the same text in `test/editorcontext.test.ts` (that line only). Try it with a real key in the real editor (lesson 101).
 - **A walk in the real editor:** lessons 101 to 103.
 
 ## Order

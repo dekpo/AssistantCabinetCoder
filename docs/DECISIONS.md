@@ -1455,7 +1455,13 @@ Version 0.29.0. **The owner's answers:** `node:net` is allowed in one source fil
 
 In English the owner said that they had mispronounced "src"; without it, 6 of 46 (13 %). One reading each, so an order of size and not a rate to announce. The model put the punctuation by itself in French and hardly any in English; it is not counted. **What follows:** ordinary sentences can be dictated; names of files and of functions are to be corrected or given with `@`. A correction of code words against the project's own names is a possible later lot.
 
-**Found on the way, not corrected:** the optional shortcut New Conversation (Ctrl+N, off by default, D-068) rests on `focusedView` too. On this PC it opens an empty file instead of a conversation. The repair is one condition in `package.json`, but an existing test fixes its text: the owner's go is needed.
+**After the test, on the same day (the owner):**
+
+- **The microphone stays at the right, beside the send button.** It stood after the chips whenever the share of the context was not shown. Measured in VS Code after the correction, in a panel of 290 and of 550 points, with and without that share: 6 points from the send button each time.
+- **The reference and the names of a project** (its `voice-dictation` page, read on 16 December 2026): its transcription is "tuned for coding vocabulary", and "your current project name and git branch name are added as recognition hints automatically". Names of files or of functions are not mentioned, nor a spoken "at" that opens the menu, nor the place of the button. The voice model is the desktop application's here, so hints of recognition would be asked of that project.
+- **A spoken "arobase" or "at" to name a file: a question of the owner, not a request.** Feasible on our side alone, on the text received: "arobase user store" looked up in the project's file names, then replaced by `@src/userStore.ts` when one file matches and left as heard otherwise. "at" is an ordinary English word, so it would count only when a file matches. No lot is planned; the owner decides.
+
+**Found on the way, to repair at the start of P6c (the owner's go of 16 December 2026, the line of `test/editorcontext.test.ts` included):** the optional shortcut New Conversation (Ctrl+N, off by default, D-068) rests on `focusedView` too. On this PC it opens an empty file instead of a conversation. The repair is one condition in `package.json` and its text in that test.
 
 **Not proved:** macOS; a remote window; `licence_required` from the real application (a development build never gives it; it waits for the 0.2.8 installer); an installed 0.2.8; a limit reached with a real voice.
 
