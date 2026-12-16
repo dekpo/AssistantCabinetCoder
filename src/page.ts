@@ -75,6 +75,11 @@ export const MODE_ICONS: Readonly<Record<string, string>> = {
   undo: "M5.7 2.9 2 6.6l3.7 3.7.9-.9-2.2-2.2H10a2.6 2.6 0 0 1 0 5.2H7v1.2h3a3.8 3.8 0 0 0 0-7.6H4.4l2.2-2.2z",
 };
 
+/** The icon of the dictation (Lot P6b), in a sixth hidden element: `mic` a microphone on its stand. */
+export const VOICE_ICONS: Readonly<Record<string, string>> = {
+  mic: "M8 1.5a2.2 2.2 0 0 1 2.2 2.2v4a2.2 2.2 0 0 1-4.4 0v-4A2.2 2.2 0 0 1 8 1.5zm0 1.2a1 1 0 0 0-1 1v4a1 1 0 0 0 2 0v-4a1 1 0 0 0-1-1zM3.5 7.4h1.2a3.3 3.3 0 0 0 6.6 0h1.2a4.5 4.5 0 0 1-3.9 4.5v1.5h2v1.2H5.4v-1.2h2v-1.5A4.5 4.5 0 0 1 3.5 7.4z",
+};
+
 function iconMarkup(icons: Readonly<Record<string, string>> = ICONS): string {
   return Object.entries(icons)
     .map(
@@ -133,6 +138,7 @@ export function panelHtml(parts: PageParts): string {
     `<div id="code-icons" hidden>${iconMarkup(CODE_ICONS)}</div>`,
     `<div id="image-icons" hidden>${iconMarkup(IMAGE_ICONS)}</div>`,
     `<div id="mode-icons" hidden>${iconMarkup(MODE_ICONS)}</div>`,
+    `<div id="voice-icons" hidden>${iconMarkup(VOICE_ICONS)}</div>`,
     '<div id="app"></div>',
     `<script nonce="${attribute(parts.nonce)}" src="${attribute(parts.scriptUri)}"></script>`,
     "</body>",

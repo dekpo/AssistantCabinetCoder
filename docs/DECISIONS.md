@@ -1434,3 +1434,29 @@ Version 0.28.1. **The owner's answers:** the line reads "1 edit rejected", in a 
 **Not proved:** a real company policy; an edition installed by its own installer, its Start menu entry and its licence refusal; the suite on macOS since this lot.
 
 **The contract guard is still red on this PC**, for the known reason: the server's clone is behind. Compared with its `origin/develop` (`f5ca735`), our copy is identical.
+
+## D-081 Dictation through the desktop application's channel (Lot P6b, 16 December 2026)
+
+Version 0.29.0. **The owner's answers:** `node:net` is allowed in one source file, `src/channel.ts`, with a test that it opens only the local address written by the desktop application; one press starts and one press finishes, Escape drops; the key is **Alt+D** (Option+D on macOS), only while the panel has the keyboard; the command, its key and the version may be added to two existing tests (nothing removed or weakened).
+
+1. **The channel** (`src/channel.ts`) reads both files of the application at each connection and keeps neither. It refuses anything but a pipe of this computer on Windows or an absolute socket path on macOS. Each failure is a code.
+2. **One dictation for the window** (`src/dictation.ts`), one connection for each. Its text goes to the conversation where it began. Leaving that tab or hiding the panel ends the listening and keeps what was heard; closing the tab drops it. After a refusal nothing is tried again by itself.
+3. **The text is never sent by itself**, is given as it was heard, and lands after the selection without replacing it.
+4. **The panel says itself that it has the keyboard** (`panelFocus`, `panelBlur`, the condition `assistantCabinetCoder.panelFocused`). VS Code's `focusedView` stays empty for this view after a click (measured on 1.143.1, Windows): the key did nothing.
+5. **No language is shown while it listens.** The `hello` reply gives the language of the application's interface, and the dictation follows another setting, "Voice language". The panel would have named the wrong one.
+6. **The desktop's answers** (its section 10): `licence_required` is also given for a server's licence, so the sentence names the Workstation licence; a blocked microphone was not measured on its side, it is here: **`speech_no_microphone`, after 0.2 s**.
+
+**The measure, the owner's voice** (code words: 5 in each text):
+
+| Language | Words | To correct | Ordinary words | Code words | Sound, then wait |
+| -------- | ----- | ---------- | -------------- | ---------- | ---------------- |
+| French   | 42    | 5 (12 %)   | 0 of 37        | 5 of 5     | 37 s, 7 s        |
+| English  | 46    | 7 (15 %)   | 2 of 41        | 5 of 5     | 37 s, 7 s        |
+
+In English the owner said that they had mispronounced "src"; without it, 6 of 46 (13 %). One reading each, so an order of size and not a rate to announce. The model put the punctuation by itself in French and hardly any in English; it is not counted. **What follows:** ordinary sentences can be dictated; names of files and of functions are to be corrected or given with `@`. A correction of code words against the project's own names is a possible later lot.
+
+**Found on the way, not corrected:** the optional shortcut New Conversation (Ctrl+N, off by default, D-068) rests on `focusedView` too. On this PC it opens an empty file instead of a conversation. The repair is one condition in `package.json`, but an existing test fixes its text: the owner's go is needed.
+
+**Not proved:** macOS; a remote window; `licence_required` from the real application (a development build never gives it; it waits for the 0.2.8 installer); an installed 0.2.8; a limit reached with a real voice.
+
+**The contract guard is still red on this PC**, for the known reason (D-080).

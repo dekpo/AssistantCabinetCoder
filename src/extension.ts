@@ -20,6 +20,7 @@ import {
   type ClientOptions,
   type ConnectionState,
 } from "./client";
+import { openChannel } from "./channel";
 import { codeOf } from "./codes";
 import type { CommandEnd, CommandRunner } from "./commands";
 import { createDesktopBridge, nodeDesktopFiles, openDesktopIndex } from "./desktop";
@@ -51,7 +52,7 @@ import {
   UI,
 } from "./messages";
 import { isMode, planUndo } from "./modes";
-import { commandTerminal, desktopPlaces, samePath } from "./platform";
+import { commandTerminal, desktopChannelPlaces, desktopPlaces, samePath } from "./platform";
 import { isProgressDisplay } from "./protocol";
 import type { LanguageService, ServiceLocation, ServiceSymbol } from "./navigation";
 import { registerChatView } from "./panel";
@@ -122,6 +123,8 @@ const COMMANDS = {
   // Lot P4d: the reference's Focus Input and its opt-in key for a new conversation.
   focusInput: `${PREFIX}.focusInput`,
   newConversation: `${PREFIX}.newConversation`,
+  // Lot P6b: a dictation started, or finished, from the keyboard.
+  dictate: `${PREFIX}.dictate`,
   // Lot P5c: the review of a proposed edit in its diff, and the conversation's changes.
   acceptEdit: `${PREFIX}.acceptEdit`,
   rejectEdit: `${PREFIX}.rejectEdit`,
@@ -1209,6 +1212,16 @@ export function activate(context: vscode.ExtensionContext): void {
     },
     // Lot P4d: whether Escape stops the answer, read again at every state (on by default).
     escapeStops: () => vscode.workspace.getConfiguration(PREFIX).get<boolean>("escapeStops", true),
+    // Lot P6b (D-081): the application's local channel, its two files read at each connection.
+    openChannel: () =>
+      openChannel({
+        places: desktopChannelPlaces(process.platform, process.env),
+        platform: process.platform,
+        extensionVersion: String(
+          (context.extension.packageJSON as { version?: unknown }).version ?? "0",
+        ),
+        readText: (file) => readTextFile(file),
+      }),
     // Lot P3 (D-061): the desktop application's language, read only from its settings file.
     desktopLocale: async () => {
       const places = desktopPlaces(process.platform, process.env);
@@ -1405,6 +1418,7 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     // Lot P4d: Focus Input, and the new conversation's key (its binding asks for the setting).
     vscode.commands.registerCommand(COMMANDS.focusInput, () => chatView.session.focusInput()),
+    vscode.commands.registerCommand(COMMANDS.dictate, () => chatView.session.dictate()),
     vscode.commands.registerCommand(COMMANDS.newConversation, () =>
       chatView.session.newConversationKey(),
     ),

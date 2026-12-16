@@ -120,7 +120,36 @@ export type WebviewMessage =
   | { type: ChangeClick; ask: number; change: number }
   /** Lot P5c: the changes this conversation made, all of them or one file of the list drawn. */
   | { type: "showChanges" }
-  | { type: "showFileChanges"; file: number };
+  | { type: "showFileChanges"; file: number }
+  /**
+   * Lot P6b (D-081): the composer's microphone: start a dictation, finish it (what was heard is
+   * written out), or drop it (nothing is).
+   */
+  | { type: DictationClick }
+  | { type: FocusChange };
+
+/** Lot P6b: what the microphone and Escape ask. */
+export const DICTATION_CLICKS = ["dictateStart", "dictateStop", "dictateCancel"] as const;
+export type DictationClick = (typeof DICTATION_CLICKS)[number];
+
+/** Lot P6b: the page got the keyboard, or lost it: the editor does not say it of a webview view. */
+export const FOCUS_CHANGES = ["panelFocus", "panelBlur"] as const;
+export type FocusChange = (typeof FOCUS_CHANGES)[number];
+
+/**
+ * Lot P6b: the window's one dictation, as the composer shows it. `starting`: the desktop
+ * application is asked; `listening`: its microphone listens; `writing`: what was heard is being
+ * written out. Never a word of what was said.
+ */
+export interface ViewDictation {
+  phase: "off" | "starting" | "listening" | "writing";
+  /** Seconds heard, seconds left before the application's limit, and the loudness (0 to 100). */
+  seconds?: number;
+  left?: number;
+  level?: number;
+  /** With `off`: why there is no text, or what to know of the text that came. */
+  note?: string;
+}
 
 /** Lot P5c: what a click on one change of a waiting edit asks. */
 export const CHANGE_CLICKS = ["changeAccept", "changeReject", "changeShow"] as const;
@@ -265,6 +294,8 @@ const NO_FIELDS = new Set([
   "queueSendNow",
   "emptyCommandList",
   "showChanges",
+  ...DICTATION_CLICKS,
+  ...FOCUS_CHANGES,
 ]);
 
 function exactKeys(record: Record<string, unknown>, keys: readonly string[]): boolean {
@@ -953,6 +984,9 @@ export type HostMessage =
   | { type: "insert"; texts: string[]; attachFiles?: true }
   /** Lot P4d: Focus Input, the composer takes the focus. */
   | { type: "focus" }
+  /** Lot P6b: where the dictation stands, and the text it gave, put at the caret, never sent. */
+  | { type: "dictation"; dictation: ViewDictation }
+  | { type: "dictated"; text: string }
   /**
    * Lot P4e (D-069): the tab strip, in order, the tab shown, and the conversations open in a tab
    * (History marks them). Posted by the tabs' coordinator, never by a session.

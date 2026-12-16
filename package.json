@@ -2,7 +2,7 @@
   "name": "assistant-cabinet-coder",
   "displayName": "Assistant Cabinet Coder",
   "description": "A chat panel with a coding agent for the models of an Assistant Cabinet server.",
-  "version": "0.28.1",
+  "version": "0.29.0",
   "publisher": "assistantcabinet",
   "icon": "images/icon.png",
   "license": "MIT",
@@ -126,6 +126,11 @@
         "category": "Assistant Cabinet Coder"
       },
       {
+        "command": "assistantCabinetCoder.dictate",
+        "title": "Dictate",
+        "category": "Assistant Cabinet Coder"
+      },
+      {
         "command": "assistantCabinetCoder.acceptEdit",
         "title": "Accept the Proposed Edit",
         "category": "Assistant Cabinet Coder",
@@ -173,6 +178,12 @@
         "key": "ctrl+n",
         "mac": "cmd+n",
         "when": "config.assistantCabinetCoder.enableNewConversationShortcut && focusedView == assistantCabinetCoder.chat"
+      },
+      {
+        "command": "assistantCabinetCoder.dictate",
+        "key": "alt+d",
+        "mac": "alt+d",
+        "when": "assistantCabinetCoder.panelFocused"
       }
     ],
     "menus": {

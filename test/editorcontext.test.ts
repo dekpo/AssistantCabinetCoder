@@ -732,6 +732,14 @@ describe("the manifest's commands, key and menus (Lot P2g)", () => {
         mac: "cmd+n",
         when: "config.assistantCabinetCoder.enableNewConversationShortcut && focusedView == assistantCabinetCoder.chat",
       },
+      // Lot P6b (the owner's go of 16 December 2026: the list lengthened, never weakened): the
+      // dictation's key, only while the panel has the focus.
+      {
+        command: "assistantCabinetCoder.dictate",
+        key: "alt+d",
+        mac: "alt+d",
+        when: "assistantCabinetCoder.panelFocused",
+      },
     ]);
     const titles = Object.fromEntries(
       manifest.contributes.commands.map((command) => [command.command, command.title]),

@@ -1,5 +1,7 @@
 # Lot P6b: the desktop's channel, and dictation in the composer
 
+> **Done on 16 December 2026 (D-081).** Kept as it was launched.
+>
 > **Ready to launch once P6d is merged into `develop`** (D-079), and better once the desktop application 0.2.8 or a development build is on this PC; read first the desktop's answer to our `docs/handoffs/DESKTOP.md` section 14. Aligned on 15 December 2026 at the end of P6d (D-080): the desktop's `develop` was read at `c10b395` and had not yet answered our section 14. New chat tab, **on the owner's Windows PC**, the owner addressed in French, files in English.
 
 Branch: `feat/p6b-dictation`, from `develop` with P6d merged. Version 0.28.1 to **0.29.0**. Estimate: 6 hours, then the owner's test. **Baseline on this PC:** 1 670 tests, 1 661 passed, 8 skipped with their reason, 1 failed: the contract guard, because the server's clone is behind (D-080). Any other failure is new.

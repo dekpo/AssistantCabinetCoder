@@ -754,6 +754,69 @@ svg {
   height: 12px;
 }
 
+/* Lot P6b (D-081): the dictation's microphone, beside the send button, and its line. */
+.mic {
+  order: 2;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  color: var(--vscode-icon-foreground, var(--vscode-foreground));
+  background: transparent;
+  border: none;
+  border-radius: 5px;
+}
+
+.mic:hover {
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
+.mic.listening {
+  color: var(--vscode-button-foreground);
+  background: var(--vscode-button-background);
+}
+
+.mic.waiting {
+  opacity: 0.5;
+}
+
+.dictation-line {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 4px 8px;
+}
+
+.dictation-line.note {
+  border-left: 3px solid var(--vscode-editorWarning-foreground);
+  border-radius: 3px;
+  background: var(--vscode-inputValidation-warningBackground, transparent);
+}
+
+.dictation-meter {
+  flex: none;
+  width: 60px;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
+.dictation-level {
+  display: block;
+  height: 100%;
+  background: var(--vscode-progressBar-background, var(--vscode-button-background));
+}
+
+.dictation-hint {
+  opacity: 0.75;
+}
+
 /* Images (Lot P2a): the attach button, the images waiting above the composer, those of a message. */
 
 .attach {

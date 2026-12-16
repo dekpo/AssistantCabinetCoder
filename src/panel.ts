@@ -7,6 +7,7 @@
 import { randomUUID } from "node:crypto";
 import * as path from "node:path";
 import * as vscode from "vscode";
+import type { Channel } from "./channel";
 import type { CallRecord } from "./log";
 import { PANEL, ROLE_PANEL, TABS_PANEL } from "./messages";
 import type { Mode } from "./modes";
@@ -39,6 +40,8 @@ const COMMANDS_KEY = "assistantCabinetCoder.commandList";
 const WORKSTATION_KEY = "assistantCabinetCoder.workstationId";
 /** Lot P3: the read-only document that shows a role's instructions (never saved, never logged). */
 const ROLE_SCHEME = "assistant-cabinet-coder-role";
+/** Lot P6b: the condition of the panel's keys in `package.json`: the panel has the keyboard. */
+const FOCUS_CONTEXT = "assistantCabinetCoder.panelFocused";
 
 export interface PanelDeps {
   resolve(): Promise<SessionResolution>;
@@ -60,6 +63,8 @@ export interface PanelDeps {
   platform?: NodeJS.Platform;
   /** Lot P4d: whether Escape in the composer stops the answer (the setting `escapeStops`). */
   escapeStops?(): boolean | undefined;
+  /** Lot P6b: opens the desktop application's channel, for a dictation. */
+  openChannel?(): Promise<Channel>;
 }
 
 /** Where the conversations of this window are saved: the workspace's private storage. */
@@ -138,6 +143,10 @@ export function registerChatView(
       void current?.webview.postMessage(message);
     },
     makeSession: (host) => new ChatSession(host),
+    ...(deps.openChannel === undefined ? {} : { openChannel: deps.openChannel }),
+    // Lot P6b: the editor's own `focusedView` stays empty for a view like this one (measured on
+    // VS Code 1.143.1), so the page says it, and the condition of the panel's key is ours.
+    focused: (has) => void vscode.commands.executeCommand("setContext", FOCUS_CONTEXT, has),
     savedTabs: () => context.workspaceState.get<unknown>(TABS_KEY),
     saveTabs: (saved) => void context.workspaceState.update(TABS_KEY, saved),
     confirmClose: async () =>

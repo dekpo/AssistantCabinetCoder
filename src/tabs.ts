@@ -14,6 +14,8 @@
  *   server that shares its line between requests (`features.caller_fairness`): the tabs then send
  *   together, and a tab whose request waits in that line says so on its mark;
  * - only the tab shown reaches the page; the others' sessions go on, saved, as a hidden panel's do;
+ * - Lot P6b (D-081): one dictation for the window. Its text goes to the tab where it began; leaving
+ *   that tab, or hiding the panel, ends the listening, and what was heard is written out;
  * - the list of open tabs (conversation ids, their order, the one shown) is kept by the adapter
  *   in the workspace state, never a title or a text, and checked against the store when read.
  *
@@ -27,11 +29,15 @@ import { summaryOf, type ConversationSummary } from "./history";
 import {
   COMMAND_PANEL,
   COMPOSER_PANEL,
+  DICTATION_PANEL,
   PANEL,
   TABS_PANEL,
   describeInLine,
   tabName,
 } from "./messages";
+import { ChannelError, type Channel } from "./channel";
+import { Dictation } from "./dictation";
+import { platformKind } from "./platform";
 import type { EditorProblem } from "./problems";
 import {
   CONVERSATION_ID_PATTERN,
@@ -173,6 +179,10 @@ export interface TabsHost {
   confirmClose(): Promise<boolean>;
   /** The sign on the panel's icon: how many tabs ended or wait while not shown (0: none). */
   badge(count: number, tooltip: string | undefined): void;
+  /** Lot P6b: opens the desktop application's channel, for a dictation. */
+  openChannel?(): Promise<Channel>;
+  /** Lot P6b: the panel has the keyboard, or not: its keys work only then. */
+  focused?(has: boolean): void;
 }
 
 interface Tab {
@@ -197,6 +207,12 @@ export class ConversationTabs {
   private readonly line = new WindowLine();
   /** Lot P5b: one command at a time for every tab together. */
   private readonly commandTurns = new CommandTurns();
+  private readonly dictation: Dictation;
+  /** The tab a dictation began in, and whether one was asked before the page was there. */
+  private dictatingTab: Tab | undefined;
+  private dictateAtReady = false;
+  /** The page shows a sentence about a dictation that is over. */
+  private noteOnPage = false;
   private starting: Promise<void> | undefined;
   private viewReady = false;
   private restored = false;
@@ -208,6 +224,16 @@ export class ConversationTabs {
   constructor(private readonly host: TabsHost) {
     this.active = this.createTab();
     this.tabs.push(this.active);
+    const system = platformKind(host.base.platform ?? process.platform);
+    this.dictation = new Dictation({
+      open: () =>
+        host.openChannel?.() ?? Promise.reject(new ChannelError("channel_no_application")),
+      changed: () => this.postDictation(),
+      deliver: (text) => this.dictated(text),
+      log: (record) => host.base.log(record),
+      clock: () => host.base.clock(),
+      system: system === "macos" ? "macos" : "windows",
+    });
   }
 
   /** The session of the tab shown (for the adapter's commands and the tests). */
@@ -264,6 +290,24 @@ export class ConversationTabs {
         await this.ensureStarted(this.active);
         this.changed(true);
         await this.active.session.receive(raw);
+        this.postDictation();
+        if (this.dictateAtReady) {
+          this.dictateAtReady = false;
+          this.startDictation();
+        }
+        return;
+      case "panelFocus":
+      case "panelBlur":
+        this.host.focused?.(message.type === "panelFocus");
+        return;
+      case "dictateStart":
+        this.startDictation();
+        return;
+      case "dictateStop":
+        this.dictation.finish();
+        return;
+      case "dictateCancel":
+        this.dictation.cancel();
         return;
       case "newConversation":
         await this.serially(() => this.newTab());
@@ -289,6 +333,9 @@ export class ConversationTabs {
   /** The view was hidden or closed: the tab shown waits for the page's next `ready`. */
   viewHidden(): void {
     this.viewReady = false;
+    this.host.focused?.(false);
+    // Lot P6b: nobody sees any more that a microphone listens: it stops, its text is kept.
+    this.dictation.finish();
     this.active.session.viewHidden();
   }
 
@@ -331,6 +378,48 @@ export class ConversationTabs {
     this.active.session.focusInput();
   }
 
+  /**
+   * Lot P6b, the command Dictate and its key: the panel is shown with the cursor in its box, and
+   * the dictation starts; the same key finishes it.
+   */
+  dictate(): void {
+    if (this.dictation.running) {
+      this.dictation.finish();
+      return;
+    }
+    this.active.session.focusInput();
+    if (this.viewReady) {
+      this.startDictation();
+    } else {
+      this.dictateAtReady = true;
+    }
+  }
+
+  private startDictation(): void {
+    if (!this.dictation.running) {
+      this.dictatingTab = this.active;
+      void this.dictation.start();
+    }
+  }
+
+  /** The text heard goes to the tab where the dictation began, shown or not. */
+  private dictated(text: string): string | undefined {
+    const tab = this.dictatingTab ?? this.active;
+    tab.session.insertDictated(text);
+    return tab === this.active
+      ? undefined
+      : DICTATION_PANEL.dictatedElsewhere(tabName(this.titleOf(tab)));
+  }
+
+  /** The page draws where the dictation stands; a note is said once, to a page that is there. */
+  private postDictation(): void {
+    if (this.viewReady) {
+      this.host.post({ type: "dictation", dictation: this.dictation.state });
+      this.noteOnPage = this.dictation.state.note !== undefined;
+      this.dictation.noteShown();
+    }
+  }
+
   /** The opt-in key for a new conversation: a new tab, as the strip's New. */
   newConversationKey(): void {
     void this.serially(() => this.newTab());
@@ -338,6 +427,7 @@ export class ConversationTabs {
 
   /** Stops every tab's request (the panel goes away). */
   stop(): void {
+    this.dictation.cancel();
     for (const tab of this.tabs) {
       tab.session.stop();
     }
@@ -503,6 +593,11 @@ export class ConversationTabs {
     if (index < 0) {
       return;
     }
+    if (tab === this.dictatingTab) {
+      // Its message box goes with it: there is no place left for the text.
+      this.dictation.cancel();
+      this.dictatingTab = undefined;
+    }
     const count = this.tabs.length;
     const activeIndex = this.tabs.indexOf(this.active);
     tab.session.stop();
@@ -556,8 +651,13 @@ export class ConversationTabs {
   private async select(tab: Tab): Promise<void> {
     const before = this.active;
     if (before !== tab) {
+      this.dictation.finish();
       before.session.viewHidden();
       this.active = tab;
+      if (this.noteOnPage) {
+        // A sentence about the tab just left has nothing to say in this one.
+        this.postDictation();
+      }
     }
     await this.ensureStarted(tab);
     this.changed(true);

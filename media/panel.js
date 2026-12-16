@@ -67,6 +67,7 @@
     document.getElementById("code-icons"),
     document.getElementById("image-icons"),
     document.getElementById("mode-icons"),
+    document.getElementById("voice-icons"),
   ];
 
   function icon(name) {
@@ -136,7 +137,9 @@
   roleChip.setAttribute("aria-haspopup", "menu");
   roleChip.setAttribute("aria-expanded", "false");
   roleChip.hidden = true;
-  spacer.append(fillView, modeChip, roleChip);
+  // Lot P6b: the dictation's microphone, at the end of the spacer, so beside the send button.
+  const micButton = el("button", "mic");
+  spacer.append(fillView, modeChip, roleChip, micButton);
   const sendButton = el("button", "send");
   toolbar.append(attachButton, modelSelect, spacer, sendButton);
   // Lot P2t: the menu of the modes opens above the composer, over the conversation: it takes no
@@ -173,6 +176,9 @@
   // Lot P4d: the note that says invisible characters were taken out of a paste.
   const pasteNote = el("div", "paste-note");
   pasteNote.hidden = true;
+  // Lot P6b: where the dictation stands: the loudness, the seconds, what to do; then its note.
+  const dictationView = el("div", "dictation-line");
+  dictationView.hidden = true;
   // Lot P4d: the messages typed while the agent works, each with Edit, Remove and Send now.
   const queueView = el("div", "queue");
   queueView.setAttribute("role", "list");
@@ -219,6 +225,7 @@
     contextView,
     mentionsView,
     attachmentsView,
+    dictationView,
     composer,
     statusView,
     viewer,
@@ -1460,10 +1467,16 @@
     input.focus();
   }
 
+  // Lot P6b: the editor does not know that a view like this one has the keyboard; the page says it,
+  // and the panel's key (the dictation's) works only then.
   window.addEventListener("focus", function () {
+    post({ type: "panelFocus" });
     if (Date.now() < composerWanted) {
       input.focus();
     }
+  });
+  window.addEventListener("blur", function () {
+    post({ type: "panelBlur" });
   });
 
   /** Lot P2g: the extension's references for the composer, and the files a drop left to attach. */
@@ -1477,6 +1490,133 @@
     }
     droppedFiles = [];
   }
+
+  // Lot P6b (D-081): the dictation. The desktop application holds the microphone: the page only
+  // asks, and draws what the extension says.
+  let dictation = { phase: "off" };
+
+  function dictating() {
+    return dictation.phase !== "off";
+  }
+
+  function drawDictation() {
+    const phase = dictation.phase;
+    setIcon(micButton, "mic", dictating() ? "dictateFinish" : "dictate");
+    micButton.classList.toggle("listening", phase === "listening");
+    micButton.classList.toggle("waiting", phase === "starting" || phase === "writing");
+    micButton.setAttribute("aria-pressed", dictating() ? "true" : "false");
+    dictationView.replaceChildren();
+    const note = typeof dictation.note === "string" ? dictation.note : "";
+    dictationView.hidden = !dictating() && note === "";
+    dictationView.classList.toggle("note", !dictating());
+    if (dictationView.hidden) {
+      return;
+    }
+    if (!dictating()) {
+      dictationView.append(el("span", "dictation-text", note));
+      return;
+    }
+    if (phase !== "listening") {
+      const key = phase === "starting" ? "dictationStarting" : "dictationWriting";
+      dictationView.append(el("span", "dictation-text", label(key)));
+      return;
+    }
+    const meter = el("span", "dictation-meter");
+    meter.setAttribute("aria-hidden", "true");
+    const level = el("span", "dictation-level");
+    level.style.width = Math.max(0, Math.min(100, Number(dictation.level) || 0)) + "%";
+    meter.append(level);
+    const parts = [label("dictationListening")];
+    parts.push((Number(dictation.seconds) || 0) + " " + label("seconds"));
+    if (typeof dictation.left === "number") {
+      parts.push(label("dictationLeft").replace("{seconds}", String(dictation.left)));
+    }
+    dictationView.append(
+      meter,
+      el("span", "dictation-text", parts.join(", ") + "."),
+      el("span", "dictation-hint", label("dictationHint")),
+    );
+  }
+
+  function onDictation(next) {
+    const before = dictation.phase;
+    dictation = next && typeof next.phase === "string" ? next : { phase: "off" };
+    drawDictation();
+    // Screen readers hear each step once, never the seconds.
+    const words = {
+      starting: label("dictationStarting"),
+      listening: label("dictationListening"),
+      writing: label("dictationWriting"),
+      off: typeof dictation.note === "string" ? dictation.note : "",
+    };
+    if (before !== dictation.phase && words[dictation.phase]) {
+      statusView.textContent = words[dictation.phase];
+      announced = "";
+    }
+  }
+
+  /**
+   * The text heard, at the caret, beside what is written and never in its place: a selection is
+   * kept, the text goes after it. Set apart by spaces where it would touch a word. Never sent.
+   */
+  function onDictated(text) {
+    if (typeof text !== "string" || text === "") {
+      return;
+    }
+    closeViewer();
+    closeMentionMenu();
+    const value = input.value;
+    const at = typeof input.selectionEnd === "number" ? input.selectionEnd : value.length;
+    const head = value.slice(0, at);
+    const tail = value.slice(at);
+    const before = head === "" || /[\s([{"']$/.test(head) ? "" : " ";
+    const after = tail === "" || /^[\s.,;:!?)\]}"']/.test(tail) ? "" : " ";
+    input.value = head + before + text + after + tail;
+    const caret = (head + before + text).length;
+    input.setSelectionRange(caret, caret);
+    input.focus();
+    fitInput();
+    showLocalError("");
+    if (state !== undefined) {
+      drawSendButton();
+    }
+    sendDraft();
+    statusView.textContent = label("dictationAdded");
+    announced = "";
+  }
+
+  // The box keeps the focus and its caret: Escape works at once, and the text knows its place.
+  micButton.addEventListener("mousedown", function (event) {
+    event.preventDefault();
+  });
+  micButton.addEventListener("click", function () {
+    input.focus();
+    if (!dictating()) {
+      post({ type: "dictateStart" });
+    } else if (dictation.phase === "listening") {
+      post({ type: "dictateStop" });
+    } else if (dictation.phase === "starting") {
+      post({ type: "dictateCancel" });
+    }
+  });
+  // Before any other listener, as the enlarged image's: while a dictation runs, Escape drops it and
+  // does nothing else (the answer goes on). On macOS the key Option+D would also write a letter.
+  window.addEventListener(
+    "keydown",
+    function (event) {
+      if (event.altKey && !event.ctrlKey && !event.metaKey && event.code === "KeyD") {
+        event.preventDefault();
+        return;
+      }
+      if (event.key !== "Escape" || event.isComposing || !dictating() || viewing !== undefined) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      post({ type: "dictateCancel" });
+    },
+    true,
+  );
 
   // Blocks of an answer, as the extension's renderer built them.
   function appendInline(parent, parts, depth) {
@@ -3483,6 +3623,7 @@
     drawSendButton();
     drawModeChip();
     drawRoleChip();
+    drawDictation();
     setIcon(attachButton, "attach", state.vision ? "attach" : "attachNeedsVision");
     // Greyed out and inactive, but not `disabled`: the editor shows no tooltip on a disabled
     // button, and this one must say why it cannot be used (seen in the P2a run, lesson 34).
@@ -3827,8 +3968,12 @@
   });
   input.addEventListener("input", function () {
     showLocalError("");
-    // Lot P4d: the paste's note stays only until the next change typed.
+    // Lot P4d: the paste's note stays only until the next change typed (Lot P6b: the dictation's too).
     showPasteNote("");
+    if (!dictating() && dictation.note) {
+      dictation = { phase: "off" };
+      drawDictation();
+    }
     fitInput();
     if (state !== undefined) {
       drawSendButton();
@@ -3908,6 +4053,10 @@
       onMentionResults(message);
     } else if (message.type === "insert") {
       onInsert(message);
+    } else if (message.type === "dictation") {
+      onDictation(message.dictation);
+    } else if (message.type === "dictated") {
+      onDictated(message.text);
     } else if (message.type === "focus") {
       // Lot P4d: Focus Input (Lot P4i: an enlarged image closes first, it keeps the composer closed).
       closeViewer();

@@ -180,3 +180,14 @@ It replaces the state given in section 14. Points 2 to 4 are settled on our side
 **Seen on the server's side, to settle between you:** `coder-mini`, installed first, becomes the server's default model and is not hidden from your application.
 
 The four questions of section 14 are still open (read at your `c10b395`). P6b waits for the first one.
+
+## 16. Dictation works, and the code of a blocked microphone (16 December 2026, extension 0.29.0, D-081)
+
+Your section 10 is read; thank you. Tried on the owner's PC (Windows 11) with your development build: `hello` in 6 ms, five dictations written out or dropped as your section 9.2 says.
+
+1. **The code you asked for.** With the access of desktop applications to the microphone switched off in the Windows settings, `speech.start` answers **`speech_no_microphone`**, in about 0.2 s. The two other cases that you read in the code did not happen. The access was switched on again and dictation worked at once, without a restart of your application.
+2. **The quality, one reading in each language by the owner.** French: 5 words of 42 to correct. English: 7 of 46. The ordinary words are nearly all right; the five code words were wrong both times (`userStore.ts` gave `userstore.ts`, `getUserEmail` gave `getUserE mail` then `get user email`, `undefined` gave `undefine`, `formatDate.ts` gave `format.ts` then `format date.txt`). The text came about 7 s after the end of 37 s of sound.
+3. **Two things to correct in your section 9.2.** The dictation follows `speech.languageOverride` ("Voice language"), and the `language` of the `hello` reply is the interface's (`engine.rs`, `status.rs`). "The language is the one of the application's settings" does not say it.
+4. **A small request, not blocking:** give the dictation's language in the `hello` reply or in the first `transcript` event. Our panel would then show in which language it listens. Until then it shows none.
+
+**Still to check with your 0.2.8 installer:** `licence_required`, with no licence and with a "Server alone" licence.
