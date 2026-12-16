@@ -64,10 +64,12 @@ VS Code 1.143.1, Windows 11, the owner's PC, a scripted desktop application on a
 
 **The package changed once during the test**, between (c) and (d): the line that listens no longer names a language (D-081, point 5). Steps (a) to (c) were played on the package before; nothing they prove was touched.
 
+**After the test**, the microphone was moved to the right at the owner's request (the style sheet only, and one test). The package of the lot is then 379 320 bytes, SHA-256 `4e803bf4e15fb1628495f2b488dc1493d7d47551edb2c8edef0266ed6db864be`; the agent measured its place in VS Code, and the dictation was not played again.
+
 **What was heard.** French: "Dans le fichier userstore.ts, ajoute une fonction getUserE mail qui renvoie l'adresse du client ou undefine si le client n'existe pas. Ensuite, dans format.ts, corrige le format pour que le jour vienne avant le mois. Et ajoute un test dans le dossier SRC." English: "In the file user store.ts add a function name get user email that returns the address of a customer or undefine when the customer does not exist then in format date.txt the format so that the day comes before the month and add a test in the SLC folder."
 
 **The computer:** the Windows microphone access and the voice language were put back, and the agent read both settings afterwards.
 
-**Suite:** 1 710 tests, 1 701 passed, 8 skipped with their reason, 1 failed (the contract guard, D-080). Lint and formatter clean.
+**Suite:** 1 711 tests, 1 702 passed, 8 skipped with their reason, 1 failed (the contract guard, D-080). Lint and formatter clean.
 
 **Removed from the computer by the agent at the end:** the test profile, its project, the scripts and the screenshots.
