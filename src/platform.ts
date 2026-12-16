@@ -14,9 +14,21 @@ export type Environment = Readonly<Record<string, string | undefined>>;
 
 const PRODUCT_FOLDER = "AssistantCabinetServer";
 const WINDOWS_DEFAULT_PROGRAM_DATA = "C:\\ProgramData";
+const WINDOWS_DEFAULT_PROGRAM_FILES = "C:\\Program Files";
 const MACOS_SUPPORT_FOLDER = "/Library/Application Support";
 /** The server's configuration folder on Linux (server `paths.py`, `LINUX_NAME`). */
 const LINUX_CONFIG_FOLDER = "/etc/assistant-cabinet-server";
+
+/**
+ * Lot P6d: which server a computer holds. `personal` is the Windows edition installed in one
+ * person's profile without administrator rights (server D-143, D-147): its user is the one who can
+ * act on it. `server` is every other installation.
+ */
+export type ServerEdition = "server" | "personal";
+
+const PERSONAL_PRODUCT_FOLDER = "AssistantCabinetServerPersonal";
+/** Written by the installer of the Personal edition beside its programs (server `paths.py`). */
+const PERSONAL_MARKER_FILE_NAME = "edition-personal";
 
 export const SERVER_ENV_FILE_NAME = "server.env";
 /** The public copy of the authority certificate, kept beside `server.env` (never a key). */
@@ -75,6 +87,46 @@ export function serverEnvFile(nodePlatform: string, env: Environment): string | 
 
 export function publicCaFile(nodePlatform: string, env: Environment): string | undefined {
   return fileInConfigFolder(nodePlatform, env, PUBLIC_CA_FILE_NAME);
+}
+
+/** The files that tell a Personal edition of the server, and an installed server beside it. */
+export interface PersonalServerPlaces {
+  /** Its settings. They stay after an uninstall, so they prove nothing without the marker. */
+  envFile: string;
+  markerFile: string;
+  /**
+   * A program file of the ordinary server, which any account may read. Its settings too stay after
+   * an uninstall: only this file says that it is still there.
+   */
+  serverProgram: string;
+}
+
+/** Lot P6d: where the Personal edition lives in the user's own profile; Windows only. */
+export function personalServerPlaces(
+  nodePlatform: string,
+  env: Environment,
+): PersonalServerPlaces | undefined {
+  const local =
+    platformKind(nodePlatform) === "windows"
+      ? absoluteEnv(env, "LOCALAPPDATA", path.win32.isAbsolute)
+      : undefined;
+  if (local === undefined) {
+    return undefined;
+  }
+  const programFiles =
+    absoluteEnv(env, "ProgramFiles", path.win32.isAbsolute) ??
+    absoluteEnv(env, "PROGRAMFILES", path.win32.isAbsolute) ??
+    WINDOWS_DEFAULT_PROGRAM_FILES;
+  return {
+    envFile: path.win32.join(local, PERSONAL_PRODUCT_FOLDER, "config", SERVER_ENV_FILE_NAME),
+    markerFile: path.win32.join(
+      local,
+      "Programs",
+      PERSONAL_PRODUCT_FOLDER,
+      PERSONAL_MARKER_FILE_NAME,
+    ),
+    serverProgram: path.win32.join(programFiles, PRODUCT_FOLDER, "bin", "cabinet.cmd"),
+  };
 }
 
 /**

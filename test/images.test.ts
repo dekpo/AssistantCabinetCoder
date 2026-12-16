@@ -25,9 +25,11 @@ import {
   readWorkspaceImage,
 } from "../src/workspace";
 import { SIGNATURES, imageBytes } from "./support/images";
+import { NO_LINKS, tryLink } from "./support/links";
 
 let parent: string;
 let root: string;
+let links = false;
 
 before(async () => {
   parent = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "acc-images-")));
@@ -40,7 +42,7 @@ before(async () => {
   // A real picture named like text: the bytes decide.
   await fs.writeFile(path.join(root, "docs", "picture.txt"), imageBytes(SIGNATURES.gif89));
   await fs.writeFile(path.join(parent, "outside.png"), imageBytes(SIGNATURES.png));
-  await fs.symlink(path.join(parent, "outside.png"), path.join(root, "docs", "link.png"));
+  links = await tryLink(path.join(parent, "outside.png"), path.join(root, "docs", "link.png"));
   const big = Buffer.alloc(MAX_IMAGE_BYTES + 1);
   Buffer.from(SIGNATURES.png).copy(big);
   await fs.writeFile(path.join(root, "docs", "big.png"), big);
@@ -107,15 +109,22 @@ describe("an image file of the workspace", () => {
     assert.equal(absolute.mediaType, "image/jpeg");
   });
 
-  it("is refused outside the folder, through a symbolic link, too large, or not an image", async () => {
+  it("is refused outside the folder, too large, or not an image", async () => {
     assert.equal(await refusal("../outside.png"), "outside_workspace");
     assert.equal(await refusal(path.join(parent, "outside.png")), "outside_workspace");
-    assert.equal(await refusal("docs/link.png"), "outside_workspace");
     assert.equal(await refusal("docs/big.png"), "too_large");
     assert.equal(await refusal("docs/fake.png"), "not_an_image");
     assert.equal(await refusal("docs"), "not_a_file");
     assert.equal(await refusal("docs/missing.png"), "not_found");
     assert.equal(await refusal(`a${String.fromCharCode(0)}b.png`), "invalid_path");
+  });
+
+  it("is refused through a symbolic link that leads outside", async (t) => {
+    if (!links) {
+      t.skip(NO_LINKS);
+      return;
+    }
+    assert.equal(await refusal("docs/link.png"), "outside_workspace");
   });
 
   it("checks the size before reading the bytes", async () => {

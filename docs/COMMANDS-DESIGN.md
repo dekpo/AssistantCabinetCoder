@@ -108,7 +108,7 @@ VS Code 1.143.1, Windows 11, 15 December 2026, by a throw-away extension in a se
 
 What follows from them:
 
-- `platform.commandTerminal` opens PowerShell with `PSExecutionPolicyPreference=RemoteSigned` in **that terminal's environment alone**. No setting of Windows or of the editor changes, and a policy set by a company wins over it. Command Prompt as the default terminal: PowerShell is opened. Git Bash as the default: it is kept.
+- `platform.commandTerminal` opens PowerShell with `PSExecutionPolicyPreference=RemoteSigned` in **that terminal's environment alone**. No setting of Windows or of the editor changes, and a policy set by a company wins over it. Command Prompt as the default terminal: PowerShell is opened. Git Bash as the default: it is kept, and it works while PowerShell refuses scripts (measured in Lot P6d with a PowerShell started as `Restricted`, 3 of 3; a real company policy was not tried).
 - A code 0 is not enough in PowerShell. `powershellEnd` reads the shell's own parser error about the very line that was sent, and the end becomes `not_read`: "Nothing ran". The model is told to write one plain command.
 - The tool's description says that a failure is always reported as code 1 there.
 - The rules of `judgeCommand` read a line a second time the Windows way (backslashes, quotes, `C:\`, `/c/`, `\\server`), and the stricter of the two readings wins. The names of Windows' own programs that delete, reach the network, carry another command or ask for administrator rights are in the same lists as the others.

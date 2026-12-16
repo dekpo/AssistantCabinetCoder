@@ -2470,6 +2470,10 @@
     }
     appendBlocks(body, turn.blocks, place);
     node.append(body);
+    // Lot P6d: the edits the user refused, said by the panel under what the model says of them.
+    if (!turn.pending && typeof turn.refusedEdits === "string") {
+      node.append(el("div", "refused-edits", turn.refusedEdits));
+    }
     // Lot P5b: how the last command ended, said by the panel beside what the model says of it.
     if (!turn.pending && turn.lastCommand && typeof turn.lastCommand.line === "string") {
       node.append(

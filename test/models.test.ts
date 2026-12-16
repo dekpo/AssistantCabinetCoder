@@ -16,7 +16,14 @@ import { getHealth, getModels, parseModels } from "../src/client";
 import { forkConversation, newConversation, type ChatBody } from "../src/conversation";
 import { parseConversation, serializeConversation } from "../src/history";
 import { formatCallLine, LOG_EFFORTS, type CallRecord } from "../src/log";
-import { CODE_MESSAGES, MODE_PANEL, MODEL_PANEL, NO_SERVER_MESSAGES, PANEL } from "../src/messages";
+import {
+  CODE_MESSAGES,
+  MODE_PANEL,
+  MODEL_PANEL,
+  NO_SERVER_MESSAGES,
+  PANEL,
+  describeCode,
+} from "../src/messages";
 import {
   choosableLevels,
   modelMenu,
@@ -575,6 +582,27 @@ describe("the server's hard cases against the stub", () => {
     assert.deepEqual(host.lastState().models, []);
     await session.receive({ type: "send", text: "hello" });
     assert.equal(host.lastState().notice, PANEL.noModels);
+  });
+
+  it("says both to the user of a Personal edition, who can act alone (Lot P6d)", async () => {
+    for (const [mode, sentence] of [
+      ["no-models", PANEL.noModelsPersonal],
+      ["runtime-down", PANEL.runtimeDownPersonal],
+    ] as const) {
+      const { host, session } = await setup(mode);
+      const found = host.resolve.bind(host);
+      host.resolve = async () => ({ ...(await found()), edition: "personal" }) as SessionResolution;
+      await session.refreshModels();
+      await session.receive({ type: "send", text: "hello" });
+      const last = host.lastState().turns.at(-1);
+      const said = last?.role === "assistant" ? last.failure : host.lastState().notice;
+      if (mode === "no-models") {
+        assert.equal(said, sentence);
+      } else {
+        assert.equal(host.lastState().notice, sentence);
+        assert.equal(said, describeCode("provider_unreachable", "personal"));
+      }
+    }
   });
 
   it("goes on by itself when the gateway answers again in the middle of a turn", async () => {

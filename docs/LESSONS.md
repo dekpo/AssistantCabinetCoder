@@ -595,3 +595,15 @@ A command against the file and the code found all three before the report reache
 15 December 2026, after Lot P6a. The agent told the owner that the answers on the Personal edition were in section 13 of `docs/handoffs/DESKTOP.md`. They were only in our own decisions: the other project would have read nothing. The same message left the owner to delete the test folder and to turn off a setting of Windows, without saying what that setting does or whether the users need it.
 
 **Rule:** before saying that another project can read something, open the file it will read. At the end of a lot the agent removes what it created, and each change asked of the owner's computer is closed with its reason, its effect for users and the way back.
+
+## 99. A repair proved in a new conversation, and not in the one that was broken
+
+15 December 2026, Lot P6d. The panel advised Git Bash when PowerShell is blocked. The advice was right and the command worked, but only in a new conversation: in the old one the model kept repeating that it could not run commands. Correcting the tool's result was not enough, since the model also reads its own sentences.
+
+**Rule:** an advice given to the user is played from the very screen that gives it, in the same conversation, to the end. What the model wrote itself is part of the state to repair.
+
+## 100. A "new conversation" that was not one
+
+15 December 2026, Lot P6d. The agent's script clicked **+** before each trial. With eight tabs open, the maximum, nothing opened, and several trials in a row were played in the same conversation. Their results were nearly written down as fresh ones.
+
+**Rule:** a trial script checks its starting point (no message in the conversation) and not only its click. A trial whose start was not checked is not counted.

@@ -2024,6 +2024,8 @@ body.vscode-reduce-motion .dot {
   color: var(--vscode-charts-green, var(--vscode-foreground));
 }
 
+/* Lot P6d: the user's own choice, so never the colour of an error. */
+.refused-edits,
 .last-command {
   margin-top: 6px;
   color: var(--vscode-descriptionForeground);

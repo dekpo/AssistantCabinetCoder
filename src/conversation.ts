@@ -11,7 +11,12 @@ import {
   type MachineCode,
   type OverflowNumbers,
 } from "./codes";
-import type { CommandState } from "./commands";
+import {
+  NO_TERMINAL_RESULT,
+  RUN_COMMAND,
+  TERMINAL_BACK_RESULT,
+  type CommandState,
+} from "./commands";
 import type { Mode } from "./modes";
 import type { AnswerNote } from "./protocol";
 import {
@@ -322,6 +327,11 @@ export interface ToolStep {
   image?: ImageAttachment;
   /** Lot P5b: what became of a command that started; absent when none did (format 2 unchanged). */
   command?: CommandState;
+  /**
+   * Lot P6d: how many changes of an accepted edit the user refused in its review; absent when none
+   * was (format 2 unchanged).
+   */
+  refused?: number;
 }
 
 export type ToolStepStatus = "done" | "failed" | "accepted" | "rejected" | "stopped";
@@ -894,6 +904,11 @@ export function agentRequestBody(
   return maskedAgentRequest(conversation, model, systemPrompt, tools, images).body;
 }
 
+/** The name of a tool's definition as the request carries it. */
+function toolName(tool: object): string | undefined {
+  return (tool as { function?: { name?: string } }).function?.name;
+}
+
 /** The agent loop's body with the first `mask.before` rounds' results left out, and their count. */
 export function maskedAgentRequest(
   conversation: Conversation,
@@ -908,6 +923,14 @@ export function maskedAgentRequest(
   const body = requestBody(conversation, model, images, mask, counter, shape);
   body.messages.unshift({ role: "system", content: systemPrompt });
   body.tools = tools;
+  // Lot P6d: "no terminal" was true of an earlier window only, when commands are offered now.
+  if (tools.some((tool) => toolName(tool) === RUN_COMMAND)) {
+    for (const message of body.messages) {
+      if (message.role === "tool" && message.content === NO_TERMINAL_RESULT) {
+        message.content = TERMINAL_BACK_RESULT;
+      }
+    }
+  }
   return { body, masked: counter.masked, argumentsMasked: counter.argumentsMasked ?? 0 };
 }
 

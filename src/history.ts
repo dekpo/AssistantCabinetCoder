@@ -536,6 +536,11 @@ function readCall(value: unknown): ToolStep | undefined {
   if (isCommandState(record["command"])) {
     call.command = record["command"];
   }
+  // Lot P6d: the refused changes of an accepted edit, dropped when it is not a count.
+  const refused = record["refused"];
+  if (typeof refused === "number" && Number.isSafeInteger(refused) && refused > 0) {
+    call.refused = refused;
+  }
   return call;
 }
 

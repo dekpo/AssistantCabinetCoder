@@ -760,6 +760,11 @@ export type ViewTurn =
        * model says of it; `passed` only for a command whose exit code was 0.
        */
       lastCommand?: { line: string; passed?: true };
+      /**
+       * Lot P6d (D-079): the edits the user rejected, or accepted in part, in this answer (a
+       * sentence from `messages.ts`), whatever the model says of them; absent when none.
+       */
+      refusedEdits?: string;
     };
 
 export interface ViewConversationSummary {
