@@ -625,3 +625,27 @@ A command against the file and the code found all three before the report reache
 16 December 2026, Lot P6b. Three commands of the agent hung on this PC: `python` fed by a heredoc (twice), and a `cat >` without input.
 
 **Rule:** on this PC, scripts are written to a file and run with `node`, with `< /dev/null` when nothing is to be read. A long text goes through the Write tool. A process is ended only when it is proved to be ours.
+
+## 104. The closed lists that a new tool must join
+
+16 December 2026, Lot P6c. The search at the start of the lot named two existing tests to change. A third one, `test/agent-guards.test.ts`, was found later: it holds the names of tools that the log accepts. The owner had to be asked a second time.
+
+**Rule:** before asking for the tests that a new tool changes, search every closed list that names an existing tool (`grep -rn list_problems src test`), and ask for all of them at once.
+
+## 105. A small model does not repair its question, the code does
+
+16 December 2026, Lot P6c, `coder-medium`. It dropped "by category" from its question up to 4 times in 5 in the panel. Told in the tool's definition never to drop it: dropped 9 times in 10. Sent back with the missing words, it called again in none of these 9 runs, and most answers asked the user to word the question again. Completed by the extension with the user's own words: 10 right of 10. Told to make a difference from two figures, it got it wrong, then invented two figures (1 run of 5).
+
+**Rule:** what can be read in the user's message without a doubt is repaired in the code, shown in the card, and never asked of the model. A model is never told to compute.
+
+## 106. The bench is not the panel
+
+16 December 2026, Lot P6c. The same question with the same model was right 5 times of 5 on the bench, and 1 time of 5 in the panel: the panel sends more tools, so the model reads other words around it.
+
+**Rule:** a tool is measured on the bench and then in the panel, five times each, before it is called done. An example in a definition is copied by the model: give the examples of what users ask.
+
+## 107. A window that was not restarted
+
+16 December 2026, Lot P6c. After a new package was installed, the page of the test window was reloaded through its debugging port. The extension's code was not: two measures judged the old one.
+
+**Rule:** after an installation the test window is closed and opened again, and the first run proves that the new code is there (a sentence or a line of the log that only it can write).

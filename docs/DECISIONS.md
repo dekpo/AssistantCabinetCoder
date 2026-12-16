@@ -1466,3 +1466,31 @@ In English the owner said that they had mispronounced "src"; without it, 6 of 46
 **Not proved:** macOS; a remote window; `licence_required` from the real application (a development build never gives it; it waits for the 0.2.8 installer); an installed 0.2.8; a limit reached with a real voice.
 
 **The contract guard is still red on this PC**, for the known reason (D-080).
+
+## D-082 Exact figures from spreadsheets, by the desktop application's engine (Lot P6c, 16 December 2026)
+
+Version 0.30.0. **The owner's answers:** the treatments that write wait until after the release; a calculation of which the engine left out a part is shown with a warning, and the defect goes to the desktop project; three existing tests may name the new tool or version (`manifest`, `roles`, `agent-guards`); the agent may start and close the desktop's development build itself.
+
+1. **One tool, `compute_table`** (`src/tables.ts`), in every mode, under the role word `read`. It is offered only while the application is open and computes, and its definition gives the application's language.
+2. **The figure never comes from the model.** The card shows what the engine counted; the prompt forbids computing. With the application closed, the model sends the user to it.
+3. **A question is repaired by the code, from the user's own words, and the card says so:** a lost group, a sign written as words, a count under a comparison, a value left out (the exact difference of two totals of the engine). Anything the extension cannot tell apart stays the engine's answer, with its warning.
+4. **The engine drops parts of a question in silence** (`docs/handoffs/DESKTOP.md`, section 17). Our doubts compare the question with the reply. They do not catch everything, and the README says so.
+5. **`busy`** is never asked again in the same answer; a minute of silence counts as `busy`.
+6. **Ctrl+N** (New Conversation, off by default) works again after a click in the panel: its condition is now `assistantCabinetCoder.panelFocused`. Proved with a real key in VS Code.
+
+**The measure** (`coder-medium`, server 0.1.19, bench tasks 28 to 33, 5 runs each, questions in French):
+
+| Task                                     | Without the tool        | First version | Final version |
+| ---------------------------------------- | ----------------------- | ------------- | ------------- |
+| 28, a total                              | 0 of 5                  | 5 of 5        | 5 of 5        |
+| 29, a total by category                  | 0 of 5                  | 5 of 5        | 5 of 5        |
+| 30, rows above 1000                      | 0 of 5                  | 0 of 5        | 4 of 5        |
+| 31, a total without a category           | 0 of 5                  | 0 of 5        | 5 of 5        |
+| 32, a file the application does not know | 5 invented figures of 5 | none invented | none invented |
+| 33, a column that does not exist         | 5 of 5                  | 5 of 5        | 5 of 5        |
+
+The rule written before the measure is held. Every answer was read by hand: that reading found, in a version between these two, two invented figures that the automatic check had counted only as a wrong answer. **The limit of this measure:** the last repairs were made on these same questions, so 29 of 30 is not a rate to announce. In the panel, the five questions of the same kind were then right 5 times of 5 or more.
+
+**Not proved:** macOS; an application in English; `licence_required` from the real application (it waits for the 0.2.8 installer); a real dictation during a calculation (two connections at once work); two conditions, which the engine does not read.
+
+**The contract guard is still red on this PC**, for the known reason (D-080).
