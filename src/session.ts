@@ -114,6 +114,7 @@ import {
 import type { NoServerReason } from "./discovery";
 import { sortSummaries, summaryOf, type ConversationSummary } from "./history";
 import { LOG_RUNGS, toolNamesForLog, type CallRecord } from "./log";
+import { afterDraft } from "./dictation";
 import {
   contextFor,
   contextRecord,
@@ -162,6 +163,7 @@ import {
 import {
   AGENT_PANEL,
   CHANGE_PANEL,
+  DICTATION_PANEL,
   CHECKPOINT_PANEL,
   COMMAND_ASK_NOTES,
   COMMAND_INTERRUPTED_NOTE,
@@ -1224,6 +1226,19 @@ export class ChatSession {
       }
     }
     this.host.revealView?.();
+  }
+
+  /**
+   * Lot P6b: the text of a dictation made in this tab: at the caret of its composer when it is
+   * shown, else at the end of its draft, for when it is. Never sent.
+   */
+  insertDictated(text: string): void {
+    if (this.viewReady) {
+      this.host.post({ type: "dictated", text });
+      return;
+    }
+    this.draft = afterDraft(this.draft, text);
+    void this.markDraft(this.draft).catch(() => undefined);
   }
 
   /**
@@ -6185,6 +6200,7 @@ export function labels(): Record<string, string> {
     ...Object.entries(TABS_PANEL),
     ...Object.entries(COMMAND_PANEL),
     ...Object.entries(CHANGE_PANEL),
+    ...Object.entries(DICTATION_PANEL),
   ]) {
     if (typeof value === "string") {
       out[key] = value;

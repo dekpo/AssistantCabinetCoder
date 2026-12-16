@@ -758,6 +758,89 @@ export const COMPOSER_PANEL = {
   refused: "The message was too long for the model's window and was not taken into account.",
 } as const;
 
+/** Lot P6b: the words of the desktop application's own settings, quoted as its user reads them. */
+const CHANNEL_SWITCH = '"Settings" > "Extensions" > "Extension channel (LibreOffice and VS Code)"';
+
+/**
+ * Lot P6b (D-081): dictation in the composer, through the desktop application. The strings go to
+ * the webview with the other labels.
+ */
+export const DICTATION_PANEL = {
+  dictate: "Dictate your message (Alt+D)",
+  dictateFinish: "Finish the dictation (Alt+D); Escape drops it",
+  dictationStarting: "Opening the microphone...",
+  dictationListening: "Listening",
+  /** After the seconds. */
+  dictationLeft: "{seconds} s left",
+  dictationHint: "Click the microphone to finish, Escape to drop it.",
+  dictationWriting: "Writing out what was heard...",
+  dictationAdded: "The dictated text is in the message box.",
+  /** The application's limit was reached: the text is what was heard until then. */
+  dictationLimit:
+    "The dictation reached the longest time set in the desktop application: the text is what was heard until then. Dictate again to go on.",
+  /** The text went to a tab that is no longer the one shown. */
+  dictatedElsewhere: (name: string): string =>
+    `The dictated text is in the message box of the other tab: ${name}.`,
+} as const;
+
+/** Lot P6b: one sentence for each way a dictation gives no text: what to do, and who can do it. */
+const DICTATION_MESSAGES: Readonly<Record<string, string>> = {
+  channel_no_application:
+    "Dictation uses the Assistant Cabinet desktop application, which runs on Windows and macOS only.",
+  channel_closed: `Dictation uses the Assistant Cabinet desktop application, and it does not answer. Open it on this computer (install it if it is not there) and check that this switch is on: ${CHANNEL_SWITCH}. Then click the microphone again.`,
+  channel_old:
+    "The Assistant Cabinet desktop application on this computer is too old for dictation here. Update it to version 0.2.8 or newer, then click the microphone again.",
+  channel_unknown:
+    "This extension could not understand the Assistant Cabinet desktop application. Update both, then click the microphone again.",
+  channel_lost:
+    "The Assistant Cabinet desktop application closed the connection, and nothing was written out. Check that it is still open, then dictate again.",
+  channel_silent:
+    "The Assistant Cabinet desktop application stopped answering, and nothing was written out. Close it and open it again, then dictate again.",
+  not_offered:
+    "The Assistant Cabinet desktop application on this computer does not offer dictation. Update it, then click the microphone again.",
+  not_supported:
+    "The Assistant Cabinet desktop application on this computer cannot record here. Update it, then click the microphone again.",
+  window:
+    "The Assistant Cabinet desktop application started a recording of its own, which stops this one: nothing was written out. Finish there, then dictate again.",
+  busy: "The Assistant Cabinet desktop application is recording, reading aloud or writing out a dictation. Wait until it is done, then click the microphone again.",
+  speech_busy:
+    "Another extension is dictating through the Assistant Cabinet desktop application. Finish there, then click the microphone again.",
+  speech_unavailable:
+    'The voice is off or not installed in the Assistant Cabinet desktop application, or the microphone stopped. Press the microphone in that application once: it installs what is missing. Its switches are in "Settings" > "Voice".',
+  speech_not_heard:
+    "No words were heard, so nothing was written. Speak for a few seconds close to the microphone, and try again.",
+  language_not_supported:
+    'The Assistant Cabinet desktop application cannot dictate in its voice language. Choose another one there, in "Settings" > "Voice" > "Voice language", then dictate again.',
+  licence_required:
+    'Dictation needs a usable Workstation licence of the Assistant Cabinet desktop application on this computer (the licence of a server does not cover it). See "Settings" > "Licence" in that application. The rest of this panel works without it.',
+  rate_limited:
+    "Too many dictations were asked in one minute. Wait a minute, then click the microphone again.",
+};
+
+/** Where each system lets an application use the microphone. */
+const MICROPHONE_SWITCH = {
+  windows:
+    'In the Windows settings, open "Privacy & security" > "Microphone" and allow desktop apps to use it; on a computer managed by an organisation, its administrator may have to do it.',
+  macos:
+    'In the macOS settings, open "Privacy & Security" > "Microphone" and allow Assistant Cabinet; on a computer managed by an organisation, its administrator may have to do it.',
+} as const;
+
+/** The sentence for a code of the channel, ours or the application's. */
+export function describeDictation(code: string, system: "windows" | "macos" = "windows"): string {
+  if (code === "speech_no_microphone") {
+    return `The Assistant Cabinet desktop application could not open a microphone. Check that one is connected. ${MICROPHONE_SWITCH[system]}`;
+  }
+  const sentence = Object.hasOwn(DICTATION_MESSAGES, code) ? DICTATION_MESSAGES[code] : undefined;
+  // The desktop's section 10: a system that blocks the microphone may give either of these codes.
+  if ((code === "speech_not_heard" || code === "speech_unavailable") && sentence !== undefined) {
+    return `${sentence} If it happens again, the microphone may be blocked. ${MICROPHONE_SWITCH[system]}`;
+  }
+  return (
+    sentence ??
+    "The Assistant Cabinet desktop application could not write out this dictation. Try again; if it happens again, close that application and open it again."
+  );
+}
+
 /**
  * Lot P4e (D-069): the conversation tabs. The strings go to the webview with the other labels; the
  * functions are the sentences the extension writes. A tab's name is the conversation's title, the

@@ -9,6 +9,7 @@ import {
   isMachineCode,
   type MachineCode,
 } from "./codes";
+import { CHANNEL_REASONS } from "./channel";
 import { CHECKPOINT_ACTIONS, EDIT_RISKS, MODES } from "./modes";
 
 export const CALL_NAMES = [
@@ -42,6 +43,8 @@ export const CALL_NAMES = [
   "tab",
   // Lot P4f: a read of the server's line (`GET /ide/v1/status`).
   "status",
+  // Lot P6b: a dictation through the desktop application (its end and its length, never its text).
+  "dictation",
 ] as const;
 export type CallName = (typeof CALL_NAMES)[number];
 
@@ -282,7 +285,36 @@ export interface CallRecord {
   promptMs?: number | undefined;
   thinkMs?: number | undefined;
   outputMs?: number | undefined;
+  /** Lot P6b: on `call=dictation`, how it ended (`LOG_DICTATION_ENDS`) and how long it listened. */
+  end?: string | undefined;
+  audioMs?: number | undefined;
 }
+
+/**
+ * Lot P6b: how a dictation ended: with its text (`stopped`, `limit`), dropped by the user
+ * (`cancelled`), by the application's own window (`window`), or by a code of the channel; any other
+ * code is `other`.
+ */
+export const LOG_DICTATION_ENDS = [
+  "stopped",
+  "limit",
+  "cancelled",
+  "window",
+  "not_offered",
+  ...CHANNEL_REASONS,
+  "busy",
+  "speech_busy",
+  "speech_unavailable",
+  "speech_no_microphone",
+  "speech_not_heard",
+  "speech_session_unknown",
+  "language_not_supported",
+  "licence_required",
+  "unauthorised",
+  "rate_limited",
+  "invalid_message",
+  "internal_error",
+] as const;
 
 /**
  * Lot P4e: what a `call=tab` line did: a new tab, a tab shown, closed, a conversation opened from
@@ -390,6 +422,7 @@ export function formatCallLine(record: CallRecord, now: Date): string {
     ["prompt_ms", count(record.promptMs)],
     ["think_ms", count(record.thinkMs)],
     ["output_ms", count(record.outputMs)],
+    ["audio_ms", count(record.audioMs)],
   ];
   for (const [name, value] of tokens) {
     if (value !== undefined) {
@@ -434,6 +467,12 @@ export function formatCallLine(record: CallRecord, now: Date): string {
       "effort",
       typeof record.effort === "string"
         ? (oneOf(record.effort, LOG_EFFORTS) ?? "other")
+        : undefined,
+    ],
+    [
+      "end",
+      typeof record.end === "string"
+        ? (oneOf(record.end, LOG_DICTATION_ENDS) ?? "other")
         : undefined,
     ],
   ];

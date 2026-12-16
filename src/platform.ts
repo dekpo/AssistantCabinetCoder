@@ -186,6 +186,32 @@ export function desktopPlaces(nodePlatform: string, env: Environment): DesktopPl
   }
 }
 
+/** Lot P6b: the two files the application writes while its local channel is open. */
+export interface DesktopChannelPlaces {
+  endpointFile: string;
+  secretFile: string;
+}
+
+export const DESKTOP_ENDPOINT_FILE_NAME = "endpoint.json";
+export const DESKTOP_SECRET_FILE_NAME = "plugin-secret";
+
+/** They are beside its index, in its local folder; `undefined` where `desktopPlaces` is. */
+export function desktopChannelPlaces(
+  nodePlatform: string,
+  env: Environment,
+): DesktopChannelPlaces | undefined {
+  const places = desktopPlaces(nodePlatform, env);
+  if (places === undefined) {
+    return undefined;
+  }
+  const system = platformKind(nodePlatform) === "windows" ? path.win32 : path.posix;
+  const folder = system.dirname(places.indexFile);
+  return {
+    endpointFile: system.join(folder, DESKTOP_ENDPOINT_FILE_NAME),
+    secretFile: system.join(folder, DESKTOP_SECRET_FILE_NAME),
+  };
+}
+
 /**
  * Lot P6a: whether two absolute paths name the same file as the system compares names. On Windows
  * the editor writes a drive in lower case (`c:\`) and the disk gives it in upper case (`C:\`), so a
