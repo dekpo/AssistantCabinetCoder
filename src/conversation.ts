@@ -26,6 +26,7 @@ import {
   latestSummary,
   type SummaryRecord,
 } from "./summary";
+import type { ComputedTable } from "./tables";
 import { IMAGE_EXTENSIONS, type ImageMediaType } from "./workspace";
 
 /** The phase of one request to the model: before or after the first event of its answer. */
@@ -332,6 +333,8 @@ export interface ToolStep {
    * was (format 2 unchanged).
    */
   refused?: number;
+  /** Lot P6c: the figures a calculation gave, for its card (format 2 unchanged). */
+  table?: ComputedTable;
 }
 
 export type ToolStepStatus = "done" | "failed" | "accepted" | "rejected" | "stopped";

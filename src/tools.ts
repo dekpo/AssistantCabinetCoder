@@ -31,7 +31,7 @@ import {
 } from "./desktop";
 import { MAX_GLOB_CHARS } from "./globs";
 import { DEFAULT_ANSWER_LANGUAGE, languageSentence } from "./language";
-import { TOOL_NOTES } from "./messages";
+import { TABLE_NOTES, TOOL_NOTES, describeNotComputed } from "./messages";
 import { appliesAtOnce, type Mode } from "./modes";
 import {
   PROBLEMS_SETTLE_MS,
@@ -57,6 +57,23 @@ import {
   type SymbolReport,
   type Source,
 } from "./navigation";
+import {
+  COMPUTE_TABLE,
+  COMPUTE_TABLE_PROMPT,
+  MAX_TABLE_QUESTION_CHARS,
+  TABLE_EXTENSIONS,
+  TOO_MANY_MISSES_RESULT,
+  cardTable,
+  computeTableDefinition,
+  computedResult,
+  isTableFile,
+  notComputedResult,
+  tableFailure,
+  type ComputedTable,
+  type TableReason,
+  type TableReply,
+  type TableRequest,
+} from "./tables";
 import {
   MAX_CONTEXT_LINES,
   MAX_QUERY_CHARS,
@@ -104,10 +121,15 @@ export const VIEW_IMAGE = "view_image";
 export const LIST_PROBLEMS = "list_problems";
 /**
  * `run_command` (Lot P5b, D-073) is offered only when the editor's terminal can run commands, and
- * never in the mode `plan`.
+ * never in the mode `plan`. `compute_table` (Lot P6c, D-082) is offered only when the desktop
+ * application is open and computes; it reads only, so in every mode.
  */
 export type ToolName =
-  (typeof TOOL_NAMES)[number] | typeof VIEW_IMAGE | typeof LIST_PROBLEMS | typeof RUN_COMMAND;
+  | (typeof TOOL_NAMES)[number]
+  | typeof VIEW_IMAGE
+  | typeof LIST_PROBLEMS
+  | typeof RUN_COMMAND
+  | typeof COMPUTE_TABLE;
 
 /** Which of the tools offered only sometimes a request offers (Lot P2a, Lot P4c). */
 export interface OptionalTools {
@@ -188,8 +210,8 @@ export const LIST_PROBLEMS_PROMPT_PLAN =
 /**
  * The system prompt for one request: the mode's (Lot P2t), with the image sentence only when the
  * image tool is offered, answering in `language` (Lot P3; English by default, `SYSTEM_PROMPT`),
- * the problems' sentence only when `list_problems` is offered (Lot P4c), and the commands' only when
- * `run_command` is (Lot P5b).
+ * the problems' sentence only when `list_problems` is offered (Lot P4c), the commands' only when
+ * `run_command` is (Lot P5b), and the calculations' only when `compute_table` is (Lot P6c).
  */
 export function systemPromptFor(
   imageTool: boolean,
@@ -197,6 +219,7 @@ export function systemPromptFor(
   language: string = DEFAULT_ANSWER_LANGUAGE,
   problemsTool = false,
   commandsTool = false,
+  tablesTool = false,
 ): string {
   const start =
     mode === "plan" ? PROMPT_PLAN : appliesAtOnce(mode) ? PROMPT_AT_ONCE : PROMPT_MANUAL;
@@ -207,6 +230,7 @@ export function systemPromptFor(
     ...(problemsTool ? [mode === "plan" ? LIST_PROBLEMS_PROMPT_PLAN : LIST_PROBLEMS_PROMPT] : []),
     // Lot P5b: no command runs in Plan, so nothing is said of them there.
     ...(commandsTool && mode !== "plan" ? [RUN_COMMAND_PROMPT] : []),
+    ...(tablesTool ? [COMPUTE_TABLE_PROMPT] : []),
   ].join(" ");
 }
 
@@ -474,6 +498,8 @@ const TOOL_DEFINITIONS_PLAN: readonly ToolDefinition[] = TOOL_DEFINITIONS.filter
  * P4c; read only, so in Plan too). Lot P5b: `commands` is given when the editor's terminal can run
  * commands; it holds the user's listed commands, which the tool's text names in Auto. Never in Plan.
  * Lot P6a: `powershell` when that terminal is Windows PowerShell, which the tool's text then says.
+ * Lot P6c: `tableLanguage`, the language a calculation is asked in, when the desktop application
+ * computes; `compute_table` is then offered, and its text names that language.
  */
 export function toolDefinitionsFor(
   imageTool: boolean,
@@ -481,6 +507,7 @@ export function toolDefinitionsFor(
   problemsTool = false,
   commands?: readonly string[],
   powershell = false,
+  tableLanguage?: string,
 ): readonly ToolDefinition[] {
   const commandsTool = commands !== undefined && mode !== "plan";
   const tools =
@@ -489,7 +516,7 @@ export function toolDefinitionsFor(
       : appliesAtOnce(mode)
         ? TOOL_DEFINITIONS_AT_ONCE
         : TOOL_DEFINITIONS;
-  if (!imageTool && !problemsTool && !commandsTool) {
+  if (!imageTool && !problemsTool && !commandsTool && tableLanguage === undefined) {
     return tools;
   }
   return [
@@ -497,6 +524,7 @@ export function toolDefinitionsFor(
     ...(imageTool ? [VIEW_IMAGE_DEFINITION] : []),
     ...(problemsTool ? [LIST_PROBLEMS_DEFINITION] : []),
     ...(commandsTool ? [runCommandDefinition(mode === "auto" ? commands : [], powershell)] : []),
+    ...(tableLanguage === undefined ? [] : [computeTableDefinition(tableLanguage)]),
   ];
 }
 
@@ -516,7 +544,8 @@ export type ToolRequest =
   | { tool: "find_symbol"; name: string; references: boolean }
   | { tool: "view_image"; path: string }
   | { tool: "list_problems"; path: string; filter: ProblemFilter }
-  | { tool: "run_command"; command: string };
+  | { tool: "run_command"; command: string }
+  | { tool: "compute_table"; path: string; question: string; sheet: string | undefined };
 
 /** Why a call was not run, or how it failed: a closed list, so it can be logged. */
 export type ToolReason =
@@ -537,6 +566,9 @@ export type ToolReason =
   // Lot P5b: a command the rules never run, and a terminal that cannot run one.
   | "command_refused"
   | "no_terminal"
+  // Lot P6c: a calculation the desktop application's engine did not do.
+  | "not_computed"
+  | TableReason
   // Lot P2e: a document the desktop application did not give.
   | DesktopReason;
 
@@ -546,19 +578,22 @@ export type ParsedCall =
 
 /**
  * Whether a name is one of the tools offered: the seven, `view_image` when `imageTool`, and
- * `list_problems` when `problemsTool` (Lot P4c), `run_command` when `commandsTool` (Lot P5b).
+ * `list_problems` when `problemsTool` (Lot P4c), `run_command` when `commandsTool` (Lot P5b),
+ * `compute_table` when `tablesTool` (Lot P6c).
  */
 export function isToolName(
   name: string,
   imageTool = false,
   problemsTool = false,
   commandsTool = false,
+  tablesTool = false,
 ): name is ToolName {
   return (
     (TOOL_NAMES as readonly string[]).includes(name) ||
     (imageTool && name === VIEW_IMAGE) ||
     (problemsTool && name === LIST_PROBLEMS) ||
-    (commandsTool && name === RUN_COMMAND)
+    (commandsTool && name === RUN_COMMAND) ||
+    (tablesTool && name === COMPUTE_TABLE)
   );
 }
 
@@ -623,13 +658,15 @@ export function parseToolCall(
   imageTool = false,
   problemsTool = false,
   commandsTool = false,
+  tablesTool = false,
 ): ParsedCall {
-  if (!isToolName(name, imageTool, problemsTool, commandsTool)) {
+  if (!isToolName(name, imageTool, problemsTool, commandsTool, tablesTool)) {
     const offered = [
       ...TOOL_NAMES,
       ...(imageTool ? [VIEW_IMAGE] : []),
       ...(problemsTool ? [LIST_PROBLEMS] : []),
       ...(commandsTool ? [RUN_COMMAND] : []),
+      ...(tablesTool ? [COMPUTE_TABLE] : []),
     ];
     return {
       ok: false,
@@ -791,12 +828,46 @@ export function parseToolCall(
       // One text from here on: the one judged, shown on the card and given to the terminal.
       return { ok: true, request: { tool: name, command: command.trim() } };
     }
+    case "compute_table": {
+      const path = args["path"];
+      const question = args["question"];
+      const sheet = optionalPath(args["sheet"]);
+      if (typeof path !== "string" || path.trim() === "") {
+        return invalid("path must be a non-empty string");
+      }
+      if (!isTableFile(path.trim())) {
+        return invalid(
+          `path must be a spreadsheet or CSV file (${TABLE_EXTENSIONS.map((ending) => `.${ending}`).join(", ")})`,
+        );
+      }
+      if (
+        typeof question !== "string" ||
+        question.trim() === "" ||
+        question.length > MAX_TABLE_QUESTION_CHARS
+      ) {
+        return invalid(
+          `question must be a non-empty string of at most ${MAX_TABLE_QUESTION_CHARS} characters`,
+        );
+      }
+      if (sheet === null) {
+        return invalid("sheet must be a string");
+      }
+      return {
+        ok: true,
+        request: {
+          tool: name,
+          path,
+          question: question.trim(),
+          sheet: sheet.trim() === "" ? undefined : sheet.trim(),
+        },
+      };
+    }
   }
 }
 
 /** What the panel shows of a call: its target (a path or a query), never a file's content. */
 export function targetOf(name: string, argumentsText: string): string {
-  const parsed = parseToolCall(name, argumentsText, true, true, true);
+  const parsed = parseToolCall(name, argumentsText, true, true, true, true);
   if (!parsed.ok) {
     return "";
   }
@@ -897,6 +968,14 @@ export interface ToolDeps {
    * editor's terminal. Absent (no terminal, most tests): `run_command` is an unknown tool.
    */
   runCommand?(command: string): Promise<ToolOutcome>;
+  /**
+   * Lot P6c (D-082): asks the desktop application's engine for a figure (`tables.tableDesk`).
+   * Absent (no such application here, most tests): `compute_table` is an unknown tool. Present but
+   * the application closed since: the call says so.
+   */
+  computeTable?(request: TableRequest): Promise<TableReply | "too_many_misses">;
+  /** Lot P6c: `compute_table` was offered, so a workbook's structure names it. */
+  tableTool?: boolean;
 }
 
 /** The fewest characters a result may be bounded to, so that a tiny window still reads a line. */
@@ -1008,7 +1087,7 @@ export function maskedArguments(name: string, text: string, limit: number): stri
  * (Lot P2b): the call itself stays, so the model knows what it asked.
  */
 export function maskedResult(name: string): string {
-  const tool = isToolName(name, true, true) ? name : "the tool";
+  const tool = isToolName(name, true, true, false, true) ? name : "the tool";
   return `[Earlier result of ${tool} removed to save room. Call it again if you still need it.]`;
 }
 
@@ -1041,6 +1120,8 @@ export interface ToolOutcome {
   command?: CommandState | undefined;
   /** Lot P5c: an edit accepted in part or corrected: its counts, for the log. */
   review?: { changes: number; refused: number; corrected: number } | undefined;
+  /** Lot P6c: the figures a calculation gave, for its card. */
+  table?: ComputedTable | undefined;
 }
 
 /** The result the model reads for a refusal of the workspace rules. */
@@ -1240,8 +1321,15 @@ function documentOutline(display: string, text: DesktopText): ToolOutcome {
   };
 }
 
-/** `read_file` or `outline` on a workbook: its structure only, never a cell. */
-function workbookResult(display: string, workbook: DesktopWorkbook): ToolOutcome {
+/**
+ * `read_file` or `outline` on a workbook: its structure only, never a cell. Lot P6c: `computes`
+ * when `compute_table` is offered, which the last line then names.
+ */
+function workbookResult(
+  display: string,
+  workbook: DesktopWorkbook,
+  computes: boolean,
+): ToolOutcome {
   const result = [
     `Workbook ${display}: its structure as the desktop application of this assistant analysed it (${countOf(workbook.sheets.length, "sheet", "sheets")}; no cell is read here).`,
   ];
@@ -1258,7 +1346,9 @@ function workbookResult(display: string, workbook: DesktopWorkbook): ToolOutcome
     }
   }
   result.push(
-    "[Values, totals, counts, averages and groups of this workbook are computed exactly by the desktop application of this assistant: tell the user to ask it there, and never guess a value.]",
+    computes
+      ? "[For a total, a count, an average or a group of this workbook, call compute_table with these column names; never guess a value.]"
+      : "[Values, totals, counts, averages and groups of this workbook are computed exactly by the desktop application of this assistant: tell the user to ask it there, and never guess a value.]",
   );
   return {
     status: "done",
@@ -1290,7 +1380,11 @@ async function fromDesktop(
     case "refused":
       return failure(found.reason, DESKTOP_REFUSALS[found.reason]);
     case "workbook":
-      return workbookResult(target.display, found);
+      return workbookResult(
+        target.display,
+        found,
+        deps.tableTool === true && (deps.roleTools?.has(COMPUTE_TABLE) ?? true),
+      );
     case "text":
       return request.tool === "outline"
         ? documentOutline(target.display, found)
@@ -1511,6 +1605,7 @@ export async function runToolCall(
     deps.imageTool === true,
     deps.problems !== undefined,
     deps.runCommand !== undefined,
+    deps.computeTable !== undefined,
   );
   if (!parsed.ok) {
     return failure(parsed.reason, parsed.result);
@@ -1644,6 +1739,59 @@ async function run(request: ToolRequest, deps: ToolDeps): Promise<ToolOutcome> {
         return failure("plan_mode", REFUSED_RESULTS.plan_mode);
       }
       return deps.runCommand(request.command);
+    case "compute_table":
+      return computeTable(request, deps);
+  }
+}
+
+/** Lot P6c (D-082): `compute_table`, one figure or one table of figures with its source. */
+async function computeTable(
+  request: Extract<ToolRequest, { tool: "compute_table" }>,
+  deps: ToolDeps,
+): Promise<ToolOutcome> {
+  const target = await resolvePath(deps.fs, deps.roots, request.path);
+  if ((await deps.fs.stat(target.absolute)).kind !== "file") {
+    throw new WorkspaceError("not_a_file");
+  }
+  const { signal } = deps;
+  const reply = (await deps.computeTable?.({
+    absolute: target.absolute,
+    question: request.question,
+    sheet: request.sheet,
+    signal,
+  })) ?? { outcome: "failed" as const, code: "channel_closed" };
+  if (signal?.aborted === true) {
+    return { status: "stopped", result: STOPPED_RESULT, note: TOOL_NOTES.stopped };
+  }
+  if (reply === "too_many_misses") {
+    return {
+      status: "failed",
+      result: TOO_MANY_MISSES_RESULT,
+      note: TABLE_NOTES.misses,
+      reason: "not_computed",
+    };
+  }
+  switch (reply.outcome) {
+    case "computed":
+      return {
+        status: "done",
+        result: computedResult(target.display, reply.table),
+        note: "",
+        source: "desktop",
+        table: cardTable(reply.table),
+      };
+    case "not_computable":
+      return {
+        status: "failed",
+        result: notComputedResult(target.display, reply, request.question),
+        note: describeNotComputed(reply.reason),
+        reason: "not_computed",
+        source: "desktop",
+      };
+    case "failed": {
+      const { reason, result } = tableFailure(reply.code);
+      return { status: "failed", result, note: TABLE_NOTES[reason], reason };
+    }
   }
 }
 

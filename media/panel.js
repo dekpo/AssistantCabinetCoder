@@ -1930,6 +1930,71 @@
     return node;
   }
 
+  /**
+   * Lot P6c: the card of a calculation: what was asked, then the figure (or the table of figures),
+   * then where it comes from. A warning or a cut is said before the figures are read.
+   */
+  function calculationNode(call, status) {
+    const table = call.table;
+    const node = el("div", "tool-call table-call " + status);
+    const mark = el("span", "tool-icon");
+    mark.append(icon("tool"));
+    node.append(mark, el("span", "tool-label", call.label), el("span", "tool-target", call.target));
+    if (call.note) {
+      node.append(el("span", "tool-note", call.note));
+    }
+    node.append(el("div", "table-asked", label("tableAsked") + " " + table.question));
+    if (typeof table.warning === "string") {
+      node.append(el("div", "table-warning", table.warning));
+    }
+    if (!Array.isArray(table.columns) || !Array.isArray(table.rows)) {
+      return node;
+    }
+    if (table.rows.length === 1) {
+      const figures = el("dl", "table-figures");
+      table.columns.forEach(function (column, index) {
+        figures.append(el("dt", "", column), el("dd", "", String(table.rows[0][index])));
+      });
+      node.append(figures);
+    } else {
+      const grid = el("table", "");
+      const head = el("tr", "");
+      for (const column of table.columns) {
+        const cell = el("th", "", column);
+        cell.scope = "col";
+        head.append(cell);
+      }
+      const top = el("thead", "");
+      top.append(head);
+      const body = el("tbody", "");
+      for (const row of table.rows) {
+        const line = el("tr", "");
+        for (const value of row) {
+          const number = /^-?\d+(\.\d+)?$/.test(value);
+          line.append(el("td", number ? "number" : "", value));
+        }
+        body.append(line);
+      }
+      grid.append(top, body);
+      const holder = el("div", "table-rows");
+      // Reachable by the keyboard, since a long table scrolls inside the card.
+      holder.tabIndex = 0;
+      holder.append(grid);
+      node.append(holder);
+    }
+    if (typeof table.total === "string") {
+      node.append(el("div", "table-total", label("tableTotal") + ": " + table.total));
+    }
+    if (typeof table.cut === "string") {
+      node.append(el("div", "table-cut", table.cut));
+    }
+    if (Array.isArray(table.source)) {
+      const dot = " " + String.fromCharCode(0xb7) + " ";
+      node.append(el("div", "table-source", table.source.join(dot)));
+    }
+    return node;
+  }
+
   // --- Lot P5c (D-075): an edit change by change, and the files the conversation changed ----------
 
   // The list of the edit that waits, kept through a redraw: its place and the button in use.
@@ -2096,6 +2161,9 @@
     const status = CALL_STATUSES.indexOf(call.status) >= 0 ? call.status : "running";
     if (call.command && typeof call.command.text === "string") {
       return commandNode(call, status, place);
+    }
+    if (call.table && typeof call.table.question === "string") {
+      return calculationNode(call, status);
     }
     const node = el("div", "tool-call " + status);
     const iconName = TOOL_ICON_NAMES.indexOf(call.icon) >= 0 ? call.icon : "tool";
@@ -2613,6 +2681,10 @@
     // Lot P6d: the edits the user refused, said by the panel under what the model says of them.
     if (!turn.pending && typeof turn.refusedEdits === "string") {
       node.append(el("div", "refused-edits", turn.refusedEdits));
+    }
+    // Lot P6c: a figure that may not be the one asked, said where a folded card cannot hide it.
+    if (!turn.pending && typeof turn.tableDoubt === "string") {
+      node.append(el("div", "table-warning table-doubt", turn.tableDoubt));
     }
     // Lot P5b: how the last command ended, said by the panel beside what the model says of it.
     if (!turn.pending && turn.lastCommand && typeof turn.lastCommand.line === "string") {

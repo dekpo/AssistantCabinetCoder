@@ -51,7 +51,8 @@ export type CallName = (typeof CALL_NAMES)[number];
 /**
  * The names a log line may carry for a tool of the panel (Lot P0b): the extension's own four, the
  * three of Lot P2c, the image tool of Lot P2a, the problems' tool of Lot P4c, the commands' tool of
- * Lot P5b, and `other` for any name a model invents (that name is never written).
+ * Lot P5b, the calculations' tool of Lot P6c, and `other` for any name a model invents (that name is
+ * never written).
  */
 export const LOG_TOOL_NAMES = [
   "read_file",
@@ -64,11 +65,13 @@ export const LOG_TOOL_NAMES = [
   "view_image",
   "list_problems",
   "run_command",
+  "compute_table",
   "other",
 ] as const;
 /**
  * Where `outline` and `find_symbol` found their answer (Lot P2c): `via=language` or `via=text`;
- * `via=desktop` for `read_file` and `outline` answered from the desktop application (Lot P2e).
+ * `via=desktop` for `read_file` and `outline` answered from the desktop application (Lot P2e), and
+ * for a question its engine answered (Lot P6c).
  */
 export const LOG_TOOL_SOURCES = ["language", "text", "desktop"] as const;
 export type LogToolName = (typeof LOG_TOOL_NAMES)[number];
@@ -109,6 +112,11 @@ export const LOG_TOOL_REASONS = [
   // Lot P5b: a command the rules never run, and a terminal that cannot run one.
   "command_refused",
   "no_terminal",
+  // Lot P6c: a calculation the desktop application's engine did not do (`tables.TableReason`).
+  "not_computed",
+  "desktop_closed",
+  "desktop_licence",
+  "desktop_failed",
   // Lot P2e: a document the desktop application did not give (`desktop.DESKTOP_REASONS`).
   "desktop_busy",
   "desktop_outside",

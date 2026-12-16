@@ -473,10 +473,10 @@ interface Fingerprint {
 }
 
 /** The SHA-256 of a file, computed once per size and modification time (a few files kept). */
-class Fingerprints {
+export class Fingerprints {
   private readonly known = new Map<string, Fingerprint>();
 
-  constructor(private readonly files: DesktopFiles) {}
+  constructor(private readonly files: Pick<DesktopFiles, "stamp" | "sha256">) {}
 
   async of(file: string): Promise<string | undefined> {
     const stamp = await this.files.stamp(file);

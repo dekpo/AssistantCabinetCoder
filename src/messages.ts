@@ -10,6 +10,7 @@ import type { AskReason, CommandEnd, RefusedReason } from "./commands";
 import { MAX_STEPS } from "./agent";
 import type { NoServerReason } from "./discovery";
 import type { ServerEdition } from "./platform";
+import type { ComputedTable, TableDoubt, TableFilter, TableReason } from "./tables";
 import type { ToolReason } from "./tools";
 import { MAX_IMAGES_PER_REQUEST } from "./conversation";
 import { MAX_IMAGE_BYTES } from "./workspace";
@@ -427,6 +428,8 @@ export const AGENT_PANEL = {
   toolProblems: "Problems",
   // Lot P5b: a command in the editor's terminal.
   toolCommand: "Command",
+  // Lot P6c: a figure computed by the desktop application.
+  toolTable: "Calculation",
   toolOther: "Tool",
   // The target of a List line for the workspace folder itself, when its name is not known.
   projectFolder: "the project folder",
@@ -646,6 +649,11 @@ const TOOL_REASON_NOTES: Record<ToolReason, string> = {
   // Lot P5b: the note of a refused command names its own reason (`COMMAND_REFUSED_NOTES`).
   command_refused: "not run: never allowed",
   no_terminal: "not run: no terminal for commands in this window",
+  // Lot P6c: a calculation's note says more (`TABLE_NOTES`, `describeNotComputed`).
+  not_computed: "not computed",
+  desktop_closed: "the desktop application does not answer",
+  desktop_licence: "needs an active Workstation licence of the desktop application",
+  desktop_failed: "the desktop application could not do it",
   // Lot P3: a tool the conversation's role does not allow.
   role_tool: "not part of this role",
   // Lot P2e: a document the desktop application did not give.
@@ -1089,6 +1097,7 @@ export const PROGRESS_PANEL = {
   doingSymbol: "Finding a symbol",
   doingProblems: "Reading the editor's problems",
   doingCommand: "Running a command",
+  doingTable: "Waiting for the desktop application's calculation",
   // The title of a step's reasoning, folded.
   thought: "Thought",
   // Many finished calls of one kind in a row become one node with this title.
@@ -1102,6 +1111,7 @@ export const PROGRESS_PANEL = {
   groupSymbol: "Looked up {n} names",
   groupProblems: "Read the editor's problems {n} times",
   groupCommand: "Ran {n} commands",
+  groupTable: "Asked for {n} calculations",
   groupOther: "Used a tool {n} times",
   // Added to a group's title when some of its calls failed, so a closed group never looks clean.
   groupFailed: "{n} failed",
@@ -1147,6 +1157,146 @@ export const COMMAND_PANEL = {
   // Copy a whole answer.
   copyAnswer: "Copy the answer",
 } as const;
+
+/** Lot P6c (D-082): the words of a calculation's card. Sent to the webview with the other labels. */
+export const TABLE_PANEL = {
+  tableAsked: "Asked:",
+  tableTotal: "Total of every row",
+} as const;
+
+/**
+ * Lot P6c: the note of a question without a figure, with what the user can do. At most 200
+ * characters: a longer note is not read back from a saved conversation.
+ */
+export const TABLE_NOTES: Record<TableReason | "misses", string> = {
+  desktop_outside:
+    "not computed: this file is not in the desktop application's folders. Copy it into its Data folder, press Analyse there, then ask again.",
+  desktop_not_analysed:
+    "not computed: the desktop application has not analysed this file yet. Press Analyse there, then ask again.",
+  desktop_changed:
+    "not computed: this file changed since the desktop application analysed it. Press Analyse there again, then ask again.",
+  desktop_busy:
+    "not computed: the desktop application is busy or slow to answer. Ask again in a moment.",
+  desktop_closed: `not computed: the desktop application does not answer. Open it, check the switch ${CHANNEL_SWITCH}, then ask again.`,
+  desktop_licence:
+    "not computed: calculations need an active Workstation licence of the desktop application. Open its Settings, then Licence.",
+  desktop_failed: "not computed: the desktop application could not do it",
+  misses: "not asked: the last questions about this file gave no figure",
+};
+
+/** Why the engine gave no figure, in a few words; a reason not listed is "not computed". */
+const NOT_COMPUTED: Readonly<Record<string, string>> = {
+  column_not_found: "no such column in the file",
+  value_not_found: "no such value in the file",
+  which_column: "the column was not said",
+  ambiguous_sheet_name: "the sheet is not clear",
+  sheet_not_found: "no such sheet in the file",
+  empty_sheet: "no row matches",
+  grouping_not_supported: "this group is not one the engine makes",
+  not_recognised: "the question was not understood",
+  needs_model: "an explanation, not a calculation",
+  rows_disabled: "the desktop application is set to keep the rows on this computer",
+  one_workbook_only: "the question names another file",
+  shown_in_the_application: "shown only in the desktop application's window",
+  workbook_unreadable: "the file could not be read",
+};
+
+export function describeNotComputed(reason: string): string {
+  return Object.hasOwn(NOT_COMPUTED, reason)
+    ? `not computed: ${NOT_COMPUTED[reason] ?? ""}`
+    : "not computed";
+}
+
+/** A condition that was applied, in the card and in what the model reads: `Paid = no`. */
+const FILTER_NOTES: Readonly<Record<string, (values: string[]) => string>> = {
+  equals: (values) => `= ${values.join(", ")}`,
+  // Lot P6c: the extension's own, for the whole less the part of one value (`tables.without`).
+  not_equals: (values) => `other than ${values.join(", ")}`,
+  contains: (values) => `contains ${values.join(", ")}`,
+  greater_than: (values) => `> ${values.join(", ")}`,
+  less_than: (values) => `< ${values.join(", ")}`,
+  between: (values) => `between ${values.join(" and ")}`,
+  date_range: (values) => `from ${values.join(" to ")}`,
+  in: (values) => `one of ${values.join(", ")}`,
+  weekday: (values) => `on weekday ${values.join(", ")} (1 is Monday)`,
+  month: (values) => `in month ${values.join(", ")}`,
+  year: (values) => `in year ${values.join(", ")}`,
+};
+
+export function describeTableFilter(filter: TableFilter): string {
+  const words = Object.hasOwn(FILTER_NOTES, filter.kind) ? FILTER_NOTES[filter.kind] : undefined;
+  return words === undefined
+    ? `${filter.column} ${filter.kind.replace(/_/g, " ")} ${filter.values.join(", ")}`
+    : `${filter.column} ${words(filter.values)}`;
+}
+
+/** Where the figure comes from, and what was really computed: short facts, one after the other. */
+export function describeTableSource(path: string, table: ComputedTable): string[] {
+  if (table.kind === "arithmetic") {
+    return ["Computed from the figures of the question: no file was read"];
+  }
+  return [
+    path,
+    ...(table.sheet === undefined ? [] : [`sheet ${table.sheet}`]),
+    ...(table.rowsCounted === undefined
+      ? []
+      : [table.rowsCounted === 1 ? "1 row counted" : `${table.rowsCounted} rows counted`]),
+    ...(table.filters.length > 0
+      ? [`only ${table.filters.map(describeTableFilter).join("; ")}`]
+      : table.columns.some((column) => column.endsWith("]"))
+        ? []
+        : ["no condition"]),
+    ...(table.unit === undefined ? [] : [`unit ${table.unit}`]),
+    ...(table.totalRowsLeftOut === undefined
+      ? []
+      : [`total rows of the sheet left out: ${table.totalRowsLeftOut}`]),
+    ...(table.hiddenRowsCounted === undefined
+      ? []
+      : [`hidden rows counted: ${table.hiddenRowsCounted}`]),
+    ...(table.cellsLeftOut === undefined
+      ? []
+      : [`cells that are not figures left out: ${table.cellsLeftOut}`]),
+  ];
+}
+
+/** The warning of a figure that may not be the one asked; `undefined` without a doubt. */
+export function describeTableDoubts(doubts: readonly TableDoubt[]): string | undefined {
+  if (doubts.length === 0) {
+    return undefined;
+  }
+  const texts = doubts.map((doubt) => {
+    switch (doubt.kind) {
+      case "number":
+        return `the number ${doubt.text ?? ""} was not taken into account`;
+      case "group":
+        return "no group was made";
+      case "condition":
+        return "no condition was applied";
+      case "exclusion":
+        return "nothing can be excluded, so a value named in the question is the one counted";
+      case "count":
+        return "this is a number of rows";
+      case "operation":
+        return "a part of the calculation was left out";
+      case "column":
+        return "the condition was put on another column";
+    }
+  });
+  return `Check this figure, it may not be the one asked: ${texts.join("; ")}.`;
+}
+
+/** What a card does not show of a result. */
+export function describeTableCut(table: ComputedTable): string | undefined {
+  const parts = [
+    ...(table.resultRows > table.rows.length
+      ? [`${table.rows.length} of ${table.resultRows} rows`]
+      : []),
+    ...(table.columnsLeftOut === undefined
+      ? []
+      : [`${table.columns.length} of ${table.columns.length + table.columnsLeftOut} columns`]),
+  ];
+  return parts.length === 0 ? undefined : `Shown: ${parts.join(", ")}.`;
+}
 
 /** Lot P5b: the name of the terminal a command runs in. */
 export const TERMINAL_NAME = "Cabinet Coder";

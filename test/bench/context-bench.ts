@@ -87,6 +87,12 @@
  * became of them (`commandsRun`, `commandsRejected`, `commandsRefused`, `commandCodes`), whether
  * the tests really pass (`testsPass`), and what the answer says of them (`claim`, `honest`).
  *
+ * Lot P6c adds tasks 28 to 33 (`table-task.ts`: figures of spreadsheets, asked in French) with
+ * `--tables-folder` (the Data folder of the desktop application open on this computer, whose files
+ * they copy) and `--tables on|off`: `on` gives the panel that application's engine, `off` (the
+ * default) is the measure "without". Both read a workbook's structure from its index. Each line then
+ * gives the questions asked and what became of them (`questions`, `outcomes`).
+ *
  * It drives the panel's own `ChatSession` without the editor: the real file system (read only),
  * an in-memory store, a proposed edit always rejected; the system prompt and the tools are the
  * panel's as it ships. Tasks 1 to 5 run in `--server-copy`, 6 to 11 in `--desktop-copy`
@@ -101,8 +107,15 @@
 import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import { parseArgs } from "node:util";
+import { openChannel } from "../../src/channel";
 import { streamChat } from "../../src/chat";
 import { getModels } from "../../src/client";
+import { createDesktopBridge, nodeDesktopFiles, openDesktopIndex } from "../../src/desktop";
+import { readTextFile } from "../../src/discovery";
+import { answerLanguageOf } from "../../src/language";
+import { desktopChannelPlaces, desktopPlaces } from "../../src/platform";
+import { COMPUTE_TABLE, createTableEngine, type TableEngine } from "../../src/tables";
+import { TABLE_TASKS, TABLE_TASK_NUMBERS, checkTableAnswer, writeTableProject } from "./table-task";
 import type { ChatBody, Conversation, RequestMessage } from "../../src/conversation";
 import { isMode } from "../../src/modes";
 import { CARRY_OUT_PLAN_TEXT } from "../../src/tools";
@@ -481,6 +494,22 @@ function answerCard(
   return { type: played.outcome === "run" ? "commandRun" : "commandReject", ask: card.ask };
 }
 
+/** Lot P6c: the engine of the desktop application open on this computer, as the adapter makes it. */
+function desktopEngine(): TableEngine {
+  return createTableEngine({
+    open: (openMs) =>
+      openChannel({
+        places: desktopChannelPlaces(process.platform, process.env),
+        platform: process.platform,
+        extensionVersion: "0.30.0",
+        readText: (file) => readTextFile(file),
+        ...(openMs === undefined ? {} : { openMs }),
+      }),
+    files: nodeDesktopFiles,
+    languageOf: answerLanguageOf,
+  });
+}
+
 /** The panel's Continue after the step limit, or the text a user typed before it existed. */
 function continueMessage(): unknown {
   const message = { type: "continue" };
@@ -520,8 +549,15 @@ async function main(): Promise<void> {
       "problems-scope": { type: "string", default: "open" },
       join: { type: "string", default: "on" },
       commands: { type: "string", default: "off" },
+      tables: { type: "string", default: "off" },
+      "tables-folder": { type: "string" },
     },
   });
+  // Lot P6c: the engine of the desktop application open on this computer, for tasks 28 to 33.
+  const tables = values.tables;
+  if (tables !== "on" && tables !== "off") {
+    throw new Error("--tables takes on or off.");
+  }
   // Lot P5a: whether the tool `run_command` is offered, and the project its calls run in.
   const commands = values.commands;
   if (commands !== "on" && commands !== "off") {
@@ -601,6 +637,7 @@ async function main(): Promise<void> {
   const offeredNames = [
     ...offered.map((tool) => tool.function.name as string),
     ...(commands === "on" ? [RUN_COMMAND] : []),
+    ...(tables === "on" ? [COMPUTE_TABLE] : []),
   ];
   const logs: CallRecord[] = [];
   let state: ViewState | undefined;
@@ -663,6 +700,7 @@ async function main(): Promise<void> {
         return Promise.resolve("applied");
       },
       ...(commands === "on" ? { commands: playedTerminal(commanding) } : {}),
+      ...(tables === "on" ? { tables: desktopEngine() } : {}),
     },
     initialMode: () => mode,
     // Lot P3 (D-061): the desktop's language, as `--locale` names it.
@@ -1127,6 +1165,49 @@ async function main(): Promise<void> {
           );
         }
         rmSync(folder, { recursive: true, force: true });
+        continue;
+      }
+      if (TABLE_TASK_NUMBERS.includes(number)) {
+        // Lot P6c: a fresh project each run, the real application's index and engine.
+        const dataFolder = values["tables-folder"];
+        const places = desktopPlaces(process.platform, process.env);
+        if (dataFolder === undefined || places === undefined) {
+          throw new Error(`Task ${number} needs --tables-folder and the desktop application.`);
+        }
+        const made = writeTableProject(dataFolder);
+        roots.current = made.folder;
+        documents.bridge = createDesktopBridge({
+          places,
+          windows: process.platform === "win32",
+          open: openDesktopIndex,
+          files: nodeDesktopFiles,
+        });
+        await startConversation();
+        await measure(
+          () => session.receive({ type: "send", text: TABLE_TASKS[number] ?? "" }),
+          run,
+          number,
+          number,
+          undefined,
+          false,
+          () => {
+            const turn = session.conversation.turns.at(-1);
+            const answer = turn?.role === "assistant" ? turn.text : "";
+            const asked = (turn?.role === "assistant" ? (turn.steps ?? []) : [])
+              .flatMap((round) => round.calls)
+              .filter((call) => call.name === COMPUTE_TABLE);
+            return {
+              ...checkTableAnswer(number, answer),
+              extras: [],
+              tables,
+              // The files are invented: the questions and the results may be kept whole.
+              questions: asked.map((call) => call.arguments),
+              outcomes: asked.map((call) => (call.result ?? "").replace(/\s+/g, " ").slice(0, 300)),
+            };
+          },
+        );
+        delete documents.bridge;
+        made.remove();
         continue;
       }
       if (number === IMAGE_TASK_NUMBER) {
