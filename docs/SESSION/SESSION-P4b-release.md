@@ -2,6 +2,14 @@
 
 > **DO NOT LAUNCH YET (the owner, 15 December 2026, D-077).** The first release waits for four lots: **P6a** (Windows, merged), **P6d** (nothing limited in silence, D-079), **P6b** (the desktop's channel and dictation) and **P6c** (the desktop's spreadsheet engine). The dates given below are void. Each of these lots aligns this file at its end. **P6a is built (0.28.0, D-078); the next file to launch is `SESSION-P6b-dictation.md`.**
 >
+> **Update of 16 December 2026 (end of P6c, D-082): the four lots are built, and this is the next file to launch**, once `feat/p6c-spreadsheets` is merged into `develop` (`git log --oneline develop`). Version **0.30.0**. These replace every older version and test count below; count the tests again at the start. To add to this lot:
+>
+> - in the **security review**: the local channel (`channel`, the only module with `node:net`: a local pipe or socket, never a network address, the secret never kept); a calculation (`tables`) sends a path, a SHA-256 and a question to the application of this computer, and gives the model 50 rows at most; the log has codes and durations only;
+> - in the **README**, **Dictation** and **Exact figures from spreadsheets** exist: keep "trust the card" and the limits;
+> - in the **human test**: one dictation and one calculation; with the 0.2.8 installer of the desktop application, its `licence_required`, never received so far;
+> - **read first** the desktop's answer to `docs/handoffs/DESKTOP.md`, section 17 (questions misread without a sign). If it answers with the words not understood, our doubts (`tables.doubtsOf`) follow it;
+> - **after the release**, a lot for the treatments that write files (the owner, 16 December 2026).
+>
 > **From P6a, to add to this lot:** in the **security review**, the terminal of Windows (`platform.commandTerminal`: local scripts allowed in our terminal alone), the rules' second reading of a line, and the rights of the saved conversations, inherited from the user's profile; in the **README**, the paragraph **On Windows** exists; in the **human test**, one pass on each system; and the Mac's own suite, which P6a did not run.
 
 > **Ready to launch once Lot P4f is merged (aligned on 11 December 2026 at the end of Lot P4f, D-070):** the four lots the owner placed before the release are done, in order: **P4c** (the editor's Problems and Fix with, 0.20.0, merged), **P4d** (the composer as the reference's, 0.21.0, merged), **P4e** (conversation tabs, 0.22.0, merged) and **P4f** (the server's phases and durations, Fast and Deep, tabs that send together, 0.23.0, built and tested by the owner on 11 December 2026, whole: there is no P4g). **This file is launched only once `feat/p4f-parallel-tabs-and-phases` is merged into `develop`.** If `git log --oneline develop` shows no merge of it, stop and tell the owner.

@@ -25,6 +25,13 @@ export interface FakeDesktopOptions {
   /** Ends by itself after its first `progress`, with this payload. */
   endsWith?: Record<string, unknown>;
   text?: string;
+  /**
+   * Lot P6c: answers a `table.compute`: its payload, a code (a string), or `undefined` to say
+   * nothing more. Absent: the verb is not supported.
+   */
+  computes?: (payload: Record<string, unknown>) => Record<string, unknown> | string | undefined;
+  /** The language of its settings (`fr-FR` when absent). */
+  language?: string;
 }
 
 interface Asked {
@@ -100,7 +107,7 @@ function serve(
       payload: {
         protocol: 1,
         engine_version: "0.2.8",
-        language: "fr-FR",
+        language: options.language ?? "fr-FR",
         rows_mode: "auto",
         capabilities: options.capabilities ?? ["dictation", "table_compute"],
         limits: {
@@ -158,6 +165,19 @@ function serve(
         send({ id, ok: true, payload: {} });
         finish({ end: "failed", code: "cancelled" });
         return;
+      case "table.compute": {
+        if (options.computes === undefined) {
+          refuse(id, "not_supported");
+          return;
+        }
+        const answered = options.computes(payload);
+        if (typeof answered === "string") {
+          refuse(id, answered);
+        } else if (answered !== undefined) {
+          send({ id, ok: true, payload: answered });
+        }
+        return;
+      }
       default:
         refuse(id, "not_supported");
     }

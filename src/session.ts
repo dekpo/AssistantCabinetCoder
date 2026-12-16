@@ -180,6 +180,7 @@ import {
   RISK_NOTES,
   ROLE_PANEL,
   SERVER_PANEL,
+  TABLE_PANEL,
   TABS_PANEL,
   TOOL_NOTES,
   describeInLine,
@@ -199,6 +200,9 @@ import {
   describeNoServer,
   describeOverflow,
   describeRefusedEdits,
+  describeTableCut,
+  describeTableDoubts,
+  describeTableSource,
   describeResends,
   describeChangePlace,
   describeReview,
@@ -280,6 +284,7 @@ import {
   type ViewMention,
   type ViewRound,
   type ViewState,
+  type ViewTable,
   type ViewTurn,
   type WebviewMessage,
 } from "./protocol";
@@ -287,6 +292,13 @@ import type { LanguageService } from "./navigation";
 import { fixComposerText, problemToFix, type EditorProblem, type ProblemSource } from "./problems";
 import { renderBlocks } from "./render";
 import { StoreError, type ConversationStore } from "./store";
+import {
+  COMPUTE_TABLE,
+  MAX_TABLE_QUESTION_CHARS,
+  tableDesk,
+  type ComputedTable,
+  type TableEngine,
+} from "./tables";
 import {
   CARRY_OUT_PLAN_TEXT,
   CONTINUE_TEXT,
@@ -398,6 +410,11 @@ export interface SessionWorkspace {
    * played): no command is offered.
    */
   commands?: CommandRunner;
+  /**
+   * Lot P6c (D-082): the desktop application's engine for exact figures, one for the window. Absent
+   * (most tests, the bench unless asked): no `compute_table`.
+   */
+  tables?: TableEngine;
 }
 
 /** Lot P5b: the command of the open answer, from its question to its end. One at most. */
@@ -775,6 +792,8 @@ export class ChatSession {
   private catalogue: RoleCatalogue = EMPTY_CATALOGUE;
   /** Lot P3 (D-061): the language the open message's answer is asked in. */
   private answerLanguage: string = DEFAULT_ANSWER_LANGUAGE;
+  /** Lot P6c: the language a calculation is asked in; absent: `compute_table` is not offered. */
+  private tableLanguage: string | undefined;
   private agentsFeature = false;
   private rolesTicket = 0;
   /**
@@ -3896,6 +3915,7 @@ export class ChatSession {
             this.answerLanguage,
             problemsTool,
             tools.some((tool) => tool.function.name === RUN_COMMAND),
+            tools.some((tool) => tool.function.name === COMPUTE_TABLE),
           ),
           memory,
         ).length +
@@ -4012,6 +4032,10 @@ export class ChatSession {
     this.answerLanguage = answerLanguageOf(
       await (this.host.desktopLocale?.() ?? Promise.resolve(undefined)).catch(() => undefined),
     );
+    // Lot P6c (D-082): whether the desktop application computes now; the same for the whole answer.
+    this.tableLanguage = this.toolsFor(model)
+      ? await this.host.workspace?.tables?.language()
+      : undefined;
     const now = this.host.clock();
     // Lot P2f (D-062): the files and folders the message refers to with @, read now; an image
     // among them goes with the message, after the ones of the paper clip.
@@ -4269,7 +4293,10 @@ export class ChatSession {
     );
   }
 
-  /** The tools of a mode, with what this window gives: its problems, its commands, their shell. */
+  /**
+   * The tools of a mode, with what this window gives: its problems, its commands, their shell, and
+   * (Lot P6c) the desktop application's calculations.
+   */
   private modeTools(imageTool: boolean, mode: Mode): ReturnType<typeof toolDefinitionsFor> {
     const powershell = this.host.workspace?.commands?.windowsShell?.() === "powershell";
     return toolDefinitionsFor(
@@ -4278,6 +4305,7 @@ export class ChatSession {
       this.problemsTool(),
       this.commandsTool(),
       powershell,
+      this.tableLanguage,
     );
   }
 
@@ -4364,6 +4392,7 @@ export class ChatSession {
           problemsTool && tools.some((tool) => tool.function.name === "list_problems"),
           // Lot P5b: the commands' sentence only with the tool (the mode, the role, the terminal).
           tools.some((tool) => tool.function.name === RUN_COMMAND),
+          tools.some((tool) => tool.function.name === COMPUTE_TABLE),
         ),
         memory,
       ),
@@ -5327,6 +5356,16 @@ export class ChatSession {
     // Lot P3: a call to a tool the role does not allow is refused, as one the mode removed.
     const roleAllowed = this.roleAllowed(conversation);
     const applied = new Map<string, AppliedEdit>();
+    // Lot P6c: the calculations of this answer (once refused as busy, never asked again in it).
+    const lastAsked = [...conversation.turns].reverse().find((turn) => turn.role === "user");
+    const computeTable =
+      workspace.tables === undefined
+        ? undefined
+        : tableDesk(
+            workspace.tables,
+            lastAsked?.role === "user" ? lastAsked.text : "",
+            this.tableLanguage,
+          );
     return runAgent(
       {
         send: (step) => {
@@ -5424,6 +5463,11 @@ export class ChatSession {
                       ...(workspace.problems === undefined
                         ? {}
                         : { problems: workspace.problems, signal }),
+                      // Lot P6c: given even when the tool was not offered (the application was
+                      // closed), so that a call made anyway reads the true reason.
+                      ...(computeTable === undefined
+                        ? {}
+                        : { computeTable, tableTool: this.tableLanguage !== undefined, signal }),
                       // Lot P5b: only where the terminal can run commands; otherwise the tool is
                       // unknown, as it was before.
                       ...(workspace.commands?.available() === true
@@ -5476,6 +5520,10 @@ export class ChatSession {
             // Lot P6d: the changes of an accepted edit that the user refused in its review.
             if (outcome.review !== undefined && outcome.review.refused > 0) {
               step.refused = outcome.review.refused;
+            }
+            // Lot P6c: the figures of a calculation, for its card.
+            if (outcome.table !== undefined) {
+              step.table = outcome.table;
             }
             // Lot P2t: an edit the panel applied can be undone from its line in this session.
             const edit = applied.get(call.id);
@@ -6199,6 +6247,7 @@ export function labels(): Record<string, string> {
     ...Object.entries(COMPOSER_PANEL),
     ...Object.entries(TABS_PANEL),
     ...Object.entries(COMMAND_PANEL),
+    ...Object.entries(TABLE_PANEL),
     ...Object.entries(CHANGE_PANEL),
     ...Object.entries(DICTATION_PANEL),
   ]) {
@@ -6435,6 +6484,11 @@ export function viewTurn(turn: Turn, awaitingCallId?: string, context: ViewConte
   if (refused !== undefined) {
     view.refusedEdits = refused;
   }
+  // Lot P6c: a figure that may not be the one asked, whatever the model says of it.
+  const doubt = turn.state === "pending" ? undefined : tableDoubtOf(turn);
+  if (doubt !== undefined) {
+    view.tableDoubt = doubt;
+  }
   // Lot P5b: how the last command ended, whatever the model says of it.
   const last = turn.state === "pending" ? undefined : lastCommandOf(turn);
   if (last !== undefined) {
@@ -6455,6 +6509,25 @@ function refusedEditsOf(turn: AssistantTurn): string | undefined {
     edits.filter((call) => call.status === "rejected").length,
     edits.filter((call) => call.refused !== undefined && call.note !== TOOL_NOTES.undone).length,
   );
+}
+
+/**
+ * Lot P6c: the warning of the newest doubtful figure of an answer, unless a later calculation on
+ * the same file raised no doubt (the model asked again in better words).
+ */
+function tableDoubtOf(turn: AssistantTurn): string | undefined {
+  const computed = (turn.steps ?? [])
+    .flatMap((round) => round.calls)
+    .filter((call) => call.table !== undefined)
+    .map((call) => ({ path: targetOf(call.name, call.arguments), table: call.table }));
+  const standing = computed.filter(
+    ({ path, table }, index) =>
+      (table?.doubts.length ?? 0) > 0 &&
+      !computed
+        .slice(index + 1)
+        .some((later) => later.path === path && later.table?.doubts.length === 0),
+  );
+  return describeTableDoubts(standing.pop()?.table?.doubts ?? []);
 }
 
 /** Lot P5b: the last command the model asked for in an answer: run, rejected or refused. */
@@ -6555,6 +6628,13 @@ const TOOL_VIEWS: Record<
     doing: PROGRESS_PANEL.doingCommand,
     group: "groupCommand",
   },
+  // Lot P6c: an existing icon, so the pinned icon sets do not change.
+  [COMPUTE_TABLE]: {
+    icon: "tool",
+    label: AGENT_PANEL.toolTable,
+    doing: PROGRESS_PANEL.doingTable,
+    group: "groupTable",
+  },
 };
 
 /** The keys of `PROGRESS_PANEL` that title a group of calls. */
@@ -6565,6 +6645,31 @@ const MAX_TARGET_CHARS = 200;
 
 /** How a model names the workspace folder itself in `list_files`. */
 const FOLDER_ITSELF = new Set([".", "./", ".\\"]);
+
+/** Lot P6c: the card of a calculation: the question, then the figures with their source. */
+function viewTable(question: string, path: string, table: ComputedTable | undefined): ViewTable {
+  const view: ViewTable = {
+    question: (table?.asked ?? question).trim().slice(0, MAX_TABLE_QUESTION_CHARS),
+  };
+  if (table === undefined) {
+    return view;
+  }
+  view.columns = table.columns;
+  view.rows = table.rows;
+  view.source = describeTableSource(path, table);
+  if (table.total !== undefined) {
+    view.total = table.total;
+  }
+  const cut = describeTableCut(table);
+  if (cut !== undefined) {
+    view.cut = cut;
+  }
+  const warning = describeTableDoubts(table.doubts);
+  if (warning !== undefined) {
+    view.warning = warning;
+  }
+  return view;
+}
 
 /**
  * One tool call as a line of the panel: never the arguments' content beyond a path or a query.
@@ -6595,6 +6700,13 @@ export function viewCall(
     // Lot P2s: the title of the group this call joins when many of its kind come in a row.
     group: known?.group ?? "groupOther",
   };
+  if (call.name === COMPUTE_TABLE) {
+    const question = parseArguments(call.arguments)?.["question"];
+    if (typeof question === "string") {
+      view.table = viewTable(question, view.target, call.table);
+    }
+    return view;
+  }
   if (call.name !== RUN_COMMAND) {
     return view;
   }

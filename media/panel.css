@@ -2095,6 +2095,78 @@ body.vscode-reduce-motion .dot {
   color: var(--vscode-charts-green, var(--vscode-foreground));
 }
 
+/* Lot P6c: the card of a calculation. Each part takes a whole line of the card. */
+
+.table-call > div,
+.table-figures {
+  flex-basis: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.table-asked,
+.table-cut,
+.table-source {
+  font-size: 0.9em;
+}
+
+.table-warning {
+  color: var(--vscode-editorWarning-foreground, var(--vscode-foreground));
+  overflow-wrap: anywhere;
+}
+
+.table-doubt {
+  margin-top: 6px;
+  font-size: 0.9em;
+}
+
+.table-figures {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 12px;
+  margin: 0;
+  color: var(--vscode-foreground);
+}
+
+.table-figures dt {
+  align-self: baseline;
+}
+
+.table-figures dd {
+  margin: 0;
+  font-size: 1.15em;
+  font-weight: 600;
+  user-select: text;
+}
+
+.table-call > .table-rows {
+  max-height: 260px;
+  overflow: auto;
+  color: var(--vscode-foreground);
+}
+
+.table-rows table {
+  border-collapse: collapse;
+}
+
+.table-rows th,
+.table-rows td {
+  padding: 2px 8px;
+  border: 1px solid var(--vscode-panel-border, var(--vscode-descriptionForeground));
+  text-align: left;
+  overflow-wrap: normal;
+}
+
+.table-rows td.number {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.table-total {
+  color: var(--vscode-foreground);
+  font-weight: 600;
+}
+
 /* Lot P6d: the user's own choice, so never the colour of an error. */
 .refused-edits,
 .last-command {

@@ -14,6 +14,7 @@ import { RUN_COMMAND } from "./commands";
 import { languageSentence } from "./language";
 import { cutAtLine, memoryLimitChars } from "./memory";
 import { ALIAS_PATTERN, ROLE_ID_PATTERN } from "./protocol";
+import { COMPUTE_TABLE } from "./tables";
 import { LIST_PROBLEMS, TOOL_NAMES, VIEW_IMAGE, type ToolDefinition, type ToolName } from "./tools";
 
 /** Contract section 4: `^[a-z0-9][a-z0-9-]{0,47}$` (kept in `protocol`, which checks it too). */
@@ -153,7 +154,8 @@ export function parseRoles(body: unknown): RoleCatalogue {
  */
 export const ROLE_TOOL_WORDS: Readonly<Record<string, readonly ToolName[]>> = {
   // Lot P4c: the editor's problems are read, like a file.
-  read: ["read_file", "list_files", "outline", LIST_PROBLEMS],
+  // Lot P6c: a figure of a spreadsheet too.
+  read: ["read_file", "list_files", "outline", LIST_PROBLEMS, COMPUTE_TABLE],
   search: ["search_text", "find_files", "find_symbol"],
   edit: ["propose_edit"],
   image: [VIEW_IMAGE],
@@ -161,7 +163,13 @@ export const ROLE_TOOL_WORDS: Readonly<Record<string, readonly ToolName[]>> = {
   run: [RUN_COMMAND],
 };
 
-const EVERY_TOOL: readonly ToolName[] = [...TOOL_NAMES, VIEW_IMAGE, LIST_PROBLEMS, RUN_COMMAND];
+const EVERY_TOOL: readonly ToolName[] = [
+  ...TOOL_NAMES,
+  VIEW_IMAGE,
+  LIST_PROBLEMS,
+  RUN_COMMAND,
+  COMPUTE_TABLE,
+];
 
 export interface RoleTools {
   /** The tools the role allows; `undefined` when it keeps every tool (no list, or an empty one). */

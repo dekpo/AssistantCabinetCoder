@@ -46,6 +46,7 @@ import {
   MAX_QUEUED_MESSAGES,
   ROLE_ID_PATTERN,
 } from "./protocol";
+import { readCardTable } from "./tables";
 import { IMAGE_EXTENSIONS, MAX_IMAGE_BYTES, isImageMediaType } from "./workspace";
 
 /**
@@ -540,6 +541,11 @@ function readCall(value: unknown): ToolStep | undefined {
   const refused = record["refused"];
   if (typeof refused === "number" && Number.isSafeInteger(refused) && refused > 0) {
     call.refused = refused;
+  }
+  // Lot P6c: the figures of a calculation, dropped when they cannot be drawn.
+  const table = readCardTable(record["table"]);
+  if (table !== undefined) {
+    call.table = table;
   }
   return call;
 }

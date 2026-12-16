@@ -20,7 +20,7 @@ import {
   type ClientOptions,
   type ConnectionState,
 } from "./client";
-import { openChannel } from "./channel";
+import { openChannel, type Channel } from "./channel";
 import { codeOf } from "./codes";
 import type { CommandEnd, CommandRunner } from "./commands";
 import { createDesktopBridge, nodeDesktopFiles, openDesktopIndex } from "./desktop";
@@ -36,7 +36,7 @@ import {
 import type { SafePattern } from "./patterns";
 import { MENU_EXCLUDE_GLOB } from "./fileindex";
 import { readKey, removeKey, saveKey } from "./keys";
-import { parseDesktopLocale } from "./language";
+import { answerLanguageOf, parseDesktopLocale } from "./language";
 import { CallLog } from "./log";
 import {
   describeCode,
@@ -70,6 +70,7 @@ import type {
   SessionResolution,
   SessionWorkspace,
 } from "./session";
+import { createTableEngine, type TableEngine } from "./tables";
 import type { EditProposal } from "./tools";
 import { closeAgents, loadCaFile } from "./transport";
 import { IMAGE_EXTENSIONS, MAX_IMAGE_BYTES, nodeWorkspaceFs } from "./workspace";
@@ -987,7 +988,10 @@ function integrationOf(
  * right) and the edit itself, applied with `WorkspaceEdit` only after the user's click, so that the
  * editor's Undo reverts it, then saved so that the next read sees it.
  */
-function editorWorkspace(excluded: (relative: string) => boolean): {
+function editorWorkspace(
+  excluded: (relative: string) => boolean,
+  tables: TableEngine,
+): {
   workspace: SessionWorkspace;
   registration: vscode.Disposable;
 } {
@@ -1011,6 +1015,8 @@ function editorWorkspace(excluded: (relative: string) => boolean): {
     problems: editorProblems(),
     // Lot P5b (D-073): the commands, in the editor's own visible terminal.
     commands: commands.runner,
+    // Lot P6c (D-082): the desktop application's engine, for `compute_table`.
+    tables,
     // Lot P2f (D-062): the `@` menu asks the editor, as the reference's extension does.
     fileSource: {
       find: async (search, limit) => {
@@ -1175,7 +1181,26 @@ export function activate(context: vscode.ExtensionContext): void {
   // Lot P2g: the editor's exclude settings, read again when they change.
   let excludes = readExcludes();
   const excluded = (relative: string): boolean => isExcludedPath(excludes, relative);
-  const tools = editorWorkspace(excluded);
+  // Lot P6b (D-081): the application's local channel, its two files read at each connection; for a
+  // dictation and (Lot P6c, D-082) for a calculation, each on a connection of its own.
+  const openDesktopChannel = (openMs?: number): Promise<Channel> =>
+    openChannel({
+      places: desktopChannelPlaces(process.platform, process.env),
+      platform: process.platform,
+      extensionVersion: String(
+        (context.extension.packageJSON as { version?: unknown }).version ?? "0",
+      ),
+      readText: (file) => readTextFile(file),
+      ...(openMs === undefined ? {} : { openMs }),
+    });
+  const tools = editorWorkspace(
+    excluded,
+    createTableEngine({
+      open: openDesktopChannel,
+      files: nodeDesktopFiles,
+      languageOf: answerLanguageOf,
+    }),
+  );
   const chatView = registerChatView(context, {
     editor: editorSource(excluded),
     platform: process.platform,
@@ -1212,16 +1237,7 @@ export function activate(context: vscode.ExtensionContext): void {
     },
     // Lot P4d: whether Escape stops the answer, read again at every state (on by default).
     escapeStops: () => vscode.workspace.getConfiguration(PREFIX).get<boolean>("escapeStops", true),
-    // Lot P6b (D-081): the application's local channel, its two files read at each connection.
-    openChannel: () =>
-      openChannel({
-        places: desktopChannelPlaces(process.platform, process.env),
-        platform: process.platform,
-        extensionVersion: String(
-          (context.extension.packageJSON as { version?: unknown }).version ?? "0",
-        ),
-        readText: (file) => readTextFile(file),
-      }),
+    openChannel: () => openDesktopChannel(),
     // Lot P3 (D-061): the desktop application's language, read only from its settings file.
     desktopLocale: async () => {
       const places = desktopPlaces(process.platform, process.env);

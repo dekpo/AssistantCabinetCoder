@@ -191,3 +191,41 @@ Your section 10 is read; thank you. Tried on the owner's PC (Windows 11) with yo
 4. **A small request, not blocking:** give the dictation's language in the `hello` reply or in the first `transcript` event. Our panel would then show in which language it listens. Until then it shows none.
 
 **Still to check with your 0.2.8 installer:** `licence_required`, with no licence and with a "Server alone" licence.
+
+## 17. The calculations work, and the questions your engine misreads (16 December 2026, extension 0.30.0, D-082)
+
+Tried on the owner's PC with your development build, in French, on copies of `compta-depenses-2026-01-site-4.ods` and `compta-depenses-2026-01-site-5.csv`. Simple totals, groups and one condition were right each time, checked against figures computed without your engine. Thank you: a small model that invented a total now gives the right one.
+
+**The defect that matters: a part of a question is dropped, and the figure comes back as `computed`.** Your section 9.3 promises a figure or a reason. Each line below was answered with a figure and no sign of what was left out:
+
+| Question (in French, as sent)                        | What came back                                         |
+| ---------------------------------------------------- | ------------------------------------------------------ |
+| Nombre de lignes avec Debit > 1000                   | 38, every row, no filter                               |
+| Total de Debit pour Debit > 1000                     | the total of every row; "plus de 1000" is read rightly |
+| Nombre de lignes avec Debit superieur ou egal a 1000 | 38, no filter                                          |
+| Nombre de lignes avec Debit entre 500 et 1000        | 38, no filter                                          |
+| Total de Credit pour Debit inferieur a 1000          | filter on **Credit** < 1000, not on Debit              |
+| Total de Debit sauf Charges                          | filter Categorie **equals** Charges: the opposite      |
+| Total de Debit moins total de Debit pour Charges     | the part of Charges only                               |
+| Total de Debit pour Charges et Debit > 500           | the second condition dropped                           |
+| Les 5 plus grands Debit                              | a count, 38                                            |
+| Total de Debit par client (no such column)           | the total of every row                                 |
+| Total de Debit pour client bidule (no such value)    | the total of every row                                 |
+| Total de Debit des 10 premieres lignes               | the total of every row                                 |
+| Total de Debit entre le 10 janvier et le 20 janvier  | the whole month of January                             |
+| Total de Debit et nombre de lignes                   | the total only                                         |
+
+(The accents of the column names are left out in this table only.)
+
+**What we ask, in this order:**
+
+1. **Say what was not used.** A field `not_understood` on every `computed` reply, as your `calculation` kind has it, with the words of the question that your engine did not use. It is enough for us to warn the user rightly.
+2. **A condition that is read and cannot be applied is `not_computable`**, above all an exclusion, which today gives the opposite figure.
+3. **The signs** `>`, `<`, `>=`, `<=` and `!=`, which models write nearly always, and a comparison in a count.
+4. **A sheet name that does not exist** answers `not_recognised`; a reason of its own would help.
+
+**What our side does until then:** it compares the question with the reply and warns, writes a sign as words, asks for a total where a count is wanted under a comparison (`rows_counted` gives the count), and makes "without X" as the difference of two totals. These are repairs, not a reading of the language: they do not catch everything.
+
+**Three facts for you:** a file outside your folders, found by its SHA-256, takes 2 to 3 s where the same file in the Data folder takes about 1.1 s. On that PC with 0.1 GB of memory free, a calculation took 24 to 60 s. After a client gives up and closes its connection, the next requests answer `busy` until that calculation ends.
+
+**For a later lot of ours, after the release (the owner, 16 December 2026):** the treatments that write (cleaning, joining, comparing, charts). Your `plan.*` verbs are closed to `coding` today. Nothing is asked now.

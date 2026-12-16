@@ -730,7 +730,7 @@ describe("the manifest's commands, key and menus (Lot P2g)", () => {
         command: "assistantCabinetCoder.newConversation",
         key: "ctrl+n",
         mac: "cmd+n",
-        when: "config.assistantCabinetCoder.enableNewConversationShortcut && focusedView == assistantCabinetCoder.chat",
+        when: "config.assistantCabinetCoder.enableNewConversationShortcut && assistantCabinetCoder.panelFocused",
       },
       // Lot P6b (the owner's go of 16 December 2026: the list lengthened, never weakened): the
       // dictation's key, only while the panel has the focus.

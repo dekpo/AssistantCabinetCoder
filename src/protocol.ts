@@ -629,6 +629,26 @@ export interface ViewCall {
   command?: ViewCommand;
   /** Lot P5c: the changes of an edit that waits, when there is more than one to choose from. */
   review?: ViewReview;
+  /** Lot P6c: the card of a calculation (`compute_table`); absent for every other tool. */
+  table?: ViewTable;
+}
+
+/**
+ * Lot P6c (D-082): what was asked of the desktop application's engine and, once computed, the
+ * figures with their source. Every sentence comes from `messages.ts`.
+ */
+export interface ViewTable {
+  question: string;
+  /** Absent while it runs, or when no figure was given. */
+  columns?: string[];
+  rows?: string[][];
+  total?: string;
+  /** Where the figure comes from and what was computed, as short facts. */
+  source?: string[];
+  /** What the card does not show of the result. */
+  cut?: string;
+  /** Why the figure may not be the one asked. */
+  warning?: string;
 }
 
 /** Lot P5c (D-075): an edit that waits, change by change: places and counts, never its text. */
@@ -796,6 +816,11 @@ export type ViewTurn =
        * sentence from `messages.ts`), whatever the model says of them; absent when none.
        */
       refusedEdits?: string;
+      /**
+       * Lot P6c: the warning of a figure of this answer that may not be the one asked, said under
+       * the answer too, where a folded card cannot hide it.
+       */
+      tableDoubt?: string;
     };
 
 export interface ViewConversationSummary {
