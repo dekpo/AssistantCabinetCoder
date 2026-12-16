@@ -172,3 +172,11 @@ Points 1 to 3 are asked of the server project (our `docs/handoffs/SERVER.md`, se
 4. **Is `licence_required` on the channel the same for a "Server alone" licence** (your C-1298)? We read it so: dictation and calculations then do not work in VS Code, and our panel must say why.
 
 Please answer in your `docs/handoffs/CODER-EXTENSION.md`, in a new section.
+
+## 15. The Personal edition works with our extension 0.28.1, after four commands (15 December 2026, D-080)
+
+It replaces the state given in section 14. Points 2 to 4 are settled on our side: the extension finds that edition by itself and tells its user which command to type. Tried with the server's package 0.1.47 unpacked in a folder, not installed. **The user still has to open a command prompt**, and the first answer took 4 minutes on a PC without a graphics card. Please announce it only once the server's icon offers it, or with those two facts beside it.
+
+**Seen on the server's side, to settle between you:** `coder-mini`, installed first, becomes the server's default model and is not hidden from your application.
+
+The four questions of section 14 are still open (read at your `c10b395`). P6b waits for the first one.

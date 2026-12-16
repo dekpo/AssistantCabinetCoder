@@ -1419,3 +1419,18 @@ Built and measured on the owner's PC (Windows 11, VS Code 1.143.1), version 0.28
 5. **What the extension needs on Windows:** no administrator rights (the whole of P6a ran without them) and **no Developer Mode**, which was turned on for four of our test files only (they create symbolic links; a guard test forbids the sources to).
 6. **The answers owed on the Personal edition were not in the files of the two other projects**, although the agent had told the owner so. They are now in `docs/handoffs/SERVER.md` section 27 and `docs/handoffs/DESKTOP.md` section 14.
 7. **The owner's computer** (rule in `AGENTS.md`): the agent removes by itself what it put there, and explains every change it asks for: what it does, why, whether users need it, how to undo it.
+
+## D-080 Lot P6d built: what is limited is said (15 December 2026)
+
+Version 0.28.1. **The owner's answers:** the line reads "1 edit rejected", in a neutral colour, with "1 accepted in part"; the tests that need a symbolic link skip themselves, with their reason, where Windows refuses the link; the Personal edition is tried by the agent from its unpacked files, without the virtual machine and without installing it.
+
+1. **Rejected edits.** The line is made from the steps (`describeRefusedEdits`), drawn outside the fold, kept after a reload. The count of changes refused inside a review is saved with the step (`ToolStep.refused`, format 2 unchanged).
+2. **The Personal edition.** The ordinary server is looked for first, then `%LOCALAPPDATA%\AssistantCabinetServerPersonal\config\server.env`, only with its marker `edition-personal`. Settings left behind by an ordinary server that was uninstalled do not hide it. An address typed by hand that is the Personal edition's own is recognised.
+3. **The sentences.** `describeCode`, `describeFailure`, `describeLicence`, `describeOverflow` and `formatReport` take the edition. For the Personal one they give the command to type in Command Prompt. No answer of the server project had arrived; each command was run on its package 0.1.47, unpacked.
+4. **Blocked scripts.** On Windows the note says that scripts may be blocked, that the rest works, and gives Git Bash. "May", because the extension starts no process to find out.
+5. **Found while measuring.** After the change to Git Bash, the model read its old result "commands cannot be run in this window" and did not try again. That result is now replaced at request time by one that says a terminal is there (`TERMINAL_BACK_RESULT`); the saved conversation keeps what happened. It is not enough for a small model, which also reads its own refusal (1 of 3): the note says to start a new conversation, where it works (3 of 3).
+6. **The suite on Windows without Developer Mode.** Six cases skip themselves. The case of a linked folder is played everywhere through a junction, which needs no right. No expected result changed.
+
+**Not proved:** a real company policy; an edition installed by its own installer, its Start menu entry and its licence refusal; the suite on macOS since this lot.
+
+**The contract guard is still red on this PC**, for the known reason: the server's clone is behind. Compared with its `origin/develop` (`f5ca735`), our copy is identical.

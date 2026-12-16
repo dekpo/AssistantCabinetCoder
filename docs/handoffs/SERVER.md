@@ -740,3 +740,17 @@ For information, about your lot 69 (D-154). **The extension reads `licence_requi
 **The server's clone on the owner's Windows PC** is 24 commits behind `origin/develop` and holds uncommitted work in 16 files (the Windows build script, the icon, documents). We touched nothing. Please have the tab that owns this work finish it before anyone updates the clone.
 
 Please answer in your `docs/handoffs/CODER-EXTENSION.md`, in a new section.
+
+## 28. The Personal edition tried with our extension 0.28.1: it works, and what we found (15 December 2026, D-080)
+
+Your answer to section 27 had not arrived (read at `f5ca735`), so we tried the commands ourselves: your package `AssistantCabinetServerPersonal-0.1.47.msi` **unpacked in a folder, not installed**, on the owner's Windows 11 PC, without administrator rights, on ports of its own.
+
+**Right as they are:** `cabinet config set IDE_ENABLED=on`, `cabinet restart`, `cabinet keys create --name vscode`, `cabinet models install coder-mini` (3.3 GB; it asks for a confirmation, or `--yes`). Our extension then finds the edition by itself, and `coder-mini` answers a question on a project in 4 min 01 s (6 steps, Intel Core 7 150U, no graphics card). **We quote these four commands in our README and in the panel.** If one of them changes, please tell us.
+
+**Found, for you to judge:** when `coder-mini` is the first chat model installed, it becomes `DEFAULT_MODEL_ALIAS` and is not in `IDE_ONLY_ALIASES`. The desktop application would then see a code model, and start on it.
+
+**What we rely on, please keep:** the folder `%LOCALAPPDATA%\AssistantCabinetServerPersonal\config\server.env` and the marker `%LOCALAPPDATA%\Programs\AssistantCabinetServerPersonal\edition-personal`.
+
+**Not tried:** the edition installed by its own installer, the **Command Prompt** entry of its Start menu, a licence refusal. For the licence our sentence follows your user guide; please say if the command differs in this edition.
+
+**Still open from section 27:** points 1 (an entry of the icon that does all this without a terminal, the most useful of all), 3 (from how much memory you recommend `coder-mini`) and 5 (the edition named by the server), and the real licence refusal for our release.

@@ -139,6 +139,12 @@ The design and its facts are `docs/COMMANDS-DESIGN.md`; the rules are `src/comma
 5. **The store.** Node's file modes (`0600`, `0700`) do nothing on Windows: the conversations are protected by the rights they inherit from the user's profile (read on 15 December 2026: the user, the administrators and the system).
 6. **The composer's focus.** The editor, revealing the view, gives the focus to the page and not to its input. `media/panel.js` (`focusComposer`) hands it to the composer for one second after the extension asked for it. This holds on every system.
 
+## What is limited is said (Lot P6d, D-080)
+
+1. **The edition of the server.** `discovery` looks for the ordinary server, then for the Personal edition in the user's own profile (Windows only; its marker file must be there). `Target.edition` goes with the answer to the session and to the commands of `extension`; every sentence that would say "ask the administrator" takes it and gives the command instead.
+2. **Rejected edits.** `session.refusedEditsOf` counts them from the steps of an answer, never from the model's text: the whole edit rejected, or accepted in part (`ToolStep.refused`). The line is `ViewTurn.refusedEdits`.
+3. **No terminal.** `commandsNote` takes `noTerminalWindows` on Windows, unless the default terminal is already Git Bash. Once a terminal works again, `conversation.maskedAgentRequest` sends `TERMINAL_BACK_RESULT` in place of the old refusals; what is saved does not change.
+
 ## A server without a valid licence (Lot P4l, D-076)
 
 1. **The refusal** is a 402 before any answer. `client.failureFromResponse` reads its envelope; `codes.licenceFrom` keeps a known reason (`LICENCE_REASONS`) and, with `ended` only, a plausible date. The rest is dropped.

@@ -1,14 +1,14 @@
 # Lot P6b: the desktop's channel, and dictation in the composer
 
-> **Ready to launch once P6d is merged into `develop`** (D-079), and better once the desktop application 0.2.8 or a development build is on this PC; read first the desktop's answer to our `docs/handoffs/DESKTOP.md` section 14. Aligned on 15 December 2026 at the end of P6a (D-078), with the desktop project's answers. New chat tab, **on the owner's Windows PC**, the owner addressed in French, files in English.
+> **Ready to launch once P6d is merged into `develop`** (D-079), and better once the desktop application 0.2.8 or a development build is on this PC; read first the desktop's answer to our `docs/handoffs/DESKTOP.md` section 14. Aligned on 15 December 2026 at the end of P6d (D-080): the desktop's `develop` was read at `c10b395` and had not yet answered our section 14. New chat tab, **on the owner's Windows PC**, the owner addressed in French, files in English.
 
-Branch: `feat/p6b-dictation`, from `develop` with P6d merged. Version 0.28.1 to **0.29.0**. Estimate: 6 hours, then the owner's test.
+Branch: `feat/p6b-dictation`, from `develop` with P6d merged. Version 0.28.1 to **0.29.0**. Estimate: 6 hours, then the owner's test. **Baseline on this PC:** 1 670 tests, 1 661 passed, 8 skipped with their reason, 1 failed: the contract guard, because the server's clone is behind (D-080). Any other failure is new.
 
 **Needed before the human test: the desktop application 0.2.8 or newer on this PC.** On 15 December 2026 the installed one was 0.2.7, which answers our `hello` with `invalid_message`. Ask the owner in the first message whether 0.2.8 is installed. The client and its tests do not need it.
 
 ## Read first
 
-`AGENTS.md`, `docs/SESSION/COMMON-RULES.md`, `docs/DECISIONS.md` (D-077, D-078), `docs/LESSONS.md`. Then, **read only**, in `../AssistantCabinetDesktop`: `docs/handoffs/CODER-EXTENSION.md` **section 9 (the contract; it wins over this file)**, `docs/handoffs/CODER-PROMPT-channel.md`, `apps/libreoffice/contracts/protocol-1.schema.json` and `protocol-1.examples.json`.
+`AGENTS.md`, `docs/SESSION/COMMON-RULES.md`, `docs/DECISIONS.md` (D-077, D-078, **D-079, D-080**), `docs/LESSONS.md` (95 to 100 for a test on Windows), `docs/handoffs/DESKTOP.md` sections 14 and 15. Then, **read only**, in `../AssistantCabinetDesktop`: `docs/handoffs/CODER-EXTENSION.md` **section 9 (the contract; it wins over this file)**, `docs/handoffs/CODER-PROMPT-channel.md`, `apps/libreoffice/contracts/protocol-1.schema.json` and `protocol-1.examples.json`.
 
 ## Goal and why
 
@@ -28,6 +28,13 @@ Developers dictate their prompts (the owner: a very important function). The des
 - **Measured by the desktop on this PC:** connection and `hello` 13 ms; listening 3 ms after the request; the text 4.1 s after `speech.stop` for 7 s of sound. The quality of a dictation was not measured: it is ours to measure, with a real voice.
 
 **Seen on this PC in P6a:** the folder `%LOCALAPPDATA%\com.assistantcabinetai.desktop` is where `platform.desktopPlaces` says, the index opens read only from the extension, and the desktop's language (`fr-FR`) is read.
+
+## What P6d leaves to this lot
+
+- **Nothing limited in silence (D-079, the owner's rule).** Each refusal of the channel has its sentence, with what to do and who can do it: the application closed or its channel off, an older version, the voice not installed, no microphone, no usable licence. A user without administrator rights is never sent to an administrator for what they can do alone.
+- **Four questions are with the desktop project** (section 14): the date of 0.2.8 and how to install it beside 0.2.7, what works without administrator rights, the code for a microphone that Windows or an organisation blocks, and `licence_required` with a "Server alone" licence. Without an answer, the sentence stays general and the record says that the case was not tried.
+- **A sentence that gives an advice is played to the end from the screen that shows it** (lesson 99), and a trial script checks that its conversation is really new: eight tabs is the maximum (lesson 100).
+- **The test window:** a profile of its own in a folder of the owner's home, deleted at the end. The report of **Test Connection** is a Windows dialog, which a screenshot of the page does not show.
 
 ## Tasks
 
