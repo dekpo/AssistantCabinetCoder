@@ -817,6 +817,13 @@ export function commandDescription(listed: readonly string[], powershell = false
 export const NO_TERMINAL_RESULT =
   "Not run: commands cannot be run in this window. Go on without it, and tell the user which command to run.";
 
+/**
+ * Lot P6d: what stands for that result once commands are offered again (another terminal was chosen,
+ * the window was reloaded). Left as it was, the model went on saying that it cannot run anything.
+ */
+export const TERMINAL_BACK_RESULT =
+  "Not run then: the window had no terminal for commands at that moment. It has one now: commands can be run with run_command.";
+
 /** What the model reads of a command whose end nobody saw, because the window closed. */
 export const INTERRUPTED_COMMAND_RESULT =
   "The editor window closed while the command ran: how it ended is unknown. Do not say that it passed.";

@@ -467,6 +467,36 @@ describe("a proposal corrected in the diff", () => {
   });
 });
 
+describe("the line under the answer (Lot P6d)", () => {
+  const lineOf = (run: Setup): string | undefined => {
+    const last = run.host.lastState().turns.at(-1);
+    return last?.role === "assistant" ? last.refusedEdits : undefined;
+  };
+
+  it("says a rejected edit, and one accepted in part, also after a reload", async () => {
+    const run = await setup();
+    const { done } = await ask(run, `${MESSAGE}\n~ src/main.py | end | the end`);
+    await click(run, "changeReject", 1);
+    await acceptThenNext(run);
+    assert.equal(lineOf(run), undefined, "not before the answer ends");
+    await run.session.receive({ type: "rejectEdit" });
+    await done;
+    assert.equal(lineOf(run), "1 edit rejected, 1 accepted in part");
+    await run.session.flush();
+    await (run.host.store as FileStore).idle();
+    const again = await open(run.project, run.storeRoot);
+    assert.equal(lineOf(again), "1 edit rejected, 1 accepted in part");
+  });
+
+  it("says nothing when every edit was accepted whole", async () => {
+    const run = await setup();
+    const { done } = await ask(run);
+    await run.session.receive({ type: "acceptEdit" });
+    await done;
+    assert.equal(lineOf(run), undefined);
+  });
+});
+
 describe("going back on an edit accepted in part", () => {
   async function partial(): Promise<Setup> {
     const run = await setup();

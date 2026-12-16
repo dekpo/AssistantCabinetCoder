@@ -73,6 +73,7 @@ import { UNDONE_RESULT, type EditDecision, type EditProposal } from "../src/tool
 import { closeAgents } from "../src/transport";
 import { nodeWorkspaceFs } from "../src/workspace";
 import { fakeWindow, type FakeElement, type FakeWindow } from "./support/fake-dom";
+import { NO_LINKS, tryLink } from "./support/links";
 import { readText } from "./support/repo";
 import {
   STUB_EDIT_SUFFIX,
@@ -445,16 +446,25 @@ describe("the store's checkpoint file", () => {
     await assert.rejects(store.saveCheckpoints("../x", []));
   });
 
-  it("reads a file it cannot trust as none: a symbolic link, another shape", async () => {
+  it("reads a symbolic link as none", async (t) => {
     const root = folder("store");
     const store = new FileStore(root);
     stores.push(store);
     await fs.mkdir(root, { recursive: true });
     const elsewhere = path.join(parent, `elsewhere-${counter}.json`);
     await fs.writeFile(elsewhere, serializeCheckpoints(ID, [saved(1)]));
-    await fs.symlink(elsewhere, path.join(root, `${ID}.checkpoints.json`));
+    if (!(await tryLink(elsewhere, path.join(root, `${ID}.checkpoints.json`)))) {
+      t.skip(NO_LINKS);
+      return;
+    }
     assert.deepEqual(await store.loadCheckpoints(ID), []);
-    await fs.rm(path.join(root, `${ID}.checkpoints.json`));
+  });
+
+  it("reads a file of another shape as none", async () => {
+    const root = folder("store");
+    const store = new FileStore(root);
+    stores.push(store);
+    await fs.mkdir(root, { recursive: true });
     await fs.writeFile(path.join(root, `${ID}.checkpoints.json`), "{}");
     assert.deepEqual(await store.loadCheckpoints(ID), []);
   });

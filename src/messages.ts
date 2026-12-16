@@ -9,6 +9,7 @@ import type { OverflowNumbers } from "./codes";
 import type { AskReason, CommandEnd, RefusedReason } from "./commands";
 import { MAX_STEPS } from "./agent";
 import type { NoServerReason } from "./discovery";
+import type { ServerEdition } from "./platform";
 import type { ToolReason } from "./tools";
 import { MAX_IMAGES_PER_REQUEST } from "./conversation";
 import { MAX_IMAGE_BYTES } from "./workspace";
@@ -89,6 +90,30 @@ export const CODE_MESSAGES: Record<MachineCode, string> = {
 };
 
 /**
+ * Lot P6d (D-079, D-080): the Personal edition of the server runs in its user's own profile, so
+ * nobody else can act on it and nothing asks for administrator rights. These sentences take the
+ * place of the ones that send the user to an administrator. Their commands were typed in Command
+ * Prompt on the files of the edition's package 0.1.47 (docs/DECISIONS.md, D-080).
+ */
+const PERSONAL_HOW =
+  "You can do it yourself, without administrator rights: open Command Prompt from the Start menu and type";
+const PERSONAL_RESTART =
+  "restart the server yourself, without administrator rights: open Command Prompt from the Start menu and type: cabinet restart";
+
+const PERSONAL_CODE_MESSAGES: Partial<Record<MachineCode, string>> = {
+  ide_surface_off: `The server of this computer does not accept editors yet. ${PERSONAL_HOW}: cabinet config set IDE_ENABLED=on, press Enter, then type: cabinet restart. Then send your message again.`,
+  key_needed: `The server of this computer needs an API key. ${PERSONAL_HOW}: cabinet keys create --name vscode (another name if this one is taken). Copy the key it shows, then choose Set API Key here and paste it.`,
+  unreachable:
+    "The server of this computer does not answer. It runs only while its icon is there: open Assistant Cabinet Server Personal from the Start menu, wait a minute, then try again.",
+  server_error: `The server of this computer reported an internal problem. Try again. If it happens again, ${PERSONAL_RESTART}.`,
+  stream_truncated: `The server's answer stopped before it was complete, and sending it again did not help. Try again in a moment. If it happens again, ${PERSONAL_RESTART}.`,
+  provider_unreachable: `The server of this computer cannot reach its model engine. To repair it, ${PERSONAL_RESTART}.`,
+  licence_required: licenceSentence(
+    "The licence of this computer's AI server is not valid, so it answers no new request. It uses the licence of the Assistant Cabinet application: open that application and look at its licence in the settings.",
+  ),
+};
+
+/**
  * Lot P4l (server D-154): one sentence per reason of a `licence_required` refusal, each saying who
  * can act. `ended` has two: with the end date (`{date}`) and without it. `this_computer_only` never
  * names a date: the server's is in the future, not an end.
@@ -119,7 +144,12 @@ export const LICENCE_MESSAGES: Record<LicenceReason, string> & { endedOn: string
 export function describeLicence(
   licence: LicenceFacts | undefined,
   format: { locale?: string; timeZone?: string } = {},
+  edition: ServerEdition = "server",
 ): string {
+  // Lot P6d: whatever the reason, the user of a Personal edition acts in the desktop application.
+  if (edition === "personal") {
+    return describeCode("licence_required", edition);
+  }
   const reason = licence?.reason;
   if (reason === undefined) {
     return CODE_MESSAGES.licence_required;
@@ -134,8 +164,8 @@ export function describeLicence(
   return LICENCE_MESSAGES[reason];
 }
 
-export function describeCode(code: MachineCode): string {
-  return CODE_MESSAGES[code];
+export function describeCode(code: MachineCode, edition: ServerEdition = "server"): string {
+  return (edition === "personal" ? PERSONAL_CODE_MESSAGES[code] : undefined) ?? CODE_MESSAGES[code];
 }
 
 /** Why no server could be found (the settings that fix it are named). */
@@ -186,6 +216,7 @@ export const UI = {
   },
   keyPrompt: "API key for this server",
   keyPlaceholder: "Paste the key the administrator gave you",
+  keyPlaceholderPersonal: "Paste the key shown by: cabinet keys create --name vscode",
   keyInvalid: "That key cannot be used: it must be one line of visible characters, without spaces.",
   keySaved: "The API key was saved in the secret store.",
   keyCleared: "The API key was removed.",
@@ -211,11 +242,12 @@ function tokens(value: number | undefined): string {
 export function formatReport(
   report: ConnectionReport,
   serverUrl: string,
+  edition: ServerEdition = "server",
 ): { ok: boolean; headline: string; detail: string } {
   const lines: string[] = [`Server: ${serverUrl}`];
   if (report.failure !== undefined && report.failure.call === "health") {
     lines.push("Health check: failed.");
-    lines.push(describeCode(report.failure.code));
+    lines.push(describeCode(report.failure.code, edition));
     if (report.failure.detail !== undefined) {
       lines.push(`Technical detail: ${report.failure.detail}`);
     }
@@ -224,7 +256,7 @@ export function formatReport(
   lines.push("Health check: the server answered.");
   if (report.failure !== undefined || report.models === undefined) {
     const failure = report.failure ?? { code: "unexpected_response" as const };
-    lines.push(describeCode(failure.code));
+    lines.push(describeCode(failure.code, edition));
     if ("detail" in failure && failure.detail !== undefined) {
       lines.push(`Technical detail: ${failure.detail}`);
     }
@@ -240,6 +272,9 @@ export function formatReport(
     `Features: agents ${yesNo(features.agents)}, document analysis ${yesNo(features.documentAnalysis)}, image description ${yesNo(features.imageDescription)}`,
   );
   lines.push(`Models (${models.length}):`);
+  if (models.length === 0) {
+    lines.push(describeNoModels(edition));
+  }
   for (const model of models) {
     lines.push(
       `- ${model.id}: window ${tokens(model.contextWindow)}, output up to ${tokens(model.maxOutputTokens)}, tools ${yesNo(model.tools)}, vision ${yesNo(model.vision)}`,
@@ -267,25 +302,29 @@ export function formatReport(
 export function describeOverflow(
   numbers: OverflowNumbers,
   model?: { alias: string; maxContextWindow: number | null },
+  edition: ServerEdition = "server",
 ): string {
+  // Lot P6d: who can raise a limit, and how the command is typed there.
+  const who = edition === "personal" ? "You" : "An administrator";
+  const sudo = edition === "personal" ? "in Command Prompt" : "with sudo on macOS";
   const maximum = model?.maxContextWindow ?? null;
   if (numbers.kind === "window") {
     // Lot P2r (server D-128): the engine itself refused a conversation longer than its window.
     const start = `The conversation is too long for this model's window of ${numbers.contextWindow} tokens: the model engine refused it. Start a new chat or attach less.`;
     return model !== undefined && maximum !== null && maximum > numbers.contextWindow
-      ? `${start} An administrator can raise this model's window, up to its maximum of ${maximum} tokens, with: cabinet models context ${model.alias} <tokens> (with sudo on macOS).`
+      ? `${start} ${who} can raise this model's window, up to its maximum of ${maximum} tokens, with: cabinet models context ${model.alias} <tokens> (${sudo}).`
       : start;
   }
   if (numbers.kind === "tokens" && model !== undefined && maximum !== null) {
     const start = `The conversation is too long for this model: the server estimates about ${numbers.estimatedTokens} tokens for a window of ${numbers.contextWindow} tokens. Start a new chat or attach less.`;
     return maximum > numbers.contextWindow
-      ? `${start} An administrator can raise this model's window, up to its maximum of ${maximum} tokens, with: cabinet models context ${model.alias} <tokens> (with sudo on macOS).`
+      ? `${start} ${who} can raise this model's window, up to its maximum of ${maximum} tokens, with: cabinet models context ${model.alias} <tokens> (${sudo}).`
       : `${start} The window is already this model's maximum (${maximum} tokens): choose a model with a larger window for a long conversation.`;
   }
   if (numbers.kind === "tokens") {
-    return `The conversation is too long for this model: the server estimates about ${numbers.estimatedTokens} tokens for a window of ${numbers.contextWindow} tokens. Start a new chat or attach less. An administrator can raise the model's window, up to the model's own maximum, with: cabinet models context <model> <tokens> (with sudo on macOS).`;
+    return `The conversation is too long for this model: the server estimates about ${numbers.estimatedTokens} tokens for a window of ${numbers.contextWindow} tokens. Start a new chat or attach less. ${who} can raise the model's window, up to the model's own maximum, with: cabinet models context <model> <tokens> (${sudo}).`;
   }
-  return `The conversation is too long for this server: ${numbers.chars} characters for a limit of ${numbers.limit}. Start a new chat or attach less. An administrator can raise the limit with: cabinet config set IDE_MAX_CONTEXT_CHARS=<characters>, then cabinet restart (with sudo on macOS).`;
+  return `The conversation is too long for this server: ${numbers.chars} characters for a limit of ${numbers.limit}. Start a new chat or attach less. ${who} can raise the limit with: cabinet config set IDE_MAX_CONTEXT_CHARS=<characters>, then cabinet restart (${sudo}).`;
 }
 
 /**
@@ -331,9 +370,12 @@ export const PANEL = {
   modelGone:
     "The model of this conversation is no longer offered by the server. Choose another one.",
   noModels: "The server offers no model. Ask the administrator to add one.",
+  /** Lot P6d: the same on a Personal edition, whose own models are kept for the desktop application. */
+  noModelsPersonal: `The server of this computer has no model for code yet. ${PERSONAL_HOW}: cabinet models install coder-mini (3.3 GB to download), and confirm. Then send your message again.`,
   /** Lot P4a: the model list says the server's engine is down (every model without its facts). */
   runtimeDown:
     "The server is running but its model engine is not, so no model can answer or use tools now. Ask the administrator to start the server again; the panel checks again at your next message.",
+  runtimeDownPersonal: `The server of this computer is running but its model engine is not, so no model can answer or use tools now. To repair it, ${PERSONAL_RESTART}. The panel checks again at your next message.`,
   // Images (Lot P2a): the attach button's tooltips, the file dialog, the notes about images.
   attach: "Attach an image",
   attachNeedsVision:
@@ -470,9 +512,49 @@ export const FAILURE_MESSAGES: Record<FailureReason, string> = {
     "The model's reasoning reached its output ceiling before any answer. Ask for a smaller piece of the task, or choose a model with a larger output ceiling.",
 };
 
+/** Lot P6d: the kinds whose sentence sends the user to an administrator, for a Personal edition. */
+const PERSONAL_FAILURE_MESSAGES: Partial<Record<FailureReason, string>> = {
+  runner_stopped: `The model engine stopped while answering, again after the panel waited and sent the request again. To repair it, ${PERSONAL_RESTART}.`,
+  model_not_installed: `This model is not installed in the server's engine. Choose another model, or install it. ${PERSONAL_HOW}: cabinet models install <model>.`,
+};
+
 /** The sentence of a failure: the kind's own when the server named one, else the code's. */
-export function describeFailure(code: MachineCode, reason?: FailureReason): string {
-  return reason === undefined ? describeCode(code) : FAILURE_MESSAGES[reason];
+export function describeFailure(
+  code: MachineCode,
+  reason?: FailureReason,
+  edition: ServerEdition = "server",
+): string {
+  if (reason === undefined) {
+    return describeCode(code, edition);
+  }
+  return (
+    (edition === "personal" ? PERSONAL_FAILURE_MESSAGES[reason] : undefined) ??
+    FAILURE_MESSAGES[reason]
+  );
+}
+
+/** Lot P6d: the server offers no model, said to the person who can add one. */
+export function describeNoModels(edition: ServerEdition = "server"): string {
+  return edition === "personal" ? PANEL.noModelsPersonal : PANEL.noModels;
+}
+
+/** Lot P6d: the server's engine is down, said to the person who can start it. */
+export function describeRuntimeDown(edition: ServerEdition = "server"): string {
+  return edition === "personal" ? PANEL.runtimeDownPersonal : PANEL.runtimeDown;
+}
+
+/**
+ * Lot P6d (D-079): under an answer, how many edits the user rejected and how many were accepted in
+ * part, counted from the steps and never read in the model's text; `undefined` when none was.
+ */
+export function describeRefusedEdits(rejected: number, inPart: number): string | undefined {
+  const edits = (count: number): string => (count === 1 ? "1 edit" : `${count} edits`);
+  if (rejected === 0) {
+    return inPart === 0 ? undefined : `${edits(inPart)} accepted in part`;
+  }
+  return inPart === 0
+    ? `${edits(rejected)} rejected`
+    : `${edits(rejected)} rejected, ${inPart} accepted in part`;
 }
 
 /** The title of the editor's diff view of a proposed change. */
@@ -973,6 +1055,10 @@ export const COMMAND_PANEL = {
   // The tools' line, once a terminal of this window could not run a command.
   noTerminal:
     "Commands are off in this window: the terminal gave the editor no shell integration. The model can still read and change files. Reload the window to try again.",
+  // Lot P6d: the same on Windows, where a blocked script is the usual cause. "May": nothing is
+  // started to find out, and a reload cannot lift an organisation's rule.
+  noTerminalWindows:
+    "Commands are off in this window: the terminal gave the editor no answer. Scripts may be blocked on this computer, for example by your organisation. Everything else works: the model can still read and change files. If Git Bash is installed, it is another way: in the Command Palette choose Terminal: Select Default Profile, then Git Bash, then Developer: Reload Window, and start a new conversation.",
   // In a message's menu, when a command ran after that message.
   commandsAfter: "A command ran after this message: the panel does not undo what it changed.",
   // Copy a whole answer.

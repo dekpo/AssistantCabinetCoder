@@ -76,6 +76,7 @@ import { closeAgents } from "../src/transport";
 import { nodeWorkspaceFs } from "../src/workspace";
 import { startStub, type Stub } from "./stub-gateway/stub";
 import { fakeWindow, type FakeElement, type FakeWindow } from "./support/fake-dom";
+import { NO_LINKS, tryLink } from "./support/links";
 import { readText } from "./support/repo";
 
 /** A text that must never reach a log line. */
@@ -156,19 +157,29 @@ describe("the project memory file", () => {
     }
   });
 
-  it("refuses a link that leads outside, a binary file and a folder of that name", async () => {
+  it("refuses a link that leads outside", async (t) => {
     await fs.writeFile(path.join(outside, "AGENTS.md"), "outside\n");
     const linked = await folderWith({});
-    await fs.symlink(path.join(outside, "AGENTS.md"), path.join(linked, "AGENTS.md"));
+    try {
+      if (!(await tryLink(path.join(outside, "AGENTS.md"), path.join(linked, "AGENTS.md")))) {
+        t.skip(NO_LINKS);
+        return;
+      }
+      assert.equal(await readProjectMemory(nodeWorkspaceFs, [linked], 1000), undefined);
+    } finally {
+      await fs.rm(linked, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses a binary file and a folder of that name", async () => {
     const binary = await folderWith({ "AGENTS.md": new Uint8Array([65, 0, 66, 10]) });
     const folder = await folderWith({});
     await fs.mkdir(path.join(folder, "AGENTS.md"));
     try {
-      assert.equal(await readProjectMemory(nodeWorkspaceFs, [linked], 1000), undefined);
       assert.equal(await readProjectMemory(nodeWorkspaceFs, [binary], 1000), undefined);
       assert.equal(await readProjectMemory(nodeWorkspaceFs, [folder], 1000), undefined);
     } finally {
-      for (const each of [linked, binary, folder]) {
+      for (const each of [binary, folder]) {
         await fs.rm(each, { recursive: true, force: true });
       }
     }

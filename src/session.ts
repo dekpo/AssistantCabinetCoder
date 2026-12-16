@@ -193,12 +193,15 @@ import {
   describeFailure,
   describeLicence,
   describeMemory,
+  describeNoModels,
   describeNoServer,
   describeOverflow,
+  describeRefusedEdits,
   describeResends,
   describeChangePlace,
   describeReview,
   describeRetries,
+  describeRuntimeDown,
   describeSummary,
 } from "./messages";
 import {
@@ -207,6 +210,7 @@ import {
   answerLanguageOf,
   languageSentence,
 } from "./language";
+import type { ServerEdition } from "./platform";
 import { memoryLimitChars, readProjectMemory, withMemory, type ProjectMemory } from "./memory";
 import {
   EMPTY_CATALOGUE,
@@ -459,7 +463,13 @@ export const MAX_UNDO_EDITS = 200;
 export const MAX_UNDO_CHARS = 32_000_000;
 
 export type SessionResolution =
-  { ok: true; options: ClientOptions } | { ok: false; reason: NoServerReason };
+  | {
+      ok: true;
+      options: ClientOptions;
+      /** Lot P6d: whose server it is, so that a sentence is said to the person who can act. */
+      edition?: ServerEdition;
+    }
+  | { ok: false; reason: NoServerReason };
 
 export interface SessionHost {
   /** The connection now (settings and key are read again at every call). */
@@ -711,6 +721,8 @@ export class ChatSession {
   private reasoningCards = new Map<string, ReasoningCard>();
   /** Lot P4a: the last model list said the server's engine is down. */
   private runtimeDown = false;
+  /** Lot P6d: whose server the last connection found. */
+  private edition: ServerEdition = "server";
   /** The images waiting in the composer, in order. */
   private pending: PendingImage[] = [];
   private pendingCount = 0;
@@ -949,6 +961,7 @@ export class ChatSession {
       maxWindows: new Map(source.serverFacts.maxWindows),
     };
     this.runtimeDown = source.runtimeDown;
+    this.edition = source.edition;
     this.connectionNotice = source.connectionNotice;
     this.catalogue = source.catalogue;
     this.agentsFeature = source.agentsFeature;
@@ -1425,6 +1438,15 @@ export class ChatSession {
     return run;
   }
 
+  /** The connection now, and whose server it is (Lot P6d). */
+  private async resolveServer(): Promise<SessionResolution> {
+    const resolved = await this.host.resolve();
+    if (resolved.ok) {
+      this.edition = resolved.edition ?? "server";
+    }
+    return resolved;
+  }
+
   private async fetchModels(prefetched?: Promise<ModelsResult>): Promise<void> {
     const ticket = ++this.modelTicket;
     // A shared request is joined first, so its failure is never left unobserved.
@@ -1432,7 +1454,7 @@ export class ChatSession {
       (result) => ({ ok: true as const, result }),
       (error: unknown) => ({ ok: false as const, error }),
     );
-    const resolved = await this.host.resolve();
+    const resolved = await this.resolveServer();
     if (ticket !== this.modelTicket) {
       return;
     }
@@ -1501,7 +1523,7 @@ export class ChatSession {
       }
       // Lot P4a: an engine that is down is said as such, not as models without tools.
       this.runtimeDown = runtimeLooksDown(result.models);
-      this.connectionNotice = this.runtimeDown ? PANEL.runtimeDown : undefined;
+      this.connectionNotice = this.runtimeDown ? describeRuntimeDown(this.edition) : undefined;
       this.firstModel = startModel(menu, serverDefault);
       this.chooseModel(this.model, this.firstModel);
       // Lot P3: the catalogue of roles, when the server says it has one.
@@ -1509,7 +1531,7 @@ export class ChatSession {
       await this.fetchRoles(resolved.options);
     } catch (error) {
       if (ticket === this.modelTicket) {
-        this.connectionNotice = describeCode(codeOf(error));
+        this.connectionNotice = describeCode(codeOf(error), this.edition);
       }
     }
     this.postState();
@@ -1563,7 +1585,7 @@ export class ChatSession {
 
   /** Lot P3: the role menu opened: the catalogue is read again, then the picker is drawn. */
   private async refreshRoles(): Promise<void> {
-    const resolved = await this.host.resolve();
+    const resolved = await this.resolveServer();
     if (resolved.ok) {
       await this.fetchRoles(resolved.options);
     }
@@ -2409,7 +2431,7 @@ export class ChatSession {
       this.notice = CHECKPOINT_PANEL.noSummaryReason;
       return;
     }
-    const resolved = await this.host.resolve();
+    const resolved = await this.resolveServer();
     if (!resolved.ok) {
       this.connectionNotice = describeNoServer(resolved.reason);
       return;
@@ -2444,7 +2466,7 @@ export class ChatSession {
       this.save(conversation);
     } else if (result.code === "licence_required") {
       // Lot P4l: the server's licence is said as such, not as a summary that failed.
-      this.notice = describeLicence(result.licence);
+      this.notice = describeLicence(result.licence, {}, this.edition);
     } else if (result.outcome !== "stopped") {
       this.notice = CHECKPOINT_PANEL.summaryFailed;
     }
@@ -3954,12 +3976,12 @@ export class ChatSession {
       await this.refreshModels();
     }
     const model = this.model;
-    const resolved = await this.host.resolve();
+    const resolved = await this.resolveServer();
     if (!resolved.ok || model === undefined) {
       if (!resolved.ok) {
         this.connectionNotice = describeNoServer(resolved.reason);
       } else if (this.connectionNotice === undefined) {
-        this.notice = PANEL.noModels;
+        this.notice = describeNoModels(this.edition);
       }
       this.postState(back());
       return;
@@ -5436,6 +5458,10 @@ export class ChatSession {
             if (outcome.command !== undefined) {
               step.command = outcome.command;
             }
+            // Lot P6d: the changes of an accepted edit that the user refused in its review.
+            if (outcome.review !== undefined && outcome.review.refused > 0) {
+              step.refused = outcome.review.refused;
+            }
             // Lot P2t: an edit the panel applied can be undone from its line in this session.
             const edit = applied.get(call.id);
             applied.delete(call.id);
@@ -5542,6 +5568,7 @@ export class ChatSession {
     const context: ViewContext = {
       maxWindows: this.serverFacts.maxWindows,
       conversationId: this.current.id,
+      edition: this.edition,
     };
     if (folder !== undefined) {
       context.folder = folder;
@@ -5599,7 +5626,11 @@ export class ChatSession {
     if (commands !== undefined && this.model !== undefined && this.toolsFor(this.model)) {
       const listed = this.listed().map((entry) => entry.command);
       if (!commands.available()) {
-        state.commandsNote = COMMAND_PANEL.noTerminal;
+        // Lot P6d: on Windows, what may block it and the other way, unless it is the one in use.
+        state.commandsNote =
+          this.host.platform === "win32" && commands.windowsShell?.() !== "bash"
+            ? COMMAND_PANEL.noTerminalWindows
+            : COMMAND_PANEL.noTerminal;
       } else if (listed.length > 0) {
         state.commandList = listed;
       }
@@ -6185,6 +6216,8 @@ export interface ViewContext {
   thinking?: string;
   /** Lot P5b: the card of the open answer's command, and the call it is for. */
   command?: { callId: string; view: ViewCommand };
+  /** Lot P6d: whose server it is; absent: an administrator's. */
+  edition?: ServerEdition;
 }
 
 /** Lot P2s: an answer with at least this many steps folds them into one line when it ends. */
@@ -6283,10 +6316,11 @@ export function viewTurn(turn: Turn, awaitingCallId?: string, context: ViewConte
           ? describeOverflow(
               turn.overflow,
               maxContextWindow === undefined ? undefined : { alias: turn.model, maxContextWindow },
+              context.edition,
             )
           : turn.code === "licence_required"
-            ? describeLicence(turn.licence)
-            : describeFailure(turn.code ?? "unexpected_response", turn.failure),
+            ? describeLicence(turn.licence, {}, context.edition)
+            : describeFailure(turn.code ?? "unexpected_response", turn.failure, context.edition),
   };
   // Lot P2d: the resends; Lot P2r: the step tried again after a pause.
   const resent = [
@@ -6380,6 +6414,11 @@ export function viewTurn(turn: Turn, awaitingCallId?: string, context: ViewConte
   if (notes.length > 0 && view.role === "assistant") {
     view.checkpointNotes = notes;
   }
+  // Lot P6d: the edits the user refused, whatever the model says of them.
+  const refused = turn.state === "pending" ? undefined : refusedEditsOf(turn);
+  if (refused !== undefined) {
+    view.refusedEdits = refused;
+  }
   // Lot P5b: how the last command ended, whatever the model says of it.
   const last = turn.state === "pending" ? undefined : lastCommandOf(turn);
   if (last !== undefined) {
@@ -6389,6 +6428,17 @@ export function viewTurn(turn: Turn, awaitingCallId?: string, context: ViewConte
     };
   }
   return view;
+}
+
+/** Lot P6d: the edits of an answer that the user rejected, or accepted in part, as one line. */
+function refusedEditsOf(turn: AssistantTurn): string | undefined {
+  const edits = (turn.steps ?? [])
+    .flatMap((round) => round.calls)
+    .filter((call) => call.name === "propose_edit");
+  return describeRefusedEdits(
+    edits.filter((call) => call.status === "rejected").length,
+    edits.filter((call) => call.refused !== undefined && call.note !== TOOL_NOTES.undone).length,
+  );
 }
 
 /** Lot P5b: the last command the model asked for in an answer: run, rejected or refused. */

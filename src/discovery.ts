@@ -1,11 +1,18 @@
 /**
  * Finds the server: the configured address, or the settings of an installation on this machine.
  * Pure apart from `readTextFile`: the file reader is an argument, so tests use strings.
- * Only `server.env` is ever read (it holds no secret since the server's Lot 10). Nothing is
- * written, executed or forwarded; never the secrets folder, never the workspace.
+ * Only `server.env` is ever read (it holds no secret since the server's Lot 10), with, beside a
+ * Personal edition (Lot P6d), its empty marker and one program file, to know what is installed.
+ * Nothing is written, executed or forwarded; never the secrets folder, never the workspace.
  */
 import { promises as fs } from "node:fs";
-import { publicCaFile, serverEnvFile, type Environment } from "./platform";
+import {
+  personalServerPlaces,
+  publicCaFile,
+  serverEnvFile,
+  type Environment,
+  type ServerEdition,
+} from "./platform";
 
 export const MAX_ENV_FILE_BYTES = 64 * 1024;
 
@@ -47,6 +54,8 @@ export interface Target {
   source: "setting" | "installation";
   /** Only known for an installation: the server says it needs a key. */
   authRequired: boolean | undefined;
+  /** Lot P6d: present when the server is the Personal edition of this computer's user. */
+  edition?: Extract<ServerEdition, "personal">;
 }
 
 export type DiscoveryOutcome = { ok: true; target: Target } | { ok: false; reason: NoServerReason };
@@ -191,6 +200,35 @@ export function normalizeServerUrl(input: string): string | undefined {
   return url.origin;
 }
 
+/**
+ * Lot P6d: the settings of a Personal edition installed on this computer, `undefined` without one.
+ * The marker is the proof: the settings alone stay after an uninstall.
+ */
+async function personalSettings(
+  input: DiscoveryInput,
+): Promise<{ text: string; serverProgram: string } | undefined> {
+  const places = personalServerPlaces(input.platform, input.env);
+  if (places === undefined || (await input.readText(places.markerFile)) === undefined) {
+    return undefined;
+  }
+  const text = await input.readText(places.envFile);
+  return text === undefined ? undefined : { text, serverProgram: places.serverProgram };
+}
+
+/** Whether an address typed in the settings is the one of this computer's Personal edition. */
+async function isPersonalAddress(input: DiscoveryInput, url: string): Promise<boolean> {
+  if (!/^http:\/\/(127\.0\.0\.1|localhost)(:|$)/.test(url)) {
+    return false;
+  }
+  const personal = await personalSettings(input);
+  const parsed =
+    personal === undefined ? undefined : serverSettingsFromEnv(parseEnvText(personal.text));
+  return (
+    parsed?.ok === true &&
+    targetUrlFor(parsed.settings) === url.replace("//localhost", `//${LOOPBACK}`)
+  );
+}
+
 export async function discoverServer(input: DiscoveryInput): Promise<DiscoveryOutcome> {
   const caSetting = input.caFile.trim() === "" ? undefined : input.caFile.trim();
   if (input.serverUrl.trim() !== "") {
@@ -198,10 +236,16 @@ export async function discoverServer(input: DiscoveryInput): Promise<DiscoveryOu
     if (url === undefined) {
       return { ok: false, reason: "invalid_server_url" };
     }
-    return {
-      ok: true,
-      target: { url, caFile: caSetting, source: "setting", authRequired: undefined },
+    const target: Target = {
+      url,
+      caFile: caSetting,
+      source: "setting",
+      authRequired: undefined,
     };
+    if (await isPersonalAddress(input, url)) {
+      target.edition = "personal";
+    }
+    return { ok: true, target };
   }
   if (!input.autoDiscover) {
     return { ok: false, reason: "autodiscover_off" };
@@ -210,7 +254,14 @@ export async function discoverServer(input: DiscoveryInput): Promise<DiscoveryOu
   if (envFile === undefined) {
     return { ok: false, reason: "unsupported_platform" };
   }
-  const text = await input.readText(envFile);
+  // The ordinary server first. Its settings without its programs are what an uninstall left: the
+  // Personal edition, when there is one, is then the server of this computer.
+  const serverText = await input.readText(envFile);
+  const personal = await personalSettings(input);
+  const isPersonal =
+    personal !== undefined &&
+    (serverText === undefined || (await input.readText(personal.serverProgram)) === undefined);
+  const text = isPersonal ? personal.text : serverText;
   if (text === undefined) {
     return { ok: false, reason: "no_installation" };
   }
@@ -226,10 +277,16 @@ export async function discoverServer(input: DiscoveryInput): Promise<DiscoveryOu
   const caFile = url.startsWith("https:")
     ? (caSetting ?? publicCaFile(input.platform, input.env))
     : undefined;
-  return {
-    ok: true,
-    target: { url, caFile, source: "installation", authRequired: parsed.settings.authRequired },
+  const target: Target = {
+    url,
+    caFile,
+    source: "installation",
+    authRequired: parsed.settings.authRequired,
   };
+  if (isPersonal) {
+    target.edition = "personal";
+  }
+  return { ok: true, target };
 }
 
 /** Reads a small text file; `undefined` when it is missing, unreadable, or larger than the cap. */

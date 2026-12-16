@@ -14,6 +14,7 @@ import {
   CommandTurns,
   INTERRUPTED_COMMAND_RESULT,
   NO_TERMINAL_RESULT,
+  TERMINAL_BACK_RESULT,
   REFUSED_RESULTS,
   REJECTED_COMMAND_RESULT,
   RUN_COMMAND,
@@ -670,6 +671,38 @@ describe("a command that runs", () => {
     assert.equal(host.state().commandsNote, COMMAND_PANEL.noTerminal);
     assert.equal(host.state().toolsNote, undefined, "the other tools stay on");
   });
+
+  it("no longer tells the model so once a terminal works again (Lot P6d)", async () => {
+    const { host, session, terminal, bodies } = await setup([[run("npm test")]]);
+    terminal.start = () => {
+      terminal.usable = false;
+      return Promise.resolve(undefined);
+    };
+    const sending = session.receive({ type: "send", text: "go" });
+    await session.receive({ type: "commandRun", ask: (await cardIn(host, "asking")).ask });
+    await sending;
+    assert.ok(JSON.stringify(bodies.at(-1)?.messages).includes(NO_TERMINAL_RESULT));
+    terminal.usable = true;
+    await session.receive({ type: "send", text: "what now?" });
+    const sent = JSON.stringify(bodies.at(-1)?.messages);
+    assert.equal(sent.includes(NO_TERMINAL_RESULT), false);
+    assert.ok(sent.includes(TERMINAL_BACK_RESULT));
+    assert.equal(saved(session)[0]?.result, NO_TERMINAL_RESULT, "what was kept is unchanged");
+  });
+
+  for (const [shell, note] of [
+    ["powershell", COMMAND_PANEL.noTerminalWindows],
+    ["bash", COMMAND_PANEL.noTerminal],
+  ] as const) {
+    it(`says on Windows what may block ${shell} (Lot P6d)`, async () => {
+      const { host, session, terminal } = await setup([[run("npm test")]]);
+      Object.assign(host, { platform: "win32" });
+      Object.assign(terminal, { windowsShell: () => shell });
+      terminal.usable = false;
+      await session.receive({ type: "send", text: "go" });
+      assert.equal(host.state().commandsNote, note);
+    });
+  }
 
   it("does not run once the folder lost the user's trust while the card waited", async () => {
     const { host, session, terminal } = await setup([[run("npm test")]]);

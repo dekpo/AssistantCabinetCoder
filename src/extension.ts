@@ -1183,7 +1183,13 @@ export function activate(context: vscode.ExtensionContext): void {
     },
     resolve: async (): Promise<SessionResolution> => {
       const resolved = await resolve();
-      return resolved.ok ? { ok: true, options: resolved.options } : resolved;
+      return resolved.ok
+        ? {
+            ok: true,
+            options: resolved.options,
+            ...(resolved.target.edition === undefined ? {} : { edition: resolved.target.edition }),
+          }
+        : resolved;
     },
     log: (record) => log.record(record),
     workspace: tools.workspace,
@@ -1262,7 +1268,8 @@ export function activate(context: vscode.ExtensionContext): void {
     }
     const input = await vscode.window.showInputBox({
       prompt: UI.keyPrompt,
-      placeHolder: UI.keyPlaceholder,
+      placeHolder:
+        resolved.target.edition === "personal" ? UI.keyPlaceholderPersonal : UI.keyPlaceholder,
       password: true,
       ignoreFocusOut: true,
     });
@@ -1332,7 +1339,7 @@ export function activate(context: vscode.ExtensionContext): void {
       (_progress, token) => checkConnection(resolved.options, toSignal(token)),
     );
     showState(stateFromCode(report.failure?.code));
-    const text = formatReport(report, resolved.target.url);
+    const text = formatReport(report, resolved.target.url, resolved.target.edition);
     const code = report.failure?.code;
     const actions =
       code === "key_needed"

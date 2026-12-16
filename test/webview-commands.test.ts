@@ -270,6 +270,23 @@ describe("a command that ended", () => {
   });
 });
 
+describe("the edits the user refused (Lot P6d)", () => {
+  it("are said under the answer, above the last command, outside the folded work, not as an error", () => {
+    const page = start();
+    const ended: ViewCommand = { text: "npm test", state: "ended", end: "passed" };
+    const refusedEdits = "1 edit rejected";
+    const lastCommand = { line: "Last command: npm test (exit code 0)", passed: true as const };
+    const turn = answer(ended, "done", { worked: "Worked", refusedEdits, lastCommand });
+    show(page, turn);
+    const said = one(page, "refused-edits");
+    assert.equal(said.textContent, refusedEdits);
+    assert.equal(said.className, "refused-edits");
+    assert.equal(one(page, "work").byClass("refused-edits").length, 0);
+    const text = one(page, "assistant").textContent;
+    assert.ok(text.indexOf(refusedEdits) < text.indexOf(lastCommand.line));
+  });
+});
+
 describe("the user's list", () => {
   it("has one folded line that names its commands and empties it", () => {
     const page = start();
