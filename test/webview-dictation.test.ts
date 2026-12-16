@@ -118,6 +118,16 @@ describe("the composer's microphone (Lot P6b)", () => {
     assert.equal(mic.getAttribute("aria-label"), DICTATION_PANEL.dictate);
   });
 
+  it("stays at the right, beside the send button, with or without the context's share", () => {
+    const page = start();
+    const spacer = one(page, "spacer");
+    assert.equal(spacer.children.at(-1), one(page, "mic"));
+    assert.ok(spacer.children.indexOf(one(page, "context-fill")) < spacer.children.length - 1);
+    const css = readText("media/panel.css");
+    assert.match(css, /\.mic \{[^}]*order: 2;[^}]*margin-left: auto;/);
+    assert.match(css, /\.context-fill:not\(\[hidden\]\) ~ \.mic \{\s*margin-left: 0;/);
+  });
+
   it("starts, finishes while it listens, drops while it opens, waits while it writes", () => {
     const page = start();
     const mic = one(page, "mic");
