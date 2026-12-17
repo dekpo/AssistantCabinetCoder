@@ -16,6 +16,7 @@ It was not built in the night of 16 December on purpose: it changes what Undo an
 - The checkpoint file has its own format number (`history.CHECKPOINT_FORMAT` 1) and bounds: 1 000 000 characters for an edit, 20 000 000 for a conversation (D-058).
 - `SessionWorkspace.applyProposal` and `revertEdit` (`src/extension.ts`) use `WorkspaceEdit`, which also has `deleteFile` and `renameFile`.
 - `changes.fileChanges` and `textBefore` walk the edits to count lines: they must learn the new kinds.
+- **From P8a (0.33.0, D-092):** `src/report.ts` says under an answer what was checked after its last change. A change is `isChange`: an accepted `propose_edit` that was not undone (`UNDONE_NOTE`), and `files` counts the distinct `path`s. The three new tools must be changes there too (a move counts its two paths as one file), each with a test in `test/report.test.ts` (an edit, then a move, then tests: passed; tests, then a delete: checked before the last change only). `report.ts` imports nothing but the types of `conversation` (lesson 120). Next free: decision D-093, lesson 125, bench task 35.
 - VS Code gives a rename of a symbol by the command `vscode.executeDocumentRenameProvider` (a `WorkspaceEdit`, not applied). Check it in the pinned `@types/vscode` and in the real editor first.
 
 ## Tasks

@@ -2784,6 +2784,23 @@
         ),
       );
     }
+    // Lot P8a: what was checked after the answer's last change, said by the panel from its steps.
+    if (!turn.pending && turn.check && typeof turn.check.line === "string") {
+      const verdict = typeof turn.check.verdict === "string" ? turn.check.verdict : "";
+      const line = el("div", "check-line " + verdict);
+      line.append(el("span", "check-text", turn.check.line));
+      if (turn.check.checkNow === true) {
+        const button = el("button", "check-now", label("checkNow"));
+        button.title = label("checkNowTitle");
+        button.addEventListener("click", function () {
+          if (!busy()) {
+            post({ type: "checkNow", turn: index });
+          }
+        });
+        line.append(button);
+      }
+      node.append(line);
+    }
     // Lot P5b: copy the whole answer, once it ended with a text.
     if (!turn.pending && Array.isArray(turn.blocks) && turn.blocks.length > 0) {
       node.append(copyAnswerButton(index));

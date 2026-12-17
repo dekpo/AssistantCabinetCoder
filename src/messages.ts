@@ -18,6 +18,7 @@ import type { NoServerReason } from "./discovery";
 import type { ServerEdition } from "./platform";
 import type { ComputedTable, TableDoubt, TableFilter, TableReason } from "./tables";
 import type { ToolReason } from "./tools";
+import type { AnswerReport, CheckKind } from "./report";
 import { MAX_IMAGES_PER_REQUEST } from "./conversation";
 import { MAX_IMAGE_BYTES } from "./workspace";
 import { MAX_QUEUED_MESSAGES } from "./protocol";
@@ -1189,6 +1190,9 @@ export const COMMAND_PANEL = {
   backgroundShow: "Show",
   backgroundStop: "Stop",
   backgroundOther: "another conversation",
+  // Lot P8a (D-092): under an answer whose changes were not checked; it sends `/fix-tests`.
+  checkNow: "Check now",
+  checkNowTitle: "Send /fix-tests: run the project's tests and correct what fails",
 } as const;
 
 /**
@@ -1508,6 +1512,79 @@ export function describeLastCommand(command: string, note: string): string {
   const shown =
     line.length > MAX_LAST_COMMAND_CHARS ? `${line.slice(0, MAX_LAST_COMMAND_CHARS - 3)}...` : line;
   return `Last command: ${shown} (${note})`;
+}
+
+/**
+ * Lot P8a (D-092): the line under an answer that changed files: what was checked after its last
+ * change, from the answer's own steps, whatever the model says of it. Never "passed" for an end
+ * that is not known.
+ */
+export function describeReport(report: AnswerReport): string {
+  const files = report.files === 1 ? "1 file changed" : `${report.files} files changed`;
+  const check = report.check;
+  if (check === undefined) {
+    const other = report.other;
+    const ran =
+      other === undefined
+        ? ""
+        : ` ${shownCommand(other.command)}${other.note === undefined ? "" : ` (${other.note})`} ran, but it is not a known test, build or lint.`;
+    return `Not checked: ${files}, and no test, build or lint ran after the last change.${ran}`;
+  }
+  if (check.kind === "problems") {
+    const errors = check.errors ?? 0;
+    const counted = errors === 1 ? "1 error" : `${errors} errors`;
+    switch (report.verdict) {
+      case "failed":
+        return `Not passed: after the last change the editor reports ${counted}.`;
+      case "early":
+        return check.state === "failed"
+          ? `Checked before the last change only: the editor reported ${counted} then. Not checked since.`
+          : "Checked before the last change only: the editor reported no error then. Not checked since.";
+      default:
+        return "Checked after the last change: the editor reports no error in the files it checks. No test ran.";
+    }
+  }
+  const name = REPORT_KINDS[check.kind];
+  const command = shownCommand(check.command ?? "");
+  const how =
+    check.code !== undefined
+      ? `exit code ${check.code}`
+      : check.note !== undefined
+        ? check.note
+        : check.state === "failed"
+          ? "failed"
+          : "";
+  const ended = how === "" ? command : `${command} (${how})`;
+  switch (report.verdict) {
+    case "passed":
+      return `${name} passed after the last change: ${ended}.`;
+    case "failed":
+      return `${name} failed after the last change: ${ended}.`;
+    case "running":
+      return `Not checked yet: ${command} still runs in the background${check.number === undefined ? "" : ` as number ${check.number}`}; it proves nothing until it ends.`;
+    case "stopped":
+      return `Not checked: ${command} was stopped before its end.`;
+    case "unknown":
+      return check.closed === true
+        ? `Not checked: the window closed while ${command} ran, so its result is unknown.`
+        : `Not checked: ${command} ended, but its result is unknown.`;
+    default:
+      return `Checked before the last change only: ${ended}. The code changed after it.`;
+  }
+}
+
+/** The kinds of a check, as the line names them. */
+const REPORT_KINDS: Record<Exclude<CheckKind, "problems">, string> = {
+  tests: "Tests",
+  build: "Build",
+  lint: "Lint",
+};
+
+function shownCommand(command: string): string {
+  const line = command.replace(/\s+/g, " ");
+  return line.length > MAX_LAST_COMMAND_CHARS
+    ? `${line.slice(0, MAX_LAST_COMMAND_CHARS - 3)}...`
+    : line;
 }
 
 /** A duration the way the thread shows it: "14 s", "2 min 14 s", "1 h 05 min". */

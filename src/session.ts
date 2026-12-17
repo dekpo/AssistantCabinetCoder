@@ -216,6 +216,7 @@ import {
   describeBackgrounded,
   describeCommandEnd,
   describeLastCommand,
+  describeReport,
   describeTerminalMark,
   describeTerminalRow,
   TERMINAL_MISSING_MARK,
@@ -326,6 +327,15 @@ import {
 import type { LanguageService } from "./navigation";
 import { fixComposerText, problemToFix, type EditorProblem, type ProblemSource } from "./problems";
 import { renderBlocks } from "./render";
+import {
+  answerReport,
+  checkKindOf,
+  isLostToolCall,
+  isUnchecked,
+  offeredTools,
+  parseScripts,
+  type ProjectScripts,
+} from "./report";
 import {
   FAILED_COPY_LEAD,
   NOT_AN_ADDRESS_RESULT,
@@ -902,6 +912,11 @@ export class ChatSession {
   /** Lot P2g: the webview has said it is ready and has not been hidden since. */
   private viewReady = false;
   /**
+   * Lot P8a (D-092): the scripts of the first folder's `package.json`, read again when the panel
+   * opens and when an answer ends, so that `npm run <name>` is known for what it runs.
+   */
+  private projectScripts: ProjectScripts | undefined;
+  /**
    * Lot P4d (D-068): the line that holds the composer's message as too long for the window, until
    * the user changes or sends it; and the sign on the panel's icon while it is hidden.
    */
@@ -1195,6 +1210,8 @@ export class ChatSession {
       if (after?.role === "assistant" && (after.backgroundEnds?.length ?? 0) !== known) {
         this.postState();
       }
+      // Lot P8a: the answer may have changed the project's scripts.
+      void this.readScripts();
       this.host.workEnded?.();
     }
   }
@@ -1768,6 +1785,7 @@ export class ChatSession {
         // A new webview has no image yet: each one is sent again with the state.
         this.shownKeys = new Set();
         await this.start();
+        void this.readScripts();
         this.host.post({
           type: "labels",
           labels: labels(),
@@ -1926,6 +1944,20 @@ export class ChatSession {
         const turn = this.current.turns[message.turn];
         if (turn?.role === "assistant" && turn.state !== "pending" && turn.text.trim() !== "") {
           await this.host.copyText?.(turn.text).catch(() => undefined);
+        }
+        return;
+      }
+      case "checkNow": {
+        // Lot P8a (D-092): only the last answer, its change still unchecked, while nothing runs.
+        const turn = this.current.turns[message.turn];
+        if (
+          !this.working &&
+          message.turn === this.current.turns.length - 1 &&
+          turn?.role === "assistant" &&
+          turn.state !== "pending" &&
+          isUnchecked(answerReport(turn, this.backgroundEndsOf(), this.projectScripts))
+        ) {
+          await this.sendMessage(this.checkNowText());
         }
         return;
       }
@@ -5549,7 +5581,9 @@ export class ChatSession {
       const label = retry > 0 ? { retry } : resend > 0 ? { resend } : {};
       const sentLevel = level;
       const levelled = sentLevel === undefined ? body : { ...body, reasoning_effort: sentLevel };
-      const result = await this.send(
+      // Lot P8a: the request's log line waits for the answer's end, which may be a lost call.
+      let logged: CallRecord | undefined;
+      let result = await this.send(
         options,
         resend === 0 ? levelled : { ...levelled, temperature: RESEND_TEMPERATURE },
         {
@@ -5585,15 +5619,43 @@ export class ChatSession {
           },
         },
         controller.signal,
-        (record) =>
-          this.host.log({
-            ...record,
-            ...extra,
-            ...label,
-            ...(sentLevel === undefined ? {} : { effort: sentLevel }),
-          }),
+        (record) => {
+          logged = record;
+        },
         () => this.host.clock(),
       );
+      // Lot P8a (D-092): a tool call the engine lost, arrived as the whole final answer (the
+      // server's section 13.3), is an engine failure: never shown, never given back, never run;
+      // the step goes again by the usual rule.
+      const lost =
+        answer !== undefined &&
+        result.outcome === "complete" &&
+        (result.toolCalls ?? []).length === 0 &&
+        isLostToolCall(
+          answer.text.slice(written.length),
+          result.finish,
+          offeredTools(body.tools),
+          askedText(conversation),
+        );
+      if (logged !== undefined) {
+        this.host.log({
+          ...logged,
+          ...extra,
+          ...label,
+          ...(sentLevel === undefined ? {} : { effort: sentLevel }),
+          ...(lost ? { lostCall: 1 } : {}),
+        });
+        logged = undefined;
+      }
+      if (lost && answer !== undefined) {
+        answer.text = written;
+        result = {
+          ...result,
+          outcome: "failed",
+          code: "provider_error",
+          reason: "tool_call_parse",
+        };
+      }
       // Lot P4f: where this request's time went, added to the answer's.
       if (answer !== undefined && result.timings !== undefined) {
         answer.timings = addTimings(answer.timings, result.timings);
@@ -6270,6 +6332,7 @@ export class ChatSession {
     this.markCheckpoints(turns);
     this.markTextBack(turns);
     markUnopened(turns, this.current);
+    this.markChecks(turns);
     const state: ViewState = {
       conversationId: this.current.turns.length > 0 ? this.current.id : undefined,
       turns,
@@ -6398,6 +6461,81 @@ export class ChatSession {
     }
     this.postImages(state);
     this.host.post({ type: "state", state });
+  }
+
+  /**
+   * Lot P8a (D-092): under each ended answer that changed files, what was checked after its last
+   * change; **Check now** on the last one when it was not, while nothing runs. Made from the
+   * steps each time, never saved.
+   */
+  private markChecks(turns: ViewTurn[]): void {
+    const ends = this.backgroundEndsOf();
+    turns.forEach((view, index) => {
+      const answer = this.current.turns[index];
+      if (view.role !== "assistant" || answer?.role !== "assistant" || answer.state === "pending") {
+        return;
+      }
+      const report = answerReport(answer, ends, this.projectScripts);
+      if (report === undefined) {
+        return;
+      }
+      view.check = {
+        line: describeReport(report),
+        verdict: report.verdict,
+        ...(isUnchecked(report) && index === turns.length - 1 && !this.busy
+          ? { checkNow: true as const }
+          : {}),
+      };
+    });
+  }
+
+  /** Lot P8a: every end of a command in the background the open conversation holds. */
+  private backgroundEndsOf(): BackgroundEnd[] {
+    return this.current.turns.flatMap((turn) =>
+      turn.role === "assistant" ? (turn.backgroundEnds ?? []) : [],
+    );
+  }
+
+  /**
+   * Lot P8a: what **Check now** sends: `/fix-tests`, with the project's own test command when one
+   * is known (the last one the conversation ran, else `npm test` when `package.json` has a `test`
+   * script), as the words after the command name it.
+   */
+  private checkNowText(): string {
+    const ran = this.current.turns
+      .flatMap((turn) => (turn.role === "assistant" ? (turn.steps ?? []) : []))
+      .flatMap((round) => round.calls)
+      .filter((call) => call.name === RUN_COMMAND && call.command !== undefined)
+      .map((call) => targetOf(call.name, call.arguments))
+      .filter((line) => checkKindOf(line, this.projectScripts) === "tests")
+      .pop();
+    const known =
+      ran ??
+      (this.projectScripts !== undefined && Object.hasOwn(this.projectScripts, "test")
+        ? "npm test"
+        : undefined);
+    return known === undefined ? "/fix-tests" : `/fix-tests ${known}`;
+  }
+
+  /** Lot P8a: reads the scripts of the first folder's `package.json` again; draws when they changed. */
+  private async readScripts(): Promise<void> {
+    const workspace = this.host.workspace;
+    const root = workspace?.roots()[0];
+    let scripts: ProjectScripts | undefined;
+    if (workspace !== undefined && root !== undefined) {
+      try {
+        const target = await resolvePath(workspace.fs, [root], "package.json");
+        scripts = parseScripts((await readWorkspaceText(workspace.fs, target.absolute)).text);
+      } catch {
+        scripts = undefined;
+      }
+    }
+    if (JSON.stringify(scripts) !== JSON.stringify(this.projectScripts)) {
+      this.projectScripts = scripts;
+      if (this.viewReady) {
+        this.postState();
+      }
+    }
   }
 
   /**
@@ -7167,6 +7305,23 @@ function tableDoubtOf(turn: AssistantTurn): string | undefined {
         .some((later) => later.path === path && later.table?.doubts.length === 0),
   );
   return describeTableDoubts(standing.pop()?.table?.doubts ?? []);
+}
+
+/**
+ * Lot P8a: what the user asked for the open answer: the newest message, and those that joined the
+ * answer since. A user who asks for JSON there gets a JSON answer, never taken for a lost call.
+ */
+function askedText(conversation: Conversation): string {
+  const turns = conversation.turns;
+  const index = turns.map((turn) => turn.role).lastIndexOf("user");
+  const asked = turns[index];
+  const answer = turns[index + 1];
+  return [
+    asked?.role === "user" ? asked.text : "",
+    ...(answer?.role === "assistant" ? (answer.steps ?? []) : []).flatMap((round) =>
+      round.joined === undefined ? [] : [round.joined],
+    ),
+  ].join("\n");
 }
 
 /** Lot P7a: what the user wrote in a conversation, the messages that joined an answer included. */
