@@ -667,3 +667,21 @@ A command against the file and the code found all three before the report reache
 17 December 2026, Lot P7c. `/review`, given to a script from Git Bash, arrived as `C:/Program Files/Git/review`: the shell rewrites an argument that looks like a path. The answer looked like a failure of the model.
 
 **Rule:** a trial prints the input as the code received it, and that line is read before the result. In Git Bash, an argument that starts with `/` needs `MSYS_NO_PATHCONV=1`.
+
+## 111. Where a task came from became the task
+
+17 December 2026, Lot P7. The text before a project's command said which file it came from. A small model took that file for the work: it read it and tried to change it, 5 runs of 5. Told to give the result as its answer and to leave that file alone, it did the task 5 of 5.
+
+**Rule:** a file named to a model is a file it will work on. A source given only for information says so in the same sentence, and says what to do instead; the effect is measured five times.
+
+## 112. A build that failed and still wrote its output
+
+17 December 2026, Lot P7. A doubled import made the compiler fail, but it still wrote `out/`: the tests ran green on the new code and the package was not rebuilt. Elsewhere in the walk, a script closed a tab while the model worked; the question that asks before closing is a window of the system, which the page's screenshots never show, and every click after it did nothing.
+
+**Rule:** the output of `npm run build` is read before the tests are believed. A walk that stops answering is first checked for a window of the system before the page is suspected.
+
+## 113. The walk's conversations met the owner
+
+17 December 2026, Lot P7. The test window was restarted for the owner with the tabs of the agent's walk still open. The owner's first text went into a conversation where a copy had been rejected on purpose; the model did not even ask, and the step looked failed.
+
+**Rule:** before the owner's first step, the agent closes every tab of its walk and checks, through the page, that one empty conversation is shown.

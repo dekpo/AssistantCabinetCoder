@@ -67,6 +67,36 @@ Resume en trois points la page https://docs.astral.sh/uv/concepts/cache/
 9. On `coder-medium`, five times each: the first and the third text. Is the repository opened each time? Is the page's content invented?
 10. With the desktop application's build of the day: a question with a group that the file does not have. The card names the words that were not understood.
 
+### What the walk gave (17 December 2026, VS Code 1.143.1, Windows, `coder-medium` on the Mac's server 0.1.19)
+
+The details and figures are in D-088. In short:
+
+| Point | Result                                                                                                                                                         |
+| ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1     | Steps 1 to 10 seen. Step 6 failed: the descriptions in the `/` menu were cut at their start; corrected. Step 8 failed 5 of 5; corrected, then 5 of 5 right.    |
+| 2     | Not copied in 2 s, no question about a password, nothing described                                                                                             |
+| 3     | The call says rejected; the model says it did not read the repository                                                                                          |
+| 4     | Stop ends git, which removes its part; a half copy made by hand is replaced                                                                                    |
+| 5     | Plan: the card asks, the copy is read                                                                                                                          |
+| 6     | Refused, "No edit was applied"                                                                                                                                 |
+| 7     | `/commit-message` writes and never commits; `/conflicts` keeps both intentions and leaves the merge to the user; `/init` waits for Accept                      |
+| 8     | PowerShell and Git Bash                                                                                                                                        |
+| 9     | An earlier copy was answered from memory 5 of 5; corrected, read 5 of 5. The page: invented 5 of 5 with or without the sentence, "not opened" said 3 of 5 with |
+| 10    | **Not shown:** the desktop application had closed                                                                                                              |
+
 ## Run record
 
-Not played yet.
+Played by the owner on 17 December 2026, in the late morning, on the Windows PC: VS Code 1.143.1, the separate profile, a dark theme, the panel about 600 points wide, PowerShell, `coder-medium` on the Mac's server 0.1.19. The owner sent one screenshot a step (eleven in all), as they were; the agent read the calls, the files and the copies itself.
+
+| Step | Result | What the agent saw                                                                                                                                                                                                                                                                                                        |
+| ---- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1    | passed | First try in a conversation left open by the agent's walk, where a copy had been rejected: the model did not call `open_repository` and answered from memory, and the line "Not opened" said so. The agent's fault (lesson 113). In an empty conversation: the card, the whole `git clone`, the folder, the two sentences |
+| 2    | passed | The copy in the terminal **Cabinet Coder** in a few seconds; `index.js`, `lib/express.js` and two examples read; the answer right                                                                                                                                                                                         |
+| 3    | passed | Nothing new in the project (the Explorer and `git status`)                                                                                                                                                                                                                                                                |
+| 4    | passed | No card; "already copied on 2026-12-17"; `lib/application.js`, line 598, checked in the copy                                                                                                                                                                                                                              |
+| 5    | passed | "Not opened" under the answer; the model did not say it, and described the page from memory (as measured, D-088)                                                                                                                                                                                                          |
+| 6    | passed | The six commands with their descriptions whole, **/hello** among them; `re` leaves **/review**                                                                                                                                                                                                                            |
+| 7    | passed | Both faults, lines 6 and 12 to 16, with a right correction; `src/cart.js` unchanged                                                                                                                                                                                                                                       |
+| 8    | failed | The model proposed to write "Welcome to the small cart, Alpha!" into `src/cart.js`, the file open in the editor; the edit failed, nothing was written, and "No edit was applied" said so. 11 runs of 12 right elsewhere. Corrected after the test (D-089)                                                                 |
+| 9    | passed | About sixty conversations; `conflicts` leaves one                                                                                                                                                                                                                                                                         |
+| 10   | passed | "The copied repositories were deleted."; the folder of the copies empty on the disk                                                                                                                                                                                                                                       |

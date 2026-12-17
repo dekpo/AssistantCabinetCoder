@@ -487,7 +487,7 @@ Everything that knows about a calculation is in `src/tables.ts`; the editor give
 
 1. **The pure part** is `src/repositories.ts`: the address read and written again, the `git` command, the path of a copy, the texts of the model. The editor's part is `editorRepositories` in `extension`: it makes and removes the folders, and says when a copy is whole (`.git/index`, which git writes last).
 2. **One call** of `open_repository` goes to `session.openRepository`: the address, a copy already there, the card (the same `CommandCard` as a command, with `about`), the turn of the window, `runOnCard`, then the copy itself is looked at. The terminal's word is never enough.
-3. **Reading a copy.** `openedIn(conversation)` names the copies from the saved calls, so nothing new is saved. `tools.inRepository` sends a call whose path starts with `repos/<name>` to the same runners with the library as their only root. A copy deleted since gives `DELETED_COPY_RESULT`.
+3. **Reading a copy.** `openedIn(conversation)` names the copies from the saved calls, so nothing new is saved. `tools.inRepository` sends a call whose path starts with `repos/<name>` to the same runners with the library as their only root. A copy deleted since gives `DELETED_COPY_RESULT`. The result of a call asks for the copy's files to be read before the answer (D-088: an earlier copy was answered from memory).
 
 **Rule:** nothing in a copy is ever written or run. A new tool that writes refuses a path of a copy in `inRepository`.
 
@@ -497,6 +497,6 @@ Everything that knows about a calculation is in `src/tables.ts`; the editor give
 
 ## Commands typed with `/` (Lot P7c, D-086)
 
-`src/slash.ts` holds the five built-in tasks and reads the project's files through the workspace's rules. The page asks with `slashQuery` and receives `mentionResults`, the menu of `@`. At the send, `slashRecord` gives a mention record of the kind `command`, which goes before the message like a reference. A queued message that starts with `/` never joins a running answer (`composer.canJoin`).
+`src/slash.ts` holds the five built-in tasks and reads the project's files through the workspace's rules. The page asks with `slashQuery` and receives `mentionResults`, the menu of `@`. At the send, `slashRecord` gives a mention record of the kind `command`, which goes before the message like a reference. Its header asks for the task now and, for a project's command, says that its file is only the source, not to be changed (D-088: told only where the task came from, a small model worked on that file). When a project's task names no file and no change (`asksNoChange`, decided by the code), the header also says to change no file (D-089). A queued message that starts with `/` never joins a running answer (`composer.canJoin`).
 
 **To add a built-in command:** its name in `BUILT_IN_COMMANDS`, its task in `TASKS`, its line in `messages.SLASH_DESCRIPTIONS`. The task is neutral, says what not to do, and is tried on a small model.
