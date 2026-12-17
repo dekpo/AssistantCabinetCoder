@@ -880,7 +880,10 @@
       row.append(el("span", "mention-item-name", item.name + (item.kind === "folder" ? "/" : "")));
       const where = (item.folder ? item.folder + ": " : "") + item.dir;
       if (where !== "") {
-        row.append(el("span", "mention-item-dir", where));
+        // Lot P7: a command's description is a sentence, read from its start; a path, from its end.
+        row.append(
+          el("span", item.kind === "command" ? "mention-item-about" : "mention-item-dir", where),
+        );
       }
       // The input keeps the focus: a click chooses the row without moving it.
       row.addEventListener("mousedown", function (event) {

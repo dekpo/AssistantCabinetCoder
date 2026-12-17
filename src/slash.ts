@@ -32,6 +32,21 @@ const MAX_DESCRIPTION_CHARS = 160;
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 
+/** A word that looks like a file's name or path: `AGENTS.md`, `src/cart.js`, `docs/`. */
+const FILE_WORD = /[A-Za-z0-9_-]\.[A-Za-z][A-Za-z0-9]{0,9}\b|[A-Za-z0-9_.-]\/[A-Za-z0-9_.-]?/;
+/** The verbs of a task that changes the project, whole words, any case. */
+const CHANGE_VERBS =
+  /\b(fix|fixes|correct|change|edit|modify|update|refactor|rename|implement|add|remove|delete|create|apply|migrate|replace|move|format|save)\b/i;
+
+/**
+ * Lot P7 (D-088): whether a project's command can be told to change no file. True only when its
+ * task names no file and holds none of the verbs of a change: "write one line that says..." asks
+ * for an answer, and a small model wrote that line into the file open in the editor (1 run of 12).
+ */
+export function asksNoChange(task: string): boolean {
+  return !FILE_WORD.test(task) && !CHANGE_VERBS.test(task);
+}
+
 const TASKS: Readonly<Record<BuiltInCommand, string>> = {
   review: [
     "Review the changes of this project that are not committed yet. The words after the command, if any, narrow what to review.",
@@ -242,15 +257,21 @@ export async function slashRecord(
     command.body.replaceAll("$ARGUMENTS", () => typed.rest),
     maxChars,
   );
+  // Lot P7: told only where the task came from, a model took the command's file for the work to do
+  // (coder-medium, 5 runs of 5): the task is asked now, and its file is kept out of the work.
   const origin =
     command.path === undefined
       ? ""
-      : ` It comes from the project's file ${command.path}; the files it names are relative to that file's folder.`;
+      : ` The task is written in the project's file ${command.path}, which is only its source: do not change it. The files the task names are relative to that file's folder.${
+          asksNoChange(bounded.text)
+            ? " This task names no file and asks for no change: change no file, not even the one open in the editor; your answer here is its result."
+            : ""
+        }`;
   return {
     label: `/${command.name}`,
     kind: "command",
     state: bounded.cut ? "excerpt" : "whole",
-    header: `The user started the command /${command.name}.${origin} Its task:`,
+    header: `The user typed the command /${command.name}: carry out its task below now, as the request of this message. Unless the task names a file to change, give the result as your answer here.${origin} Its task:`,
     body: bounded.cut
       ? `${bounded.text}\n[The task continues beyond this point; the rest was left out to fit the window.]`
       : bounded.text,

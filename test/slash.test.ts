@@ -22,13 +22,20 @@ import {
   type ViewState,
 } from "../src/protocol";
 import { ChatSession, labels, type SessionHost, type SessionWorkspace } from "../src/session";
-import { BUILT_IN_COMMANDS, readFrontMatter, slashMenu, slashOf, slashRecord } from "../src/slash";
+import {
+  asksNoChange,
+  BUILT_IN_COMMANDS,
+  readFrontMatter,
+  slashMenu,
+  slashOf,
+  slashRecord,
+} from "../src/slash";
 import { FileStore, newConversationId } from "../src/store";
 import { closeAgents } from "../src/transport";
 import { nodeWorkspaceFs } from "../src/workspace";
 import { startStub, type Stub } from "./stub-gateway/stub";
-import { fakeWindow, type FakeElement, type FakeWindow } from "./support/fake-dom";
 import { readText } from "./support/repo";
+import { fakeWindow, type FakeElement, type FakeWindow } from "./support/fake-dom";
 
 let parent: string;
 let project: string;
@@ -141,6 +148,61 @@ describe("what the model receives", () => {
     assert.equal(await slashRecord("/nothing here", nodeWorkspaceFs, [project], 5000), undefined);
     const own = await slashRecord("/review", nodeWorkspaceFs, [project], 5000);
     assert.equal(own?.body, "Review as this project wants it.");
+  });
+
+  it("asks for the task now, and keeps the project's file of the command out of the work", async () => {
+    // Seen in VS Code (Lot P7, coder-medium): told only where the task came from, the model
+    // tried to change the command's file instead of doing the task, 5 runs of 5.
+    const own = await slashRecord("/release 2.1", nodeWorkspaceFs, [project], 5000);
+    assert.match(own?.header ?? "", /carry out its task below now/);
+    // The same trial: "Write one line" was then read as a file to write, 3 runs of 5.
+    assert.match(
+      own?.header ?? "",
+      /Unless the task names a file to change, give the result as your answer here/,
+    );
+    assert.match(
+      own?.header ?? "",
+      /\.agents\/skills\/release\/SKILL\.md, which is only its source: do not change it/,
+    );
+    const built = await slashRecord("/review", undefined, [], 5000);
+    assert.match(
+      built?.header ?? "",
+      /^The user typed the command \/review: carry out its task below now/,
+    );
+    assert.doesNotMatch(built?.header ?? "", /project's file/);
+  });
+
+  it("tells a project's command that names no file and no change to change no file", async () => {
+    // Seen in the owner's test (Lot P7, coder-medium, a long conversation about src/cart.js):
+    // "Write one line that says..." was written into the file open in the editor, 1 run of 12.
+    const sentence =
+      /This task names no file and asks for no change: change no file, not even the one open in the editor/;
+    assert.equal(
+      asksNoChange(
+        'Write one line that says "Welcome to the small cart, Alpha!" and nothing else.',
+      ),
+      true,
+    );
+    assert.equal(asksNoChange("Prepare the version 2.1."), true);
+    for (const task of [
+      "Write the notes in CHANGELOG.md.",
+      "Look at src/cart.js and say what it does.",
+      "List what is in docs/ today.",
+      "Fix the failing test.",
+      "Add a line to the notes.",
+      "REMOVE the old option.",
+    ]) {
+      assert.equal(asksNoChange(task), false, task);
+    }
+    const plain = await slashRecord("/release 2.1", nodeWorkspaceFs, [project], 5000);
+    assert.match(plain?.header ?? "", sentence);
+    const named = await slashRecord("/release src/a.js", nodeWorkspaceFs, [project], 5000);
+    assert.doesNotMatch(named?.header ?? "", sentence);
+    // A built-in command keeps its own words: /fix-tests and /conflicts change files.
+    for (const name of BUILT_IN_COMMANDS) {
+      const built = await slashRecord(`/${name}`, undefined, [], 5000);
+      assert.doesNotMatch(built?.header ?? "", sentence, name);
+    }
   });
 
   it("is cut at a line, and says so, in a small window", async () => {
@@ -392,6 +454,22 @@ describe("the menu of /", () => {
     page.receive({ type: "mentionResults", id: asked.id, items: ROWS, complete: true });
     enter(input);
     assert.equal(sentBy(page).length, 1);
+  });
+
+  it("shows what a command does from its first word, never cut at its start like a path", async () => {
+    // Seen in VS Code at 290 points (Lot P7): the path's style cut "Look for problems" to "...s in".
+    const page = start();
+    type(page, "/");
+    const asked = await query(page);
+    page.receive({ type: "mentionResults", id: asked.id, items: ROWS, complete: true });
+    const row = one(page, "mention-menu").byClass("mention-item")[0];
+    assert.ok(row !== undefined);
+    assert.equal(row.byClass("mention-item-dir").length, 0);
+    assert.equal(row.byClass("mention-item-about")[0]?.textContent, "Look");
+    const css = readText("media/panel.css");
+    const rule = /\.mention-item-about\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+    assert.doesNotMatch(rule, /direction:\s*rtl/);
+    assert.match(rule, /white-space:\s*normal/);
   });
 
   it("lets Enter send a command typed to its end, and a word that is none", async () => {

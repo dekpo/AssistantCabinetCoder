@@ -367,6 +367,18 @@ describe("what the model reads of an opened repository", () => {
     const old = openedResult(address, { day: "2026-11-02", already: true }, "");
     assert.match(old, /already copied on 2026-11-02/);
   });
+
+  it("asks for the files to be read before the answer, the copy new or old", () => {
+    // Seen in VS Code (Lot P7, coder-medium): with an earlier copy, the model read no file of it
+    // and answered from memory, 5 runs of 5.
+    const address = parseRepositoryAddress(`${SITE}Owner/Repo`);
+    assert.ok(address !== undefined);
+    for (const already of [false, true]) {
+      const text = openedResult(address, { day: "2026-11-02", already }, "LISTING");
+      assert.match(text, /Before you answer, read the files of this copy that hold the answer/);
+      assert.match(text, /not from your memory/);
+    }
+  });
 });
 
 /** A terminal that plays `git`: it writes the copy, or says that it failed. */

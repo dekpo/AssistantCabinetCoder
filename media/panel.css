@@ -941,6 +941,15 @@ svg {
   text-align: left;
 }
 
+/* Lot P7: what a command does, whole, on two lines in a narrow panel. */
+.mention-item-about {
+  flex: 1;
+  min-width: 0;
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.9em;
+  white-space: normal;
+}
+
 .mention-note {
   padding: 4px 6px;
   color: var(--vscode-descriptionForeground);
