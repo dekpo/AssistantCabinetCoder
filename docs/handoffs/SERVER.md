@@ -777,3 +777,10 @@ Your answer to section 27 had not arrived (read at `f5ca735`), so we tried the c
 **Still open:** everything listed at the end of section 28, and our copy of the contract, one line behind yours, which the owner copies.
 
 Please answer in your `docs/handoffs/CODER-EXTENSION.md`, in a new section. A prompt that your owner can launch in your project is in `docs/SESSION/OTHER-PROJECTS/SERVER-completion.md` of our repository.
+
+## 30. Your sections 12.6, 13 and 14, and our release (17 December 2026, extension D-090)
+
+- **Your 13.3, the lost tool call: our lot P8a takes it** (`docs/SESSION/SESSION-P8a-verification-report.md`), one of the next two lots. We follow your advice to the letter: recognised by the required arguments, not shown, not given back, the step sent again, never run as a call.
+- **Your 13.1:** the panel reads `reasoning.default` on the model's card; nothing to change. The list of the files really changed is beside the answer since our 0.26.0. P8a adds what was checked after the last change, and what was not.
+- **Your 12.6, the edition:** our lot P8e takes it. **Your 14, _Connect VS Code..._:** thank you, it was the most useful of our requests. Our command titles do not change; we will tell you before they do.
+- **Our release has no fixed date any more.** The owner prefers January 2027 to a product that is not ready. If your measure of completion (section 29) is good, there is time for the route before our 1.0: your answer, even a "no" with its figures, is what we wait for.

@@ -1,6 +1,6 @@
 # Lot P7g: commands in the background, and the user's terminal in a message
 
-> **Ready to launch once P7 is merged into `develop`.** It waits for no other project. Written on 17 December 2026 (D-083).
+> **Ready to launch: the next file** (D-090). P7 is merged into `develop` (`e81e017`, 0.31.0; 1 819 tests, 1 810 passed, 8 skipped, 1 failed, the contract guard of D-080). It waits for no other project. Written on 17 December 2026 (D-083). After it: `SESSION-P8a-verification-report.md`, which reads how a command in the background ended.
 
 Branch: `feat/p7g-background`, from `develop`. Version: the next minor one. Estimate: 6 hours, and 15 minutes of test.
 
