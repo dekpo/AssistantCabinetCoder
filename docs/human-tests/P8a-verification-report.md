@@ -53,8 +53,24 @@ Reponds uniquement par un objet JSON avec les cles "path" et "content" pour un f
 
 ### What the walk gave
 
-To be written after the walk.
+**Not walked by the agent (17 December 2026):** this session had no control of the screen. The package was built and installed in the test profile and the project made ready; the cases of the walk are covered by the tests without the editor (`test/report.test.ts`, `test/session-report.test.ts`, `test/webview-report.test.ts`).
 
 ## Run record
 
-To be written after the owner's run.
+**Windows 11, 17 December 2026, played by the owner** in the test profile (package 0.33.0, server `http://192.168.75.1:1975` 0.1.19, model `coder-medium`, mode Accept edits, theme Dark Modern). Screenshots sent as they were: 1 shows step 1 with its card waiting for **Run**, 2 the end of step 1, 3 step 2, 4 step 3 before the click (fixed button), 5 step 3 after it, 6 step 4. The agent read the log in the profile's own log files for step 5.
+
+| Step | Result                                                                                                                                                                                                                                                                                                               |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1    | **Passed.** The model edited `parseStock`, `npm test` ran after **Run**, and the green line read **Tests passed after the last change: npm test (exit code 0).** No **Check now**. One engine failure was sent again by itself.                                                                                      |
+| 2    | **Passed, with a fault fixed.** The command was rejected; the grey line read **Not checked: 1 file changed, and no test, build or lint ran after the last change.**, beside **Last command: npm test (rejected)**, with **Check now**. The button had the browser's white look (fault 1).                            |
+| 3    | **Passed.** After a reload on the fixed package the button had the theme's look; the click sent `/fix-tests npm test` as the user's message, the tests ran (exit code 0), and the model said nothing needed changing. That answer changed no file, so it has no line; the earlier keeps its own, without the button. |
+| 4    | **Passed.** The answer was the JSON object itself, with no failure. The model also created `hello.txt` (mode Accept edits; the text of the step did not forbid it), so the line **Not checked** under it is true.                                                                                                    |
+| 5    | **Passed, with a claim corrected.** No content in the log. No `lost_call=1`: the two engine failures (`code=provider_error failure=tool_call_parse phase=calling`) were the server's own detection, each sent again (`resend=1`). This showed that the bench's earlier "5 lost calls of 11" was wrong (lesson 124).  |
+
+**Fault found and fixed during the run:**
+
+1. **Check now** had the browser's default look (white): it now has the look of **Continue**, its neighbour under an answer (`media/panel.css`).
+
+**Corrected in the documents:** the lost call of 13.3 was never seen live; the run record of the bench, D-092 and the server's section 31 now say so. Six runs replayed with the new `lostCalls` count gave 0 (all right).
+
+**Left as it is:** after **Check now** passed, the earlier answer still says **Not checked**, which stays true of that answer; its button goes, as it is no longer the last.

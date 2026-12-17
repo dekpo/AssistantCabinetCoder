@@ -745,3 +745,9 @@ A command against the file and the code found all three before the report reache
 17 December 2026, Lot P8a. The full suite failed twice on P7g's "closed tab" test (a 5-second wait), which passed alone, under the session tests together, and twice in a copy of the last commit (`git archive`, lesson 118). Measured, not guessed: the full suite without the new `test/check-task.test.ts` passed twice. That test ran the bench project's `npm test` for real about ten times (20 seconds of starting npm on Windows), and the load pushed the old wait past its limit.
 
 **Rule:** a unit test plays what starts a program, with one real run at most to prove the play is faithful; a new failure of an old test is compared with the last commit and with the new test files left out before anything is called flaky.
+
+## 124. A counter that two causes share was read as one of them
+
+17 December 2026, Lot P8a. The bench's `failureKinds` showed `tool_call_parse` in 5 runs of 11, and the run record, the decision and the server's handoff said the new lost-call detection had caught 5 lost calls. The human test's log showed the truth: those failures carried `phase=calling`, the server's own detection of a malformed call; the panel's own mark, `lost_call=1`, never appeared. Six runs replayed with a `lostCalls` count gave 0.
+
+**Rule:** a new detection gets its own mark in the log and its own count in the bench before any claim that it fired; a shared failure code proves nothing about which part caught it.
