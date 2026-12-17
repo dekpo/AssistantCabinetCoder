@@ -1,5 +1,7 @@
 # Lot P4b: security review, release 1.0.0 and the full human test
 
+> **DO NOT LAUNCH YET (the owner, 17 December 2026, in the afternoon, D-090).** The release waits for the lots P7d to P8m, in the order of `docs/AUDIT-FEATURES.md` section 10.10; the last one before this file is `SESSION-P8m-dress-rehearsal.md`, which aligns it. No date below holds: 24 December 2026 is the wish, January 2027 is accepted. The note (5) below on the server's `edition` goes to `SESSION-P8e-finish.md`.
+
 > **Update of 17 December 2026 (D-083 to D-087): P7 comes first.** The owner wants the study of a git repository in 1.0. **Launch `SESSION-P7-web-repository.md`, then this file** once `feat/p7-web-repository` is merged into `develop`. To add to this lot:
 >
 > - in the **security review**: the address of a repository reaches a shell (`repositories.parseRepositoryAddress` writes it again from letters, figures and `. _ -`); a copy lies outside the project, is only read, and none of its programs runs; a link in it cannot lead out (`core.symlinks=false`, and `resolvePath`); a project's command file is a text that gives no right;

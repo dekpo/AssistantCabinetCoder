@@ -1576,3 +1576,17 @@ The owner's human test of P7 (`docs/human-tests/P7-web-repository-commands.md`):
 **Decided:** `slash.asksNoChange` looks at the task of a project's command, the words after it included. When it names no file (a word like `AGENTS.md`, `src/cart.js`, `docs/`) and holds none of the verbs of a change (`fix`, `add`, `remove`, `create`, `update` and their kind, whole words), the header adds: "This task names no file and asks for no change: change no file, not even the one open in the editor; your answer here is its result." The code decides, not the model (lesson 109). A built-in command never gets the sentence: `/fix-tests`, `/conflicts` and `/init` change files. A task that should change files without naming them or using one of these verbs keeps the earlier text, and nothing is refused: the sentence only asks.
 
 **Measured** on `coder-medium`, the owner's conversation replayed whole (two questions on express with the copy, the page, `/review`, then `/hello Alpha`, `src/cart.js` open): 5 runs of 5 answered in the panel, no edit proposed.
+
+## D-090 The release waits for the product to be ready, and what goes before it (17 December 2026)
+
+**Decided by the owner.** 24 December 2026 stays the wish, not the rule: "as long as the product is not at the top of what I expect I prefer to put the release off", to January 2027 if needed; "we will not have a second chance to make a first impression". As many features as possible go before the release, with work in the desktop application and in the server where it makes the whole better. This replaces every earlier date and the order "P7, then P4b".
+
+**Where it comes from.** The owner brought the brief of another agent: to make the extension a real rival for people who write software with agents, whatever their level. It was compared with `docs/AUDIT-FEATURES.md`. Most of what it asks exists. Two things were new and right: **a library of methods that the agent chooses by itself** (the open standard Agent Skills), and **what was checked, said by the panel from the facts**. The goals it gives to every lot: understand the project, plan, change, check, correct; interfaces that are clean and usable by everyone; knowledge that is dated and has its source; small models helped, not flooded; a gain that is measured.
+
+**The order** (the prompts are in `docs/SESSION/`, the table in `docs/AUDIT-FEATURES.md` section 10.10): P7g, P8a, P7f, P8b, P8c, P8d, P8e, P8f, P8g, P8h, P8i, P8j, P7h; P7d, P7k, P7i and P7j each as soon as what it waits for has come; P8k and P8l if time allows; P8m, the dress rehearsal; then P4b.
+
+**Two choices of design by the agent, to be confirmed in their lots:** the official documentations are copied from their makers' git repositories with P7's tool, at the project's version, so that nothing is collected or given again by us (P8k); a picture of a page is taken by the browser already on the computer, as a command with its card (P8l). Neither needs an index, a server or a change of the rules.
+
+**Not done before the release:** a full audit of the three projects and a market study as a lot of their own; training a model; several specialised agents; documentation collected in mass; embeddings and a lasting index of the project, as long as no measure asks for them.
+
+**Still the owner's:** the two rules of P7j (programs started by the extension, network), the search service of P7k.

@@ -1,6 +1,6 @@
 # Lot P7f: delete and move files, rename a symbol, with the undo
 
-> **Ready to launch once P7 is merged into `develop`.** It waits for no other project. Written on 17 December 2026 (D-083). It can go before P7d.
+> **Ready to launch once P8a is merged into `develop`** (the order of D-090). It waits for no other project. Written on 17 December 2026 (D-083). P8a's report must count a file deleted or moved as a change. After it: `SESSION-P8b-skills-by-the-model.md`.
 
 Branch: `feat/p7f-files-and-symbols`, from `develop`. Version: the next minor one. Estimate: 6 hours, and 15 minutes of test.
 
