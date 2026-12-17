@@ -66,6 +66,7 @@ export const LOG_TOOL_NAMES = [
   "list_problems",
   "run_command",
   "compute_table",
+  "open_repository",
   "other",
 ] as const;
 /**

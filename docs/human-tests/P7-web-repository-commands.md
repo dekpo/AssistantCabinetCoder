@@ -11,13 +11,13 @@ This test proves in the real VS Code what the night of 16 to 17 December 2026 bu
 
 Follows `docs/HUMAN-TESTS-PROTOCOL.md`: no action needs to be faster than about 20 seconds, and no screenshot file needs renaming. **The owner gets one step at a time in the thread.** The agent walks every step first, in the same window (lessons 101 to 103, 106, 107).
 
-## Before the test: three answers of the owner
+## Before the test: the owner's answers
 
-The tests that exist are never changed without a yes. Each of these is one line:
+Given on 17 December 2026, in the morning:
 
-1. **The version 0.31.0.** It changes `package.json` and `package-lock.json`, the status line and the package name in `README.md`, the version in `test/manifest.test.ts` and `extensionVersion` in `test/bench/context-bench.ts`. Until then the package is still named 0.30.0.
-2. **The name `open_repository` in the log.** It is logged as `other` today. The change: `LOG_TOOL_NAMES` in `src/log.ts` and its list in `test/agent-guards.test.ts`.
-3. **The contract copy.** `test/guards.test.ts` is red for the known reason (D-080): only the owner copies the contract from the server project.
+1. **The version 0.31.0: yes.** Done: `package.json`, `package-lock.json`, the status line and the package name in `README.md`, `test/manifest.test.ts`, `extensionVersion` in `test/bench/context-bench.ts`.
+2. **The name `open_repository` in the log: yes.** Done: `LOG_TOOL_NAMES` in `src/log.ts` and its list in `test/agent-guards.test.ts`.
+3. **The contract copy** is still to do: `test/guards.test.ts` stays red for the known reason (D-080) until the owner copies the contract from the server project.
 
 ## How this test is built (the agent prepares it)
 

@@ -2,7 +2,7 @@
 
 > **Ready to launch.** Written on 17 December 2026 at the end of the night without the owner (D-083 to D-087). It is the next file to launch, **before `SESSION-P4b-release.md`**: the owner wants the study of a git repository in version 1.0. New chat tab, on the owner's Windows PC, the owner addressed in French, files in English.
 
-Branch: `feat/p7-web-repository` (it holds the night's work; the owner creates it with the commands of the report of 17 December 2026; check `git log --oneline -3`). Version: **0.31.0** once the owner has said yes. Estimate: 2 hours for the agent, 20 minutes for the owner. **Baseline on this PC:** the count is in `docs/SESSION/PLAN-EXTENSION.md`, line P7; one known failure, the contract guard (D-080). Any other failure is new.
+Branch: `feat/p7-web-repository` (it holds the night's work; the owner creates it with the commands of the report of 17 December 2026; check `git log --oneline -3`). Version: **0.31.0** (the owner said yes on 17 December 2026; the log name `open_repository` too, both done). Estimate: 2 hours for the agent, 20 minutes for the owner. **Baseline on this PC:** the count is in `docs/SESSION/PLAN-EXTENSION.md`, line P7; one known failure, the contract guard (D-080). Any other failure is new.
 
 ## Goal and why
 
@@ -14,7 +14,7 @@ D-083 to D-087, lessons 106 to 110, the four last sections of `docs/ARCHITECTURE
 
 ## Tasks
 
-1. Ask the owner, in the first message, the three questions at the top of the human test.
+1. The two first answers at the top of the human test are given and done; only the contract copy remains the owner's.
 2. Make the package, open the separate profile, and make **the agent's walk** (ten points in the human test). Correct each fault with its test.
 3. **The measure on `coder-medium`** (five times each, point 9 of the walk). If the page's content is still invented under `WEB_PROMPT`, the sentence stays only if it costs nothing; write the figures in D-084.
 4. The human test with the owner, one step at a time, and its run record.
@@ -36,7 +36,7 @@ D-083 to D-087, lessons 106 to 110, the four last sections of `docs/ARCHITECTURE
 
 ## Files this lot may change
 
-Those of the night (`git diff --stat develop`), `package.json` and `package-lock.json` (the version), the two tests named in the human test once the owner has said yes, the documents.
+Those of the night (`git diff --stat develop`), `package.json` and `package-lock.json` (the version), the documents. The two named tests are already changed with the owner's yes.
 
 ---
 

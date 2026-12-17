@@ -1527,6 +1527,7 @@ Asked by the owner after a question about git repositories and web pages. The in
 6. **A repository that does not exist, or is private, fails** instead of asking the user to sign in (`credential.interactive=false`, tried with git 2.55). A copy already made by another tab is read, not made again. An issue or a page of the repository's site is not in its copy, so the panel still says "Not opened" for it.
 7. **Known and left:** two VS Code windows that copy the same repository at the same moment can disturb each other, and the second copy fails or is made again; SourceHut's addresses (`~name`) are refused.
 8. **Not followed:** a branch or a file named by the address (the model is told), a private repository beyond what the user's git already opens.
+9. **The owner's yes, 17 December 2026, morning:** the version is 0.31.0, and the log names the tool `tool=open_repository` (`log.LOG_TOOL_NAMES`) instead of `other`; the two named tests changed with it are `test/manifest.test.ts` and `test/agent-guards.test.ts` (with `extensionVersion` in `test/bench/context-bench.ts`).
 
 **Tried for real, without the editor**, through the extension's own code: `expressjs/express` with `coder-mini`, 173 s in all; the copy takes 1.4 s and 1.4 MB. The model opened the repository, read two files and listed a folder. Its five lines were right on the start of the application, but **it did not open `lib/express.js`, the file that its own reading named, and it named two libraries that it had not read there**: the copy works, the depth of the study depends on the model.
 
