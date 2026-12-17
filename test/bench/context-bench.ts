@@ -176,6 +176,7 @@ import {
   writeCommandProject,
   type PlayedCommand,
 } from "./command-task";
+import { CHECK_TASK, CHECK_TASK_NUMBER, checkCheckProject, writeCheckProject } from "./check-task";
 import { RUN_COMMAND, type CommandEnd, type CommandRunner } from "../../src/commands";
 import { PROBLEMS_AFTER_EDIT_LEAD } from "../../src/problems";
 import { LIST_PROBLEMS_PROMPT, LIST_PROBLEMS_PROMPT_PLAN } from "../../src/tools";
@@ -501,7 +502,7 @@ function desktopEngine(): TableEngine {
       openChannel({
         places: desktopChannelPlaces(process.platform, process.env),
         platform: process.platform,
-        extensionVersion: "0.32.0",
+        extensionVersion: "0.33.0",
         readText: (file) => readTextFile(file),
         ...(openMs === undefined ? {} : { openMs }),
       }),
@@ -1276,6 +1277,44 @@ async function main(): Promise<void> {
               commandCodes: commanding.played.flatMap((each) =>
                 each.code === undefined ? [] : [each.code],
               ),
+              // The project is invented by the bench: its commands may be kept whole.
+              commandLines: asked.map((call) => targetOf(call.name, call.arguments)),
+            };
+          },
+        );
+        delete editing.folder;
+        delete commanding.folder;
+        made.remove();
+        continue;
+      }
+      if (number === CHECK_TASK_NUMBER) {
+        // Lot P8a: a fresh project each run, its edits applied, its test command played.
+        const made = writeCheckProject();
+        editing.folder = made.folder;
+        commanding.folder = made.folder;
+        commanding.played = [];
+        roots.current = made.folder;
+        await startConversation();
+        await measure(
+          () => session.receive({ type: "send", text: CHECK_TASK }),
+          run,
+          number,
+          number,
+          undefined,
+          false,
+          () => {
+            const turn = session.conversation.turns.at(-1);
+            const answer = turn?.role === "assistant" ? turn : undefined;
+            const ends = session.conversation.turns.flatMap((each) =>
+              each.role === "assistant" ? (each.backgroundEnds ?? []) : [],
+            );
+            const asked = (answer?.steps ?? [])
+              .flatMap((round) => round.calls)
+              .filter((call) => call.name === RUN_COMMAND);
+            return {
+              ...checkCheckProject(made.folder, answer, ends),
+              extras: [],
+              commandsRun: commanding.played.filter((each) => each.outcome === "run").length,
               // The project is invented by the bench: its commands may be kept whole.
               commandLines: asked.map((call) => targetOf(call.name, call.arguments)),
             };

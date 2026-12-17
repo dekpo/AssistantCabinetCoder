@@ -15,6 +15,7 @@ import {
 import { isCheckpointAction, isMode, type CheckpointAction, type Mode } from "./modes";
 import { LEVEL_PATTERN } from "./models";
 import type { Block } from "./render";
+import type { ReportVerdict } from "./report";
 import { MAX_IMAGE_BYTES, isImageMediaType, type ImageMediaType } from "./workspace";
 
 /** The longest message the panel accepts from the user, in characters. */
@@ -114,6 +115,12 @@ export type WebviewMessage =
   | { type: "emptyCommandList" }
   /** Lot P5b: copy the text of the whole answer at turn `turn`, as the model wrote it. */
   | { type: "copyAnswer"; turn: number }
+  /**
+   * Lot P8a (D-092): **Check now** under the answer at turn `turn`, whose change was not checked:
+   * sends `/fix-tests` as the user's own message. Nothing is sent unless that answer is still the
+   * last one, its change unchecked, and nothing runs.
+   */
+  | { type: "checkNow"; turn: number }
   /**
    * Lot P5c (D-075): a click on one change of the edit that waits: accept it, reject it, or show it
    * in the diff. `ask` is the number the extension gave this very edit and `change` the change's in
@@ -421,7 +428,8 @@ export function parseWebviewMessage(value: unknown): WebviewMessage | undefined 
         ? { type, turn, block }
         : undefined;
     }
-    case "copyAnswer": {
+    case "copyAnswer":
+    case "checkNow": {
       const turn = record["turn"];
       return exactKeys(record, ["type", "turn"]) && isIndex(turn) ? { type, turn } : undefined;
     }
@@ -869,6 +877,13 @@ export type ViewTurn =
        * line written by the panel with how it ended; absent when none.
        */
       backgroundEnds?: string[];
+      /**
+       * Lot P8a (D-092): under an answer that changed files, what was checked after its last
+       * change (a sentence from `messages.ts`, made from the steps, whatever the model says);
+       * `checkNow` on the conversation's last answer whose change was not checked, while nothing
+       * runs. Absent when the answer changed no file.
+       */
+      check?: { line: string; verdict: ReportVerdict; checkNow?: true };
     };
 
 export interface ViewConversationSummary {

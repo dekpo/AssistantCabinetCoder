@@ -299,6 +299,11 @@ export interface CallRecord {
   /** Lot P6b: on `call=dictation`, how it ended (`LOG_DICTATION_ENDS`) and how long it listened. */
   end?: string | undefined;
   audioMs?: number | undefined;
+  /**
+   * Lot P8a (D-092): on a chat request, 1 when its final answer was a tool call the engine lost
+   * (the server's section 13.3): not shown, not given back, the step sent again.
+   */
+  lostCall?: number | undefined;
 }
 
 /**
@@ -434,6 +439,7 @@ export function formatCallLine(record: CallRecord, now: Date): string {
     ["think_ms", count(record.thinkMs)],
     ["output_ms", count(record.outputMs)],
     ["audio_ms", count(record.audioMs)],
+    ["lost_call", count(record.lostCall)],
   ];
   for (const [name, value] of tokens) {
     if (value !== undefined) {
