@@ -6,7 +6,13 @@
 import type { ConnectionReport, ConnectionState } from "./client";
 import type { FailureReason, LicenceFacts, LicenceReason, MachineCode } from "./codes";
 import type { OverflowNumbers } from "./codes";
-import type { AskReason, CommandEnd, RefusedReason } from "./commands";
+import type {
+  AskReason,
+  BackgroundEnd,
+  BackgroundEndState,
+  CommandEnd,
+  RefusedReason,
+} from "./commands";
 import { MAX_STEPS } from "./agent";
 import type { NoServerReason } from "./discovery";
 import type { ServerEdition } from "./platform";
@@ -431,6 +437,8 @@ export const AGENT_PANEL = {
   toolProblems: "Problems",
   // Lot P5b: a command in the editor's terminal.
   toolCommand: "Command",
+  // Lot P7g: what a command in the background wrote.
+  toolCommandOutput: "Command output",
   // Lot P6c: a figure computed by the desktop application.
   toolTable: "Calculation",
   // Lot P7b: an outside repository, copied to be read.
@@ -1173,7 +1181,77 @@ export const COMMAND_PANEL = {
   commandsAfter: "A command ran after this message: the panel does not undo what it changed.",
   // Copy a whole answer.
   copyAnswer: "Copy the answer",
+  // Lot P7g (D-091): the background.
+  commandBackground: "Run in background",
+  commandAsksBackground:
+    "It will run in the background, in a terminal of its own: the answer goes on while it runs.",
+  backgroundTitle: "In the background",
+  backgroundShow: "Show",
+  backgroundStop: "Stop",
+  backgroundOther: "another conversation",
 } as const;
+
+/**
+ * Lot P7g (D-091): the note of a call whose command went to the background. At most 200 characters,
+ * as every note.
+ */
+export function describeBackgrounded(number: number): string {
+  return `in the background as number ${number}`;
+}
+
+/** Lot P7g: the notes of a `command_output` call. */
+export const BACKGROUND_PANEL_NOTES = {
+  running: "still running",
+  unknown: "no such command in the background",
+} as const;
+
+/** Lot P7g: the note of a command not run because three already run in the background. */
+export const BACKGROUND_FULL_NOTE = "not run: three commands already run in the background";
+
+/** Lot P7g: the line under an answer for a command in the background that ended meanwhile. */
+export function describeBackgroundEnd(end: BackgroundEnd): string {
+  const line = end.command.replace(/\s+/g, " ");
+  const shown =
+    line.length > MAX_LAST_COMMAND_CHARS ? `${line.slice(0, MAX_LAST_COMMAND_CHARS - 3)}...` : line;
+  const how: Record<BackgroundEndState, string> = {
+    passed: "exit code 0",
+    failed: end.code === undefined ? "failed" : `exit code ${end.code}`,
+    unknown: "ended, result unknown",
+    stopped: "stopped",
+    still_running: "stopped, the program may still be running",
+    closed: "the window closed while it ran, and its terminal with it: result unknown",
+  };
+  return `Background command ${end.number} (${shown}): ${how[end.end]}`;
+}
+
+/** Lot P7g: what the user is told of the commands in the background, when it is not on a card. */
+export const BACKGROUND_NOTES = {
+  closedTab:
+    "A command of the closed conversation still runs in the background (the line above the message box). Its end will be written in the conversation.",
+  deleted: "The command in the background of the deleted conversation was stopped.",
+} as const;
+
+/** Lot P7g: the mark under the message box for a `@terminal` of the draft: how many lines go. */
+export function describeTerminalMark(
+  number: number,
+  name: string,
+  lines: number,
+  seen: boolean,
+): string {
+  const who = `Terminal ${number} (${name})`;
+  if (!seen) {
+    return `${who}: no command seen since the window opened`;
+  }
+  return lines === 1 ? `${who}: 1 line of output` : `${who}: ${lines} lines of output`;
+}
+
+/** Lot P7g: a `@terminal` that names no terminal of this window. */
+export const TERMINAL_MISSING_MARK = "Terminal: none with this number in this window";
+
+/** Lot P7g: what a row of the `@` menu says of a terminal: its last command, or none. */
+export function describeTerminalRow(command: string | undefined): string {
+  return command === undefined ? "no command seen since the window opened" : `last: ${command}`;
+}
 
 /** Lot P6c (D-082): the words of a calculation's card. Sent to the webview with the other labels. */
 export const TABLE_PANEL = {

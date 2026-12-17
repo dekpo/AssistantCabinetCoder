@@ -685,3 +685,21 @@ A command against the file and the code found all three before the report reache
 17 December 2026, Lot P7. The test window was restarted for the owner with the tabs of the agent's walk still open. The owner's first text went into a conversation where a copy had been rejected on purpose; the model did not even ask, and the step looked failed.
 
 **Rule:** before the owner's first step, the agent closes every tab of its walk and checks, through the page, that one empty conversation is shown.
+
+## 114. Lesson 103 happened again: a heredoc fed to `python3` hung
+
+17 December 2026, Lot P7g. To print a few lines of `src/protocol.ts`, the agent ran `python3 -` fed by a heredoc, with a `node -e` fallback. The command hung for its whole two minutes and was moved to the background; the agent stopped it by its task number. Nothing was read or written.
+
+**Rule:** lesson 103 again: on this PC a file is read with the Read tool or `sed -n`, never through `python` or a heredoc, even for a few lines.
+
+## 115. A new message of the page was parsed but never routed
+
+17 December 2026, Lot P7g. `commandBackground` was added to the parser of the page's messages and to the card's own click handler, and the parser's test passed; but `session.receive` never passed it on, so the button did nothing. Only a test that clicked through `receive`, with a played terminal, found it, by timing out.
+
+**Rule:** a new message of the page is tested through `session.receive` (or the tabs' `receive`) up to its effect, not only through `parseWebviewMessage`. And a test file of the session runs with `--test-timeout` while it is being written, so that a hang costs seconds, not five minutes.
+
+## 116. The test of the pure part found what the saved file would have carried
+
+17 December 2026, Lot P7g. `backgroundEndOf` spread the entry it was given into the end it returned: the desk's entry carries the command's output and its terminal's functions, so the saved conversation would have held the whole output beside the end, and the strict reader would have dropped the end on reading it back. A `deepEqual` on the returned value showed it at once.
+
+**Rule:** a record that is saved is built field by field from what it needs, never by spreading a larger object, and its test compares it whole (`deepEqual`), not one field.

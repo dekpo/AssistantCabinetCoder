@@ -22,7 +22,15 @@ import {
 } from "./client";
 import { openChannel, type Channel } from "./channel";
 import { codeOf } from "./codes";
-import type { CommandEnd, CommandRunner } from "./commands";
+import {
+  MAX_COMMAND_CHARS,
+  terminalKeeper,
+  terminalNameFor,
+  type CommandEnd,
+  type CommandRunner,
+  type UserTerminal,
+  type UserTerminals,
+} from "./commands";
 import { createDesktopBridge, nodeDesktopFiles, openDesktopIndex } from "./desktop";
 import { discoverServer, readTextFile, type NoServerReason, type Target } from "./discovery";
 import {
@@ -865,9 +873,17 @@ function inTime(work: Promise<unknown>, ms: number): Promise<boolean> {
  * Ctrl+C, then the terminal closed, never by a process number. The terminal is transient: it goes
  * with a reload of the window, and its program with it (measured), so nothing runs on unwatched.
  */
-function editorCommands(): { runner: CommandRunner; registration: vscode.Disposable } {
+function editorCommands(): {
+  runner: CommandRunner;
+  registration: vscode.Disposable;
+  own: (terminal: vscode.Terminal) => boolean;
+} {
   let usable = true;
   let terminal: vscode.Terminal | undefined;
+  // Lot P7g (D-091): every terminal the panel opened, so that `@terminal` never lists one of them.
+  const owned = new WeakSet<vscode.Terminal>();
+  // The terminals of the commands sent to the background: left open, closed with the window.
+  const kept = new Set<vscode.Terminal>();
   const closeLast = (): void => {
     terminal?.dispose();
     terminal = undefined;
@@ -885,7 +901,8 @@ function editorCommands(): { runner: CommandRunner; registration: vscode.Disposa
       closeLast();
       const { shellPath, env } = opened();
       const shown = vscode.window.createTerminal({
-        name: TERMINAL_NAME,
+        // Lot P7g: what it runs, so that the user tells the terminals of the background apart.
+        name: terminalNameFor(TERMINAL_NAME, line),
         cwd: folder,
         ...(shellPath === undefined ? {} : { shellPath }),
         // No colours, no pager that waits for a key, no watch mode.
@@ -893,6 +910,7 @@ function editorCommands(): { runner: CommandRunner; registration: vscode.Disposa
         isTransient: true,
       });
       terminal = shown;
+      owned.add(shown);
       shown.show(true);
       const integration = await integrationOf(shown, signal);
       if (integration === undefined) {
@@ -917,6 +935,7 @@ function editorCommands(): { runner: CommandRunner; registration: vscode.Disposa
           vscode.window.onDidCloseTerminal((closed) => {
             if (closed === shown) {
               gone = true;
+              kept.delete(shown);
               resolve({ kind: "unknown" });
             }
           }),
@@ -945,10 +964,116 @@ function editorCommands(): { runner: CommandRunner; registration: vscode.Disposa
           }
           return said;
         },
+        // Lot P7g (D-091): the terminal leaves the turn; the next command opens its own.
+        background: () => {
+          if (terminal === shown) {
+            terminal = undefined;
+          }
+          kept.add(shown);
+          return { show: () => shown.show(false) };
+        },
       };
     },
   };
-  return { runner, registration: { dispose: closeLast } };
+  return {
+    runner,
+    registration: {
+      dispose: () => {
+        closeLast();
+        kept.forEach((each) => each.dispose());
+        kept.clear();
+      },
+    },
+    own: (each) => owned.has(each),
+  };
+}
+
+/**
+ * Lot P7g (D-091): the user's own terminals, for `@terminal`: each one's last command, followed
+ * through the editor's shell integration from the moment the extension started (what was typed
+ * before cannot be read), its output kept bounded, and its exit code. The panel's own terminals
+ * are left out. Nothing is read from a terminal without shell integration.
+ */
+function editorTerminals(own: (terminal: vscode.Terminal) => boolean): {
+  terminals: UserTerminals;
+  registration: vscode.Disposable;
+} {
+  const numbers = new Map<vscode.Terminal, number>();
+  const lasts = new Map<
+    vscode.Terminal,
+    { execution: vscode.TerminalShellExecution; last: NonNullable<UserTerminal["last"]> }
+  >();
+  let next = 1;
+  const numberOf = (terminal: vscode.Terminal): number => {
+    let number = numbers.get(terminal);
+    if (number === undefined) {
+      number = next;
+      next += 1;
+      numbers.set(terminal, number);
+    }
+    return number;
+  };
+  const listeners = [
+    vscode.window.onDidStartTerminalShellExecution((event) => {
+      if (own(event.terminal)) {
+        return;
+      }
+      const last = {
+        command: event.execution.commandLine.value.slice(0, MAX_COMMAND_CHARS),
+        output: terminalKeeper(),
+        running: true,
+      } as NonNullable<UserTerminal["last"]>;
+      numberOf(event.terminal);
+      lasts.set(event.terminal, { execution: event.execution, last });
+      void (async () => {
+        try {
+          for await (const piece of event.execution.read()) {
+            last.output.add(piece);
+          }
+        } catch {
+          // The terminal went: what was read stays.
+        }
+      })();
+    }),
+    vscode.window.onDidEndTerminalShellExecution((event) => {
+      const seen = lasts.get(event.terminal);
+      if (seen?.execution !== event.execution) {
+        return;
+      }
+      delete seen.last.running;
+      if (event.exitCode !== undefined) {
+        seen.last.exitCode = event.exitCode;
+      }
+    }),
+    vscode.window.onDidCloseTerminal((closed) => {
+      numbers.delete(closed);
+      lasts.delete(closed);
+    }),
+  ];
+  return {
+    terminals: {
+      list: () =>
+        vscode.window.terminals
+          .filter((each) => !own(each))
+          .map((each) => {
+            const seen = lasts.get(each);
+            return {
+              number: numberOf(each),
+              name: each.name,
+              ...(vscode.window.activeTerminal === each ? { active: true } : {}),
+              ...(seen === undefined ? {} : { last: seen.last }),
+            };
+          })
+          .sort((a, b) => a.number - b.number),
+    },
+    registration: {
+      dispose: () => {
+        listeners.forEach((listener) => listener.dispose());
+        numbers.clear();
+        lasts.clear();
+      },
+    },
+  };
 }
 
 /** The shell integration of a new terminal, or `undefined` when none comes in time. */
@@ -1056,6 +1181,7 @@ function editorWorkspace(
 } {
   const diffs = proposalDiffs();
   const commands = editorCommands();
+  const terminals = editorTerminals(commands.own);
 
   const workspace: SessionWorkspace = {
     availability: () =>
@@ -1074,6 +1200,8 @@ function editorWorkspace(
     problems: editorProblems(),
     // Lot P5b (D-073): the commands, in the editor's own visible terminal.
     commands: commands.runner,
+    // Lot P7g (D-091): the user's own terminals, for `@terminal`.
+    terminals: terminals.terminals,
     // Lot P6c (D-082): the desktop application's engine, for `compute_table`.
     tables,
     // Lot P7b (D-085): the copies of outside repositories, for `open_repository`.
@@ -1203,7 +1331,11 @@ function editorWorkspace(
 
   return {
     workspace,
-    registration: vscode.Disposable.from(diffs.registration, commands.registration),
+    registration: vscode.Disposable.from(
+      diffs.registration,
+      commands.registration,
+      terminals.registration,
+    ),
   };
 }
 

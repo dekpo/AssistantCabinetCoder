@@ -598,6 +598,25 @@ export class OutputKeeper {
       ? this.tail.slice(-chars)
       : (this.head + this.tail).slice(-chars);
   }
+
+  /**
+   * Lot P7g: what came after the first `count` characters, as far as it was kept, and how many of
+   * those characters were not kept (the middle of a long output).
+   */
+  since(count: number): { text: string; lost: number } {
+    const from = Math.max(0, Math.min(count, this.total));
+    if (this.dropped === 0) {
+      return { text: (this.head + this.tail).slice(from), lost: 0 };
+    }
+    const tailStart = this.total - this.tail.length;
+    if (from >= tailStart) {
+      return { text: this.tail.slice(from - tailStart), lost: 0 };
+    }
+    if (from < this.head.length) {
+      return { text: `${this.head.slice(from)}${this.tail}`, lost: this.dropped };
+    }
+    return { text: this.tail, lost: tailStart - from };
+  }
 }
 
 const ESCAPE = String.fromCharCode(0x1b);
@@ -777,6 +796,12 @@ export const RUN_COMMAND_DEFINITION = {
       type: "object",
       properties: {
         command: { type: "string", description: "The command line, for example npm test" },
+        // Lot P7g (D-091): the model may ask for it; the card says so, and the user still decides.
+        background: {
+          type: "boolean",
+          description:
+            "true for a command that does not end by itself, such as a development server or a watcher: it then runs in the background and you go on",
+        },
       },
       required: ["command"],
     },
@@ -840,6 +865,8 @@ export const COMMAND_STATES = [
   "unknown",
   "stopped",
   "still_running",
+  // Lot P7g: it went on in the background; how it ended is kept apart (`BackgroundEnd`).
+  "background",
 ] as const;
 export type CommandState = (typeof COMMAND_STATES)[number];
 
@@ -957,6 +984,11 @@ export interface RunningCommand {
    * terminal said that the command ended.
    */
   stop(): Promise<boolean>;
+  /**
+   * Lot P7g: the command leaves the window's turn and keeps its terminal: the next command opens
+   * another one. Returns the way to bring that terminal into view. Absent: it cannot go there.
+   */
+  background?(): { show(): void };
 }
 
 /** The editor's terminal as the session sees it, given by the adapter (or played by a test). */
@@ -1028,3 +1060,461 @@ export class CommandTurns {
     };
   }
 }
+
+// --- Lot P7g (D-091): commands in the background, and the user's own terminals ------------------
+
+/** The tool that reads what a command in the background wrote. */
+export const COMMAND_OUTPUT = "command_output";
+
+/** The most commands in the background at a time, for the whole window. */
+export const MAX_BACKGROUND_COMMANDS = 3;
+
+/** How long a command runs before the user is offered to send it to the background. */
+export const BACKGROUND_AFTER_MS = 5_000;
+
+/** The most ended commands the window keeps, for `command_output` and for their conversations. */
+export const MAX_ENDED_KEPT = 20;
+
+/** How a command in the background ended, as its conversation keeps it. */
+export const BACKGROUND_END_STATES = [
+  "passed",
+  "failed",
+  "unknown",
+  "stopped",
+  "still_running",
+  // Its end was not seen: the window closed or was reloaded while it ran.
+  "closed",
+] as const;
+export type BackgroundEndState = (typeof BACKGROUND_END_STATES)[number];
+
+/**
+ * The end of a command in the background, kept on the answer that was the last when it came, and
+ * given to the model before the next message (format 2 unchanged).
+ */
+export interface BackgroundEnd {
+  /** The call that started it. */
+  callId: string;
+  /** Its number in the window it ran in. */
+  number: number;
+  command: string;
+  end: BackgroundEndState;
+  /** The exit code the terminal reported. */
+  code?: number;
+}
+
+/** The most ends one answer keeps (the oldest go first). */
+export const MAX_BACKGROUND_ENDS = 20;
+
+/** The end a terminal gave, as the conversation keeps it. */
+export function backgroundEndOf(
+  end: CommandEnd,
+  fields: Pick<BackgroundEnd, "callId" | "number" | "command">,
+): BackgroundEnd {
+  const state = stateOfEnd(end);
+  // Only these fields: an entry of the desk carries its output and its terminal too.
+  return {
+    callId: fields.callId,
+    number: fields.number,
+    command: fields.command,
+    end: state === "running" || state === "background" ? "unknown" : state,
+    ...(end.kind === "exit" ? { code: end.code } : {}),
+  };
+}
+
+/** The ends of an answer as a saved file gives them, strictly: anything else is dropped whole. */
+export function parseBackgroundEnds(value: unknown): BackgroundEnd[] | undefined {
+  if (!Array.isArray(value) || value.length === 0 || value.length > MAX_BACKGROUND_ENDS) {
+    return undefined;
+  }
+  const ends: BackgroundEnd[] = [];
+  for (const item of value as unknown[]) {
+    const record =
+      typeof item === "object" && item !== null ? (item as Record<string, unknown>) : undefined;
+    const callId = record?.["callId"];
+    const number = record?.["number"];
+    const command = record?.["command"];
+    const end = record?.["end"];
+    const code = record?.["code"];
+    if (
+      typeof callId !== "string" ||
+      callId === "" ||
+      callId.length > 200 ||
+      typeof number !== "number" ||
+      !Number.isSafeInteger(number) ||
+      number < 1 ||
+      typeof command !== "string" ||
+      command.length > MAX_COMMAND_CHARS ||
+      !(BACKGROUND_END_STATES as readonly unknown[]).includes(end) ||
+      (code !== undefined && (typeof code !== "number" || !Number.isSafeInteger(code)))
+    ) {
+      return undefined;
+    }
+    ends.push({
+      callId,
+      number,
+      command,
+      end: end as BackgroundEndState,
+      ...(code === undefined ? {} : { code }),
+    });
+  }
+  return ends;
+}
+
+/** How a command in the background ended, in the words the model reads. */
+function endSentence(end: BackgroundEnd): string {
+  switch (end.end) {
+    case "passed":
+      return "the terminal reports exit code 0 (success).";
+    case "failed":
+      return end.code === undefined ? "it failed." : `the terminal reports exit code ${end.code}.`;
+    case "unknown":
+      return "the terminal gave no exit code: whether it succeeded is unknown. Do not say that it passed.";
+    case "stopped":
+      return "the user stopped it.";
+    case "still_running":
+      return "the user stopped it, and the program may still be running.";
+    case "closed":
+      return "its end was not seen, because the window was closed or reloaded while it ran, and its terminal with it. How it ended is unknown. Do not say that it passed.";
+  }
+}
+
+/** The line the model reads, before the next message, for a command that ended meanwhile. */
+export function backgroundEndText(end: BackgroundEnd): string {
+  return `[The command started in the background as number ${end.number} (${end.command}) has ended: ${endSentence(end)}]`;
+}
+
+/** A command that runs, or ran, in the background of this window. */
+export interface BackgroundEntry {
+  number: number;
+  command: string;
+  /** The conversation that started it, and its call. */
+  conversation: string;
+  callId: string;
+  since: number;
+  keeper: OutputKeeper;
+  /** How many characters of the output the model has read. */
+  read: number;
+  end?: CommandEnd;
+  /** Its end is written in its conversation. */
+  told: boolean;
+  /** Ctrl+C, then its terminal closed; resolves whether the terminal said that it ended. */
+  stop(): Promise<boolean>;
+  show(): void;
+}
+
+/** The fields given when a command goes to the background. */
+export type BackgroundStart = Pick<
+  BackgroundEntry,
+  "command" | "conversation" | "callId" | "since" | "keeper" | "stop" | "show"
+>;
+
+/**
+ * Lot P7g (D-091): the commands of one window that left its turn, shared by its tabs. At most three
+ * run at a time; each has a number for the model, given once in the window. An end is kept until
+ * its conversation has written it, within `MAX_ENDED_KEPT`.
+ */
+export class BackgroundDesk {
+  private entries: BackgroundEntry[] = [];
+  private next = 1;
+  private readonly listeners = new Set<() => void>();
+
+  /** The commands that still run, oldest first. */
+  get running(): BackgroundEntry[] {
+    return this.entries.filter((entry) => entry.end === undefined);
+  }
+
+  /** Whether no other command can go to the background now. */
+  get full(): boolean {
+    return this.running.length >= MAX_BACKGROUND_COMMANDS;
+  }
+
+  /** A command goes to the background; `undefined` when three already run. */
+  add(start: BackgroundStart, ended: Promise<CommandEnd>): BackgroundEntry | undefined {
+    if (this.full) {
+      return undefined;
+    }
+    const entry: BackgroundEntry = { ...start, number: this.next, read: 0, told: false };
+    this.next += 1;
+    this.entries.push(entry);
+    void ended.then((end) => this.ended(entry, end));
+    this.changed();
+    return entry;
+  }
+
+  /** The command with this number, running or ended, if the window still knows it. */
+  find(number: number): BackgroundEntry | undefined {
+    return this.entries.find((entry) => entry.number === number);
+  }
+
+  /** The commands of one conversation. */
+  of(conversation: string): BackgroundEntry[] {
+    return this.entries.filter((entry) => entry.conversation === conversation);
+  }
+
+  /** Whether this call's command is known to this window. */
+  knows(conversation: string, callId: string): boolean {
+    return this.entries.some(
+      (entry) => entry.conversation === conversation && entry.callId === callId,
+    );
+  }
+
+  /** The ends that their conversation has not written yet, marked as written. */
+  takeEnds(conversation: string): BackgroundEnd[] {
+    const ends: BackgroundEnd[] = [];
+    for (const entry of this.entries) {
+      if (entry.conversation === conversation && entry.end !== undefined && !entry.told) {
+        entry.told = true;
+        ends.push(backgroundEndOf(entry.end, entry));
+      }
+    }
+    return ends;
+  }
+
+  /** The conversations that have an end to write. */
+  untold(): string[] {
+    return [
+      ...new Set(
+        this.entries
+          .filter((entry) => entry.end !== undefined && !entry.told)
+          .map((entry) => entry.conversation),
+      ),
+    ];
+  }
+
+  /** Stops the running commands of a conversation (it was deleted) and forgets them all. */
+  async drop(conversation: string): Promise<number> {
+    const running = this.running.filter((entry) => entry.conversation === conversation);
+    this.entries = this.entries.filter((entry) => entry.conversation !== conversation);
+    this.changed();
+    await Promise.all(running.map((entry) => entry.stop().catch(() => false)));
+    return running.length;
+  }
+
+  /** Called on each change: one added, one ended, some dropped. */
+  onChange(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  private ended(entry: BackgroundEntry, end: CommandEnd): void {
+    if (entry.end !== undefined || !this.entries.includes(entry)) {
+      return;
+    }
+    entry.end = end;
+    // The oldest ends go first, the ones already written before the others.
+    const ended = this.entries.filter((each) => each.end !== undefined);
+    const extra = ended.length - MAX_ENDED_KEPT;
+    if (extra > 0) {
+      const gone = new Set(
+        [...ended.filter((each) => each.told), ...ended.filter((each) => !each.told)].slice(
+          0,
+          extra,
+        ),
+      );
+      this.entries = this.entries.filter((each) => !gone.has(each));
+    }
+    this.changed();
+  }
+
+  private changed(): void {
+    for (const listener of [...this.listeners]) {
+      listener();
+    }
+  }
+}
+
+/** The output since the model's last read, cleaned, marked as data and bounded; then read. */
+function newOutput(entry: BackgroundEntry, maxChars: number): string {
+  const { text, lost } = entry.keeper.since(entry.read);
+  entry.read = entry.keeper.total;
+  const cleaned = cleanOutput(text).replace(IMITATED_MARK, "[mark]");
+  if (cleaned === "") {
+    return lost > 0
+      ? `[${lost} characters it wrote since then were not kept.]`
+      : "It wrote nothing new since then.";
+  }
+  const room = Math.max(400, Math.min(maxChars, MAX_COMMAND_RESULT_CHARS) - 300);
+  const body = boundMiddle(cleaned, "", lost, room);
+  return `${OUTPUT_LEAD}\n${OUTPUT_START}\n${body}\n${OUTPUT_END}`;
+}
+
+/** What the model reads when a command goes to the background: its number, its output so far. */
+export function backgroundResult(entry: BackgroundEntry, maxChars: number): string {
+  return `The command goes on in the background as number ${entry.number}, in a terminal of its own; do not start it again. Call ${COMMAND_OUTPUT} with number ${entry.number} to read what it writes next and how it ends. What it wrote so far:\n${newOutput(entry, maxChars)}`;
+}
+
+/** What `command_output` gives: whether it still runs or how it ended, then what is new. */
+export function commandOutputResult(entry: BackgroundEntry, maxChars: number): string {
+  const status =
+    entry.end === undefined
+      ? `The command in the background as number ${entry.number} still runs.`
+      : `The command in the background as number ${entry.number} has ended: ${endSentence(backgroundEndOf(entry.end, entry))}`;
+  return `${status} What it wrote since your last read:\n${newOutput(entry, maxChars)}`;
+}
+
+/** What the model reads for a number this window does not know. */
+export const NO_SUCH_BACKGROUND_RESULT =
+  "No command of this conversation runs in the background under this number in this window. A reload of the window stops them.";
+
+/** What the model reads when the window already runs the most commands in the background. */
+export const BACKGROUND_FULL_RESULT = `Not run: ${MAX_BACKGROUND_COMMANDS} commands already run in the background, the most at a time. Ask the user to stop one, or run this one without background.`;
+
+/** The tool as the model reads it: offered once a command of the conversation went on. */
+export const COMMAND_OUTPUT_DEFINITION = {
+  type: "function",
+  function: {
+    name: COMMAND_OUTPUT,
+    description:
+      "Read what a command running in the background wrote since your last read, and how it ended once it has. Give the number that run_command gave it.",
+    parameters: {
+      type: "object",
+      properties: {
+        number: { type: "integer", description: "The command's number, for example 1" },
+      },
+      required: ["number"],
+    },
+  },
+} as const;
+
+/** The longest name of a terminal shown in the line or the menu. */
+export const MAX_TERMINAL_NAME_CHARS = 60;
+
+/** The name of a command's own terminal: what it runs, so that the user knows it in the list. */
+export function terminalNameFor(base: string, line: string): string {
+  const shown = line.replace(/\s+/g, " ").trim();
+  const room = MAX_TERMINAL_NAME_CHARS - base.length - 2;
+  return `${base}: ${shown.length > room ? `${shown.slice(0, room - 3)}...` : shown}`;
+}
+
+/**
+ * One of the user's own terminals, as the adapter follows it through the editor's shell
+ * integration: its last command, from the moment the extension started (what was typed before
+ * cannot be read). The terminals of the panel's own commands are not among them.
+ */
+export interface UserTerminal {
+  /** Its number in this window, given in the order the terminals were seen. */
+  number: number;
+  name: string;
+  /** The terminal the user used last. */
+  active?: boolean;
+  /** Its last command, once one was seen. */
+  last?: {
+    command: string;
+    output: OutputKeeper;
+    /** Absent while it runs, or when the terminal gave none. */
+    exitCode?: number;
+    running?: boolean;
+  };
+}
+
+/** The user's terminals, as the adapter gives them (or a test plays them). */
+export interface UserTerminals {
+  list(): UserTerminal[];
+}
+
+/** One `@terminal` of a message: the terminal used last, or the one with this number. */
+export interface TerminalReference {
+  index: number;
+  length: number;
+  number?: number;
+}
+
+const TERMINAL_WORD = /(^|\s)@terminal(?::(\d{1,4}))?(?=$|[\s.,;!?)])/g;
+
+/** The `@terminal` words of a text, at most `MAX_TERMINAL_REFERENCES`. */
+export function terminalReferences(text: string): TerminalReference[] {
+  const found: TerminalReference[] = [];
+  for (const match of text.matchAll(TERMINAL_WORD)) {
+    const index = (match.index ?? 0) + (match[1] ?? "").length;
+    const number = match[2] === undefined ? undefined : Number(match[2]);
+    found.push({
+      index,
+      length: match[0].length - (match[1] ?? "").length,
+      ...(number === undefined ? {} : { number }),
+    });
+    if (found.length >= MAX_TERMINAL_REFERENCES) {
+      break;
+    }
+  }
+  return found;
+}
+
+/** The most `@terminal` words of one message that are read. */
+export const MAX_TERMINAL_REFERENCES = 5;
+
+/** The terminal a reference names: by its number, or the one used last. */
+export function terminalOf(
+  reference: TerminalReference,
+  terminals: readonly UserTerminal[],
+): UserTerminal | undefined {
+  return reference.number === undefined
+    ? (terminals.find((each) => each.active === true) ??
+        terminals.filter((each) => each.last !== undefined).pop())
+    : terminals.find((each) => each.number === reference.number);
+}
+
+/** The text the menu puts in the message for a terminal. */
+export function terminalInsert(terminal: Pick<UserTerminal, "number">): string {
+  return `@terminal:${terminal.number}`;
+}
+
+/** Whether the `@` menu's query asks for the terminals: never offered by itself. */
+export function asksForTerminals(query: string): boolean {
+  const word = query.toLowerCase();
+  return word.length >= 2 && ("terminal".startsWith(word) || /^terminal:\d{0,4}$/.test(word));
+}
+
+/**
+ * What the model reads for a terminal the user referred to: its last command, how it ended, then
+ * the end of its output, cleaned, marked as data and bounded. `lines`: the lines that go, for the
+ * mark under the message box.
+ */
+export function terminalEntry(
+  terminal: UserTerminal,
+  maxChars: number,
+): { header: string; body?: string; lines: number } {
+  const name = `"${terminal.name.slice(0, MAX_TERMINAL_NAME_CHARS)}" (${terminal.number})`;
+  const last = terminal.last;
+  if (last === undefined) {
+    return {
+      header: `The user referred to the terminal ${name}, where no command was seen since the window opened: what was typed before cannot be read.`,
+      lines: 0,
+    };
+  }
+  const ended = last.running
+    ? "It was still running when the message was sent."
+    : last.exitCode === undefined
+      ? "The terminal gave no exit code."
+      : `The terminal reports exit code ${last.exitCode}${last.exitCode === 0 ? " (success)" : ""}.`;
+  const header = `The user referred to the terminal ${name}: its last command was ${last.command.slice(0, MAX_COMMAND_CHARS)}. ${ended}`;
+  const parts = last.output.parts();
+  const output = cleanOutput(parts.end === "" ? parts.start : parts.end).replace(
+    IMITATED_MARK,
+    "[mark]",
+  );
+  if (output === "") {
+    return { header: `${header} It wrote no output.`, lines: 0 };
+  }
+  // The end of the output: a failure is said last. Cut at a line break when one is near.
+  const room = Math.max(400, Math.min(maxChars, MAX_COMMAND_RESULT_CHARS));
+  let shown = output;
+  if (output.length > room) {
+    const kept = output.slice(-room);
+    const lineBreak = kept.indexOf("\n");
+    shown = lineBreak >= 0 && lineBreak < room / 2 ? kept.slice(lineBreak + 1) : kept;
+  }
+  const cut = shown.length < output.length || parts.end !== "";
+  const body = `${OUTPUT_LEAD}\n${OUTPUT_START}\n${cut ? `${TERMINAL_CUT}\n` : ""}${shown}\n${OUTPUT_END}`;
+  return { header, body, lines: shown.split("\n").length };
+}
+
+/** Said in place of the beginning of a terminal's output that does not go. */
+export const TERMINAL_CUT = "[The beginning of the output is left out.]";
+
+/** A keeper for the last command of a user's terminal: its beginning and its end, bounded. */
+export function terminalKeeper(): OutputKeeper {
+  return new OutputKeeper(TERMINAL_KEPT_CHARS);
+}
+
+/** What is kept of the last command of one of the user's terminals, from its start and its end. */
+const TERMINAL_KEPT_CHARS = 50_000;

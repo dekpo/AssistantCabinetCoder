@@ -12,7 +12,7 @@ import {
   type LicenceFacts,
   type OverflowNumbers,
 } from "./codes";
-import { isCommandState } from "./commands";
+import { isCommandState, parseBackgroundEnds } from "./commands";
 import {
   IMAGE_NAME_PATTERN,
   MAX_CHECKPOINT_NOTES,
@@ -328,6 +328,11 @@ function readTurn(value: unknown): Turn | undefined {
   if (notes !== undefined && state !== "pending") {
     turn.notes = notes;
   }
+  // Lot P7g: the commands in the background that ended after this answer.
+  const ends = parseBackgroundEnds(record["backgroundEnds"]);
+  if (ends !== undefined && state !== "pending") {
+    turn.backgroundEnds = ends;
+  }
   return turn;
 }
 
@@ -344,6 +349,8 @@ const MENTION_KINDS: readonly string[] = [
   // records whole and sends it without them).
   "selection",
   "open_file",
+  // Lot P7g: the last command of a user's terminal.
+  "terminal",
 ];
 const MENTION_STATES: readonly string[] = ["whole", "excerpt", "pointer", "outside"];
 
@@ -537,6 +544,16 @@ function readCall(value: unknown): ToolStep | undefined {
   // Lot P5b: what became of a command, dropped when it is not one of the known words.
   if (isCommandState(record["command"])) {
     call.command = record["command"];
+  }
+  // Lot P7g: the number of a command that went to the background.
+  const background = record["background"];
+  if (
+    call.command === "background" &&
+    typeof background === "number" &&
+    Number.isSafeInteger(background) &&
+    background > 0
+  ) {
+    call.background = background;
   }
   // Lot P6d: the refused changes of an accepted edit, dropped when it is not a count.
   const refused = record["refused"];

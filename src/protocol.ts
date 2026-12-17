@@ -128,7 +128,9 @@ export type WebviewMessage =
    * written out), or drop it (nothing is).
    */
   | { type: DictationClick }
-  | { type: FocusChange };
+  | { type: FocusChange }
+  /** Lot P7g (D-091): show the terminal of the command in the background `number`, or stop it. */
+  | { type: BackgroundClick; number: number };
 
 /** Lot P6b: what the microphone and Escape ask. */
 export const DICTATION_CLICKS = ["dictateStart", "dictateStop", "dictateCancel"] as const;
@@ -167,8 +169,23 @@ export const COMMAND_CLICKS = [
   "commandList",
   "commandStop",
   "commandWait",
+  // Lot P7g: the running command goes to the background.
+  "commandBackground",
 ] as const;
 export type CommandClick = (typeof COMMAND_CLICKS)[number];
+
+/** Lot P7g: what a click on a row of the line of the commands in the background asks. */
+export const BACKGROUND_CLICKS = ["backgroundShow", "backgroundStop"] as const;
+export type BackgroundClick = (typeof BACKGROUND_CLICKS)[number];
+
+/** Lot P7g (D-091): a command in the background, as the line above the message box names it. */
+export interface ViewBackground {
+  number: number;
+  text: string;
+  since: number;
+  /** It was started by another conversation than the one shown. */
+  other?: true;
+}
 
 /**
  * Lot P4d: the optional fields of `send`. `images`: the images waiting go with it, so its text may
@@ -412,13 +429,24 @@ export function parseWebviewMessage(value: unknown): WebviewMessage | undefined 
     case "commandReject":
     case "commandList":
     case "commandStop":
-    case "commandWait": {
+    case "commandWait":
+    case "commandBackground": {
       const ask = record["ask"];
       return exactKeys(record, ["type", "ask"]) &&
         typeof ask === "number" &&
         Number.isSafeInteger(ask) &&
         ask > 0
         ? { type, ask }
+        : undefined;
+    }
+    case "backgroundShow":
+    case "backgroundStop": {
+      const number = record["number"];
+      return exactKeys(record, ["type", "number"]) &&
+        typeof number === "number" &&
+        Number.isSafeInteger(number) &&
+        number > 0
+        ? { type, number }
         : undefined;
     }
     case "changeAccept":
@@ -589,16 +617,18 @@ export interface ViewImage {
 export interface ViewMention {
   label: string;
   /** Lot P2g: `selection` and `open_file`, the editor's context the message was sent with. */
-  kind: Exclude<MentionKind, "missing"> | EditorContextKind;
+  kind: Exclude<MentionKind, "missing"> | EditorContextKind | "terminal";
   state: MentionState;
   /** The editor holds changes to the file that are not saved: the saved file is read. */
   unsaved?: true;
+  /** Lot P7g: for a terminal, the sentence of its mark (how many lines of output go). */
+  text?: string;
 }
 
 /** Lot P2f: one row of the `@` menu, as the webview draws it. */
 export interface ViewMenuItem {
   /** Lot P7c: `command`, a command typed with `/`; `dir` then says what it does. */
-  kind: "file" | "folder" | "command";
+  kind: "file" | "folder" | "command" | "terminal";
   name: string;
   dir: string;
   /** What a pick puts in the message. */
@@ -710,6 +740,11 @@ export interface ViewCommand {
   output?: string;
   /** How it ended, when it started: only `passed` is a success. */
   end?: Exclude<CommandState, "running">;
+  /**
+   * Lot P7g: `asked`, the model asked for the background (the card says so before Run);
+   * `offered`, it runs and **Run in background** is shown.
+   */
+  background?: "asked" | "offered";
 }
 
 /** One step of the loop that ended with tool calls: the text before the calls, then the calls. */
@@ -829,6 +864,11 @@ export type ViewTurn =
       unopened?: string;
       /** Lot P7e (D-087): every edit of this answer failed (a sentence); absent otherwise. */
       failedEdits?: string;
+      /**
+       * Lot P7g (D-091): the commands in the background that ended after this answer, each as a
+       * line written by the panel with how it ended; absent when none.
+       */
+      backgroundEnds?: string[];
     };
 
 export interface ViewConversationSummary {
@@ -946,6 +986,8 @@ export interface ViewState {
   commandsNote?: string;
   /** Lot P5c: the files this conversation changed, while nothing runs; absent when none. */
   files?: ViewFileChanges[];
+  /** Lot P7g (D-091): the window's commands that run in the background; absent when none. */
+  background?: ViewBackground[];
 }
 
 /** Lot P4a: an alias of the tested range, as the model menu shows it. */

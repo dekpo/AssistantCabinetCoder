@@ -24,9 +24,11 @@
  */
 import { WindowLine } from "./chat";
 import type { ModelsResult } from "./client";
-import { CommandTurns } from "./commands";
+import { BackgroundDesk, CommandTurns } from "./commands";
+import { addBackgroundEnds } from "./conversation";
 import { summaryOf, type ConversationSummary } from "./history";
 import {
+  BACKGROUND_NOTES,
   COMMAND_PANEL,
   COMPOSER_PANEL,
   DICTATION_PANEL,
@@ -48,7 +50,7 @@ import {
   type ViewTab,
 } from "./protocol";
 import type { ChatSession, SessionHost } from "./session";
-import { StoreError, type ConversationStore } from "./store";
+import { StoreError, type ConversationStore, type LoadResult } from "./store";
 
 /** The most tabs open at once (the owner, 9 December 2026); a further one asks to close one. */
 export const MAX_TABS = 8;
@@ -161,7 +163,15 @@ export function nextInLine<T extends { since: number }>(waiting: readonly T[]): 
 /** What every tab's session shares, from the adapter (the store and the page's post apart). */
 export type SharedHost = Omit<
   SessionHost,
-  "store" | "post" | "badge" | "waitFor" | "tabShown" | "workEnded" | "line" | "commandTurns"
+  | "store"
+  | "post"
+  | "badge"
+  | "waitFor"
+  | "tabShown"
+  | "workEnded"
+  | "line"
+  | "commandTurns"
+  | "background"
 >;
 
 export interface TabsHost {
@@ -207,6 +217,8 @@ export class ConversationTabs {
   private readonly line = new WindowLine();
   /** Lot P5b: one command at a time for every tab together. */
   private readonly commandTurns = new CommandTurns();
+  /** Lot P7g (D-091): the window's commands in the background, three at most for every tab. */
+  private readonly background = new BackgroundDesk();
   private readonly dictation: Dictation;
   /** The tab a dictation began in, and whether one was asked before the page was there. */
   private dictatingTab: Tab | undefined;
@@ -234,6 +246,44 @@ export class ConversationTabs {
       clock: () => host.base.clock(),
       system: system === "macos" ? "macos" : "windows",
     });
+    // Lot P7g: a command of a conversation no tab holds ends: its end is written in its file.
+    this.background.onChange(() => void this.writeEnds());
+  }
+
+  /**
+   * Lot P7g (D-091): writes the ends of the commands in the background whose conversation no tab
+   * holds; a tab's own session writes the ends of its conversation. A file that cannot be read
+   * keeps its ends in the window until it can.
+   */
+  private async writeEnds(): Promise<void> {
+    const held = new Set(this.tabs.map((tab) => this.idOf(tab)));
+    for (const id of this.background.untold()) {
+      if (held.has(id)) {
+        continue;
+      }
+      let conversation: LoadResult;
+      try {
+        conversation = await this.host.store.load(id);
+      } catch {
+        conversation = "unreadable";
+      }
+      // A tab may have opened it meanwhile: its session writes them then.
+      if (conversation === "unreadable" || this.tabs.some((tab) => this.idOf(tab) === id)) {
+        continue;
+      }
+      const ends = this.background.takeEnds(id);
+      if (conversation !== "missing" && addBackgroundEnds(conversation, ends)) {
+        try {
+          await this.host.store.save(conversation);
+          const summary = summaryOf(conversation);
+          for (const tab of this.tabs) {
+            tab.session.noteSaved(summary);
+          }
+        } catch {
+          // Not written: the conversation says, when opened, that the end is unknown.
+        }
+      }
+    }
   }
 
   /** The session of the tab shown (for the adapter's commands and the tests). */
@@ -572,6 +622,10 @@ export class ConversationTabs {
       await this.dropTab(holder);
     }
     this.logTab("delete");
+    // Lot P7g: a command of the deleted conversation would run on with nobody to read its end.
+    if ((await this.background.drop(id)) > 0) {
+      this.host.base.notify?.("information", BACKGROUND_NOTES.deleted);
+    }
   }
 
   /** Closes a tab: a working one after the user's yes; its conversation stays in History. */
@@ -583,8 +637,14 @@ export class ConversationTabs {
     if (!this.tabs.includes(tab)) {
       return;
     }
+    // Lot P7g: what becomes of its commands in the background is said, not guessed.
+    const id = this.idOf(tab);
+    if (this.background.running.some((entry) => entry.conversation === id)) {
+      this.host.base.notify?.("information", BACKGROUND_NOTES.closedTab);
+    }
     await this.dropTab(tab);
     this.logTab("close");
+    void this.writeEnds();
   }
 
   /** Takes a tab out of the strip and frees its session; the last tab is replaced by a new one. */
@@ -727,6 +787,7 @@ export class ConversationTabs {
       },
       line: this.line,
       commandTurns: this.commandTurns,
+      background: this.background,
       waitFor: () => this.waitingFor(tab),
       tabShown: () => tab === this.active,
       workEnded: () => {
