@@ -1,6 +1,6 @@
 # Lot P8a: what was checked, said by the panel, and a lost tool call
 
-> **Ready to launch once P7g is merged into `develop`** (P7g built on 17 December 2026, 0.32.0, D-091; its human test `docs/human-tests/P7g-background.md`). It waits for no other project. Written on 17 December 2026 (D-090).
+> **Ready to launch once P7g is merged into `develop`** (P7g built on 17 December 2026, 0.32.0, D-091; its human test `docs/human-tests/P7g-background.md` passed on Windows on 17 December 2026 after four fixes, the macOS run still to come). It waits for no other project. Written on 17 December 2026 (D-090).
 
 Branch: `feat/p8a-verification-report`, from `develop`. Version: the next minor one. Estimate: 5 hours, and 10 minutes of test.
 
@@ -12,7 +12,7 @@ Branch: `feat/p8a-verification-report`, from `develop`. Version: the next minor 
 
 - `ViewTurn.lastCommand` (`session.lastCommandOf`) already gives the last command and its exit code; `ViewState.files` the changed files; `refusedEdits` and `failedEdits` the edits that were not applied; `CommandState` what became of a command. Nothing of the report needs saving: it is made from the steps, like these lines.
 - `list_problems` and the problems after an edit give the editor's own errors (D-067).
-- **From P7g (0.32.0, D-091):** a command sent to the background is saved with `ToolStep.command` `"background"` and its number (`ToolStep.background`); while it runs it proves nothing. Its end comes later, on the answer that was last then (`AssistantTurn.backgroundEnds`: `passed`, `failed` with `code`, `unknown`, `stopped`, `still_running`, `closed`). `closed` and `unknown` are never a success. `conversation.backgroundWithoutEnd` lists the calls whose end is not known yet.
+- **From P7g (0.32.0, D-091):** a command sent to the background is saved with `ToolStep.command` `"background"` and its number (`ToolStep.background`); while it runs it proves nothing. Its end comes later, on the answer that was last then (`AssistantTurn.backgroundEnds`: `passed`, `failed` with `code`, `unknown`, `stopped`, `still_running`, `closed`). `closed` and `unknown` are never a success; a command the user stopped is `stopped` whatever its exit code (found in the human test). `conversation.backgroundWithoutEnd` lists the calls whose end is not known yet.
 - A command that passed **before** the last edit proves nothing about the code after it. This order is the heart of the lot.
 - The server's `docs/handoffs/CODER-EXTENSION.md` section 13.3 (read only, its `develop`): at `medium`, which becomes the default of `coder-medium` in its packages of 20 December 2026, a tool call can arrive as the final answer: `finish_reason` `stop`, no `tool_calls`, and a whole `content` that is one JSON object holding every required argument of an offered tool (3 runs of 30). Nothing in `src/` handles it today.
 

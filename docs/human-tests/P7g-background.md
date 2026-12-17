@@ -14,7 +14,7 @@ Follows `docs/HUMAN-TESTS-PROTOCOL.md`: no action needs to be faster than about 
 
 - **A separate VS Code profile** on the Windows PC, `C:\Users\elise\p7g-test` (its own settings and extensions), with package 0.32.0 installed, the server `http://192.168.75.1:1975` set, the editor's own chat hidden, the folder trusted. The normal VS Code and Cursor are not touched.
 - **An invented project**, `C:\Users\elise\p7g-test\project`: `npm run dev` starts a pretend server that writes a line every 3 seconds and never ends; `npm test` fails, because `total()` in `src/cart.js` forgets the quantity.
-- **The model:** `cabinet-medium`, mode **Manual**.
+- **The model:** `coder-medium`, mode **Manual**. Never a `cabinet-*` model: those are the desktop application's (D-035), even when the server lists one among the code models (it listed `cabinet-small` and `cabinet-xxl` on 17 December 2026).
 - **On the Mac**, the same steps 1 to 6 with the package 0.32.0 and the same project, in zsh (the lot asks for both systems). The agent has no key to the Mac: how the files get there is settled with the owner before.
 
 ## The steps
@@ -61,4 +61,25 @@ Pourquoi ce test echoue-t-il ?
 
 ## Run record
 
-Not played yet.
+**Windows 11, 17 December 2026, played by the owner** in the test profile (VS Code 1.143.1, package 0.32.0, server `http://192.168.75.1:1975`, model `coder-medium`, mode Manual, theme Dark Modern). Screenshots sent as they were: 3 shows steps 1 and 2, 4 step 3, 5 step 4, 6 step 4 again after the fixes, 7 and 8 step 5 in PowerShell, 9 and 10 step 5 in Git Bash, 11 the mark of step 5, 12 step 6, 13 step 7. The agent checked the saved conversation files for steps 6 and 7.
+
+| Step | Result                                                                                                                                                                                                                                                                                                                                                          |
+| ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1    | **Passed.** The card said "in the background as number 1", the terminal **Cabinet Coder: npm run dev** ran, the answer went on.                                                                                                                                                                                                                                 |
+| 2    | **Passed.** The line **In the background**: 1, `npm run dev`, its time, **Show**, **Stop**.                                                                                                                                                                                                                                                                     |
+| 3    | **Passed.** A step **Command output 1 · still running**, and an answer that described the server's lines. The model told the user to call `command_output` (fault 2).                                                                                                                                                                                           |
+| 4    | **Failed, then passed after a fix.** The line went, but the end said **exit code 1**: npm on Windows ends with 1 on Ctrl+C (fault 1). Played again on the fixed package: **Background command 1 (npm run dev): stopped**, and the model named only the Stop button.                                                                                             |
+| 5    | **Passed in Git Bash.** In a PowerShell terminal, Windows refused `npm.ps1` (scripts disabled, the system's default, left as it is) and the menu said "no command seen since the window opened" for a terminal where a command was typed (fault 3). In Git Bash: **Terminal 1 · bash, last: npm test**, then the mark **Terminal 1 (bash): 6 lines of output**. |
+| 6    | **Passed.** The mark **terminal:1 · whole** under the message; the answer named `total()` forgetting the quantity in `src/cart.js`. The saved message carried "its last command was npm test. The terminal reports exit code 1." and the 6 lines; the answer did not repeat the code, the model's choice.                                                       |
+| 7    | **Passed.** After the reload: **Background command 1 (npm run dev): the window closed while it ran, and its terminal with it: result unknown**. The model's answer before the reload still named `command_output` (the third fix, in the system prompt, came after).                                                                                            |
+
+**Faults found and fixed during the run** (each with a test, D-091):
+
+1. A command in the background stopped by the user was said ended with the program's exit code (1 for npm on Windows): its end is now **stopped**, whatever the code; a command that ends by itself keeps its code.
+2. The model told the user to call `command_output`, its own tool: the tool's description, the result that sends a command to the background, and the system prompt for commands now say that the tools are the model's alone and are never named to the user.
+3. A terminal VS Code cannot follow (shell integration off, as in a Windows PowerShell that refuses scripts) was said to have "no command seen": the menu, the mark and what the model reads now say that its commands cannot be followed, and point to Git Bash.
+4. Found while checking the tests: on Windows, a conversation saved while it was being read failed (`EPERM`, 105 of 200 saves in a measure), so the end of a command written in a closed tab's file could be lost. `store.ts` now tries the rename again, a little later each time, for about ten seconds at most.
+
+**Left for later:** the `@` menu's title says **Files and folders** when it lists terminals too. A test of the agent loop (`test/session-agent.test.ts`, "follows the next message after a stopped loop") fails about one run in three on this PC, also at commit 2235cc0: older than this lot, proposed to the owner as a session of its own.
+
+**macOS:** not played yet. The owner sends the package and the project by mail (`p7g-mac.zip`, rebuilt with the fixes); the run record of the Mac is added here when the screenshots come back.

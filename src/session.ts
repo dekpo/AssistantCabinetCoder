@@ -2815,6 +2815,7 @@ export class ChatSession {
           terminal.name,
           entry.lines,
           terminal.last !== undefined,
+          terminal.blind === true,
         ),
       });
       records.push({
@@ -2899,7 +2900,10 @@ export class ChatSession {
       const rows: ViewMenuItem[] = listed.map((terminal) => ({
         kind: "terminal",
         name: `Terminal ${terminal.number} ${String.fromCharCode(0xb7)} ${terminal.name.slice(0, MAX_TERMINAL_NAME_CHARS)}`,
-        dir: describeTerminalRow(terminal.last?.command.slice(0, MAX_TERMINAL_NAME_CHARS)),
+        dir: describeTerminalRow(
+          terminal.last?.command.slice(0, MAX_TERMINAL_NAME_CHARS),
+          terminal.blind === true,
+        ),
         insert: `${terminalInsert(terminal)} `,
       }));
       items = [...rows, ...items].slice(0, MENU_ITEMS);
@@ -3883,6 +3887,17 @@ export class ChatSession {
       return undefined;
     }
     const handle = running.background();
+    // Stopped by the user (Stop on its row, its conversation deleted): its end is "stopped", whatever
+    // exit code the program gave to Ctrl+C (found in the human test, 17 December 2026: npm gives 1).
+    let stopping = false;
+    let stoppedBy: (end: CommandEnd) => void = () => undefined;
+    const byUser = new Promise<CommandEnd>((resolve) => {
+      stoppedBy = resolve;
+    });
+    const ended = Promise.race([
+      running.ended.then((end): CommandEnd => (stopping ? { kind: "stopped", ended: true } : end)),
+      byUser,
+    ]);
     return this.background.add(
       {
         command: card.command,
@@ -3890,10 +3905,15 @@ export class ChatSession {
         callId: card.callId,
         since: card.since ?? this.host.clock(),
         keeper,
-        stop: () => running.stop(),
+        stop: async () => {
+          stopping = true;
+          const said = await running.stop().catch(() => false);
+          stoppedBy({ kind: "stopped", ended: said });
+          return said;
+        },
         show: () => handle.show(),
       },
-      running.ended,
+      ended,
     );
   }
 

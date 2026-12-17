@@ -29,7 +29,7 @@ import {
 } from "../src/commands";
 import type { AssistantTurn, ChatBody, ToolStep } from "../src/conversation";
 import { formatCallLine, type CallRecord } from "../src/log";
-import { BACKGROUND_NOTES, TERMINAL_MISSING_MARK } from "../src/messages";
+import { BACKGROUND_NOTES, TERMINAL_BLIND, TERMINAL_MISSING_MARK } from "../src/messages";
 import { withListed } from "../src/commands";
 import type { HostMessage, ViewCommand, ViewState, ViewTurn } from "../src/protocol";
 import {
@@ -672,5 +672,62 @@ describe("@terminal in a message", () => {
     Object.defineProperty(host.workspace, "terminals", { value: undefined });
     await session.receive({ type: "send", text: "see @terminal" });
     assert.equal(JSON.stringify(bodies[0]?.messages).includes("referred to the terminal"), false);
+  });
+});
+
+describe("found in the human test (17 December 2026)", () => {
+  it("says stopped when the user stops it, whatever exit code the program gives to Ctrl+C", async () => {
+    const { host, session, terminal } = await setup([[run("npm run dev", true)]]);
+    // As npm on Windows: Ctrl+C ends it with exit code 1.
+    const start = terminal.start.bind(terminal);
+    terminal.start = async (line, folder, onOutput) => {
+      const running = await start(line, folder, onOutput);
+      const opened = terminal.open.at(-1);
+      return {
+        ...running,
+        stop: () => {
+          terminal.stops.push(line);
+          opened?.end({ kind: "exit", code: 1 });
+          return Promise.resolve(true);
+        },
+      };
+    };
+    const sending = session.receive({ type: "send", text: "start it" });
+    const asked = await cardIn(host, "asking");
+    await session.receive({ type: "commandRun", ask: asked.ask });
+    await sending;
+    await session.receive({ type: "backgroundStop", number: 1 });
+    await until(() => (answerOf(host.state()).backgroundEnds ?? []).length === 1);
+    assert.deepEqual(answerOf(host.state()).backgroundEnds, [
+      "Background command 1 (npm run dev): stopped",
+    ]);
+    const answer = session.conversation.turns.at(-1) as AssistantTurn;
+    assert.equal(answer.backgroundEnds?.[0]?.end, "stopped");
+    assert.equal(answer.backgroundEnds?.[0]?.code, undefined);
+  });
+
+  it("still says the exit code of a command that ended by itself", async () => {
+    const { host, session, terminal } = await setup([[run("npm run dev", true)]]);
+    const sending = session.receive({ type: "send", text: "start it" });
+    const asked = await cardIn(host, "asking");
+    await session.receive({ type: "commandRun", ask: asked.ask });
+    await sending;
+    terminal.open[0]?.end({ kind: "exit", code: 1 });
+    await until(() => (answerOf(host.state()).backgroundEnds ?? []).length === 1);
+    assert.deepEqual(answerOf(host.state()).backgroundEnds, [
+      "Background command 1 (npm run dev): exit code 1",
+    ]);
+  });
+});
+
+describe("a terminal the editor cannot follow (human test, 17 December 2026)", () => {
+  it("is offered in the menu with why nothing of it can be read", async () => {
+    const { host, session } = await setup([]);
+    host.workspace.terminals.list_ = [{ number: 2, name: "powershell", blind: true }];
+    await session.receive({ type: "mentionQuery", id: 1, query: "ter" });
+    await until(() => host.posted.some((message) => message.type === "mentionResults"));
+    const results = host.posted.filter((message) => message.type === "mentionResults").pop();
+    assert.ok(results?.type === "mentionResults");
+    assert.equal(results.items[0]?.dir, TERMINAL_BLIND);
   });
 });

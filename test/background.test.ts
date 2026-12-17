@@ -19,9 +19,11 @@ import {
   MAX_TERMINAL_REFERENCES,
   NO_SUCH_BACKGROUND_RESULT,
   OUTPUT_LEAD,
+  OWN_TOOL_NOTE,
   OutputKeeper,
   RUN_COMMAND,
   RUN_COMMAND_DEFINITION,
+  RUN_COMMAND_PROMPT,
   TERMINAL_CUT,
   asksForTerminals,
   backgroundEndOf,
@@ -48,7 +50,12 @@ import {
   type Conversation,
 } from "../src/conversation";
 import { parseConversation, serializeConversation } from "../src/history";
-import { describeBackgroundEnd, describeTerminalMark, describeTerminalRow } from "../src/messages";
+import {
+  TERMINAL_BLIND,
+  describeBackgroundEnd,
+  describeTerminalMark,
+  describeTerminalRow,
+} from "../src/messages";
 import { parseMentions } from "../src/mentions";
 import { parseWebviewMessage } from "../src/protocol";
 import { ROLE_TOOL_WORDS } from "../src/roles";
@@ -551,5 +558,45 @@ describe("@terminal", () => {
     const long = terminalNameFor("Cabinet Coder", "x".repeat(200));
     assert.equal(long.length, MAX_TERMINAL_NAME_CHARS);
     assert.ok(long.endsWith("..."));
+  });
+});
+
+describe("found in the human test (17 December 2026)", () => {
+  it("tells the model that command_output is its own tool, never the user's", () => {
+    const desk = new BackgroundDesk();
+    const entry = desk.add(started().start, new Promise(() => undefined));
+    assert.ok(entry !== undefined);
+    assert.ok(backgroundResult(entry, 10_000).includes(OWN_TOOL_NOTE));
+    assert.ok(COMMAND_OUTPUT_DEFINITION.function.description.includes(OWN_TOOL_NOTE));
+    assert.match(OWN_TOOL_NOTE, /the user cannot call it/);
+    assert.match(OWN_TOOL_NOTE, /never tell the user to use it/);
+  });
+});
+
+describe("a terminal whose commands cannot be followed (human test, 17 December 2026)", () => {
+  it("says so in the menu, the mark and what the model reads, never that nothing was typed", () => {
+    const blind: UserTerminal = { number: 2, name: "powershell", blind: true };
+    assert.equal(describeTerminalRow(undefined, true), TERMINAL_BLIND);
+    assert.equal(
+      describeTerminalMark(2, "powershell", 0, false, true),
+      `Terminal 2 (powershell): ${TERMINAL_BLIND}`,
+    );
+    const entry = terminalEntry(blind, 10_000);
+    assert.equal(entry.body, undefined);
+    assert.match(entry.header, /cannot follow \(its shell integration is off\)/);
+    assert.match(entry.header, /Ask the user to paste/);
+    assert.equal(entry.header.includes("no command was seen"), false);
+  });
+
+  it("keeps the old words for a followed terminal with no command yet", () => {
+    assert.equal(describeTerminalRow(undefined), "no command seen since the window opened");
+    assert.match(terminalEntry({ number: 1, name: "zsh" }, 10_000).header, /no command was seen/);
+    assert.equal(describeTerminalRow("npm test", true), "last: npm test");
+  });
+});
+
+describe("the tools are the model's own (human test, 17 December 2026)", () => {
+  it("is said in the system prompt whenever commands can run", () => {
+    assert.match(RUN_COMMAND_PROMPT, /do not tell the user to call run_command or command_output/);
   });
 });

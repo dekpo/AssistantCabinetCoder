@@ -1237,10 +1237,11 @@ export function describeTerminalMark(
   name: string,
   lines: number,
   seen: boolean,
+  blind = false,
 ): string {
   const who = `Terminal ${number} (${name})`;
   if (!seen) {
-    return `${who}: no command seen since the window opened`;
+    return `${who}: ${blind ? TERMINAL_BLIND : "no command seen since the window opened"}`;
   }
   return lines === 1 ? `${who}: 1 line of output` : `${who}: ${lines} lines of output`;
 }
@@ -1248,9 +1249,19 @@ export function describeTerminalMark(
 /** Lot P7g: a `@terminal` that names no terminal of this window. */
 export const TERMINAL_MISSING_MARK = "Terminal: none with this number in this window";
 
+/**
+ * Lot P7g: a terminal whose commands the editor cannot follow (its shell integration is off, as in a
+ * Windows PowerShell where scripts are disabled; found in the human test, 17 December 2026).
+ */
+export const TERMINAL_BLIND =
+  "its commands cannot be followed (shell integration off; on Windows, try Git Bash)";
+
 /** Lot P7g: what a row of the `@` menu says of a terminal: its last command, or none. */
-export function describeTerminalRow(command: string | undefined): string {
-  return command === undefined ? "no command seen since the window opened" : `last: ${command}`;
+export function describeTerminalRow(command: string | undefined, blind = false): string {
+  if (command !== undefined) {
+    return `last: ${command}`;
+  }
+  return blind ? TERMINAL_BLIND : "no command seen since the window opened";
 }
 
 /** Lot P6c (D-082): the words of a calculation's card. Sent to the webview with the other labels. */

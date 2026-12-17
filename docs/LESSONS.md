@@ -703,3 +703,21 @@ A command against the file and the code found all three before the report reache
 17 December 2026, Lot P7g. `backgroundEndOf` spread the entry it was given into the end it returned: the desk's entry carries the command's output and its terminal's functions, so the saved conversation would have held the whole output beside the end, and the strict reader would have dropped the end on reading it back. A `deepEqual` on the returned value showed it at once.
 
 **Rule:** a record that is saved is built field by field from what it needs, never by spreading a larger object, and its test compares it whole (`deepEqual`), not one field.
+
+## 117. A stop by the user was reported as the program's failure
+
+17 December 2026, Lot P7g, human test. The test's fake terminal ended a stopped command with "stopped"; the real one passed on what the program did with Ctrl+C, and npm on Windows ends with exit code 1. The panel then wrote **exit code 1** under the answer for a command the user had stopped on purpose.
+
+**Rule:** what the user did is recorded from the user's action, not read back from the program's reaction to it. A fake of the editor plays the real system's reaction too (here a test whose stop ends with exit code 1), not only the convenient one.
+
+## 118. A test that fails one run in three hid a lost save
+
+17 December 2026, Lot P7g. While the fixes of the human test were checked, the test of a closed tab's end failed now and then. Measured instead of rerun: on Windows a rename over a file that someone reads is refused (`EPERM`), and 105 of 200 saves made during reads failed. The end of a command written in a closed conversation could be lost for good.
+
+**Rule:** a test that fails now and then is measured before it is called flaky, and compared with the last validated commit (a copy made with `git archive`, which changes nothing). On Windows every write by rename is tried again while the target is held.
+
+## 119. The model named its own tool to the user
+
+17 December 2026, Lot P7g, human test. The model told the user "call `command_output` with number 1", a tool the user cannot call. A note in the tool's description and result reduced it, not stopped it; the sentence in the system prompt came last.
+
+**Rule:** a new tool comes with one sentence in the system prompt saying that it is the model's and is never named to the user, and the human test looks for the tool's name in the answers.

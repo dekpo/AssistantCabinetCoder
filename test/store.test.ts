@@ -196,3 +196,35 @@ describe("FileStore", () => {
     assert.equal(shown.includes("SECRET"), false);
   });
 });
+
+describe("a save while the file is read (human test of Lot P7g, 17 December 2026)", () => {
+  it("is not lost: Windows refuses the rename for a moment, and it is tried again", async () => {
+    const store = new FileStore(path.join(parent, "read-while-saved"));
+    const conversation = newConversation(newConversationId(T0), T0, "m");
+    await store.save(conversation);
+    let reading = true;
+    const reader = (async () => {
+      while (reading) {
+        await store.load(conversation.id).catch(() => undefined);
+        // A reader that comes back often, as the panel and an antivirus do, never without a pause.
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+    })();
+    let failed = 0;
+    try {
+      for (let index = 0; index < 60; index += 1) {
+        conversation.title = `title ${index}`;
+        await store.save(conversation).catch(() => {
+          failed += 1;
+        });
+      }
+    } finally {
+      reading = false;
+      await reader;
+    }
+    assert.equal(failed, 0);
+    const loaded = await store.load(conversation.id);
+    assert.ok(typeof loaded === "object");
+    assert.equal(loaded.title, "title 59");
+  });
+});

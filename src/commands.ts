@@ -783,7 +783,7 @@ export const REJECTED_COMMAND_RESULT =
 
 /** The sentence added to the system prompt when commands are offered. */
 export const RUN_COMMAND_PROMPT =
-  "To run the project's tests or build, call run_command, one command per call; the user may have to accept it. After you change code, run the tests and fix what fails. Say that tests pass only when a result you read says so.";
+  "To run the project's tests or build, call run_command, one command per call; the user may have to accept it. After you change code, run the tests and fix what fails. Say that tests pass only when a result you read says so. The tools are yours alone, never the user's: do not tell the user to call run_command or command_output, and do not quote their names; say what you ran or can read for them.";
 
 /** The tool as the model reads it (the shape of `tools.ToolDefinition`, joined by Lot P5b). */
 export const RUN_COMMAND_DEFINITION = {
@@ -1066,6 +1066,12 @@ export class CommandTurns {
 /** The tool that reads what a command in the background wrote. */
 export const COMMAND_OUTPUT = "command_output";
 
+/**
+ * The tool is the model's own: found in the human test (17 December 2026), the model told the user
+ * to call it. The user has the row's Show button and the terminal; the model reads it for them.
+ */
+export const OWN_TOOL_NOTE = `${COMMAND_OUTPUT} is your tool: the user cannot call it, so never tell the user to use it or quote it; read the output yourself when it helps, and to the user say only that the command runs in the background, that its terminal shows it, and that the Stop button above the message box stops it.`;
+
 /** The most commands in the background at a time, for the whole window. */
 export const MAX_BACKGROUND_COMMANDS = 3;
 
@@ -1340,7 +1346,7 @@ function newOutput(entry: BackgroundEntry, maxChars: number): string {
 
 /** What the model reads when a command goes to the background: its number, its output so far. */
 export function backgroundResult(entry: BackgroundEntry, maxChars: number): string {
-  return `The command goes on in the background as number ${entry.number}, in a terminal of its own; do not start it again. Call ${COMMAND_OUTPUT} with number ${entry.number} to read what it writes next and how it ends. What it wrote so far:\n${newOutput(entry, maxChars)}`;
+  return `The command goes on in the background as number ${entry.number}, in a terminal of its own; do not start it again. Call ${COMMAND_OUTPUT} with number ${entry.number} to read what it writes next and how it ends. ${OWN_TOOL_NOTE} What it wrote so far:\n${newOutput(entry, maxChars)}`;
 }
 
 /** What `command_output` gives: whether it still runs or how it ended, then what is new. */
@@ -1364,8 +1370,7 @@ export const COMMAND_OUTPUT_DEFINITION = {
   type: "function",
   function: {
     name: COMMAND_OUTPUT,
-    description:
-      "Read what a command running in the background wrote since your last read, and how it ended once it has. Give the number that run_command gave it.",
+    description: `Read what a command running in the background wrote since your last read, and how it ended once it has. Give the number that run_command gave it. ${OWN_TOOL_NOTE}`,
     parameters: {
       type: "object",
       properties: {
@@ -1395,6 +1400,11 @@ export interface UserTerminal {
   /** Its number in this window, given in the order the terminals were seen. */
   number: number;
   name: string;
+  /**
+   * The editor cannot follow its commands (its shell integration is off, as in a Windows PowerShell
+   * where scripts are disabled): found in the human test, 17 December 2026. Only without a command.
+   */
+  blind?: true;
   /** The terminal the user used last. */
   active?: boolean;
   /** Its last command, once one was seen. */
@@ -1477,7 +1487,9 @@ export function terminalEntry(
   const last = terminal.last;
   if (last === undefined) {
     return {
-      header: `The user referred to the terminal ${name}, where no command was seen since the window opened: what was typed before cannot be read.`,
+      header: terminal.blind
+        ? `The user referred to the terminal ${name}, whose commands the editor cannot follow (its shell integration is off): nothing of it can be read. Ask the user to paste what matters, or to run the command again in a terminal the editor follows.`
+        : `The user referred to the terminal ${name}, where no command was seen since the window opened: what was typed before cannot be read.`,
       lines: 0,
     };
   }

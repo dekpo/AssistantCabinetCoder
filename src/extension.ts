@@ -1062,6 +1062,10 @@ function editorTerminals(own: (terminal: vscode.Terminal) => boolean): {
               name: each.name,
               ...(vscode.window.activeTerminal === each ? { active: true } : {}),
               ...(seen === undefined ? {} : { last: seen.last }),
+              // Lot P7g: no command can be seen there (found in the human test).
+              ...(seen === undefined && each.shellIntegration === undefined
+                ? { blind: true as const }
+                : {}),
             };
           })
           .sort((a, b) => a.number - b.number),

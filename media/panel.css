@@ -754,6 +754,14 @@ svg {
   cursor: default;
 }
 
+/* The list of models opens on the button's colour, which is see-through: on Windows it read as
+   pale text on white (the owner's human test of P7g). Its rows take the editor's drop-down colours. */
+.model option,
+.model optgroup {
+  color: var(--vscode-dropdown-foreground, var(--vscode-foreground));
+  background: var(--vscode-dropdown-background, var(--vscode-editor-background));
+}
+
 .send {
   display: flex;
   align-items: center;

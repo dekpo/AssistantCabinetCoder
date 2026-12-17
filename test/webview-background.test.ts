@@ -183,6 +183,16 @@ describe("the line of the background", () => {
   });
 });
 
+describe("found in the human test (17 December 2026)", () => {
+  it("gives the rows of the model list the editor's drop-down colours, never the see-through one", () => {
+    const css = readText("media/panel.css");
+    assert.match(
+      css,
+      /\.model option,\n\.model optgroup \{\n {2}color: var\(--vscode-dropdown-foreground, var\(--vscode-foreground\)\);\n {2}background: var\(--vscode-dropdown-background, var\(--vscode-editor-background\)\);/,
+    );
+  });
+});
+
 describe("the mark of a terminal", () => {
   it("says which terminal and how many lines go", () => {
     const page = start();
