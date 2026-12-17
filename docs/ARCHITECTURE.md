@@ -481,3 +481,22 @@ Everything that knows about a calculation is in `src/tables.ts`; the editor give
 3. **The desk of one answer** (`tableDesk`) stands between the model and the engine. It completes or rewords the question, with the user's own words: a lost group (`withAskedGroup`), a sign written as words (`comparisonInWords`), a count under a comparison, asked as the total that counts the same rows (`rowsCompared`, `countOf`), a value left out, as the exact difference of two totals (`leavesOut`, `without`). What differs from the model's question is said in the card (`ComputedTable.asked`). After `busy` or a minute of silence nothing is asked again in that answer.
 4. **Doubts.** `doubtsOf` compares the question with the result (`TABLE_DOUBTS`). A doubt is a warning in the model's result, in the card and under the answer, never a refusal.
 5. **What is kept.** `ToolStep.table` (`cardTable`, read back by `readCardTable`; format 2 unchanged). A failure is a code with one sentence (`tableFailure`, `messages.TABLE_NOTES`).
+6. **What the engine did not read** (Lot P7e). `not_understood` becomes doubts of the kind `unread` (`withUnread`), which take the place of our vaguer ones.
+
+## Outside repositories (Lot P7b, D-085)
+
+1. **The pure part** is `src/repositories.ts`: the address read and written again, the `git` command, the path of a copy, the texts of the model. The editor's part is `editorRepositories` in `extension`: it makes and removes the folders, and says when a copy is whole (`.git/index`, which git writes last).
+2. **One call** of `open_repository` goes to `session.openRepository`: the address, a copy already there, the card (the same `CommandCard` as a command, with `about`), the turn of the window, `runOnCard`, then the copy itself is looked at. The terminal's word is never enough.
+3. **Reading a copy.** `openedIn(conversation)` names the copies from the saved calls, so nothing new is saved. `tools.inRepository` sends a call whose path starts with `repos/<name>` to the same runners with the library as their only root. A copy deleted since gives `DELETED_COPY_RESULT`.
+
+**Rule:** nothing in a copy is ever written or run. A new tool that writes refuses a path of a copy in `inRepository`.
+
+## Web addresses and the panel's lines (Lots P7a and P7e, D-084, D-087)
+
+`src/web.ts` reads the addresses of the user's text and compares them with the calls of the answer. `session.markUnopened` puts the line in `ViewTurn.unopened`; `webPart` adds the sentence to the system prompt, only when an address exists. `failedEditsOf` gives `ViewTurn.failedEdits`. Like `refusedEdits`, these lines are made from the steps when the view is drawn, and nothing of them is saved.
+
+## Commands typed with `/` (Lot P7c, D-086)
+
+`src/slash.ts` holds the five built-in tasks and reads the project's files through the workspace's rules. The page asks with `slashQuery` and receives `mentionResults`, the menu of `@`. At the send, `slashRecord` gives a mention record of the kind `command`, which goes before the message like a reference. A queued message that starts with `/` never joins a running answer (`composer.canJoin`).
+
+**To add a built-in command:** its name in `BUILT_IN_COMMANDS`, its task in `TASKS`, its line in `messages.SLASH_DESCRIPTIONS`. The task is neutral, says what not to do, and is tried on a small model.

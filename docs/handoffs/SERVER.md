@@ -754,3 +754,26 @@ Your answer to section 27 had not arrived (read at `f5ca735`), so we tried the c
 **Not tried:** the edition installed by its own installer, the **Command Prompt** entry of its Start menu, a licence refusal. For the licence our sentence follows your user guide; please say if the command differs in this edition.
 
 **Still open from section 27:** points 1 (an entry of the icon that does all this without a terminal, the most useful of all), 3 (from how much memory you recommend `coder-mini`) and 5 (the edition named by the server), and the real licence refusal for our release.
+
+## 29. Completion while typing needs a route of yours (17 December 2026, extension D-083)
+
+**Why now.** The owner asked for every large gap with the other assistants to be filled. Completion while typing is the one that developers see first. We had written that VS Code keeps it for Copilot: that was wrong, any extension can give completions. Your contract, section 6, names inline (fill-in-the-middle) completion among the things the door does not do, so nothing can be built before your answer.
+
+### What we ask
+
+1. **A route for one completion**, for example `POST /ide/v1/completions`, announced by a flag in `features`: the text before the cursor, the text after it, the name of the language, a small maximum of tokens, stop words; the reply is the text to insert. Streaming is not needed.
+2. **The markers of the model stay on your side.** Each model family writes "before" and "after" with its own words. The panel sends two texts and no marker.
+3. **A model for it**, named by the model list (for example `data[].completion: true`). It must be small: a completion that comes after about 700 ms is of no use to a person who types.
+4. **A queue of its own, or no queue.** A completion is worth nothing after a second: refuse at once when the machine is busy, rather than wait in the line of the conversations. A request closed by us must free the machine at once, since most of them are given up at the next key.
+5. **A key and a licence** as for the conversation route.
+
+### What we need to know before any code
+
+- **The measure, on the tower and on the Mac:** the time to a first completion of about 30 tokens with 2 000 tokens before the cursor, with your best small model, while a conversation runs and while none does. If it is above about one second, we would rather not build it, and we will say so to our owner.
+- Whether a second model in memory is possible on the machines of your customers.
+
+**Also wanted later, not asked now:** embeddings on `/ide/v1` for a search by meaning. Our own measure comes first: today `search_text` and `find_symbol` find what the agent needs in our trials.
+
+**Still open:** everything listed at the end of section 28, and our copy of the contract, one line behind yours, which the owner copies.
+
+Please answer in your `docs/handoffs/CODER-EXTENSION.md`, in a new section. A prompt that your owner can launch in your project is in `docs/SESSION/OTHER-PROJECTS/SERVER-completion.md` of our repository.

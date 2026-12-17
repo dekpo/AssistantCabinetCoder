@@ -1,5 +1,13 @@
 # Lot P4b: security review, release 1.0.0 and the full human test
 
+> **Update of 17 December 2026 (D-083 to D-087): P7 comes first.** The owner wants the study of a git repository in 1.0. **Launch `SESSION-P7-web-repository.md`, then this file** once `feat/p7-web-repository` is merged into `develop`. To add to this lot:
+>
+> - in the **security review**: the address of a repository reaches a shell (`repositories.parseRepositoryAddress` writes it again from letters, figures and `. _ -`); a copy lies outside the project, is only read, and none of its programs runs; a link in it cannot lead out (`core.symlinks=false`, and `resolvePath`); a project's command file is a text that gives no right;
+> - in the **README**, the sections exist, and **Privacy** names git as the one other use of the network;
+> - in the **human test**: one repository copied, one `/review`;
+> - **settled:** the line "No edit was applied" is built (D-087): the question below, from D-075, is not to ask;
+> - **the desktop answered** our section 17, point 1 (`not_understood`): built, to see with its 0.2.8.
+
 > **DO NOT LAUNCH YET (the owner, 15 December 2026, D-077).** The first release waits for four lots: **P6a** (Windows, merged), **P6d** (nothing limited in silence, D-079), **P6b** (the desktop's channel and dictation) and **P6c** (the desktop's spreadsheet engine). The dates given below are void. Each of these lots aligns this file at its end. **P6a is built (0.28.0, D-078); the next file to launch is `SESSION-P6b-dictation.md`.**
 >
 > **Update of 16 December 2026 (end of P6c, D-082): the four lots are built, and this is the next file to launch**, once `feat/p6c-spreadsheets` is merged into `develop` (`git log --oneline develop`). Version **0.30.0**. These replace every older version and test count below; count the tests again at the start. To add to this lot:

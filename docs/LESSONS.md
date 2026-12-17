@@ -649,3 +649,21 @@ A command against the file and the code found all three before the report reache
 16 December 2026, Lot P6c. After a new package was installed, the page of the test window was reloaded through its debugging port. The extension's code was not: two measures judged the old one.
 
 **Rule:** after an installation the test window is closed and opened again, and the first run proves that the new code is there (a sentence or a line of the log that only it can write).
+
+## 108. A limit copied from page to page
+
+16 December 2026, Lot P7. "Inline completion needs a Copilot plan" stood in the plan and in the README from the start. The types of VS Code that we compile against show the opposite, and nobody had opened them for that sentence. A feature was left aside for a wrong reason.
+
+**Rule:** a "cannot" about VS Code, the server or the desktop names the file or the page that says it, and the day it was read. An audit checks the "cannot" lines first.
+
+## 109. A sentence in the prompt is not a protection
+
+16 December 2026, Lot P7a. A small model that was told never to describe a page it did not open said so, then described it.
+
+**Rule:** what the user must be able to trust is counted by the code and written by the panel. The sentence for the model comes second, and its effect is measured before it is claimed.
+
+## 110. A trial whose input was changed on the way
+
+17 December 2026, Lot P7c. `/review`, given to a script from Git Bash, arrived as `C:/Program Files/Git/review`: the shell rewrites an argument that looks like a path. The answer looked like a failure of the model.
+
+**Rule:** a trial prints the input as the code received it, and that line is read before the result. In Git Bash, an argument that starts with `/` needs `MSYS_NO_PATHCONV=1`.
