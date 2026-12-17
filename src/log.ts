@@ -67,6 +67,8 @@ export const LOG_TOOL_NAMES = [
   "run_command",
   "compute_table",
   "open_repository",
+  // Lot P7g (D-091): what a command in the background wrote.
+  "command_output",
   "other",
 ] as const;
 /**

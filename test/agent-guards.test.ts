@@ -108,6 +108,7 @@ describe("the log's closed lists", () => {
         "run_command",
         "compute_table",
         "open_repository",
+        "command_output",
       ],
     );
     const tools = readText("src/tools.ts");

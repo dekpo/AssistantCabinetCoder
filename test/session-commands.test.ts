@@ -1043,7 +1043,7 @@ describe("the model's side", () => {
   });
 
   it("gives commands only to a role that names them", () => {
-    assert.deepEqual(ROLE_TOOL_WORDS["run"], [RUN_COMMAND]);
+    assert.deepEqual(ROLE_TOOL_WORDS["run"], [RUN_COMMAND, "command_output"]);
     assert.equal(roleTools(["read", "edit"]).allowed?.has(RUN_COMMAND), false);
     assert.equal(roleTools(["run"]).allowed?.has(RUN_COMMAND), true);
     assert.equal(roleTools(["run_command"]).allowed?.has(RUN_COMMAND), true);

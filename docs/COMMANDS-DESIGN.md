@@ -80,17 +80,17 @@ What follows from them:
 
 Public pages `tools-reference`, `permissions`, `permission-modes` and `sandboxing` of Claude Code's documentation. What this design takes, and each deviation:
 
-| Point                   | The reference                                                     | Here                                                           | Why                                                                |
-| ----------------------- | ----------------------------------------------------------------- | -------------------------------------------------------------- | ------------------------------------------------------------------ |
-| Manual                  | Asks, except a built-in set of commands that only read            | Asks for every command                                         | The owner's answer; the panel has its own tools to read and search |
-| Accept edits            | `mkdir`, `touch`, `rm`, `mv`, `cp`, `sed` run inside the project  | Asks                                                           | The owner's answer                                                 |
-| Auto                    | A second model judges each command                                | Only the user's exact list                                     | No such model here                                                 |
-| The list                | Patterns with `*`, in settings files, the project's included      | Exact commands, on the user's machine only                     | A cloned project must not allow its own commands                   |
-| Chained commands        | Each part is checked apart                                        | Always asked                                                   | Simpler to prove; the model is told to make one call per command   |
-| git that writes, `sudo` | Follows the rules                                                 | Refused                                                        | The owner's answer                                                 |
-| Time                    | 2 minutes by default, then the command goes on in the background  | 2 minutes, then the user chooses                               | No background commands in 1.0.0                                    |
-| Output                  | 30 000 characters, or 10 000 with its start and end for a failure | 10 000 with its start and end, at most a quarter of the window | Windows of 32 768 tokens                                           |
-| Where it runs           | A process of its own, shown under the card                        | The editor's visible terminal                                  | The owner's answer                                                 |
+| Point                   | The reference                                                     | Here                                                             | Why                                                                |
+| ----------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------ |
+| Manual                  | Asks, except a built-in set of commands that only read            | Asks for every command                                           | The owner's answer; the panel has its own tools to read and search |
+| Accept edits            | `mkdir`, `touch`, `rm`, `mv`, `cp`, `sed` run inside the project  | Asks                                                             | The owner's answer                                                 |
+| Auto                    | A second model judges each command                                | Only the user's exact list                                       | No such model here                                                 |
+| The list                | Patterns with `*`, in settings files, the project's included      | Exact commands, on the user's machine only                       | A cloned project must not allow its own commands                   |
+| Chained commands        | Each part is checked apart                                        | Always asked                                                     | Simpler to prove; the model is told to make one call per command   |
+| git that writes, `sudo` | Follows the rules                                                 | Refused                                                          | The owner's answer                                                 |
+| Time                    | 2 minutes by default, then the command goes on in the background  | 2 minutes, then the user chooses; since 0.32.0 Run in background | The background is the user's click, three at most (D-091)          |
+| Output                  | 30 000 characters, or 10 000 with its start and end for a failure | 10 000 with its start and end, at most a quarter of the window   | Windows of 32 768 tokens                                           |
+| Where it runs           | A process of its own, shown under the card                        | The editor's visible terminal                                    | The owner's answer                                                 |
 
 ### 3.3 Windows (measured in Lot P6a)
 
@@ -120,7 +120,7 @@ What follows from them:
 - **The repeat rule of the agent** (`session.timesCalled`): the third same call is refused unless an edit was accepted in between. A command that ran may have changed files: it must reset that count as an accepted edit does.
 - **The masked result** keeps how the command ended (`commands.maskedCommandResult`), and does not invite the model to run it again.
 - **The forms not measured** (Linux, PowerShell 7, WSL): nothing runs from the list there until it is measured (`other_shell`). Windows PowerShell and Git Bash are measured since Lot P6a (section 3.3).
-- **Left out of 1.0.0**: commands in the background, the user's own terminal in a message, a sandbox of the system, patterns in the list.
+- **Left out of 1.0.0**: a sandbox of the system, patterns in the list. Commands in the background and the user's own terminal in a message (`@terminal`) came with Lot P7g (0.32.0, D-091).
 
 ## 5. The measure (bench task 27, 13 December 2026)
 

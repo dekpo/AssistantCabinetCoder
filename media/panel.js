@@ -189,6 +189,11 @@
   const queueView = el("div", "queue");
   queueView.setAttribute("role", "list");
   queueView.hidden = true;
+  // Lot P7g (D-091): the window's commands in the background, each with Show and Stop.
+  const backgroundView = el("div", "background-line");
+  backgroundView.setAttribute("role", "list");
+  backgroundView.hidden = true;
+  let backgroundClocks = [];
   // Lot P2s: a live region, out of sight, that names the phase to screen readers when it changes.
   const statusView = el("div", "sr-status");
   statusView.setAttribute("role", "status");
@@ -228,6 +233,7 @@
     heldView,
     pasteNote,
     queueView,
+    backgroundView,
     contextView,
     mentionsView,
     attachmentsView,
@@ -882,7 +888,14 @@
       if (where !== "") {
         // Lot P7: a command's description is a sentence, read from its start; a path, from its end.
         row.append(
-          el("span", item.kind === "command" ? "mention-item-about" : "mention-item-dir", where),
+          el(
+            "span",
+            // Lot P7g: a terminal's last command is read from its start too.
+            item.kind === "command" || item.kind === "terminal"
+              ? "mention-item-about"
+              : "mention-item-dir",
+            where,
+          ),
         );
       }
       // The input keeps the focus: a click chooses the row without moving it.
@@ -1076,6 +1089,10 @@
     }
     if (mark.kind === "open_file") {
       return label("stateOpenFile");
+    }
+    // Lot P7g: a terminal's mark says how many lines of its output go.
+    if (mark.kind === "terminal" && typeof mark.text === "string") {
+      return mark.text;
     }
     if (mark.kind === "image" && mark.state === "whole") {
       return label("stateAttached");
@@ -1921,6 +1938,10 @@
       } else if (command.list === "listed") {
         node.append(el("div", "command-list-line", label("commandListed")));
       }
+      // Lot P7g: the model asked for the background: said before the click.
+      if (command.background === "asked") {
+        node.append(el("div", "command-list-line", label("commandAsksBackground")));
+      }
       return;
     }
     if (command.state === "turn") {
@@ -1940,6 +1961,10 @@
         actions.append(commandButton("wait", "commandWaitMore", "commandWait", ask));
       }
       actions.append(commandButton("stop", "commandStop", "commandStop", ask));
+      // Lot P7g: after a few seconds, the terminal can leave the turn and the answer go on.
+      if (command.background === "offered") {
+        actions.append(commandButton("background", "commandBackground", "commandBackground", ask));
+      }
     }
     if (typeof command.since === "number") {
       live.clock = el("span", "command-clock");
@@ -2811,6 +2836,10 @@
       });
       node.append(button);
     }
+    // Lot P7g: how the commands sent to the background ended, said by the panel.
+    for (const sentence of Array.isArray(turn.backgroundEnds) ? turn.backgroundEnds : []) {
+      node.append(el("div", "note background-end", sentence));
+    }
     // Lot P2k: what became of the files each time the user went back after this answer.
     for (const sentence of Array.isArray(turn.checkpointNotes) ? turn.checkpointNotes : []) {
       node.append(el("div", "note checkpoint-note", sentence));
@@ -3299,6 +3328,7 @@
   function drawPhase() {
     // Lot P5b: the running command's clock ticks with the phase's.
     drawCommandTime();
+    drawBackgroundTime();
     if (phaseNode === undefined) {
       return;
     }
@@ -3828,9 +3858,11 @@
     fillView.hidden = fill === undefined;
     fillView.title = label("contextFill");
     fillView.classList.toggle("high", fill !== undefined && fill >= 80);
-    if (busy() && ticker === undefined) {
+    // Lot P7g: the clocks of the commands in the background tick while one runs.
+    const ticking = busy() || backgroundClocks.length > 0;
+    if (ticking && ticker === undefined) {
       ticker = setInterval(drawPhase, 1000);
-    } else if (!busy() && ticker !== undefined) {
+    } else if (!ticking && ticker !== undefined) {
       clearInterval(ticker);
       ticker = undefined;
     }
@@ -3873,6 +3905,60 @@
     });
   }
 
+  /**
+   * Lot P7g (D-091): the line above the message box: each command of the window that runs in the
+   * background, its number, its text, how long it has run, with Show (its terminal) and Stop.
+   */
+  function drawBackground() {
+    const rows = state && Array.isArray(state.background) ? state.background : [];
+    backgroundView.replaceChildren();
+    backgroundClocks = [];
+    backgroundView.hidden = rows.length === 0;
+    if (rows.length === 0) {
+      return;
+    }
+    backgroundView.setAttribute("aria-label", label("backgroundTitle"));
+    backgroundView.append(el("div", "background-title", label("backgroundTitle")));
+    for (const row of rows) {
+      const item = el("div", "background-row" + (row.other === true ? " other" : ""));
+      item.setAttribute("role", "listitem");
+      item.append(el("span", "background-number", String(row.number)));
+      const text = el("span", "background-text", String(row.text));
+      text.title = String(row.text);
+      item.append(text);
+      if (row.other === true) {
+        item.append(el("span", "background-other", label("backgroundOther")));
+      }
+      const clock = el("span", "background-clock");
+      if (typeof row.since === "number") {
+        backgroundClocks.push({ node: clock, since: row.since });
+      }
+      item.append(clock);
+      const number = row.number;
+      const show = el("button", "background-action background-show", label("backgroundShow"));
+      show.addEventListener("click", function () {
+        post({ type: "backgroundShow", number: number });
+      });
+      const stop = el("button", "background-action background-stop", label("backgroundStop"));
+      stop.addEventListener("click", function (event) {
+        if (event && event.detail > 1) {
+          return;
+        }
+        post({ type: "backgroundStop", number: number });
+      });
+      item.append(show, stop);
+      backgroundView.append(item);
+    }
+    drawBackgroundTime();
+  }
+
+  /** Lot P7g: how long each command in the background has run. */
+  function drawBackgroundTime() {
+    for (const each of backgroundClocks) {
+      each.node.textContent = stepTime(Math.max(0, Date.now() - each.since));
+    }
+  }
+
   /** Lot P4d: the line that held the message in the composer, and Send anyway. */
   function drawHeld() {
     heldView.replaceChildren();
@@ -3898,6 +3984,7 @@
     drawHistory();
     drawTurns();
     drawQueue();
+    drawBackground();
     drawHeld();
     drawCommands();
     drawFiles();

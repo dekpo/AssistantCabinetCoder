@@ -676,14 +676,14 @@ Asked by the owner on 16 December 2026: what happens when a user gives the addre
 
 ### 10.2 What the agent does by itself
 
-| ID  | Feature                     | Seen at                                                         | Ours at 0.30.0                                       | Answer                                                      |
-| --- | --------------------------- | --------------------------------------------------------------- | ---------------------------------------------------- | ----------------------------------------------------------- |
-| S1  | Sub-agents                  | Claude Code, Copilot, Codex, Cline (not in its VS Code version) | None                                                 | Lot P7h: one reading sub-agent, measured before it is built |
-| S2  | Commands in the background  | Claude Code, Gemini CLI                                         | None: after two minutes, Wait or Stop                | Lot P7g                                                     |
-| S3  | A task list the agent keeps | Claude Code, Copilot, Gemini CLI                                | Measured on 1 December 2026, not shipped (D-046 (4)) | Measured again with the models of the day, in P7h's sitting |
-| S4  | A question with choices     | Claude Code, Cursor, Copilot, Cline, Gemini CLI                 | The model asks in its text                           | Half a lot, later                                           |
-| S5  | Scheduled or repeated work  | Claude Code, Cursor, Copilot, Codex                             | None                                                 | Low priority                                                |
-| S6  | Agents in the cloud         | Claude Code, Cursor, Copilot, Codex                             | None                                                 | Not for us: the work stays on the user's network            |
+| ID  | Feature                     | Seen at                                                         | Ours at 0.30.0                                                                                                    | Answer                                                      |
+| --- | --------------------------- | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| S1  | Sub-agents                  | Claude Code, Copilot, Codex, Cline (not in its VS Code version) | None                                                                                                              | Lot P7h: one reading sub-agent, measured before it is built |
+| S2  | Commands in the background  | Claude Code, Gemini CLI                                         | Since 0.32.0: Run in background, three at most, Show and Stop above the box, the end written by the panel (D-091) | Done in P7g                                                 |
+| S3  | A task list the agent keeps | Claude Code, Copilot, Gemini CLI                                | Measured on 1 December 2026, not shipped (D-046 (4))                                                              | Measured again with the models of the day, in P7h's sitting |
+| S4  | A question with choices     | Claude Code, Cursor, Copilot, Cline, Gemini CLI                 | The model asks in its text                                                                                        | Half a lot, later                                           |
+| S5  | Scheduled or repeated work  | Claude Code, Cursor, Copilot, Codex                             | None                                                                                                              | Low priority                                                |
+| S6  | Agents in the cloud         | Claude Code, Cursor, Copilot, Codex                             | None                                                                                                              | Not for us: the work stays on the user's network            |
 
 ### 10.3 Code and git
 
@@ -722,14 +722,14 @@ Asked by the owner on 16 December 2026: what happens when a user gives the addre
 
 ### 10.6 Safety and comfort
 
-| ID  | Feature                                    | Seen at                                             | Ours at 0.30.0                           | Answer            |
-| --- | ------------------------------------------ | --------------------------------------------------- | ---------------------------------------- | ----------------- |
-| C1  | A sandbox for commands                     | Claude Code (not on Windows itself), Copilot, Codex | None: the click and the visible terminal | Later, hard       |
-| C2  | `@terminal`                                | Claude Code                                         | None                                     | With P7g          |
-| C3  | Search in the history, export              | Claude Code                                         | None                                     | Half a lot, later |
-| C4  | A plan one can comment                     | Claude Code                                         | The plan is in the answer                | Half a lot, later |
-| C5  | Colours in code blocks, diagrams, formulas | Claude Code                                         | None                                     | Comfort           |
-| C6  | Screen readers                             | Claude Code                                         | Partial                                  | A lot of its own  |
+| ID  | Feature                                    | Seen at                                             | Ours at 0.30.0                                                                    | Answer            |
+| --- | ------------------------------------------ | --------------------------------------------------- | --------------------------------------------------------------------------------- | ----------------- |
+| C1  | A sandbox for commands                     | Claude Code (not on Windows itself), Copilot, Codex | None: the click and the visible terminal                                          | Later, hard       |
+| C2  | `@terminal`                                | Claude Code                                         | Since 0.32.0: last command, exit code, end of the output, only when typed (D-091) | Done in P7g       |
+| C3  | Search in the history, export              | Claude Code                                         | None                                                                              | Half a lot, later |
+| C4  | A plan one can comment                     | Claude Code                                         | The plan is in the answer                                                         | Half a lot, later |
+| C5  | Colours in code blocks, diagrams, formulas | Claude Code                                         | None                                                                              | Comfort           |
+| C6  | Screen readers                             | Claude Code                                         | Partial                                                                           | A lot of its own  |
 
 ### 10.7 What the desktop application's web reader can give us (read in its code, `0ca9e45a`, read only)
 
@@ -769,28 +769,30 @@ Read on 16 December 2026, in whole or in part. Claude Code: `code.claude.com/doc
 
 The owner's brief of that day, set beside this inventory. "Brief" gives its section. About one lot a day, a guess from the lots already done.
 
-| Order | Lot | What                                                          | Line here      | Brief    | Waits for                                | Prompt file                             |
-| ----- | --- | ------------------------------------------------------------- | -------------- | -------- | ---------------------------------------- | --------------------------------------- |
-| 1     | P7g | Commands in the background, `@terminal`                       | S2, C2         | 7, 9     | nothing                                  | `SESSION-P7g-background.md`             |
-| 2     | P8a | What was checked, said by the panel; a lost tool call         | new            | 7        | nothing                                  | `SESSION-P8a-verification-report.md`    |
-| 3     | P7f | Files deleted and moved, a symbol renamed                     | G1, G2         | 8, 9     | nothing                                  | `SESSION-P7f-files-and-symbols.md`      |
-| 4     | P8b | Skills chosen by the model                                    | U2             | 5.A, 6   | nothing                                  | `SESSION-P8b-skills-by-the-model.md`    |
-| 5     | P8c | A bench of real tasks                                         | new            | 9, 12    | the Mac for half a day                   | `SESSION-P8c-real-tasks-bench.md`       |
-| 6     | P8d | Our first five skills, measured                               | new            | 4, 13.F  | P8b, P8c; the Mac for half a day         | `SESSION-P8d-skills-library.md`         |
-| 7     | P8e | The small faults; P7's last point                             | -              | 14       | the desktop's work in progress           | `SESSION-P8e-finish.md`                 |
-| 8     | P8f | A question with choices; a plan one can comment               | S4, C4         | 7        | nothing                                  | `SESSION-P8f-questions-and-plan.md`     |
-| 9     | P8g | The user's rules, a folder's rules, a memory saved by a click | U3, U4         | 5.D      | nothing                                  | `SESSION-P8g-rules-and-memory.md`       |
-| 10    | P8h | A selection changed in place                                  | I2             | 9        | nothing                                  | `SESSION-P8h-edit-in-place.md`          |
-| 11    | P8i | Colours, diagrams, export                                     | C5, C3         | 9        | nothing                                  | `SESSION-P8i-display-and-export.md`     |
-| 12    | P8j | Keyboard and screen readers                                   | C6             | 4.4      | the lots that draw                       | `SESSION-P8j-accessibility.md`          |
-| 13    | P7h | A reading sub-agent, a task list: measured                    | S1, S3         | 8, 9     | the Mac for half a day                   | `SESSION-P7h-sub-agent.md`              |
-| when  | P7d | A web page                                                    | W2             | 5.C, 9   | the desktop's answer, then its build     | `SESSION-P7d-web-pages.md`              |
-| when  | P7i | Completion while typing                                       | I1             | 9        | the server's measure, then its route     | `SESSION-P7i-completion.md`             |
-| when  | P7j | MCP servers, then hooks                                       | U5, U6         | 9, 11    | the owner's answer on two rules          | `SESSION-P7j-mcp.md`                    |
-| when  | P7k | A web search                                                  | W3             | 5.C, 9   | P7d, and the owner's choice of a service | `SESSION-P7k-web-search.md`             |
-| maybe | P8k | The official documentation, copied from its maker             | new            | 4.2, 5.C | P8d; time                                | `SESSION-P8k-official-documentation.md` |
-| maybe | P8l | The agent sees the page it made                               | W5, first step | 4.4, 9   | P7g, P8d; time                           | `SESSION-P8l-see-the-page.md`           |
-| last  | P8m | The dress rehearsal                                           | -              | 12, 15   | every lot above that the owner wants     | `SESSION-P8m-dress-rehearsal.md`        |
-| then  | P4b | The release                                                   | -              | 11       | P8m                                      | `SESSION-P4b-release.md`                |
+| Order | Lot | What                                                          | Line here      | Brief    | Waits for                            | Prompt file                             |
+| ----- | --- | ------------------------------------------------------------- | -------------- | -------- | ------------------------------------ | --------------------------------------- |
+| 1     | P7g | Commands in the background, `@terminal`                       | S2, C2         | 7, 9     | nothing                              | `SESSION-P7g-background.md`             |
+| 2     | P8a | What was checked, said by the panel; a lost tool call         | new            | 7        | nothing                              | `SESSION-P8a-verification-report.md`    |
+| 3     | P7f | Files deleted and moved, a symbol renamed                     | G1, G2         | 8, 9     | nothing                              | `SESSION-P7f-files-and-symbols.md`      |
+| 4     | P8b | Skills chosen by the model                                    | U2             | 5.A, 6   | nothing                              | `SESSION-P8b-skills-by-the-model.md`    |
+| 5     | P8c | A bench of real tasks                                         | new            | 9, 12    | the Mac for half a day               | `SESSION-P8c-real-tasks-bench.md`       |
+| 6     | P8d | Our first five skills, measured                               | new            | 4, 13.F  | P8b, P8c; the Mac for half a day     | `SESSION-P8d-skills-library.md`         |
+| 7     | P8e | The small faults; P7's last point                             | -              | 14       | the desktop's work in progress       | `SESSION-P8e-finish.md`                 |
+| 8     | P8f | A question with choices; a plan one can comment               | S4, C4         | 7        | nothing                              | `SESSION-P8f-questions-and-plan.md`     |
+| 9     | P8g | The user's rules, a folder's rules, a memory saved by a click | U3, U4         | 5.D      | nothing                              | `SESSION-P8g-rules-and-memory.md`       |
+| 10    | P8h | A selection changed in place                                  | I2             | 9        | nothing                              | `SESSION-P8h-edit-in-place.md`          |
+| 11    | P8i | Colours, diagrams, export                                     | C5, C3         | 9        | nothing                              | `SESSION-P8i-display-and-export.md`     |
+| 12    | P8j | Keyboard and screen readers                                   | C6             | 4.4      | the lots that draw                   | `SESSION-P8j-accessibility.md`          |
+| 13    | P7h | A reading sub-agent, a task list: measured                    | S1, S3         | 8, 9     | the Mac for half a day               | `SESSION-P7h-sub-agent.md`              |
+| when  | P7d | A web page                                                    | W2             | 5.C, 9   | the desktop's answer, then its build | `SESSION-P7d-web-pages.md`              |
+| when  | P7i | Completion while typing                                       | I1             | 9        | the server's measure, then its route | `SESSION-P7i-completion.md`             |
+| when  | P7j | MCP servers, then hooks                                       | U5, U6         | 9, 11    | nothing: the owner answered (D-090)  | `SESSION-P7j-mcp.md`                    |
+| when  | P7k | A web search                                                  | W3             | 5.C, 9   | P7d                                  | `SESSION-P7k-web-search.md`             |
+| maybe | P8k | The official documentation, copied from its maker             | new            | 4.2, 5.C | P8d; time                            | `SESSION-P8k-official-documentation.md` |
+| maybe | P8l | The agent sees the page it made                               | W5, first step | 4.4, 9   | P7g, P8d; time                       | `SESSION-P8l-see-the-page.md`           |
+| last  | P8m | The dress rehearsal                                           | -              | 12, 15   | every lot above that the owner wants | `SESSION-P8m-dress-rehearsal.md`        |
+| then  | P4b | The release                                                   | -              | 11       | P8m                                  | `SESSION-P4b-release.md`                |
+
+**Since then:** P7g is built (0.32.0, 17 December 2026, D-091): lines S2 and C2 here, E14 and C7 of section 2, are done; its human test is `docs/human-tests/P7g-background.md`. The next lot is P8a.
 
 **After the release:** a lasting index of very large projects (brief 8; measured first), types and the call hierarchy (G3), notebooks (G9), a commit with a click (G4, the owner's decision), a sandbox (C1), work trees (G10), search by meaning (I3), repeated work (S5), plugins (U7).

@@ -754,6 +754,14 @@ svg {
   cursor: default;
 }
 
+/* The list of models opens on the button's colour, which is see-through: on Windows it read as
+   pale text on white (the owner's human test of P7g). Its rows take the editor's drop-down colours. */
+.model option,
+.model optgroup {
+  color: var(--vscode-dropdown-foreground, var(--vscode-foreground));
+  background: var(--vscode-dropdown-background, var(--vscode-editor-background));
+}
+
 .send {
   display: flex;
   align-items: center;
@@ -1991,6 +1999,73 @@ body.vscode-reduce-motion .dot {
 
 .checkpoint-note {
   color: var(--vscode-descriptionForeground);
+}
+
+/* Lot P7g (D-091): how a command sent to the background ended, said by the panel. */
+.background-end {
+  color: var(--vscode-descriptionForeground);
+  font-style: italic;
+}
+
+/* Lot P7g: the line above the message box: the window's commands in the background. */
+.background-line {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 20vh;
+  overflow-y: auto;
+}
+
+.background-title {
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.9em;
+}
+
+.background-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border: 1px solid var(--vscode-input-border, var(--vscode-widget-border, transparent));
+  border-radius: 6px;
+  background: var(--vscode-input-background);
+}
+
+.background-number {
+  flex: none;
+  font-weight: 600;
+}
+
+.background-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-family: var(--vscode-editor-font-family);
+}
+
+.background-other,
+.background-clock {
+  flex: none;
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.9em;
+}
+
+.background-action {
+  flex: none;
+  padding: 1px 6px;
+  color: var(--vscode-textLink-foreground);
+  background: transparent;
+  border: none;
+  border-radius: 3px;
+  font-size: 0.9em;
+  cursor: pointer;
+}
+
+.background-action:hover {
+  background: var(--vscode-toolbar-hoverBackground);
 }
 
 .message-menu-note {

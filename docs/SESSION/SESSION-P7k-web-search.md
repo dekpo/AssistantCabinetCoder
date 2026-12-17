@@ -1,6 +1,6 @@
 # Lot P7k: search the web
 
-> **Do not launch before P7d is merged and the owner has chosen a search service.** Written on 17 December 2026 (D-083).
+> **Do not launch before P7d is merged.** The owner has chosen (17 December 2026): the third way below, searches inside known documentation sites, without a key; then the measure of what is missing, before any paid service. Written on 17 December 2026 (D-083).
 
 Branch: `feat/p7k-web-search`, from `develop`. Estimate: 4 hours once the service exists behind the desktop application.
 

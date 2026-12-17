@@ -43,6 +43,29 @@ const CHECKPOINTS_ENDING = ".checkpoints.json";
 export const MAX_CHECKPOINT_FILE_BYTES = 64 * 1024 * 1024;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+/**
+ * Windows refuses to rename over a file that someone reads at that moment (the panel itself, an
+ * antivirus): `EPERM`, `EACCES` or `EBUSY`. The rename is tried again, a little later each time,
+ * for about ten seconds at most (found in the human test of Lot P7g, 17 December 2026: half the
+ * saves made during reads failed, and the end of a command was lost).
+ */
+export const RENAME_TRIES = 10;
+const RENAME_PAUSE_MS = 10;
+const RENAME_BUSY = new Set(["EPERM", "EACCES", "EBUSY"]);
+
+/**
+ * Whether a refused rename is tried again: only a target held by a reader, after a pause that
+ * doubles each time; `false` once the tries are spent or for any other error.
+ */
+async function renameAgain(error: unknown, attempt: number): Promise<boolean> {
+  const code = (error as NodeJS.ErrnoException).code;
+  if (attempt >= RENAME_TRIES || code === undefined || !RENAME_BUSY.has(code)) {
+    return false;
+  }
+  await new Promise((resolve) => setTimeout(resolve, RENAME_PAUSE_MS * 2 ** (attempt - 1)));
+  return true;
+}
+
 export type LoadResult = Conversation | "missing" | "unreadable";
 
 export interface ConversationStore {
@@ -362,7 +385,16 @@ export class FileStore implements ConversationStore {
       } finally {
         await handle.close();
       }
-      await fs.rename(temporary, path.join(this.root, name));
+      for (let attempt = 1; ; attempt += 1) {
+        try {
+          await fs.rename(temporary, path.join(this.root, name));
+          break;
+        } catch (error) {
+          if (!(await renameAgain(error, attempt))) {
+            throw error;
+          }
+        }
+      }
     } catch (error) {
       await fs.unlink(temporary).catch(() => undefined);
       throw error;

@@ -14,6 +14,8 @@
  */
 import { reviewOutcome, reviewResult, withLineEndsOf, type Review } from "./changes";
 import {
+  COMMAND_OUTPUT,
+  COMMAND_OUTPUT_DEFINITION,
   REFUSED_RESULTS,
   RUN_COMMAND,
   RUN_COMMAND_DEFINITION,
@@ -139,7 +141,9 @@ export type ToolName =
   | typeof LIST_PROBLEMS
   | typeof RUN_COMMAND
   | typeof COMPUTE_TABLE
-  | typeof OPEN_REPOSITORY;
+  | typeof OPEN_REPOSITORY
+  // Lot P7g: offered once a command of the conversation runs, or ran, in the background.
+  | typeof COMMAND_OUTPUT;
 
 /** Which of the tools offered only sometimes a request offers (Lot P2a, Lot P4c). */
 export interface OptionalTools {
@@ -511,6 +515,8 @@ const TOOL_DEFINITIONS_PLAN: readonly ToolDefinition[] = TOOL_DEFINITIONS.filter
  * Lot P6c: `tableLanguage`, the language a calculation is asked in, when the desktop application
  * computes; `compute_table` is then offered, and its text names that language. Lot P7b:
  * `repositories` when the window can copy a repository; `open_repository` is then offered.
+ * Lot P7g: `background` when a command of the conversation went to the background in this window;
+ * `command_output` is then offered, in every mode (it only reads what the command wrote).
  */
 export function toolDefinitionsFor(
   imageTool: boolean,
@@ -520,6 +526,7 @@ export function toolDefinitionsFor(
   powershell = false,
   tableLanguage?: string,
   repositories = false,
+  background = false,
 ): readonly ToolDefinition[] {
   const commandsTool = commands !== undefined && mode !== "plan";
   const tools =
@@ -533,7 +540,8 @@ export function toolDefinitionsFor(
     !problemsTool &&
     !commandsTool &&
     tableLanguage === undefined &&
-    !repositories
+    !repositories &&
+    !background
   ) {
     return tools;
   }
@@ -544,6 +552,7 @@ export function toolDefinitionsFor(
     ...(commandsTool ? [runCommandDefinition(mode === "auto" ? commands : [], powershell)] : []),
     ...(tableLanguage === undefined ? [] : [computeTableDefinition(tableLanguage)]),
     ...(repositories ? [OPEN_REPOSITORY_DEFINITION] : []),
+    ...(background ? [COMMAND_OUTPUT_DEFINITION as unknown as ToolDefinition] : []),
   ];
 }
 
@@ -563,9 +572,10 @@ export type ToolRequest =
   | { tool: "find_symbol"; name: string; references: boolean }
   | { tool: "view_image"; path: string }
   | { tool: "list_problems"; path: string; filter: ProblemFilter }
-  | { tool: "run_command"; command: string }
+  | { tool: "run_command"; command: string; background?: true }
   | { tool: "compute_table"; path: string; question: string; sheet: string | undefined }
-  | { tool: "open_repository"; url: string };
+  | { tool: "open_repository"; url: string }
+  | { tool: "command_output"; number: number };
 
 /** Why a call was not run, or how it failed: a closed list, so it can be logged. */
 export type ToolReason =
@@ -608,6 +618,7 @@ export function isToolName(
   commandsTool = false,
   tablesTool = false,
   repositoriesTool = false,
+  backgroundTool = false,
 ): name is ToolName {
   return (
     (TOOL_NAMES as readonly string[]).includes(name) ||
@@ -615,7 +626,8 @@ export function isToolName(
     (problemsTool && name === LIST_PROBLEMS) ||
     (commandsTool && name === RUN_COMMAND) ||
     (tablesTool && name === COMPUTE_TABLE) ||
-    (repositoriesTool && name === OPEN_REPOSITORY)
+    (repositoriesTool && name === OPEN_REPOSITORY) ||
+    (backgroundTool && name === COMMAND_OUTPUT)
   );
 }
 
@@ -682,8 +694,19 @@ export function parseToolCall(
   commandsTool = false,
   tablesTool = false,
   repositoriesTool = false,
+  backgroundTool = false,
 ): ParsedCall {
-  if (!isToolName(name, imageTool, problemsTool, commandsTool, tablesTool, repositoriesTool)) {
+  if (
+    !isToolName(
+      name,
+      imageTool,
+      problemsTool,
+      commandsTool,
+      tablesTool,
+      repositoriesTool,
+      backgroundTool,
+    )
+  ) {
     const offered = [
       ...TOOL_NAMES,
       ...(imageTool ? [VIEW_IMAGE] : []),
@@ -691,6 +714,7 @@ export function parseToolCall(
       ...(commandsTool ? [RUN_COMMAND] : []),
       ...(tablesTool ? [COMPUTE_TABLE] : []),
       ...(repositoriesTool ? [OPEN_REPOSITORY] : []),
+      ...(backgroundTool ? [COMMAND_OUTPUT] : []),
     ];
     return {
       ok: false,
@@ -849,8 +873,27 @@ export function parseToolCall(
       if (typeof command !== "string") {
         return invalid("command must be a text");
       }
+      // Lot P7g: the model may ask for the background; the card says so.
+      const background = optionalFlag(args["background"]);
+      if (background === null) {
+        return invalid("background must be true or false");
+      }
       // One text from here on: the one judged, shown on the card and given to the terminal.
-      return { ok: true, request: { tool: name, command: command.trim() } };
+      return {
+        ok: true,
+        request: {
+          tool: name,
+          command: command.trim(),
+          ...(background === true ? { background: true as const } : {}),
+        },
+      };
+    }
+    case "command_output": {
+      const number = lineNumber(args["number"]);
+      if (number === undefined || number === null) {
+        return invalid("number must be the command's number, a whole number from 1");
+      }
+      return { ok: true, request: { tool: name, number } };
     }
     case "compute_table": {
       const path = args["path"];
@@ -898,12 +941,14 @@ export function parseToolCall(
 
 /** What the panel shows of a call: its target (a path or a query), never a file's content. */
 export function targetOf(name: string, argumentsText: string): string {
-  const parsed = parseToolCall(name, argumentsText, true, true, true, true, true);
+  const parsed = parseToolCall(name, argumentsText, true, true, true, true, true, true);
   if (!parsed.ok) {
     return "";
   }
   const request = parsed.request;
   switch (request.tool) {
+    case "command_output":
+      return String(request.number);
     case "search_text":
       return request.query;
     case "find_files":
@@ -1000,7 +1045,12 @@ export interface ToolDeps {
    * Lot P5b (D-073): judges the command, asks the user when the rules say so, and runs it in the
    * editor's terminal. Absent (no terminal, most tests): `run_command` is an unknown tool.
    */
-  runCommand?(command: string): Promise<ToolOutcome>;
+  runCommand?(command: string, background?: true): Promise<ToolOutcome>;
+  /**
+   * Lot P7g (D-091): what a command of the conversation in the background wrote since the last
+   * read. Absent (no such command in this window): `command_output` is an unknown tool.
+   */
+  commandOutput?(number: number): ToolOutcome;
   /**
    * Lot P6c (D-082): asks the desktop application's engine for a figure (`tables.tableDesk`).
    * Absent (no such application here, most tests): `compute_table` is an unknown tool. Present but
@@ -1650,6 +1700,7 @@ export async function runToolCall(
     deps.runCommand !== undefined,
     deps.computeTable !== undefined,
     deps.repositories?.open !== undefined,
+    deps.commandOutput !== undefined,
   );
   if (!parsed.ok) {
     return failure(parsed.reason, parsed.result);
@@ -1843,7 +1894,11 @@ async function run(request: ToolRequest, deps: ToolDeps): Promise<ToolOutcome> {
       if (deps.planMode === true || deps.runCommand === undefined) {
         return failure("plan_mode", REFUSED_RESULTS.plan_mode);
       }
-      return deps.runCommand(request.command);
+      return deps.runCommand(request.command, request.background);
+    case "command_output":
+      return deps.commandOutput === undefined
+        ? failure("unknown_tool", `Error: there is no tool named ${COMMAND_OUTPUT}.`)
+        : deps.commandOutput(request.number);
     case "compute_table":
       return computeTable(request, deps);
   }

@@ -12,9 +12,12 @@ import {
   type OverflowNumbers,
 } from "./codes";
 import {
+  MAX_BACKGROUND_ENDS,
   NO_TERMINAL_RESULT,
   RUN_COMMAND,
   TERMINAL_BACK_RESULT,
+  backgroundEndText,
+  type BackgroundEnd,
   type CommandState,
 } from "./commands";
 import type { Mode } from "./modes";
@@ -103,8 +106,9 @@ export interface MentionRecord {
    * `instructions`: the instruction file of a referenced folder, added to the block, not marked.
    * Lot P2g: `selection` and `open_file`, the editor's context sent with the message.
    * Lot P7c: `command`, the task of the command typed with `/`, not marked either.
+   * Lot P7g: `terminal`, the last command of a user's terminal and the end of its output.
    */
-  kind: MentionKind | "instructions" | "command" | EditorContextKind;
+  kind: MentionKind | "instructions" | "command" | EditorContextKind | "terminal";
   state: MentionState;
   /** The path relative to its workspace folder, to open it at the mark; absent when outside. */
   path?: string;
@@ -158,13 +162,11 @@ export function mentionBlock(
   };
   // Lot P2g: the editor's context first, under its own sentences; the lead about @ only when the
   // message referred to something with @.
-  const context = records.filter(
-    (record) => record.kind === "selection" || record.kind === "open_file",
-  );
-  const referred = records.filter(
-    (record) =>
-      record.kind !== "selection" && record.kind !== "open_file" && record.kind !== "command",
-  );
+  // Lot P7g: a terminal's output has its own sentences too: it is not a file of the project.
+  const own = (record: MentionRecord): boolean =>
+    record.kind === "selection" || record.kind === "open_file" || record.kind === "terminal";
+  const context = records.filter(own);
+  const referred = records.filter((record) => !own(record) && record.kind !== "command");
   const parts = context.map(entry);
   if (referred.length > 0) {
     parts.push(`${MENTION_LEAD}\n\n${referred.map(entry).join("\n\n")}`);
@@ -271,6 +273,12 @@ export interface AssistantTurn {
    * answer (the requests send it before the next message's text).
    */
   notes?: CheckpointNote[];
+  /**
+   * Lot P7g (D-091): the commands in the background that ended while this answer was the last one,
+   * in the order they ended: drawn under it, sent before the next message's text (format 2
+   * unchanged: an older version ignores the field).
+   */
+  backgroundEnds?: BackgroundEnd[];
 }
 
 /**
@@ -336,6 +344,8 @@ export interface ToolStep {
   image?: ImageAttachment;
   /** Lot P5b: what became of a command that started; absent when none did (format 2 unchanged). */
   command?: CommandState;
+  /** Lot P7g: the number of a command that went to the background (format 2 unchanged). */
+  background?: number;
   /**
    * Lot P6d: how many changes of an accepted edit the user refused in its review; absent when none
    * was (format 2 unchanged).
@@ -797,7 +807,55 @@ export function notesBefore(conversation: Conversation, index: number): string {
     ...(previous?.role === "assistant" ? (previous.notes ?? []) : []),
     ...(own?.role === "user" ? (own.notes ?? []) : []),
   ];
-  return notes.map(checkpointNoteText).join("\n");
+  // Lot P7g: the commands in the background that ended before this message.
+  const ends = previous?.role === "assistant" ? (previous.backgroundEnds ?? []) : [];
+  return [...notes.map(checkpointNoteText), ...ends.map(backgroundEndText)].join("\n");
+}
+
+/**
+ * Lot P7g (D-091): keeps the ends of commands in the background on the conversation's last ended
+ * answer, where the next message's request reads them; an end already kept is not kept twice.
+ * Whether the conversation changed (to be saved): not when no ended answer is last, nor when
+ * every end was kept already.
+ */
+export function addBackgroundEnds(
+  conversation: Conversation,
+  ends: readonly BackgroundEnd[],
+): boolean {
+  const last = conversation.turns[conversation.turns.length - 1];
+  if (last?.role !== "assistant" || last.state === "pending") {
+    return false;
+  }
+  const known = new Set(
+    conversation.turns.flatMap((turn) =>
+      turn.role === "assistant" ? (turn.backgroundEnds ?? []).map((end) => end.callId) : [],
+    ),
+  );
+  const fresh = ends.filter((end) => !known.has(end.callId));
+  if (fresh.length === 0) {
+    return false;
+  }
+  last.backgroundEnds = [...(last.backgroundEnds ?? []), ...fresh].slice(-MAX_BACKGROUND_ENDS);
+  return true;
+}
+
+/**
+ * Lot P7g: the calls of a conversation whose command went to the background and whose end it does
+ * not hold yet.
+ */
+export function backgroundWithoutEnd(conversation: Conversation): ToolStep[] {
+  const ended = new Set(
+    conversation.turns.flatMap((turn) =>
+      turn.role === "assistant" ? (turn.backgroundEnds ?? []).map((end) => end.callId) : [],
+    ),
+  );
+  return conversation.turns.flatMap((turn) =>
+    turn.role === "assistant"
+      ? (turn.steps ?? [])
+          .flatMap((round) => round.calls)
+          .filter((call) => call.command === "background" && !ended.has(call.id))
+      : [],
+  );
 }
 
 /**

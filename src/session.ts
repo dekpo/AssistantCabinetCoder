@@ -43,8 +43,25 @@ import {
 } from "./models";
 import { codeOf, type FailureReason } from "./codes";
 import {
+  BACKGROUND_AFTER_MS,
+  BACKGROUND_FULL_RESULT,
+  BackgroundDesk,
+  COMMAND_OUTPUT,
   COMMAND_TIME_LIMIT_MS,
   CommandTurns,
+  NO_SUCH_BACKGROUND_RESULT,
+  asksForTerminals,
+  backgroundResult,
+  commandOutputResult,
+  terminalEntry,
+  terminalInsert,
+  terminalOf,
+  terminalReferences,
+  type BackgroundEnd,
+  type BackgroundEntry,
+  type UserTerminal,
+  type UserTerminals,
+  MAX_TERMINAL_NAME_CHARS,
   INTERRUPTED_COMMAND_RESULT,
   NO_TERMINAL_RESULT,
   OutputKeeper,
@@ -74,7 +91,9 @@ import {
 import type { DesktopBridge } from "./desktop";
 import {
   COMMAND_NOTE,
+  addBackgroundEnds,
   addNote,
+  backgroundWithoutEnd,
   addRoundTime,
   addTimings,
   beginTurn,
@@ -138,6 +157,7 @@ import {
   workingPath,
   inspectMention,
   instructionRecords,
+  MENU_ITEMS,
   markedRecords,
   mentionBudget,
   mentionCounts,
@@ -164,6 +184,8 @@ import {
 } from "./composer";
 import {
   AGENT_PANEL,
+  BACKGROUND_FULL_NOTE,
+  BACKGROUND_PANEL_NOTES,
   CHANGE_PANEL,
   DICTATION_PANEL,
   CHECKPOINT_PANEL,
@@ -190,8 +212,13 @@ import {
   describeWaitingModel,
   describeWritingChange,
   describeCheckpointNote,
+  describeBackgroundEnd,
+  describeBackgrounded,
   describeCommandEnd,
   describeLastCommand,
+  describeTerminalMark,
+  describeTerminalRow,
+  TERMINAL_MISSING_MARK,
   describeUndoAll,
   describeWorked,
   describeCode,
@@ -272,9 +299,11 @@ import {
   MAX_MESSAGE_CHARS,
   MAX_QUEUED_MESSAGES,
   parseWebviewMessage,
+  type BackgroundClick,
   type ChangeClick,
   type CommandClick,
   type SendOptions,
+  type ViewBackground,
   type HostMessage,
   type ImageData,
   type Phase,
@@ -451,6 +480,11 @@ export interface SessionWorkspace {
    * no `open_repository`.
    */
   repositories?: RepositoryLibrary;
+  /**
+   * Lot P7g (D-091): the user's own terminals, for `@terminal`. Absent (most tests, the bench): a
+   * `@terminal` is plain text.
+   */
+  terminals?: UserTerminals;
 }
 
 /** Lot P5b: the command of the open answer, from its question to its end. One at most. */
@@ -471,6 +505,13 @@ interface CommandCard {
   decide?(run: boolean): void;
   stop?(): void;
   wait?(): void;
+  /**
+   * Lot P7g: the model asked for the background (`asked`); the command may go there (`may`: a
+   * `run_command`, never the copy of a repository); the button is shown (`offered`).
+   */
+  background?: "asked" | "may" | "offered";
+  /** Lot P7g: sends the running command to the background. */
+  toBackground?(): void;
 }
 
 /** Lot P5b: the number of the last card (P5c: or edit that waited), over every tab of the window. */
@@ -622,6 +663,8 @@ export interface SessionHost {
   saveCommandList?(list: readonly ListedCommand[]): void;
   /** Lot P5b: one command at a time for the window; absent: this session's own turn. */
   commandTurns?: CommandTurns;
+  /** Lot P7g (D-091): the window's commands in the background; absent: this session's own. */
+  background?: BackgroundDesk;
 }
 
 /** Lot P2g: what the adapter tells of the editor (read again at each look, never kept). */
@@ -664,6 +707,8 @@ export interface SessionOptions {
   statusEveryMs?: number;
   /** Lot P5b: when the user is asked to wait or stop (`COMMAND_TIME_LIMIT_MS`). */
   commandLimitMs?: number;
+  /** Lot P7g: when a running command is offered the background (`BACKGROUND_AFTER_MS`). */
+  backgroundAfterMs?: number;
 }
 
 /** The pauses before a request the engine failed goes again (Lot P2r, D-053). */
@@ -882,6 +927,11 @@ export class ChatSession {
   private outputTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly commandTurns: CommandTurns;
   private readonly commandLimitMs: number;
+  /** Lot P7g (D-091): the window's commands in the background, and when to offer the button. */
+  private readonly background: BackgroundDesk;
+  private readonly leaveBackground: () => void;
+  private readonly backgroundAfterMs: number;
+  private backgroundTimer: ReturnType<typeof setTimeout> | undefined;
   /**
    * Lot P5b: the digest of each file as the agent last read or wrote it, by conversation and path,
    * in memory only: a file changed on disk since counts as not read.
@@ -901,6 +951,15 @@ export class ChatSession {
     this.line = host.line ?? new WindowLine();
     this.commandTurns = host.commandTurns ?? new CommandTurns();
     this.commandLimitMs = options.commandLimitMs ?? COMMAND_TIME_LIMIT_MS;
+    this.background = host.background ?? new BackgroundDesk();
+    this.backgroundAfterMs = options.backgroundAfterMs ?? BACKGROUND_AFTER_MS;
+    // A command that went on, or ended: the line above the message box, and the end in its thread.
+    this.leaveBackground = this.background.onChange(() => {
+      if (!this.closing) {
+        this.deliverEnds();
+        this.postState();
+      }
+    });
     this.random = options.random ?? Math.random;
     this.statusEveryMs = options.statusEveryMs ?? STATUS_EVERY_MS;
     this.answerUpdateMs = options.answerUpdateMs ?? ANSWER_UPDATE_MS;
@@ -1086,6 +1145,8 @@ export class ChatSession {
    */
   async close(): Promise<void> {
     this.closing = true;
+    // Lot P7g: its commands in the background go on; their ends wait for the conversation.
+    this.leaveBackground();
     while (this.working) {
       this.stop();
       await new Promise((resolve) => setTimeout(resolve, 20));
@@ -1126,6 +1187,14 @@ export class ChatSession {
   /** The coordinator is told when this tab's work has ended. */
   private settled(): void {
     if (!this.working) {
+      // Lot P7g: a command in the background that ended while the answer ran.
+      const before = this.current.turns[this.current.turns.length - 1];
+      const known = before?.role === "assistant" ? (before.backgroundEnds?.length ?? 0) : 0;
+      this.deliverEnds();
+      const after = this.current.turns[this.current.turns.length - 1];
+      if (after?.role === "assistant" && (after.backgroundEnds?.length ?? 0) !== known) {
+        this.postState();
+      }
       this.host.workEnded?.();
     }
   }
@@ -1865,7 +1934,12 @@ export class ChatSession {
       case "commandList":
       case "commandStop":
       case "commandWait":
+      case "commandBackground":
         await this.commandClick(message.type, message.ask);
+        return;
+      case "backgroundShow":
+      case "backgroundStop":
+        await this.backgroundClick(message.type, message.number);
         return;
       case "emptyCommandList":
         this.host.saveCommandList?.([]);
@@ -2696,6 +2770,66 @@ export class ChatSession {
   }
 
   /**
+   * Lot P7g (D-091): the terminals a text names with `@terminal`, read now: the record each gives
+   * the model (its last command, how it ended, the end of its output) and the mark under the box.
+   * Nothing without the editor's terminals; a number that names no terminal is a mark only.
+   */
+  private terminalReferred(text: string): { marks: ViewMention[]; records: MentionRecord[] } {
+    const terminals = this.host.workspace?.terminals;
+    const references = terminalReferences(text);
+    if (terminals === undefined || references.length === 0) {
+      return { marks: [], records: [] };
+    }
+    let listed: UserTerminal[];
+    try {
+      listed = terminals.list();
+    } catch {
+      listed = [];
+    }
+    const itemChars = this.mentionBudgetOf(this.model).itemChars;
+    const marks: ViewMention[] = [];
+    const records: MentionRecord[] = [];
+    const seen = new Set<number>();
+    for (const reference of references) {
+      const terminal = terminalOf(reference, listed);
+      if (terminal === undefined) {
+        const label = reference.number === undefined ? "terminal" : `terminal:${reference.number}`;
+        if (!marks.some((mark) => mark.label === label)) {
+          marks.push({ label, kind: "terminal", state: "pointer", text: TERMINAL_MISSING_MARK });
+        }
+        continue;
+      }
+      if (seen.has(terminal.number)) {
+        continue;
+      }
+      seen.add(terminal.number);
+      const entry = terminalEntry(terminal, itemChars);
+      const label = `terminal:${terminal.number}`;
+      const state = entry.body === undefined ? "pointer" : "whole";
+      marks.push({
+        label,
+        kind: "terminal",
+        state,
+        text: describeTerminalMark(
+          terminal.number,
+          terminal.name,
+          entry.lines,
+          terminal.last !== undefined,
+          terminal.blind === true,
+        ),
+      });
+      records.push({
+        label,
+        kind: "terminal",
+        state,
+        header: entry.header,
+        ...(entry.body === undefined ? {} : { body: entry.body }),
+      });
+    }
+    return { marks, records };
+  }
+
+  /**
    * Lot P2f: the references of the draft, by their metadata only, shown under the composer. The
    * draft is looked at a moment after typing; an answer for a draft that changed since is dropped.
    */
@@ -2709,6 +2843,8 @@ export class ChatSession {
         return;
       }
       marks = planned === undefined ? [] : viewMentions(planned.plan.records);
+      // Lot P7g (D-091): the terminals the draft names, with how many lines of output go.
+      marks = [...marks, ...this.terminalReferred(text).marks];
     }
     if (JSON.stringify(marks) !== JSON.stringify(this.marks)) {
       this.marks = marks;
@@ -2751,6 +2887,26 @@ export class ChatSession {
       } catch {
         complete = false;
       }
+    }
+    // Lot P7g (D-091): the user's terminals, first, only when the query asks for them.
+    const terminals = workspace?.terminals;
+    if (terminals !== undefined && asksForTerminals(query)) {
+      let listed: UserTerminal[] = [];
+      try {
+        listed = terminals.list();
+      } catch {
+        complete = false;
+      }
+      const rows: ViewMenuItem[] = listed.map((terminal) => ({
+        kind: "terminal",
+        name: `Terminal ${terminal.number} ${String.fromCharCode(0xb7)} ${terminal.name.slice(0, MAX_TERMINAL_NAME_CHARS)}`,
+        dir: describeTerminalRow(
+          terminal.last?.command.slice(0, MAX_TERMINAL_NAME_CHARS),
+          terminal.blind === true,
+        ),
+        insert: `${terminalInsert(terminal)} `,
+      }));
+      items = [...rows, ...items].slice(0, MENU_ITEMS);
     }
     this.host.post({ type: "mentionResults", id, items, complete });
     this.host.log({
@@ -3221,6 +3377,7 @@ export class ChatSession {
     conversation: Conversation,
     maxChars: number,
     signal: AbortSignal,
+    background?: true,
   ): Promise<ToolOutcome> {
     const workspace = this.host.workspace;
     const runner = workspace?.commands;
@@ -3228,6 +3385,10 @@ export class ChatSession {
     const folder = roots[0];
     if (workspace === undefined || runner?.available() !== true || folder === undefined) {
       return noTerminal();
+    }
+    // Lot P7g: a command asked for the background counts in the limit of the window, listed or not.
+    if (background === true && this.background.full) {
+      return backgroundFull();
     }
     const stopped: ToolOutcome = {
       status: "stopped",
@@ -3242,6 +3403,7 @@ export class ChatSession {
       folder,
       state: "turn",
       reasons: [],
+      background: background === true ? "asked" : "may",
     };
     let clicked = false;
     let release: (() => void) | undefined;
@@ -3306,9 +3468,15 @@ export class ChatSession {
       if (workspace.availability() !== "on" || !workspace.roots().includes(folder)) {
         return noTerminal();
       }
+      // Lot P7g: another tab may have filled the background while this card waited.
+      if (background === true && this.background.full) {
+        return backgroundFull();
+      }
       return await this.runOnCard(card, step, runner, conversation, maxChars, signal);
     } finally {
       release?.();
+      clearTimeout(this.backgroundTimer);
+      this.backgroundTimer = undefined;
       clearTimeout(this.outputTimer);
       this.outputTimer = undefined;
       if (this.card === card) {
@@ -3498,6 +3666,7 @@ export class ChatSession {
     maxChars: number,
     signal: AbortSignal,
   ): Promise<ToolOutcome> {
+    // Lot P7g: the same bounded keeper follows the command into the background.
     const keeper = new OutputKeeper();
     card.keeper = keeper;
     card.state = "running";
@@ -3534,7 +3703,24 @@ export class ChatSession {
         ? { status: "stopped", result: STOPPED_RESULT, note: TOOL_NOTES.stopped }
         : noTerminal();
     }
-    const said = await this.followCommand(card, running, signal);
+    let said = await this.followCommand(card, running, signal);
+    while (said === "background") {
+      const gone = this.toBackground(card, running, conversation, keeper);
+      if (gone !== undefined) {
+        if (step !== undefined) {
+          step.background = gone.number;
+        }
+        return {
+          status: "done",
+          result: backgroundResult(gone, maxChars),
+          note: describeBackgrounded(gone.number),
+          command: "background",
+        };
+      }
+      // Another tab filled the background meanwhile: the command stays here.
+      card.background = "may";
+      said = await this.followCommand(card, running, signal);
+    }
     const end =
       runner.windowsShell?.() === "powershell" ? powershellEnd(said, card.command, keeper) : said;
     const state = stateOfEnd(end);
@@ -3556,15 +3742,23 @@ export class ChatSession {
     card: CommandCard,
     running: RunningCommand,
     signal: AbortSignal,
-  ): Promise<CommandEnd> {
+  ): Promise<CommandEnd | "background"> {
     return new Promise((resolve) => {
       let timer: ReturnType<typeof setTimeout> | undefined;
       let stopping = false;
-      const finish = (end: CommandEnd): void => {
+      let done = false;
+      const finish = (end: CommandEnd | "background"): void => {
+        if (done) {
+          return;
+        }
+        done = true;
         clearTimeout(timer);
+        clearTimeout(this.backgroundTimer);
+        this.backgroundTimer = undefined;
         signal.removeEventListener("abort", stop);
         delete card.stop;
         delete card.wait;
+        delete card.toBackground;
         resolve(end);
       };
       const stop = (): void => {
@@ -3597,6 +3791,30 @@ export class ChatSession {
         arm();
         this.postState();
       };
+      // Lot P7g (D-091): the background, asked by the model, or offered after five seconds.
+      if (running.background !== undefined && card.background !== undefined) {
+        card.toBackground = () => {
+          if (!stopping && !this.background.full) {
+            finish("background");
+          }
+        };
+        if (card.background === "asked") {
+          card.toBackground();
+          if (done) {
+            return;
+          }
+        }
+        if (card.background === "may") {
+          clearTimeout(this.backgroundTimer);
+          this.backgroundTimer = setTimeout(() => {
+            this.backgroundTimer = undefined;
+            if (!done && card.background === "may") {
+              card.background = "offered";
+              this.postState();
+            }
+          }, this.backgroundAfterMs);
+        }
+      }
       signal.addEventListener("abort", stop);
       arm();
       void running.ended.then((end) => {
@@ -3647,7 +3865,118 @@ export class ChatSession {
         if (card.state === "long") {
           card.wait?.();
         }
+        return;
+      case "commandBackground":
+        if ((card.state === "running" || card.state === "long") && card.background === "offered") {
+          card.toBackground?.();
+        }
     }
+  }
+
+  /**
+   * Lot P7g (D-091): the running command leaves the window's turn for the background, in its own
+   * terminal; `undefined` when three already run there.
+   */
+  private toBackground(
+    card: CommandCard,
+    running: RunningCommand,
+    conversation: Conversation,
+    keeper: OutputKeeper,
+  ): BackgroundEntry | undefined {
+    if (running.background === undefined || this.background.full) {
+      return undefined;
+    }
+    const handle = running.background();
+    // Stopped by the user (Stop on its row, its conversation deleted): its end is "stopped", whatever
+    // exit code the program gave to Ctrl+C (found in the human test, 17 December 2026: npm gives 1).
+    let stopping = false;
+    let stoppedBy: (end: CommandEnd) => void = () => undefined;
+    const byUser = new Promise<CommandEnd>((resolve) => {
+      stoppedBy = resolve;
+    });
+    const ended = Promise.race([
+      running.ended.then((end): CommandEnd => (stopping ? { kind: "stopped", ended: true } : end)),
+      byUser,
+    ]);
+    return this.background.add(
+      {
+        command: card.command,
+        conversation: conversation.id,
+        callId: card.callId,
+        since: card.since ?? this.host.clock(),
+        keeper,
+        stop: async () => {
+          stopping = true;
+          const said = await running.stop().catch(() => false);
+          stoppedBy({ kind: "stopped", ended: said });
+          return said;
+        },
+        show: () => handle.show(),
+      },
+      ended,
+    );
+  }
+
+  /** Lot P7g: `command_output` for this conversation's command with that number. */
+  private commandOutput(conversation: Conversation, number: number, maxChars: number): ToolOutcome {
+    const entry = this.background.find(number);
+    if (entry === undefined || entry.conversation !== conversation.id) {
+      return {
+        status: "failed",
+        result: NO_SUCH_BACKGROUND_RESULT,
+        note: BACKGROUND_PANEL_NOTES.unknown,
+        reason: "invalid_arguments",
+      };
+    }
+    return {
+      status: "done",
+      result: commandOutputResult(entry, maxChars),
+      note:
+        entry.end === undefined ? BACKGROUND_PANEL_NOTES.running : describeCommandEnd(entry.end),
+    };
+  }
+
+  /**
+   * Lot P7g (D-091): the ends of this conversation's commands in the background, written under its
+   * last answer once it is not working (the next message carries them to the model; nothing is sent
+   * by itself).
+   */
+  private deliverEnds(): void {
+    const conversation = this.current;
+    const last = conversation.turns[conversation.turns.length - 1];
+    if (this.busy || this.acting || last?.role !== "assistant" || last.state === "pending") {
+      return;
+    }
+    const ends = this.background.takeEnds(conversation.id);
+    if (ends.length > 0 && addBackgroundEnds(conversation, ends)) {
+      this.save(conversation);
+    }
+  }
+
+  /** Lot P7g: the line above the message box: the window's commands that run in the background. */
+  private backgroundView(): ViewBackground[] | undefined {
+    const running = this.background.running;
+    return running.length === 0
+      ? undefined
+      : running.map((entry) => ({
+          number: entry.number,
+          text: entry.command,
+          since: entry.since,
+          ...(entry.conversation === this.current.id ? {} : { other: true as const }),
+        }));
+  }
+
+  /** Lot P7g: a click on a row of that line. */
+  private async backgroundClick(click: BackgroundClick, number: number): Promise<void> {
+    const entry = this.background.find(number);
+    if (entry === undefined || entry.end !== undefined) {
+      return;
+    }
+    if (click === "backgroundShow") {
+      entry.show();
+      return;
+    }
+    await entry.stop().catch(() => false);
   }
 
   /** The running command's output for its card alone, a few times a second at most. */
@@ -3701,6 +4030,16 @@ export class ChatSession {
         : {}),
       ...(odd.length === 0 ? {} : { odd }),
       ...(card.state === "asking" && list !== undefined ? { list } : {}),
+      // Lot P7g: what the card says of the background, and its button while three do not run.
+      ...(card.state === "asking" && card.background === "asked"
+        ? { background: "asked" as const }
+        : {}),
+      ...((card.state === "running" || card.state === "long") &&
+      card.background === "offered" &&
+      card.toBackground !== undefined &&
+      !this.background.full
+        ? { background: "offered" as const }
+        : {}),
       ...(card.since === undefined ? {} : { since: card.since }),
       ...(card.keeper === undefined ? {} : { output: liveOutput(card) }),
     };
@@ -3874,7 +4213,21 @@ export class ChatSession {
     }
     // A call that a closed window left without a result gets one, before its answer is closed.
     closeOpenCalls(loaded, INTERRUPTED_RESULT, TOOL_NOTES.stopped);
-    if (closeInterrupted(loaded)) {
+    let changed = closeInterrupted(loaded);
+    // Lot P7g (D-091): a command in the background that this window does not know ran when a window
+    // closed or reloaded: its terminal went with it, and its end was never seen.
+    const unseen: BackgroundEnd[] = backgroundWithoutEnd(loaded)
+      .filter((call) => !this.background.knows(loaded.id, call.id))
+      .map((call) => ({
+        callId: call.id,
+        number: call.background ?? 1,
+        command: targetOf(call.name, call.arguments),
+        end: "closed",
+      }));
+    if (unseen.length > 0 && addBackgroundEnds(loaded, unseen)) {
+      changed = true;
+    }
+    if (changed) {
       this.save(loaded);
     }
     const images = await this.loadImages(loaded);
@@ -3906,6 +4259,8 @@ export class ChatSession {
     } else if (loaded.model !== undefined) {
       this.model = loaded.model;
     }
+    // Lot P7g: what ended in the background while the conversation was not open.
+    this.deliverEnds();
     this.postState();
   }
 
@@ -4242,9 +4597,12 @@ export class ChatSession {
       memoryLimitChars(this.windowOf(model), GUARD_CHARS_PER_TOKEN),
     );
     const referred = await this.collectReferences(text, reserved);
+    // Lot P7g (D-091): the terminals the message names, read at this moment.
+    const terminalRecords = this.terminalReferred(text).records;
     const records = [
       ...(editorRecord === undefined ? [] : [editorRecord]),
       ...(referred?.records ?? []),
+      ...terminalRecords,
       ...(task === undefined ? [] : [task]),
     ];
     const attached = referred?.images ?? [];
@@ -4503,6 +4861,8 @@ export class ChatSession {
       powershell,
       this.tableLanguage,
       this.repositoriesTool(),
+      // Lot P7g: `command_output` once a command of this conversation went to the background.
+      this.background.of(this.current.id).length > 0,
     );
   }
 
@@ -5702,7 +6062,7 @@ export class ChatSession {
                       // unknown, as it was before.
                       ...(workspace.commands?.available() === true
                         ? {
-                            runCommand: (command: string) =>
+                            runCommand: (command: string, background?: true) =>
                               this.runCommand(
                                 call,
                                 current.find(
@@ -5713,6 +6073,18 @@ export class ChatSession {
                                 conversation,
                                 this.stepResultLimitChars(model, current.length),
                                 signal,
+                                background,
+                              ),
+                          }
+                        : {}),
+                      // Lot P7g: once a command of this conversation went to the background.
+                      ...(this.background.of(conversation.id).length > 0
+                        ? {
+                            commandOutput: (number: number) =>
+                              this.commandOutput(
+                                conversation,
+                                number,
+                                this.stepResultLimitChars(model, current.length),
                               ),
                           }
                         : {}),
@@ -5928,6 +6300,11 @@ export class ChatSession {
       } else if (listed.length > 0) {
         state.commandList = listed;
       }
+    }
+    // Lot P7g (D-091): the window's commands that run in the background.
+    const background = this.backgroundView();
+    if (background !== undefined) {
+      state.background = background;
     }
     if (this.phase === "tool") {
       const activity = this.waitingForCommand
@@ -6195,6 +6572,16 @@ function noTerminal(): ToolOutcome {
     result: NO_TERMINAL_RESULT,
     note: TOOL_NOTES.reason("no_terminal"),
     reason: "no_terminal",
+  };
+}
+
+/** Lot P7g: a command asked for the background while three already run there: nothing ran. */
+function backgroundFull(): ToolOutcome {
+  return {
+    status: "failed",
+    result: BACKGROUND_FULL_RESULT,
+    note: BACKGROUND_FULL_NOTE,
+    reason: "command_refused",
   };
 }
 
@@ -6715,6 +7102,10 @@ export function viewTurn(turn: Turn, awaitingCallId?: string, context: ViewConte
   if (refused !== undefined) {
     view.refusedEdits = refused;
   }
+  // Lot P7g (D-091): the commands in the background that ended after this answer, said by the panel.
+  if (turn.state !== "pending" && (turn.backgroundEnds ?? []).length > 0) {
+    view.backgroundEnds = (turn.backgroundEnds ?? []).map(describeBackgroundEnd);
+  }
   const failed = turn.state === "pending" ? undefined : failedEditsOf(turn);
   if (failed !== undefined) {
     view.failedEdits = failed;
@@ -6953,6 +7344,13 @@ const TOOL_VIEWS: Record<
     label: AGENT_PANEL.toolRepository,
     doing: PROGRESS_PANEL.doingRepository,
     group: "groupRepository",
+  },
+  // Lot P7g: an existing icon and the commands' words, so the pinned icon sets do not change.
+  [COMMAND_OUTPUT]: {
+    icon: "tool",
+    label: AGENT_PANEL.toolCommandOutput,
+    doing: PROGRESS_PANEL.doingCommand,
+    group: "groupCommand",
   },
 };
 
