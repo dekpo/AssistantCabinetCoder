@@ -1589,4 +1589,4 @@ The owner's human test of P7 (`docs/human-tests/P7-web-repository-commands.md`):
 
 **Not done before the release:** a full audit of the three projects and a market study as a lot of their own; training a model; several specialised agents; documentation collected in mass; embeddings and a lasting index of the project, as long as no measure asks for them.
 
-**Still the owner's:** the two rules of P7j (programs started by the extension, network), the search service of P7k.
+**Answered by the owner the same day:** for P7j, the extension may start a program that the user added one by one, its command shown in full, and no MCP server is reached over the network in 1.0; the rule "the extension starts no process itself" (D-073) changes for that case only, and only once P7j is built. For P7k, searches inside known documentation sites first, without a key, then a measure before any paid service.

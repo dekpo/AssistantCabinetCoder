@@ -1,6 +1,6 @@
 # Lot P7j: the tools of others (MCP servers), then hooks
 
-> **Do not launch before the owner has answered the two questions below.** Written on 17 December 2026 (D-083). The first part is a design, like P5a: no code of the extension before the owner has read it.
+> **The owner has answered (17 December 2026): the recommendation below is accepted.** The extension may start a program that the user added, its command shown in full; no MCP server over the network in 1.0. The third way (VS Code's own support) is still the first thing to find out. **Ready to launch** when a place is free in the order of D-090. Written on 17 December 2026 (D-083). The first part is a design, like P5a: no code of the extension before the owner has read it.
 
 Branch: `feat/p7j-mcp-design`, then `feat/p7j-mcp`, from `develop`. Estimate: 3 hours for the design and the measure, 10 for the building.
 

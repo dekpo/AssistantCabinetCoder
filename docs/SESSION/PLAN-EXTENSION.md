@@ -93,8 +93,8 @@ Lot P2 of the table below is split in two, each about six hours (practice 3):
 | P7g | `feat/p7g-background` | Commands in the background, `@terminal` | next minor | prompt ready; waits for nothing | `SESSION-P7g-background.md` (**next to launch**) |
 | P7h | `feat/p7h-sub-agent` | A sub-agent that reads, a task list: measured, then kept or dropped | by its measure | prompt ready; needs a fast server for half a day | `SESSION-P7h-sub-agent.md` |
 | P7i | `feat/p7i-completion` | Completion while typing | next minor | prompt ready; waits for the server's route and its measure (`SERVER.md` section 29) | `SESSION-P7i-completion.md` |
-| P7j | `feat/p7j-mcp-design` | MCP servers (a design first), then hooks | next minor | prompt ready; waits for the owner's answer on two rules | `SESSION-P7j-mcp.md` |
-| P7k | `feat/p7k-web-search` | A web search | next minor | prompt ready; waits for P7d and for the owner's choice of a service | `SESSION-P7k-web-search.md` |
+| P7j | `feat/p7j-mcp-design` | MCP servers (a design first), then hooks | next minor | prompt ready; the owner answered (D-090); waits for nothing | `SESSION-P7j-mcp.md` |
+| P7k | `feat/p7k-web-search` | A web search | next minor | prompt ready; known documentation sites first (D-090); waits for P7d | `SESSION-P7k-web-search.md` |
 | P8a | `feat/p8a-verification-report` | What was checked, said by the panel from the facts; a tool call lost by the engine | next minor | prompt ready; after P7g | `SESSION-P8a-verification-report.md` |
 | P8b | `feat/p8b-skills` | Skills that the model chooses by itself (the open standard Agent Skills) | next minor | prompt ready; after P7f | `SESSION-P8b-skills-by-the-model.md` |
 | P8c | `feat/p8c-real-tasks` | Eight real tasks on the bench, scored by running them | unchanged | prompt ready; after P8b; the Mac for half a day | `SESSION-P8c-real-tasks-bench.md` |
