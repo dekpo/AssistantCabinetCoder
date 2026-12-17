@@ -920,7 +920,8 @@ export async function instructionRecords(
 /** The records the panel marks (the instruction files added to the block are not marked). */
 export function markedRecords(records: readonly MentionRecord[] | undefined): MentionRecord[] {
   return (records ?? []).filter(
-    (record) => record.kind !== "instructions" && record.kind !== "missing",
+    (record) =>
+      record.kind !== "instructions" && record.kind !== "missing" && record.kind !== "command",
   );
 }
 
@@ -944,7 +945,9 @@ export function mentionCounts(
 ): { mentions: number; chars: number; pointers: number } | undefined {
   // Lot P2g: the editor's context has its own counts (`contextCounts`).
   const records = (all ?? []).filter(
-    (record) => record.kind !== "selection" && record.kind !== "open_file",
+    (record) =>
+      // Lot P7c: the task of a `/` command is no reference.
+      record.kind !== "selection" && record.kind !== "open_file" && record.kind !== "command",
   );
   if (records.length === 0) {
     return undefined;

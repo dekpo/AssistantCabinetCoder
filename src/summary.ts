@@ -360,7 +360,7 @@ function callTarget(args: string): string {
     return "";
   }
   const fields = parsed as Record<string, unknown>;
-  for (const key of ["path", "query", "pattern", "name", "command"]) {
+  for (const key of ["path", "query", "pattern", "name", "command", "url"]) {
     const value = fields[key];
     if (typeof value === "string" && value !== "") {
       return value.slice(0, HANDOVER_TARGET_CHARS);

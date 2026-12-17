@@ -1,0 +1,30 @@
+# Lot P7k: search the web
+
+> **Do not launch before P7d is merged and the owner has chosen a search service.** Written on 17 December 2026 (D-083).
+
+Branch: `feat/p7k-web-search`, from `develop`. Estimate: 4 hours once the service exists behind the desktop application.
+
+## Goal and why
+
+P7d reads an address that the user gives. A search finds the address: "what does this error of the new version mean?". Claude Code, Cursor, Codex and Gemini CLI have it.
+
+## What must be settled first, by the owner
+
+A search sends **the words of the question** to a company. With a page, only the address leaves. Three ways:
+
+1. **A search service with a key**, paid by the user or by the owner, called by the desktop application. The surest results. The choice of the company, its price and what it keeps must be checked on the day.
+2. **A search engine of one's own** (for example SearXNG, AGPL licence: to be checked against the rule on licences) beside the server. Nothing is paid, the words still reach the engines behind it, and somebody has to keep it running.
+3. **Searches inside known sites**: the documentation of the languages and of the package registries, by their own public addresses. No company in the middle and no key, but it finds only what is there.
+
+**Recommended:** start with the third, which serves code best and costs nothing, then measure what is missing before paying for the first.
+
+## Tasks
+
+1. The desktop's answer to question 4 of `docs/handoffs/DESKTOP.md` section 18; its contract.
+2. A tool `search_web` (`query`): titles, addresses, two lines each, ten at most. A page is then read by P7d's tool, with its own consent.
+3. The card: the words that leave the computer, in full, and to whom. A question holding a piece of the project's code is shown as it is.
+4. The measure: ten questions about things newer than the model, with P7d alone and with the search.
+
+---
+
+Binding rules, identifiers and VS Code facts: `docs/SESSION/COMMON-RULES.md`.

@@ -48,6 +48,14 @@ import {
   type ProblemSource,
 } from "./problems";
 import {
+  DELETED_COPY_RESULT,
+  OPEN_REPOSITORY,
+  OPEN_REPOSITORY_DEFINITION,
+  REPOSITORY_READ_ONLY_RESULT,
+  repositoryPath,
+  repositoryRoot,
+} from "./repositories";
+import {
   MAX_SYMBOL_CHARS,
   findSymbol,
   outlineFile,
@@ -122,14 +130,16 @@ export const LIST_PROBLEMS = "list_problems";
 /**
  * `run_command` (Lot P5b, D-073) is offered only when the editor's terminal can run commands, and
  * never in the mode `plan`. `compute_table` (Lot P6c, D-082) is offered only when the desktop
- * application is open and computes; it reads only, so in every mode.
+ * application is open and computes; it reads only, so in every mode. `open_repository` (Lot P7b,
+ * D-085) is offered where commands can run; it changes nothing of the project, so in every mode.
  */
 export type ToolName =
   | (typeof TOOL_NAMES)[number]
   | typeof VIEW_IMAGE
   | typeof LIST_PROBLEMS
   | typeof RUN_COMMAND
-  | typeof COMPUTE_TABLE;
+  | typeof COMPUTE_TABLE
+  | typeof OPEN_REPOSITORY;
 
 /** Which of the tools offered only sometimes a request offers (Lot P2a, Lot P4c). */
 export interface OptionalTools {
@@ -499,7 +509,8 @@ const TOOL_DEFINITIONS_PLAN: readonly ToolDefinition[] = TOOL_DEFINITIONS.filter
  * commands; it holds the user's listed commands, which the tool's text names in Auto. Never in Plan.
  * Lot P6a: `powershell` when that terminal is Windows PowerShell, which the tool's text then says.
  * Lot P6c: `tableLanguage`, the language a calculation is asked in, when the desktop application
- * computes; `compute_table` is then offered, and its text names that language.
+ * computes; `compute_table` is then offered, and its text names that language. Lot P7b:
+ * `repositories` when the window can copy a repository; `open_repository` is then offered.
  */
 export function toolDefinitionsFor(
   imageTool: boolean,
@@ -508,6 +519,7 @@ export function toolDefinitionsFor(
   commands?: readonly string[],
   powershell = false,
   tableLanguage?: string,
+  repositories = false,
 ): readonly ToolDefinition[] {
   const commandsTool = commands !== undefined && mode !== "plan";
   const tools =
@@ -516,7 +528,13 @@ export function toolDefinitionsFor(
       : appliesAtOnce(mode)
         ? TOOL_DEFINITIONS_AT_ONCE
         : TOOL_DEFINITIONS;
-  if (!imageTool && !problemsTool && !commandsTool && tableLanguage === undefined) {
+  if (
+    !imageTool &&
+    !problemsTool &&
+    !commandsTool &&
+    tableLanguage === undefined &&
+    !repositories
+  ) {
     return tools;
   }
   return [
@@ -525,6 +543,7 @@ export function toolDefinitionsFor(
     ...(problemsTool ? [LIST_PROBLEMS_DEFINITION] : []),
     ...(commandsTool ? [runCommandDefinition(mode === "auto" ? commands : [], powershell)] : []),
     ...(tableLanguage === undefined ? [] : [computeTableDefinition(tableLanguage)]),
+    ...(repositories ? [OPEN_REPOSITORY_DEFINITION] : []),
   ];
 }
 
@@ -545,7 +564,8 @@ export type ToolRequest =
   | { tool: "view_image"; path: string }
   | { tool: "list_problems"; path: string; filter: ProblemFilter }
   | { tool: "run_command"; command: string }
-  | { tool: "compute_table"; path: string; question: string; sheet: string | undefined };
+  | { tool: "compute_table"; path: string; question: string; sheet: string | undefined }
+  | { tool: "open_repository"; url: string };
 
 /** Why a call was not run, or how it failed: a closed list, so it can be logged. */
 export type ToolReason =
@@ -579,7 +599,7 @@ export type ParsedCall =
 /**
  * Whether a name is one of the tools offered: the seven, `view_image` when `imageTool`, and
  * `list_problems` when `problemsTool` (Lot P4c), `run_command` when `commandsTool` (Lot P5b),
- * `compute_table` when `tablesTool` (Lot P6c).
+ * `compute_table` when `tablesTool` (Lot P6c), `open_repository` when `repositoriesTool` (Lot P7b).
  */
 export function isToolName(
   name: string,
@@ -587,13 +607,15 @@ export function isToolName(
   problemsTool = false,
   commandsTool = false,
   tablesTool = false,
+  repositoriesTool = false,
 ): name is ToolName {
   return (
     (TOOL_NAMES as readonly string[]).includes(name) ||
     (imageTool && name === VIEW_IMAGE) ||
     (problemsTool && name === LIST_PROBLEMS) ||
     (commandsTool && name === RUN_COMMAND) ||
-    (tablesTool && name === COMPUTE_TABLE)
+    (tablesTool && name === COMPUTE_TABLE) ||
+    (repositoriesTool && name === OPEN_REPOSITORY)
   );
 }
 
@@ -659,14 +681,16 @@ export function parseToolCall(
   problemsTool = false,
   commandsTool = false,
   tablesTool = false,
+  repositoriesTool = false,
 ): ParsedCall {
-  if (!isToolName(name, imageTool, problemsTool, commandsTool, tablesTool)) {
+  if (!isToolName(name, imageTool, problemsTool, commandsTool, tablesTool, repositoriesTool)) {
     const offered = [
       ...TOOL_NAMES,
       ...(imageTool ? [VIEW_IMAGE] : []),
       ...(problemsTool ? [LIST_PROBLEMS] : []),
       ...(commandsTool ? [RUN_COMMAND] : []),
       ...(tablesTool ? [COMPUTE_TABLE] : []),
+      ...(repositoriesTool ? [OPEN_REPOSITORY] : []),
     ];
     return {
       ok: false,
@@ -862,12 +886,19 @@ export function parseToolCall(
         },
       };
     }
+    case "open_repository": {
+      const url = args["url"];
+      if (typeof url !== "string" || url.trim() === "") {
+        return invalid("url must be a non-empty string");
+      }
+      return { ok: true, request: { tool: name, url: url.trim() } };
+    }
   }
 }
 
 /** What the panel shows of a call: its target (a path or a query), never a file's content. */
 export function targetOf(name: string, argumentsText: string): string {
-  const parsed = parseToolCall(name, argumentsText, true, true, true, true);
+  const parsed = parseToolCall(name, argumentsText, true, true, true, true, true);
   if (!parsed.ok) {
     return "";
   }
@@ -881,6 +912,8 @@ export function targetOf(name: string, argumentsText: string): string {
       return request.name;
     case "run_command":
       return request.command;
+    case "open_repository":
+      return request.url;
     default:
       return request.path.trim() === "" ? "." : request.path.trim();
   }
@@ -976,6 +1009,16 @@ export interface ToolDeps {
   computeTable?(request: TableRequest): Promise<TableReply | "too_many_misses">;
   /** Lot P6c: `compute_table` was offered, so a workbook's structure names it. */
   tableTool?: boolean;
+  /**
+   * Lot P7b (D-085): the copies of outside repositories. `open` asks the user, then copies; absent
+   * (no terminal, most tests): `open_repository` is an unknown tool. `opened` names the copies the
+   * conversation may read, whose paths lead to `folder` in place of the project's folders.
+   */
+  repositories?: {
+    folder: string;
+    opened: readonly string[];
+    open?(url: string): Promise<ToolOutcome>;
+  };
 }
 
 /** The fewest characters a result may be bounded to, so that a tiny window still reads a line. */
@@ -1606,6 +1649,7 @@ export async function runToolCall(
     deps.problems !== undefined,
     deps.runCommand !== undefined,
     deps.computeTable !== undefined,
+    deps.repositories?.open !== undefined,
   );
   if (!parsed.ok) {
     return failure(parsed.reason, parsed.result);
@@ -1614,7 +1658,11 @@ export async function runToolCall(
     return failure("role_tool", ROLE_TOOL_RESULT);
   }
   try {
-    const outcome = await run(parsed.request, deps);
+    const inCopy = await inRepository(parsed.request, deps);
+    if ("status" in inCopy) {
+      return inCopy;
+    }
+    const outcome = await run(inCopy.request, inCopy.deps);
     return { ...outcome, result: boundResult(outcome.result, deps.maxResultChars) };
   } catch (error) {
     const reason = error instanceof WorkspaceError ? error.reason : "unreadable";
@@ -1622,8 +1670,65 @@ export async function runToolCall(
   }
 }
 
+/**
+ * Lot P7b: a call whose path names a copied repository reads there, with the library as its only
+ * folder and the plain text rules (the editor and the desktop application know nothing of a copy).
+ * Every other call is returned as it is.
+ */
+async function inRepository(
+  request: ToolRequest,
+  deps: ToolDeps,
+): Promise<{ request: ToolRequest; deps: ToolDeps } | ToolOutcome> {
+  const copies = deps.repositories;
+  if (copies === undefined || copies.opened.length === 0 || !("path" in request)) {
+    return { request, deps };
+  }
+  let wanted = request;
+  // A model often writes the folder in the pattern itself: `repos/owner/name/**/*.ts`.
+  if (wanted.tool === "find_files" && wanted.path.trim() === "") {
+    const star = wanted.pattern.search(/[*?[{]/);
+    const slash = wanted.pattern.lastIndexOf("/", star < 0 ? undefined : star);
+    if (slash > 0) {
+      wanted = {
+        ...wanted,
+        path: wanted.pattern.slice(0, slash),
+        pattern: wanted.pattern.slice(slash + 1),
+      };
+    }
+  }
+  const found = repositoryPath(wanted.path, copies.opened);
+  if (found === undefined) {
+    return { request, deps };
+  }
+  if (wanted.tool === "propose_edit" || wanted.tool === "compute_table") {
+    return failure("outside_workspace", REPOSITORY_READ_ONLY_RESULT);
+  }
+  const copy = await resolvePath(deps.fs, [copies.folder], repositoryRoot(found.name)).catch(
+    () => undefined,
+  );
+  if (copy === undefined) {
+    return failure("not_found", DELETED_COPY_RESULT);
+  }
+  return {
+    request: { ...wanted, path: found.path },
+    // Only what reads a file: no service of the editor, no desktop application, no edit.
+    deps: {
+      fs: deps.fs,
+      roots: [copies.folder],
+      proposeEdit: deps.proposeEdit,
+      ...(deps.maxResultChars === undefined ? {} : { maxResultChars: deps.maxResultChars }),
+      ...(deps.signal === undefined ? {} : { signal: deps.signal }),
+    },
+  };
+}
+
 async function run(request: ToolRequest, deps: ToolDeps): Promise<ToolOutcome> {
   switch (request.tool) {
+    case "open_repository":
+      return (
+        (await deps.repositories?.open?.(request.url)) ??
+        failure("unknown_tool", "Error: no repository can be copied here.")
+      );
     case "read_file": {
       const document = await fromDesktop(request, deps);
       if (document !== undefined) {

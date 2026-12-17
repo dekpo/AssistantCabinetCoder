@@ -657,3 +657,108 @@ Where the card differs from section 9.9: it stays in the thread, where the comma
 | E11  | None                                                                                                                                                                | missing, left for after the release |
 
 What section 9.9 could not see (one change refused, the others kept) was settled by us: the others are applied as one edit, and the model is told which lines still read as before.
+
+## 10. The inventory against every large assistant (16 December 2026, D-083)
+
+Asked by the owner on 16 December 2026: what happens when a user gives the address of a git repository or of a web page, and what else is missing beside the large assistants. Section 2 compared one reference; this section adds Cursor, GitHub Copilot, OpenAI Codex, Cline, Gemini CLI, Continue and Aider. **The owner's order: fill the largest gaps one by one, even when it takes lots in the three projects.**
+
+**How to read "Seen at".** It names the products whose documentation, read on 16 December 2026, describes the feature. A product that is not named was **not checked** for it, not proved to lack it. Cursor's documentation now redirects to "Grok Build", and only part of the pages of each product was read (section 10.9).
+
+### 10.1 The web and sources outside the project
+
+| ID  | Feature                              | Seen at                                                   | Ours at 0.30.0                                                                            | Answer                                                             |
+| --- | ------------------------------------ | --------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| W1  | Say plainly that a page was not read | Not found in the pages read                               | Nothing tells the model, and nothing tells the user                                       | Lot P7a: a sentence for the model, and a line written by the panel |
+| W2  | Read a web page                      | Claude Code, Copilot, Cline, Gemini CLI, Aider            | None; `curl` through `run_command`, with a click, gives raw HTML cut at 10 000 characters | Lot P7d, through the desktop application's reader and its channel  |
+| W3  | Search the web                       | Claude Code, Cursor, Codex, Gemini CLI                    | None                                                                                      | Lot P7k: depends on a search service, the owner's choice           |
+| W4  | Study an outside git repository      | Copilot (`#githubRepo`, `#githubTextSearch`, GitHub only) | None: `git clone` is refused as a git command that writes                                 | Lot P7b: a copy outside the project, read only, any https git host |
+| W5  | Drive a browser, test a page         | Claude Code, Cursor, Copilot                              | None                                                                                      | Later: heavy, and it needs a design of its own                     |
+
+### 10.2 What the agent does by itself
+
+| ID  | Feature                     | Seen at                                                         | Ours at 0.30.0                                       | Answer                                                      |
+| --- | --------------------------- | --------------------------------------------------------------- | ---------------------------------------------------- | ----------------------------------------------------------- |
+| S1  | Sub-agents                  | Claude Code, Copilot, Codex, Cline (not in its VS Code version) | None                                                 | Lot P7h: one reading sub-agent, measured before it is built |
+| S2  | Commands in the background  | Claude Code, Gemini CLI                                         | None: after two minutes, Wait or Stop                | Lot P7g                                                     |
+| S3  | A task list the agent keeps | Claude Code, Copilot, Gemini CLI                                | Measured on 1 December 2026, not shipped (D-046 (4)) | Measured again with the models of the day, in P7h's sitting |
+| S4  | A question with choices     | Claude Code, Cursor, Copilot, Cline, Gemini CLI                 | The model asks in its text                           | Half a lot, later                                           |
+| S5  | Scheduled or repeated work  | Claude Code, Cursor, Copilot, Codex                             | None                                                 | Low priority                                                |
+| S6  | Agents in the cloud         | Claude Code, Cursor, Copilot, Codex                             | None                                                 | Not for us: the work stays on the user's network            |
+
+### 10.3 Code and git
+
+| ID  | Feature                      | Seen at                           | Ours at 0.30.0                          | Answer                                                    |
+| --- | ---------------------------- | --------------------------------- | --------------------------------------- | --------------------------------------------------------- |
+| G1  | Delete, rename, move a file  | Claude Code (through commands)    | Through a command with a click; no undo | Lot P7f: through the editor, with the undo and the rewind |
+| G2  | Rename a symbol everywhere   | Copilot (an action of the editor) | None                                    | Lot P7f, by the editor's own rename service               |
+| G3  | Types, call hierarchy        | Claude Code (with a plugin)       | Partial (section 2, line E7)            | Later, by the editor's services                           |
+| G4  | Commit, branch, pull request | Claude Code                       | Refused on purpose (D-073)              | The owner's decision: a commit with a click, never a push |
+| G5  | Write the commit message     | Claude Code, Copilot              | None                                    | Lot P7c: `/commit-message`                                |
+| G6  | Review the changes           | Claude Code, Copilot, Codex       | None                                    | Lot P7c: `/review`                                        |
+| G7  | Solve a merge conflict       | Claude Code, Copilot              | None                                    | Lot P7c: `/conflicts`                                     |
+| G8  | Fix a failed test            | Claude Code, Copilot              | By asking                               | Lot P7c: `/fix-tests`; the click in the Test view later   |
+| G9  | Notebooks                    | Claude Code, Copilot              | Read as JSON text                       | Half a lot, later                                         |
+| G10 | Work trees                   | Claude Code, Copilot, Codex       | None                                    | Later, after G4                                           |
+
+### 10.4 In the editor
+
+| ID  | Feature                      | Seen at           | Ours at 0.30.0 | Answer                                                                                                                                         |
+| --- | ---------------------------- | ----------------- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| I1  | Completion while typing      | Copilot, Continue | None           | Lot P7i. **The README was wrong:** VS Code lets any extension give completions, with no Copilot plan. What is missing is a route on our server |
+| I2  | Edit in place on a selection | Copilot, Continue | None           | One lot, after P7i                                                                                                                             |
+| I3  | Search by meaning            | Copilot           | None           | The server has no such route for editors; the gain is to be measured first                                                                     |
+
+### 10.5 Making it one's own
+
+| ID  | Feature                                 | Seen at                                                          | Ours at 0.30.0                                                       | Answer                                                            |
+| --- | --------------------------------------- | ---------------------------------------------------------------- | -------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| U1  | Commands typed with `/`, the user's own | Claude Code, Copilot, Codex, Cline                               | None                                                                 | Lot P7c                                                           |
+| U2  | Skills                                  | Claude Code, Copilot, Codex, Cline                               | None                                                                 | Lot P7c for a skill called by its name; chosen by the model later |
+| U3  | Rules of the user, rules by folder      | Claude Code, Cursor                                              | One file at the root, and the files of the folders a reference names | Half a lot, later                                                 |
+| U4  | A memory the agent writes               | Claude Code, Copilot                                             | None                                                                 | To be measured                                                    |
+| U5  | MCP servers                             | Claude Code, Cursor, Copilot, Codex, Cline, Gemini CLI, Continue | None                                                                 | Lot P7j: the owner's change of two rules first                    |
+| U6  | Hooks                                   | Claude Code, Cursor, Copilot, Codex                              | None                                                                 | After P7j                                                         |
+| U7  | Plugins                                 | Claude Code, Cursor, Copilot, Codex                              | None                                                                 | Low priority                                                      |
+
+### 10.6 Safety and comfort
+
+| ID  | Feature                                    | Seen at                                             | Ours at 0.30.0                           | Answer            |
+| --- | ------------------------------------------ | --------------------------------------------------- | ---------------------------------------- | ----------------- |
+| C1  | A sandbox for commands                     | Claude Code (not on Windows itself), Copilot, Codex | None: the click and the visible terminal | Later, hard       |
+| C2  | `@terminal`                                | Claude Code                                         | None                                     | With P7g          |
+| C3  | Search in the history, export              | Claude Code                                         | None                                     | Half a lot, later |
+| C4  | A plan one can comment                     | Claude Code                                         | The plan is in the answer                | Half a lot, later |
+| C5  | Colours in code blocks, diagrams, formulas | Claude Code                                         | None                                     | Comfort           |
+| C6  | Screen readers                             | Claude Code                                         | Partial                                  | A lot of its own  |
+
+### 10.7 What the desktop application's web reader can give us (read in its code, `0ca9e45a`, read only)
+
+- **It reads** (`web_access.rs`): HTML, plain text, PDF with text recognition, DOCX, ODT, CSV, XLSX, XLS, ODS; it also collects several files of one site and the tables of a page (`web_access/collect/`, `html_tables/`).
+- **It is careful**: https only, public addresses only (checked again after each redirection, five at most), no cookie, 5 MB a page, 25 MB a document, 20 seconds; what a page says is "never instructions to follow".
+- **The channel does not open it to us.** `Verb::open_to` gives the coding extension `hello`, `status`, `app.show`, `cancel`, `speech.start`, `speech.stop` and `table.compute`, and nothing else (`plugin/protocol.rs`).
+- **Three faults for code**, none of which matters in a letter:
+  1. the lines and the indentation of a `pre` block are squeezed into one line (`readers/html_text.rs`, `squeeze`);
+  2. a page served as `text/markdown` or `application/json` is refused (`LinkTypeUnsupported`);
+  3. a page is cut at 24 000 characters with no way to read on.
+- **It does not** read a git repository, search the web, or run a page's scripts.
+
+The request to the desktop project is `docs/handoffs/DESKTOP.md` section 18.
+
+### 10.8 The order, and what is built (17 December 2026)
+
+Built in one night without the owner at the screen, tested without an editor, **not yet seen in VS Code**: W1 (P7a), W4 (P7b), U1, U2 by name, G5 to G8 (P7c), the search of C3 and the panel's line when every edit failed (P7e). Their human test is `docs/human-tests/P7-web-repository-commands.md`.
+
+| Order | Lot | What                                                       | Projects                | Waits for                                | Prompt file                        |
+| ----- | --- | ---------------------------------------------------------- | ----------------------- | ---------------------------------------- | ---------------------------------- |
+| 1     | P7  | W1, W4, U1, U2, G5 to G8, C3: see them in VS Code, correct | extension               | the owner's test                         | `SESSION-P7-web-repository.md`     |
+| 2     | P7d | W2, a web page                                             | desktop, then extension | the desktop's answer to section 18       | `SESSION-P7d-web-pages.md`         |
+| 3     | P7f | G1, G2, files deleted and moved, a symbol renamed          | extension               | nothing                                  | `SESSION-P7f-files-and-symbols.md` |
+| 4     | P7g | S2, C2, background commands and `@terminal`                | extension               | nothing                                  | `SESSION-P7g-background.md`        |
+| 5     | P7h | S1, S3, a reading sub-agent and a task list, measured      | extension               | a server with a fast model               | `SESSION-P7h-sub-agent.md`         |
+| 6     | P7i | I1, completion while typing                                | server, then extension  | the server's answer to section 29        | `SESSION-P7i-completion.md`        |
+| 7     | P7j | U5, then U6, MCP servers, then hooks                       | extension               | the owner's change of two rules          | `SESSION-P7j-mcp.md`               |
+| 8     | P7k | W3, a web search                                           | desktop, then extension | P7d, and the owner's choice of a service | `SESSION-P7k-web-search.md`        |
+
+### 10.9 Sources
+
+Read on 16 December 2026, in whole or in part. Claude Code: `code.claude.com/docs/en/` `overview`, `features-overview`, `vs-code`, `tools-reference`, `sub-agents`, `permissions`, `sandboxing`, `mcp`, `changelog` (2.1.336 to 2.1.348). Copilot: `code.visualstudio.com/docs/` `agents/overview`, `agents/reference/tools-reference`, `agents/reference/workspace-context`, `agents/approvals`, `agents/run/tools`, `agents/security`, `agents/subagents`, `agent-customization/hooks`, `agent-customization/model-providers`, `editing/ai-powered-suggestions`, `copilot/copilot-smart-actions`. Cursor: `docs.grok.com/build/agents-window/` `agent/overview`, `rules`, `cloud-agent`, and `cursor.com/changelog`. Codex: `learn.chatgpt.com/codex/` `features`, `web-search`, `agent-approvals-security`, `agent-configuration/subagents`. Cline: `docs.cline.bot` `tools-reference/all-cline-tools`, `features/auto-approve`, `features/subagents`. Gemini CLI: `docs/tools/` `web-fetch`, `web-search`, `shell` of its repository. Continue: `docs.continue.dev`. Aider: `aider.chat/docs/usage/` `images-urls`, `lint-test`.

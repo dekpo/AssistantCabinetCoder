@@ -55,7 +55,8 @@ export interface TableFilter {
 /**
  * Why a figure may not be the one asked: a number of the question that the answer does not show, a
  * group or a condition it does not show, an exclusion (the engine has none), rows counted where no
- * count was asked, or one figure where the question asks for a calculation between two.
+ * count was asked, or one figure where the question asks for a calculation between two. `unread`
+ * (Lot P7e) is the engine's own word: a part of the question it did not read.
  */
 export const TABLE_DOUBTS = [
   "number",
@@ -65,11 +66,12 @@ export const TABLE_DOUBTS = [
   "count",
   "operation",
   "column",
+  "unread",
 ] as const;
 export type TableDoubtKind = (typeof TABLE_DOUBTS)[number];
 export interface TableDoubt {
   kind: TableDoubtKind;
-  /** The number, as the question writes it. */
+  /** The number, or the part that was not read, as the question writes it. */
   text?: string;
 }
 
@@ -213,7 +215,10 @@ export function parseTableReply(payload: Record<string, unknown>, question: stri
       Object.assign(computed, { [key]: value });
     }
   }
-  computed.doubts = doubtsOf(question, computed);
+  computed.doubts = withUnread(
+    doubtsOf(question, computed),
+    textsOf(payload["not_understood"], MAX_UNREAD_PARTS, MAX_UNREAD_CHARS),
+  );
   return { outcome: "computed", table: computed };
 }
 
@@ -348,6 +353,31 @@ export function doubtsOf(question: string, table: ComputedTable): TableDoubt[] {
   return doubts;
 }
 
+/** The most parts of a question named as not read, and the longest one, in characters. */
+const MAX_UNREAD_PARTS = 5;
+const MAX_UNREAD_CHARS = 64;
+
+/**
+ * Lot P7e (D-087): the parts of the question that the engine itself says it did not read (its
+ * contract 9.3, `not_understood`, application 0.2.8). It names a group and a date only, so our own
+ * doubts stay; the ones that say the same thing less exactly give way.
+ */
+function withUnread(doubts: readonly TableDoubt[], parts: readonly string[]): TableDoubt[] {
+  const unread = parts.map((part) => part.trim()).filter((part) => part !== "");
+  const numbers = unread.flatMap((part) => numbersIn(part).map((number) => number.value));
+  return [
+    ...unread.map((text): TableDoubt => ({ kind: "unread", text })),
+    ...doubts.filter(
+      (each) =>
+        !(each.kind === "group" && unread.some((part) => GROUP_WORDS.test(plain(part)))) &&
+        !(
+          each.kind === "number" &&
+          numbersIn(each.text ?? "").every((number) => numbers.includes(number.value))
+        ),
+    ),
+  ];
+}
+
 // --- What the model reads ------------------------------------------------------------------------
 
 /** What each doubt tells the model. */
@@ -359,6 +389,7 @@ const DOUBT_TEXTS: Readonly<Record<TableDoubtKind, string>> = {
   count: "rows were counted, although the question does not ask for a count",
   operation: "a part of the calculation was left out",
   column: "the condition was put on another column than the one of the question",
+  unread: "a part of the question was not read",
 };
 
 /** How to ask again, for the questions the engine was seen to misread and has a way for. */
@@ -377,9 +408,14 @@ function againHint(table: ComputedTable): string {
 }
 
 function doubtText(doubt: TableDoubt): string {
-  return doubt.kind === "number"
-    ? `the number ${doubt.text ?? ""} of the question is not part of what was computed`
-    : DOUBT_TEXTS[doubt.kind];
+  switch (doubt.kind) {
+    case "number":
+      return `the number ${doubt.text ?? ""} of the question is not part of what was computed`;
+    case "unread":
+      return `the engine did not read "${doubt.text ?? ""}", so the figure is without that part`;
+    default:
+      return DOUBT_TEXTS[doubt.kind];
+  }
 }
 
 /**

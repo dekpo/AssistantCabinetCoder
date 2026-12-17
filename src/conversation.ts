@@ -19,6 +19,7 @@ import {
 } from "./commands";
 import type { Mode } from "./modes";
 import type { AnswerNote } from "./protocol";
+import { OPEN_REPOSITORY } from "./repositories";
 import {
   STEPS_SUMMARY_LEAD,
   SUMMARY_LEAD,
@@ -101,8 +102,9 @@ export interface MentionRecord {
   /**
    * `instructions`: the instruction file of a referenced folder, added to the block, not marked.
    * Lot P2g: `selection` and `open_file`, the editor's context sent with the message.
+   * Lot P7c: `command`, the task of the command typed with `/`, not marked either.
    */
-  kind: MentionKind | "instructions" | EditorContextKind;
+  kind: MentionKind | "instructions" | "command" | EditorContextKind;
   state: MentionState;
   /** The path relative to its workspace folder, to open it at the mark; absent when outside. */
   path?: string;
@@ -144,7 +146,10 @@ export function mentionBlock(
       return record.header;
     }
     if (shape.leftOut === true) {
-      return `${record.header}\n${MENTION_LEFT_OUT}`;
+      // Lot P7c: the task of an earlier message is over; no file stands for it.
+      return record.kind === "command"
+        ? `${record.header} [left out]`
+        : `${record.header}\n${MENTION_LEFT_OUT}`;
     }
     if (shape.cut !== undefined && record.body.length > shape.cut) {
       return `${record.header}\n${record.body.slice(0, shape.cut)}\n${MENTION_CUT}`;
@@ -157,12 +162,15 @@ export function mentionBlock(
     (record) => record.kind === "selection" || record.kind === "open_file",
   );
   const referred = records.filter(
-    (record) => record.kind !== "selection" && record.kind !== "open_file",
+    (record) =>
+      record.kind !== "selection" && record.kind !== "open_file" && record.kind !== "command",
   );
   const parts = context.map(entry);
   if (referred.length > 0) {
     parts.push(`${MENTION_LEAD}\n\n${referred.map(entry).join("\n\n")}`);
   }
+  // Lot P7c: the command's task last, right before the message that started it.
+  parts.push(...records.filter((record) => record.kind === "command").map(entry));
   return parts.join("\n\n");
 }
 
@@ -1262,13 +1270,21 @@ export const COMMAND_NOTE: CheckpointNote = {
   missing: [],
 };
 
+/**
+ * Whether a call ran a command that may have changed the project. The copy of an outside repository
+ * (Lot P7b) runs in the same terminal and changes nothing there.
+ */
+export function ranCommand(call: Pick<ToolStep, "name" | "command">): boolean {
+  return call.command !== undefined && call.name !== OPEN_REPOSITORY;
+}
+
 /** Lot P5b: whether a command started in an answer after the turn at `index`. */
 export function commandRanAfter(conversation: Conversation, index: number): boolean {
   return conversation.turns.some(
     (turn, place) =>
       place > index &&
       turn.role === "assistant" &&
-      (turn.steps ?? []).some((round) => round.calls.some((call) => call.command !== undefined)),
+      (turn.steps ?? []).some((round) => round.calls.some(ranCommand)),
   );
 }
 

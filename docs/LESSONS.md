@@ -649,3 +649,39 @@ A command against the file and the code found all three before the report reache
 16 December 2026, Lot P6c. After a new package was installed, the page of the test window was reloaded through its debugging port. The extension's code was not: two measures judged the old one.
 
 **Rule:** after an installation the test window is closed and opened again, and the first run proves that the new code is there (a sentence or a line of the log that only it can write).
+
+## 108. A limit copied from page to page
+
+16 December 2026, Lot P7. "Inline completion needs a Copilot plan" stood in the plan and in the README from the start. The types of VS Code that we compile against show the opposite, and nobody had opened them for that sentence. A feature was left aside for a wrong reason.
+
+**Rule:** a "cannot" about VS Code, the server or the desktop names the file or the page that says it, and the day it was read. An audit checks the "cannot" lines first.
+
+## 109. A sentence in the prompt is not a protection
+
+16 December 2026, Lot P7a. A small model that was told never to describe a page it did not open said so, then described it.
+
+**Rule:** what the user must be able to trust is counted by the code and written by the panel. The sentence for the model comes second, and its effect is measured before it is claimed.
+
+## 110. A trial whose input was changed on the way
+
+17 December 2026, Lot P7c. `/review`, given to a script from Git Bash, arrived as `C:/Program Files/Git/review`: the shell rewrites an argument that looks like a path. The answer looked like a failure of the model.
+
+**Rule:** a trial prints the input as the code received it, and that line is read before the result. In Git Bash, an argument that starts with `/` needs `MSYS_NO_PATHCONV=1`.
+
+## 111. Where a task came from became the task
+
+17 December 2026, Lot P7. The text before a project's command said which file it came from. A small model took that file for the work: it read it and tried to change it, 5 runs of 5. Told to give the result as its answer and to leave that file alone, it did the task 5 of 5.
+
+**Rule:** a file named to a model is a file it will work on. A source given only for information says so in the same sentence, and says what to do instead; the effect is measured five times.
+
+## 112. A build that failed and still wrote its output
+
+17 December 2026, Lot P7. A doubled import made the compiler fail, but it still wrote `out/`: the tests ran green on the new code and the package was not rebuilt. Elsewhere in the walk, a script closed a tab while the model worked; the question that asks before closing is a window of the system, which the page's screenshots never show, and every click after it did nothing.
+
+**Rule:** the output of `npm run build` is read before the tests are believed. A walk that stops answering is first checked for a window of the system before the page is suspected.
+
+## 113. The walk's conversations met the owner
+
+17 December 2026, Lot P7. The test window was restarted for the owner with the tabs of the agent's walk still open. The owner's first text went into a conversation where a copy had been rejected on purpose; the model did not even ask, and the step looked failed.
+
+**Rule:** before the owner's first step, the agent closes every tab of its walk and checks, through the page, that one empty conversation is shown.

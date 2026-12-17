@@ -352,6 +352,9 @@ export const PANEL = {
   answering: "Answering",
   seconds: "s",
   historyEmpty: "No saved conversation yet.",
+  // Lot P7e: the search in the titles of the saved conversations.
+  historySearch: "Search the titles",
+  historyNone: "No title holds these words.",
   stoppedAnswering: "Stopped.",
   stoppedReading:
     "Stopped before the first word arrived. An older server finishes reading the request before it takes the next one, so your next message may wait a moment.",
@@ -430,6 +433,8 @@ export const AGENT_PANEL = {
   toolCommand: "Command",
   // Lot P6c: a figure computed by the desktop application.
   toolTable: "Calculation",
+  // Lot P7b: an outside repository, copied to be read.
+  toolRepository: "Repository",
   toolOther: "Tool",
   // The target of a List line for the workspace folder itself, when its name is not known.
   projectFolder: "the project folder",
@@ -558,6 +563,13 @@ export function describeRefusedEdits(rejected: number, inPart: number): string |
   return inPart === 0
     ? `${edits(rejected)} rejected`
     : `${edits(rejected)} rejected, ${inPart} accepted in part`;
+}
+
+/** Lot P7e (D-087): every edit of an answer failed, whatever the model says of them. */
+export function describeFailedEdits(failed: number): string {
+  return failed === 1
+    ? "No edit was applied: the only one failed."
+    : `No edit was applied: all ${failed} failed.`;
 }
 
 /** The title of the editor's diff view of a proposed change. */
@@ -917,6 +929,9 @@ export const ROLE_PANEL = {
  * of the marks under a sent message. Sent to the webview with the other labels.
  */
 export const MENTION_PANEL = {
+  // Lot P7c: the menu of the commands typed with `/`.
+  slashTitle: "Commands",
+  slashLabel: "Commands to start",
   menuTitle: "Files and folders",
   menuSearching: "Searching...",
   menuNone: "No file or folder matches.",
@@ -1098,6 +1113,7 @@ export const PROGRESS_PANEL = {
   doingProblems: "Reading the editor's problems",
   doingCommand: "Running a command",
   doingTable: "Waiting for the desktop application's calculation",
+  doingRepository: "Copying a repository",
   // The title of a step's reasoning, folded.
   thought: "Thought",
   // Many finished calls of one kind in a row become one node with this title.
@@ -1112,6 +1128,7 @@ export const PROGRESS_PANEL = {
   groupProblems: "Read the editor's problems {n} times",
   groupCommand: "Ran {n} commands",
   groupTable: "Asked for {n} calculations",
+  groupRepository: "Opened {n} repositories",
   groupOther: "Used a tool {n} times",
   // Added to a group's title when some of its calls failed, so a closed group never looks clean.
   groupFailed: "{n} failed",
@@ -1280,6 +1297,8 @@ export function describeTableDoubts(doubts: readonly TableDoubt[]): string | und
         return "a part of the calculation was left out";
       case "column":
         return "the condition was put on another column";
+      case "unread":
+        return `"${doubt.text ?? ""}" was not understood, so the figure is without it`;
     }
   });
   return `Check this figure, it may not be the one asked: ${texts.join("; ")}.`;
@@ -1296,6 +1315,46 @@ export function describeTableCut(table: ComputedTable): string | undefined {
       : [`${table.columns.length} of ${table.columns.length + table.columnsLeftOut} columns`]),
   ];
   return parts.length === 0 ? undefined : `Shown: ${parts.join(", ")}.`;
+}
+
+/**
+ * Lot P7a (D-084): under an answer, the web addresses of the question that nothing opened, counted
+ * from the calls and never read in the model's text; `undefined` when there is none.
+ */
+export function describeUnopened(shown: readonly string[], total: number): string | undefined {
+  if (total === 0) {
+    return undefined;
+  }
+  const more = total > shown.length ? `, and ${total - shown.length} more` : "";
+  return `Not opened: ${shown.join(", ")}${more}. What this answer says of ${total === 1 ? "it" : "them"} was not read there.`;
+}
+
+/** Lot P7c (D-086): what each built-in command does, in the menu that `/` opens. */
+export const SLASH_DESCRIPTIONS = {
+  review: "Look for problems in the changes not committed yet",
+  "commit-message": "Write the message of the next commit",
+  "fix-tests": "Run the tests and correct the code until they pass",
+  conflicts: "Resolve the merge conflicts",
+  init: "Write or correct AGENTS.md, the project's instructions for coding agents",
+} as const;
+
+/** Lot P7b (D-085): the copies of outside repositories, on their card and in Manage. */
+export const REPOSITORY_PANEL = {
+  cardWhat:
+    "This copies the repository into a folder of the extension, outside your project, so that the agent can read it. None of its programs is started.",
+  cardNetwork: "It uses the network: the site learns that this computer asked for the repository.",
+  notAnAddress: "not copied: this is not a repository's address",
+  copied: "copied",
+  notCopied: "not copied",
+  deleteAll: "Delete Copied Repositories",
+  deleted: "The copied repositories were deleted.",
+  deleteFailed:
+    "The copied repositories were not all deleted: a program may be using one of them. Close it, then try again.",
+} as const;
+
+/** The note of a copy made before: its day says how old it is. */
+export function describeEarlierCopy(day: string): string {
+  return `already copied on ${day}`;
 }
 
 /** Lot P5b: the name of the terminal a command runs in. */

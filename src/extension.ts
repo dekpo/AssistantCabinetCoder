@@ -48,6 +48,7 @@ import {
   REVIEW_EDITOR,
   STATUS_LABELS,
   STATUS_TOOLTIP,
+  REPOSITORY_PANEL,
   TERMINAL_NAME,
   UI,
 } from "./messages";
@@ -70,6 +71,7 @@ import type {
   SessionResolution,
   SessionWorkspace,
 } from "./session";
+import { REPOSITORIES_FOLDER, repositoryRoot, type RepositoryLibrary } from "./repositories";
 import { createTableEngine, type TableEngine } from "./tables";
 import type { EditProposal } from "./tools";
 import { closeAgents, loadCaFile } from "./transport";
@@ -983,6 +985,62 @@ function integrationOf(
 }
 
 /**
+ * Lot P7b (D-085): the copies of outside repositories, in the extension's own storage, never in the
+ * project. The folders are made and removed through the editor. A copy is whole once `git` wrote
+ * its index, which it does last.
+ */
+function editorRepositories(storage: vscode.Uri): {
+  library: RepositoryLibrary;
+  empty: () => Promise<boolean>;
+} {
+  const folder = vscode.Uri.joinPath(storage, "repositories");
+  const copyOf = (name: string): vscode.Uri =>
+    vscode.Uri.joinPath(folder, ...repositoryRoot(name).split("/"));
+  const remove = async (place: vscode.Uri): Promise<boolean> => {
+    try {
+      await vscode.workspace.fs.stat(place);
+    } catch {
+      return true;
+    }
+    try {
+      await vscode.workspace.fs.delete(place, { recursive: true, useTrash: false });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  return {
+    library: {
+      folder: folder.fsPath,
+      copiedAt: async (name) => {
+        try {
+          return (
+            await vscode.workspace.fs.stat(vscode.Uri.joinPath(copyOf(name), ".git", "index"))
+          ).mtime;
+        } catch {
+          return undefined;
+        }
+      },
+      prepare: async (name) => {
+        await vscode.workspace.fs.createDirectory(folder);
+        // A group's address has the copies of its repositories under it: only git's own folder goes.
+        const started = await vscode.workspace.fs
+          .stat(vscode.Uri.joinPath(copyOf(name), ".git"))
+          .then(
+            () => true,
+            () => false,
+          );
+        if (started) {
+          await remove(copyOf(name));
+        }
+      },
+    },
+    // The folder itself is where the copy's terminal still is: Windows would not let it go.
+    empty: () => remove(vscode.Uri.joinPath(folder, REPOSITORIES_FOLDER)),
+  };
+}
+
+/**
  * The editor side of the panel's tools (Lot P0b): whether they may run, the workspace folders, the
  * read-only file system, the diff view of a proposed change (a read-only virtual document on the
  * right) and the edit itself, applied with `WorkspaceEdit` only after the user's click, so that the
@@ -991,6 +1049,7 @@ function integrationOf(
 function editorWorkspace(
   excluded: (relative: string) => boolean,
   tables: TableEngine,
+  repositories: RepositoryLibrary,
 ): {
   workspace: SessionWorkspace;
   registration: vscode.Disposable;
@@ -1017,6 +1076,8 @@ function editorWorkspace(
     commands: commands.runner,
     // Lot P6c (D-082): the desktop application's engine, for `compute_table`.
     tables,
+    // Lot P7b (D-085): the copies of outside repositories, for `open_repository`.
+    repositories,
     // Lot P2f (D-062): the `@` menu asks the editor, as the reference's extension does.
     fileSource: {
       find: async (search, limit) => {
@@ -1193,6 +1254,7 @@ export function activate(context: vscode.ExtensionContext): void {
       readText: (file) => readTextFile(file),
       ...(openMs === undefined ? {} : { openMs }),
     });
+  const repositories = editorRepositories(context.globalStorageUri);
   const tools = editorWorkspace(
     excluded,
     createTableEngine({
@@ -1200,6 +1262,7 @@ export function activate(context: vscode.ExtensionContext): void {
       files: nodeDesktopFiles,
       languageOf: answerLanguageOf,
     }),
+    repositories.library,
   );
   const chatView = registerChatView(context, {
     editor: editorSource(excluded),
@@ -1392,13 +1455,22 @@ export function activate(context: vscode.ExtensionContext): void {
       { label: UI.manageItems.selectCaFile, command: COMMANDS.selectCaFile },
       { label: UI.manageItems.testConnection, command: COMMANDS.testConnection },
       { label: UI.manageItems.showOutput, command: COMMANDS.showOutput },
+      // Lot P7b: not a command of the palette; the copies are the extension's own files.
+      { label: REPOSITORY_PANEL.deleteAll, command: undefined },
     ];
     const picked = await vscode.window.showQuickPick(items, {
       title: UI.manageTitle,
       placeHolder: UI.managePlaceholder,
     });
-    if (picked !== undefined) {
+    if (picked === undefined) {
+      return;
+    }
+    if (picked.command !== undefined) {
       await vscode.commands.executeCommand(picked.command);
+    } else if (await repositories.empty()) {
+      void vscode.window.showInformationMessage(REPOSITORY_PANEL.deleted);
+    } else {
+      void vscode.window.showWarningMessage(REPOSITORY_PANEL.deleteFailed);
     }
   }
 

@@ -1494,3 +1494,85 @@ The rule written before the measure is held. Every answer was read by hand: that
 **Not proved:** macOS; an application in English; `licence_required` from the real application (it waits for the 0.2.8 installer); a real dictation during a calculation (two connections at once work); two conditions, which the engine does not read.
 
 **The contract guard is still red on this PC**, for the known reason (D-080).
+
+## D-083 The inventory against every large assistant, and the order of the gaps (16 December 2026)
+
+Asked by the owner after a question about git repositories and web pages. The inventory is `docs/AUDIT-FEATURES.md` section 10, with its order in 10.8.
+
+**The owner's answers of the same evening:**
+
+1. **The study of a git repository comes before version 1.0**, as early as possible.
+2. **The web is wanted.** Pages are read through the desktop application, with the user's consent for each site: "our agents must have access to the web, otherwise they are obsolete". This replaces "the web: never" of the earlier audits.
+3. **Every large gap is filled, one after the other**, even when that takes lots in the three projects.
+4. **The agent works alone that night**: the easy lots are built, the others are prepared; its recommendations stand when they are real improvements. No question could be asked, so what needs a yes is listed in `docs/human-tests/P7-web-repository-commands.md`.
+
+**What follows for the rules:** "no network call to any host other than the configured server" still holds for the extension's own code. D-085 and P7d are exceptions made by another program (git, the desktop application), each after a click. A change of the rule itself is asked only by P7j (MCP) and P7k (search).
+
+**An error of ours, corrected:** the README and the plan said from the start that inline completion needs a Copilot plan. It does not: `vscode.languages.registerInlineCompletionItemProvider` is open to every extension. What is missing is a route of our server (P7i).
+
+## D-084 Honest about the web (Lot P7a, 16 December 2026)
+
+1. **The panel's own line.** When the user's message holds a web address and nothing in the answer opened it, the panel writes "Not opened: ... What this answer says of it was not read there." It is counted from the calls (`src/web.ts`), never read in the model's text. An address in code, in quotes, or of the computer itself does not count.
+2. **A sentence for the model**, only in a conversation that holds a web address: without one, not a character of the request changes.
+
+**Measured** on `coder-mini` (the owner's PC, no graphics card), one question about a documentation page, twice with the sentence and twice without: each time the model said that it cannot open the page. With the sentence, both answers then described the page's subject from memory, and invented details; without it, one of two did. **The sentence shows no effect on this model; the panel's line is the protection.** To measure again on `coder-medium`.
+
+## D-085 An outside git repository is copied, then read (Lot P7b, 16 December 2026)
+
+1. **A copy made by git, not an API of one site.** The reference products read GitHub only, through its service. `git clone` works with any public site, needs no account, and the reading tools then work as on a project.
+2. **In the editor's visible terminal, after a click, in every mode**, Auto and Plan included. The extension opens no connection itself, so its source still names no host. The address is read and written again by `parseRepositoryAddress` (https, letters, figures and `. _ -` only), because it reaches a shell.
+3. **Outside the project**, in the extension's global storage: `<globalStorage>/repositories/repos/<name>`. The reading tools reach a copy by the path `repos/<name>/...` with that library as their only folder, so every rule of `workspace.ts` holds. `propose_edit` and `compute_table` refuse such a path.
+4. **Nothing of the copy runs**: no submodule, no LFS filter, no symbolic link on the disk, only the newest version of the default branch.
+5. **A copy made before is read without a question**, and the model is told its day. Manage deletes them all.
+6. **A repository that does not exist, or is private, fails** instead of asking the user to sign in (`credential.interactive=false`, tried with git 2.55). A copy already made by another tab is read, not made again. An issue or a page of the repository's site is not in its copy, so the panel still says "Not opened" for it.
+7. **Known and left:** two VS Code windows that copy the same repository at the same moment can disturb each other, and the second copy fails or is made again; SourceHut's addresses (`~name`) are refused.
+8. **Not followed:** a branch or a file named by the address (the model is told), a private repository beyond what the user's git already opens.
+9. **The owner's yes, 17 December 2026, morning:** the version is 0.31.0, and the log names the tool `tool=open_repository` (`log.LOG_TOOL_NAMES`) instead of `other`; the two named tests changed with it are `test/manifest.test.ts` and `test/agent-guards.test.ts` (with `extensionVersion` in `test/bench/context-bench.ts`).
+
+**Tried for real, without the editor**, through the extension's own code: `expressjs/express` with `coder-mini`, 173 s in all; the copy takes 1.4 s and 1.4 MB. The model opened the repository, read two files and listed a folder. Its five lines were right on the start of the application, but **it did not open `lib/express.js`, the file that its own reading named, and it named two libraries that it had not read there**: the copy works, the depth of the study depends on the model.
+
+## D-086 Commands typed with `/` (Lot P7c, 16 December 2026)
+
+1. **Five built in**: `/review`, `/commit-message`, `/fix-tests`, `/conflicts`, `/init`. Each is a text given before the message, like a reference with `@`; the saved format does not change.
+2. **The project's own**, where coding agents already keep them: `.agents/skills`, `.claude/skills`, `.claude/commands`. A project's command replaces a built-in one of the same name. Read in a trusted folder only.
+3. **A command gives no right.** Mode, role and questions stay the same: a project's file cannot make a command run.
+4. **Left out on purpose:** a skill that the model chooses by itself (it costs room in each request; to measure), a file's `allowed-tools`, commands inside a file that would run while it is read.
+5. **The commit stays the owner's** (D-073): `/commit-message` writes, and the user commits.
+
+**Tried for real, without the editor**, once each with `coder-mini` on the owner's PC, on a small project with two faults that were not committed (a quantity forgotten in a total, a division by zero). `/review` found both, with their line and a right example, and nothing false, in 235 s. `/commit-message` read the changes, said that nothing was staged and gave one subject in the right form in 116 s; **but that subject called the change a clean-up and did not say that the total changes**: with a small model the message is to be read before it is used. `/init` proposed an `AGENTS.md` of 25 lines that waited for Accept; its commands were right, and one of its conventions was false ("one function in each file", where the file has two). `/fix-tests` and `/conflicts` were not tried.
+
+## D-087 Three small honest things (Lot P7e, 17 December 2026)
+
+1. **"No edit was applied"** under an answer whose edits all failed, whatever the model says: the question left open by D-075 (2 runs of 20).
+2. **What the desktop's engine did not read** (`not_understood`, its answer to our section 17, in its 0.2.8): shown in its own words in the card's warning and given to the model. It names a group or a date only, so our own doubts stay beside it. **Not seen with the real application**, whose build on this PC was not started.
+3. **A search in the titles of the history**, from eight conversations on.
+
+**The independent review of the night's code** (a second agent, given the code and not its author's opinion) found eleven defects, none of them a way out of a copy or into the shell. Ten are corrected, each reachable one with its test: a finished copy deleted by a second tab, the copies under a group's address deleted, an issue counted as read, a sign-in asked, a queued `/` command sent as plain text, a name damaged when the caret stood inside it. The eleventh, the tool's name in the log, waits for the owner's yes.
+
+**Not proved for D-084 to D-087:** nothing of this was seen in VS Code, on any system. The suite, a scripted page and runs of the real code with the real server, the real git and a small model are the only proofs.
+
+## D-088 What the night's work showed in VS Code, and what it corrected (Lot P7, 17 December 2026)
+
+Version 0.31.0, unchanged. Walked by the agent in VS Code 1.143.1 on the owner's Windows PC, in a separate profile, the panel 290 points wide, with `coder-medium` on the Mac's server 0.1.19, before the owner's test. Decided by the agent under the lot file's task 2 ("correct each fault with its test"), each correction measured before it was kept (lesson 88).
+
+**Seen working as built:** the card of a copy (the whole `git clone`, the folder outside the project, the two sentences in place of the reasons), in a light and a dark theme; the copy in PowerShell and in Git Bash, the terminal's shell integration followed in the library's folder; nothing new in the project; "already copied on" and no question; a repository that does not exist fails in 2 s without asking to sign in, and the answer describes nothing; Reject, and the model says it did not read the repository; Stop during the copy of `nodejs/node` ends git, which removes its own part; a half copy left by an interrupted window is replaced; Plan asks and reads; an edit in a copy is refused, with "No edit was applied"; `/review` (the two faults, 4 runs of 4), `/commit-message` (it writes and never commits), `/conflicts` (both intentions kept, the merge left to the user), `/init` (an exact `AGENTS.md` that waits for Accept); the search in the history (58 conversations); **Delete Copied Repositories**.
+
+**Corrected, each with its test:**
+
+1. **The `/` menu cut a command's description at its start** in a narrow panel ("...sage of the next commit"): the path's style of the `@` menu. A description now reads from its first word, on two lines when needed (`mention-item-about`).
+2. **A project's command was taken for a file to work on.** The text before the task said "It comes from the project's file `.claude/commands/hello.md`": `/hello Alpha` made the model look for the command's code and try to change that file, **5 runs of 5**. The text now asks for the task now, as the request of the message, and says that the file is only its source, not to change: 2 of 5. The model then read "Write one line" as a file to write; a sentence more, "Unless the task names a file to change, give the result as your answer here": **5 of 5** did the task, no file touched. `/review` with the new text: both faults, 3 runs of 3.
+3. **A copy made before was not read.** With "already copied", the model called `open_repository` and answered from memory without reading any file, **5 runs of 5**. The result now says to read the files that hold the answer before answering, and that what is said of the repository comes from them: at least one file read **5 of 5** (the source files 2 times, the README 3 times).
+
+**The measure of D-084 on `coder-medium`** (the third text of the human test, 5 runs each, the answers read one by one): with the sentence, the model says first that it did not open the page **3 of 5**, and invents details of the page **5 of 5** (for example a `uv cache --clear` command, a cache size set in `uv.toml`); without it (a probe package, never committed), **0 of 5** say it, 5 of 5 invent. The sentence helps and costs about sixty tokens, only in a conversation that holds an address: **it stays.** The panel's line "Not opened" was there 5 of 5, and remains the protection.
+
+**Not shown:** point 10 of the walk (the desktop's `not_understood` in the card): the desktop application of the day closed during the walk, and three questions on a spreadsheet then reached no application. With it open once, `coder-medium` did not call `compute_table` either (one run); whether the tools added by P7 change that (lesson 106) is to be measured with the application open. An antivirus holding a file of a copy was not met. A copy on a slow network (two minutes) was not met.
+
+**Found, not changed (not of this lot):** a CSV in the Windows-1252 encoding is "not a text file" for `read_file`; the model picker shows no name at 290 points while an answer runs.
+
+## D-089 A project's command that names no file is told to change none (Lot P7, 17 December 2026)
+
+The owner's human test of P7 (`docs/human-tests/P7-web-repository-commands.md`): nine steps of ten passed. At step 8, at the end of a long conversation about `src/cart.js` and with that file open, `/hello Alpha` was written as an edit into `src/cart.js` (the edit failed, nothing was written, and "No edit was applied" said so). The same text was right 11 runs of 12 elsewhere. Decided by the agent under the lot's rule (each fault corrected with its test), after the test.
+
+**Decided:** `slash.asksNoChange` looks at the task of a project's command, the words after it included. When it names no file (a word like `AGENTS.md`, `src/cart.js`, `docs/`) and holds none of the verbs of a change (`fix`, `add`, `remove`, `create`, `update` and their kind, whole words), the header adds: "This task names no file and asks for no change: change no file, not even the one open in the editor; your answer here is its result." The code decides, not the model (lesson 109). A built-in command never gets the sentence: `/fix-tests`, `/conflicts` and `/init` change files. A task that should change files without naming them or using one of these verbs keeps the earlier text, and nothing is refused: the sentence only asks.
+
+**Measured** on `coder-medium`, the owner's conversation replayed whole (two questions on express with the copy, the page, `/review`, then `/hello Alpha`, `src/cart.js` open): 5 runs of 5 answered in the panel, no edit proposed.
