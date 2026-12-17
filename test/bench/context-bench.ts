@@ -929,6 +929,9 @@ async function main(): Promise<void> {
       extra["argsMasked"] = argsMasked;
     }
     extra["callsTooLarge"] = tools.filter((record) => record.reason === "call_too_large").length;
+    // Lot P8a: the engine failures that were the panel's lost tool call (the server's 13.3), told
+    // apart from the server's own `tool_call_parse` (which has no `lost_call`).
+    extra["lostCalls"] = chats.filter((record) => (record.lostCall ?? 0) > 0).length;
     if (ladder.some((record) => record.fresh !== undefined)) {
       extra["fresh"] = true;
     }
