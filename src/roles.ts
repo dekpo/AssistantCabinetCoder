@@ -14,6 +14,7 @@ import { RUN_COMMAND } from "./commands";
 import { languageSentence } from "./language";
 import { cutAtLine, memoryLimitChars } from "./memory";
 import { ALIAS_PATTERN, ROLE_ID_PATTERN } from "./protocol";
+import { OPEN_REPOSITORY } from "./repositories";
 import { COMPUTE_TABLE } from "./tables";
 import { LIST_PROBLEMS, TOOL_NAMES, VIEW_IMAGE, type ToolDefinition, type ToolName } from "./tools";
 
@@ -161,6 +162,8 @@ export const ROLE_TOOL_WORDS: Readonly<Record<string, readonly ToolName[]>> = {
   image: [VIEW_IMAGE],
   // Lot P5b: commands in the editor's terminal, only for a role that names them.
   run: [RUN_COMMAND],
+  // Lot P7b: an outside repository, copied and read; only for a role that names it.
+  repository: [OPEN_REPOSITORY],
 };
 
 const EVERY_TOOL: readonly ToolName[] = [
@@ -169,6 +172,7 @@ const EVERY_TOOL: readonly ToolName[] = [
   LIST_PROBLEMS,
   RUN_COMMAND,
   COMPUTE_TABLE,
+  OPEN_REPOSITORY,
 ];
 
 export interface RoleTools {

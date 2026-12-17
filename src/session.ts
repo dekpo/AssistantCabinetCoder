@@ -81,6 +81,7 @@ import {
   closeInterrupted,
   closeOpenCalls,
   commandRanAfter,
+  ranCommand,
   cutConversation,
   finishAnswer,
   forkConversation,
@@ -151,6 +152,7 @@ import {
 } from "./mentions";
 import {
   canJoin,
+  startsCommand,
   checkSize,
   guardTokens,
   notWhole,
@@ -193,6 +195,7 @@ import {
   describeUndoAll,
   describeWorked,
   describeCode,
+  describeFailedEdits,
   describeFailure,
   describeLicence,
   describeMemory,
@@ -203,6 +206,9 @@ import {
   describeTableCut,
   describeTableDoubts,
   describeTableSource,
+  REPOSITORY_PANEL,
+  describeEarlierCopy,
+  describeUnopened,
   describeResends,
   describeChangePlace,
   describeReview,
@@ -291,7 +297,30 @@ import {
 import type { LanguageService } from "./navigation";
 import { fixComposerText, problemToFix, type EditorProblem, type ProblemSource } from "./problems";
 import { renderBlocks } from "./render";
+import {
+  FAILED_COPY_LEAD,
+  NOT_AN_ADDRESS_RESULT,
+  OPEN_REPOSITORY,
+  REJECTED_COPY_RESULT,
+  copyCommand,
+  copyDay,
+  openedPrompt,
+  openedResult,
+  parseRepositoryAddress,
+  repositoryRoot,
+  type RepositoryLibrary,
+} from "./repositories";
+import { slashMenu, slashRecord } from "./slash";
 import { StoreError, type ConversationStore } from "./store";
+import {
+  MAX_NAMED_ADDRESSES,
+  WEB_PROMPT,
+  WEB_PROMPT_REPOSITORY,
+  shownAddress,
+  unopenedAddresses,
+  webAddresses,
+  type WebCall,
+} from "./web";
 import {
   COMPUTE_TABLE,
   MAX_TABLE_QUESTION_CHARS,
@@ -308,6 +337,7 @@ import {
   STOPPED_RESULT,
   TOOL_IMAGES_TEXT,
   UNDONE_RESULT,
+  listingResult,
   maskedArguments,
   maskedResult,
   oversizedCallResult,
@@ -325,6 +355,7 @@ import {
 import {
   MAX_IMAGE_BYTES,
   imageTypeOf,
+  listFolder,
   readWorkspaceText,
   resolvePath,
   type ImageMediaType,
@@ -415,6 +446,11 @@ export interface SessionWorkspace {
    * (most tests, the bench unless asked): no `compute_table`.
    */
   tables?: TableEngine;
+  /**
+   * Lot P7b (D-085): where the copies of outside repositories lie. Absent (most tests, the bench):
+   * no `open_repository`.
+   */
+  repositories?: RepositoryLibrary;
 }
 
 /** Lot P5b: the command of the open answer, from its question to its end. One at most. */
@@ -427,6 +463,8 @@ interface CommandCard {
   folder: string;
   state: "asking" | "turn" | "running" | "long" | "stopping";
   reasons: AskReason[];
+  /** Lot P7b: what the card says in place of `reasons` (a repository to copy). */
+  about?: readonly string[];
   list?: "offered" | "listed";
   keeper?: OutputKeeper;
   since?: number;
@@ -1726,6 +1764,13 @@ export class ChatSession {
       case "mentionQuery":
         await this.menu(message.id, message.query);
         return;
+      case "slashQuery": {
+        // Lot P7c: the project's own commands only in a folder the user trusts.
+        const { fs, roots } = this.commandFiles();
+        const items = await slashMenu(fs, roots, message.query);
+        this.host.post({ type: "mentionResults", id: message.id, items, complete: true });
+        return;
+      }
       case "openMention":
         await this.openMention(message.turn, message.mention);
         return;
@@ -2676,6 +2721,14 @@ export class ChatSession {
    * way) or the tools' own walk. A search that fails gives no rows and says so; the message can
    * still be sent. The log carries the number of rows and of files looked at, never the query.
    */
+  /** Lot P7c: where the project's own commands are read; nothing without a trusted folder. */
+  private commandFiles(): { fs: WorkspaceFs | undefined; roots: string[] } {
+    const workspace = this.host.workspace;
+    return workspace?.availability() === "on"
+      ? { fs: workspace.fs, roots: workspace.roots() }
+      : { fs: undefined, roots: [] };
+  }
+
   private async menu(id: number, query: string): Promise<void> {
     const workspace = this.host.workspace;
     const started = this.host.clock();
@@ -3023,7 +3076,7 @@ export class ChatSession {
       }
       for (const round of turn.role === "assistant" ? (turn.steps ?? []) : []) {
         for (const call of round.calls) {
-          if (call.command !== undefined) {
+          if (ranCommand(call)) {
             commandSince = true;
           } else if (call.name === "read_file" && call.status === "done") {
             const path = targetOf(call.name, call.arguments);
@@ -3262,6 +3315,132 @@ export class ChatSession {
         this.card = undefined;
       }
     }
+  }
+
+  /**
+   * Lot P7b (D-085): one `open_repository` call. The address is read and written again, the user is
+   * asked on a card in every mode, and `git` copies in the editor's terminal. A copy made before is
+   * read without a question: the user agreed to it, and nothing leaves the computer.
+   */
+  private async openRepository(
+    call: RawToolCall,
+    step: ToolStep | undefined,
+    url: string,
+    conversation: Conversation,
+    maxChars: number,
+    signal: AbortSignal,
+  ): Promise<ToolOutcome> {
+    const workspace = this.host.workspace;
+    const runner = workspace?.commands;
+    const library = workspace?.repositories;
+    if (workspace === undefined || library === undefined || runner?.available() !== true) {
+      return noTerminal();
+    }
+    const address = parseRepositoryAddress(url);
+    if (address === undefined) {
+      return {
+        status: "failed",
+        result: NOT_AN_ADDRESS_RESULT,
+        note: REPOSITORY_PANEL.notAnAddress,
+        reason: "invalid_arguments",
+      };
+    }
+    const opened = async (at: number, already: boolean): Promise<ToolOutcome> => ({
+      status: "done",
+      result: openedResult(
+        address,
+        { day: copyDay(at), already },
+        listingResult(
+          await listFolder(workspace.fs, [library.folder], repositoryRoot(address.name)),
+        ),
+      ),
+      note: already ? describeEarlierCopy(copyDay(at)) : REPOSITORY_PANEL.copied,
+    });
+    const before = await library.copiedAt(address.name);
+    if (before !== undefined) {
+      return opened(before, true);
+    }
+    const stopped: ToolOutcome = {
+      status: "stopped",
+      result: STOPPED_RESULT,
+      note: TOOL_NOTES.stopped,
+    };
+    lastAsk += 1;
+    const card: CommandCard = {
+      callId: call.id,
+      ask: lastAsk,
+      command: copyCommand(address),
+      folder: library.folder,
+      state: "turn",
+      reasons: [],
+      about: [REPOSITORY_PANEL.cardWhat, REPOSITORY_PANEL.cardNetwork],
+    };
+    let release: (() => void) | undefined;
+    try {
+      const answer = await this.askCommand(card, signal);
+      if (answer === "stopped") {
+        return stopped;
+      }
+      if (answer === "rejected") {
+        return { status: "rejected", result: REJECTED_COPY_RESULT, note: TOOL_NOTES.rejected };
+      }
+      release = await this.takeCommandTurn(card, signal);
+      if (release === undefined || signal.aborted) {
+        return stopped;
+      }
+      if (workspace.availability() !== "on") {
+        return noTerminal();
+      }
+      // Another tab may have copied it while this card waited: its copy is never removed.
+      const since = await library.copiedAt(address.name);
+      if (since !== undefined) {
+        return await opened(since, true);
+      }
+      await library.prepare(address.name);
+      const outcome = await this.runOnCard(card, step, runner, conversation, maxChars, signal);
+      // The copy itself says whether it is whole, whatever the terminal said of the command.
+      const at = outcome.status === "stopped" ? undefined : await library.copiedAt(address.name);
+      if (at !== undefined) {
+        return { ...(await opened(at, false)), command: "passed" };
+      }
+      return outcome.status === "stopped" || outcome.command === undefined
+        ? outcome
+        : {
+            ...outcome,
+            status: "failed",
+            result: `${FAILED_COPY_LEAD}\n${outcome.result}`,
+            note: REPOSITORY_PANEL.notCopied,
+          };
+    } finally {
+      release?.();
+      clearTimeout(this.outputTimer);
+      this.outputTimer = undefined;
+      if (this.card === card) {
+        this.card = undefined;
+      }
+    }
+  }
+
+  /** Lot P7b: whether this window can copy a repository, so that `open_repository` is offered. */
+  private repositoriesTool(): boolean {
+    const workspace = this.host.workspace;
+    return workspace?.repositories !== undefined && workspace.commands?.available() === true;
+  }
+
+  /**
+   * Lot P7a (D-084) and P7b: what the system prompt adds about the web and the copied repositories;
+   * empty while the user wrote no web address and opened no repository.
+   */
+  private webPart(conversation: Conversation, repositoriesTool: boolean): string {
+    const parts: string[] = [];
+    if (userTexts(conversation).some((text) => webAddresses(text).length > 0)) {
+      parts.push(repositoriesTool ? WEB_PROMPT_REPOSITORY : WEB_PROMPT);
+    }
+    const opened = this.host.workspace?.repositories === undefined ? [] : openedIn(conversation);
+    if (opened.length > 0) {
+      parts.push(openedPrompt(opened));
+    }
+    return parts.map((part) => ` ${part}`).join("");
   }
 
   /** Shows the card with its question and waits for Run, Reject or the answer's Stop. */
@@ -3506,7 +3685,8 @@ export class ChatSession {
       state: card.state,
       ask: card.ask,
       folder: card.folder,
-      ...(card.state === "asking"
+      ...(card.state === "asking" && card.about !== undefined ? { reasons: [...card.about] } : {}),
+      ...(card.state === "asking" && card.about === undefined
         ? {
             reasons: card.reasons
               // Just put on the list from this card: what it says of the list is no longer true.
@@ -3836,9 +4016,16 @@ export class ChatSession {
     if (this.closing) {
       return;
     }
-    delete conversation.queued;
+    // Lot P7c: a command goes as a message of its own, so the queue goes up to the next one.
+    const next = queue.findIndex((entry, index) => index > 0 && startsCommand(entry.text));
+    const going = next < 0 ? queue : queue.slice(0, next);
+    if (next < 0) {
+      delete conversation.queued;
+    } else {
+      conversation.queued = queue.slice(next);
+    }
     this.save(conversation);
-    await this.sendMessage(queuedText(queue), { queued: true });
+    await this.sendMessage(queuedText(going), { queued: true });
   }
 
   /** The whole text of the user's message at `turn` back in the composer (nothing is cut). */
@@ -4046,10 +4233,19 @@ export class ChatSession {
       editorRecord === undefined
         ? 0
         : editorRecord.header.length + (editorRecord.body?.length ?? 0);
+    // Lot P7c (D-086): the task of the command the message starts with `/`, the last of the block.
+    const { fs, roots } = this.commandFiles();
+    const task = await slashRecord(
+      text,
+      fs,
+      roots,
+      memoryLimitChars(this.windowOf(model), GUARD_CHARS_PER_TOKEN),
+    );
     const referred = await this.collectReferences(text, reserved);
     const records = [
       ...(editorRecord === undefined ? [] : [editorRecord]),
       ...(referred?.records ?? []),
+      ...(task === undefined ? [] : [task]),
     ];
     const attached = referred?.images ?? [];
     const added = [
@@ -4306,6 +4502,7 @@ export class ChatSession {
       this.commandsTool(),
       powershell,
       this.tableLanguage,
+      this.repositoriesTool(),
     );
   }
 
@@ -4360,7 +4557,10 @@ export class ChatSession {
       const rolePart = this.rolePartOf(conversation, model, undefined);
       body.messages.unshift({
         role: "system",
-        content: withRole(languageSentence(this.answerLanguage), rolePart),
+        content: withRole(
+          languageSentence(this.answerLanguage) + this.webPart(conversation, false),
+          rolePart,
+        ),
       });
       return this.sendWithResends(
         options,
@@ -4393,7 +4593,12 @@ export class ChatSession {
           // Lot P5b: the commands' sentence only with the tool (the mode, the role, the terminal).
           tools.some((tool) => tool.function.name === RUN_COMMAND),
           tools.some((tool) => tool.function.name === COMPUTE_TABLE),
-        ),
+        ) +
+          // Lot P7a and P7b: the web and the copied repositories, only once the user named one.
+          this.webPart(
+            conversation,
+            tools.some((tool) => tool.function.name === OPEN_REPOSITORY),
+          ),
         memory,
       ),
       this.rolePartOf(
@@ -5468,6 +5673,31 @@ export class ChatSession {
                       ...(computeTable === undefined
                         ? {}
                         : { computeTable, tableTool: this.tableLanguage !== undefined, signal }),
+                      // Lot P7b: the copies this conversation opened, and the way to open one.
+                      ...(workspace.repositories === undefined
+                        ? {}
+                        : {
+                            repositories: {
+                              folder: workspace.repositories.folder,
+                              opened: openedIn(conversation),
+                              ...(this.repositoriesTool()
+                                ? {
+                                    open: (url: string) =>
+                                      this.openRepository(
+                                        call,
+                                        current.find(
+                                          (each) =>
+                                            each.id === call.id && each.status === undefined,
+                                        ),
+                                        url,
+                                        conversation,
+                                        this.stepResultLimitChars(model, current.length),
+                                        signal,
+                                      ),
+                                  }
+                                : {}),
+                            },
+                          }),
                       // Lot P5b: only where the terminal can run commands; otherwise the tool is
                       // unknown, as it was before.
                       ...(workspace.commands?.available() === true
@@ -5667,6 +5897,7 @@ export class ChatSession {
     this.markModes(turns);
     this.markCheckpoints(turns);
     this.markTextBack(turns);
+    markUnopened(turns, this.current);
     const state: ViewState = {
       conversationId: this.current.turns.length > 0 ? this.current.id : undefined,
       turns,
@@ -6221,7 +6452,7 @@ export function timesCalled(answer: AssistantTurn | undefined, call: RawToolCall
   for (const round of answer?.steps ?? []) {
     for (const step of round.calls) {
       const same = callKey(step.name, step.arguments) === key;
-      if (step.status === "accepted" || (step.command !== undefined && !same)) {
+      if (step.status === "accepted" || (ranCommand(step) && !same)) {
         count = 0;
       } else if (step.result !== undefined && same) {
         count += 1;
@@ -6484,6 +6715,10 @@ export function viewTurn(turn: Turn, awaitingCallId?: string, context: ViewConte
   if (refused !== undefined) {
     view.refusedEdits = refused;
   }
+  const failed = turn.state === "pending" ? undefined : failedEditsOf(turn);
+  if (failed !== undefined) {
+    view.failedEdits = failed;
+  }
   // Lot P6c: a figure that may not be the one asked, whatever the model says of it.
   const doubt = turn.state === "pending" ? undefined : tableDoubtOf(turn);
   if (doubt !== undefined) {
@@ -6498,6 +6733,19 @@ export function viewTurn(turn: Turn, awaitingCallId?: string, context: ViewConte
     };
   }
   return view;
+}
+
+/**
+ * Lot P7e (D-087): the line under an answer whose edits all failed: a model sometimes says, all the
+ * same, that it changed the file.
+ */
+function failedEditsOf(turn: AssistantTurn): string | undefined {
+  const edits = (turn.steps ?? [])
+    .flatMap((round) => round.calls)
+    .filter((call) => call.name === "propose_edit");
+  return edits.length > 0 && edits.every((call) => call.status === "failed")
+    ? describeFailedEdits(edits.length)
+    : undefined;
 }
 
 /** Lot P6d: the edits of an answer that the user rejected, or accepted in part, as one line. */
@@ -6528,6 +6776,70 @@ function tableDoubtOf(turn: AssistantTurn): string | undefined {
         .some((later) => later.path === path && later.table?.doubts.length === 0),
   );
   return describeTableDoubts(standing.pop()?.table?.doubts ?? []);
+}
+
+/** Lot P7a: what the user wrote in a conversation, the messages that joined an answer included. */
+function userTexts(conversation: Conversation): string[] {
+  return conversation.turns.flatMap((turn) =>
+    turn.role === "user"
+      ? [turn.text]
+      : (turn.steps ?? []).flatMap((round) => (round.joined === undefined ? [] : [round.joined])),
+  );
+}
+
+/** Lot P7b: the names of the repositories a conversation opened, from its own recorded calls. */
+export function openedIn(conversation: Conversation): string[] {
+  const names = conversation.turns
+    .flatMap((turn) => (turn.role === "assistant" ? (turn.steps ?? []) : []))
+    .flatMap((round) => round.calls)
+    .filter((call) => call.name === OPEN_REPOSITORY && call.status === "done")
+    .map((call) => parseRepositoryAddress(targetOf(call.name, call.arguments))?.name);
+  return [...new Set(names.filter((name) => name !== undefined))];
+}
+
+/**
+ * Lot P7a (D-084): under each ended answer, the web addresses of its question that nothing opened.
+ * A repository opened by an earlier answer stays opened.
+ */
+export function markUnopened(views: ViewTurn[], conversation: Conversation): void {
+  const calls: WebCall[] = [];
+  views.forEach((view, index) => {
+    const answer = conversation.turns[index];
+    const user = conversation.turns[index - 1];
+    if (answer?.role !== "assistant") {
+      return;
+    }
+    for (const call of (answer.steps ?? []).flatMap((round) => round.calls)) {
+      const target = targetOf(call.name, call.arguments);
+      if (call.name === OPEN_REPOSITORY && call.status === "done") {
+        calls.push({ repository: target });
+      } else if (call.name === RUN_COMMAND && call.command === "passed") {
+        calls.push({ command: target });
+      }
+    }
+    if (
+      view.role !== "assistant" ||
+      user?.role !== "user" ||
+      answer.state === "pending" ||
+      answer.text.trim() === ""
+    ) {
+      return;
+    }
+    const asked = [
+      user.text,
+      ...(answer.steps ?? []).flatMap((round) =>
+        round.joined === undefined ? [] : [round.joined],
+      ),
+    ].join("\n");
+    const unopened = unopenedAddresses(asked, calls);
+    const line = describeUnopened(
+      unopened.slice(0, MAX_NAMED_ADDRESSES).map(shownAddress),
+      unopened.length,
+    );
+    if (line !== undefined) {
+      view.unopened = line;
+    }
+  });
 }
 
 /** Lot P5b: the last command the model asked for in an answer: run, rejected or refused. */
@@ -6635,6 +6947,13 @@ const TOOL_VIEWS: Record<
     doing: PROGRESS_PANEL.doingTable,
     group: "groupTable",
   },
+  // Lot P7b: an existing icon, so the pinned icon sets do not change.
+  [OPEN_REPOSITORY]: {
+    icon: "read",
+    label: AGENT_PANEL.toolRepository,
+    doing: PROGRESS_PANEL.doingRepository,
+    group: "groupRepository",
+  },
 };
 
 /** The keys of `PROGRESS_PANEL` that title a group of calls. */
@@ -6707,7 +7026,11 @@ export function viewCall(
     }
     return view;
   }
-  if (call.name !== RUN_COMMAND) {
+  // Lot P7b: a copy shows the card of its command while it is open, or when it failed.
+  const copying =
+    call.name === OPEN_REPOSITORY &&
+    (call.status === undefined || (call.command !== undefined && call.command !== "passed"));
+  if (call.name !== RUN_COMMAND && !copying) {
     return view;
   }
   // Lot P5b: the card, open or ended: the whole command as it was judged, never cut.
@@ -6717,7 +7040,9 @@ export function viewCall(
       view.status = "awaiting";
     }
   } else if (call.status !== undefined) {
-    const text = targetOf(call.name, call.arguments);
+    const named = targetOf(call.name, call.arguments);
+    const address = copying ? parseRepositoryAddress(named) : undefined;
+    const text = address === undefined ? named : copyCommand(address);
     const output = call.command === undefined ? undefined : outputOfResult(call.result ?? "");
     view.command = {
       text,

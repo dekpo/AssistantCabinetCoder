@@ -71,6 +71,8 @@ export type WebviewMessage =
    * query, so that an older answer is dropped.
    */
   | { type: "mentionQuery"; id: number; query: string }
+  /** Lot P7c: the same for the commands typed with `/` (answered by `mentionResults` too). */
+  | { type: "slashQuery"; id: number; query: string }
   /** Lot P2f: open the file or folder a sent message's reference names, by its turn and place. */
   | { type: "openMention"; turn: number; mention: number }
   /**
@@ -502,6 +504,7 @@ export function parseWebviewMessage(value: unknown): WebviewMessage | undefined 
         ? { type, role }
         : undefined;
     }
+    case "slashQuery":
     case "mentionQuery": {
       const id = record["id"];
       const query = record["query"];
@@ -594,7 +597,8 @@ export interface ViewMention {
 
 /** Lot P2f: one row of the `@` menu, as the webview draws it. */
 export interface ViewMenuItem {
-  kind: "file" | "folder";
+  /** Lot P7c: `command`, a command typed with `/`; `dir` then says what it does. */
+  kind: "file" | "folder" | "command";
   name: string;
   dir: string;
   /** What a pick puts in the message. */
@@ -821,6 +825,10 @@ export type ViewTurn =
        * the answer too, where a folded card cannot hide it.
        */
       tableDoubt?: string;
+      /** Lot P7a (D-084): the web addresses of the question that nothing opened (a sentence). */
+      unopened?: string;
+      /** Lot P7e (D-087): every edit of this answer failed (a sentence); absent otherwise. */
+      failedEdits?: string;
     };
 
 export interface ViewConversationSummary {

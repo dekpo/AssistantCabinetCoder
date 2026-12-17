@@ -224,6 +224,27 @@ svg {
   gap: 2px;
 }
 
+/* Lot P7e: the search in the titles. */
+.history-search {
+  flex: none;
+  margin-bottom: 4px;
+  padding: 4px 8px;
+  color: var(--vscode-input-foreground);
+  background: var(--vscode-input-background);
+  border: 1px solid var(--vscode-input-border, transparent);
+  border-radius: 4px;
+  font: inherit;
+}
+
+.history-search:focus {
+  outline: none;
+  border-color: var(--vscode-focusBorder);
+}
+
+.entry[hidden] {
+  display: none;
+}
+
 .empty {
   color: var(--vscode-descriptionForeground);
   padding: 4px 0;

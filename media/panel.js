@@ -107,6 +107,12 @@
   tabsView.setAttribute("role", "tablist");
   const notice = el("div", "notice");
   const historyView = el("div", "history");
+  // Lot P7e: the search in the titles, from a list long enough to need one.
+  const HISTORY_SEARCH_FROM = 8;
+  const historySearch = el("input", "history-search");
+  historySearch.type = "text";
+  const historyNone = el("div", "empty");
+  let historyRows = [];
   const turnsView = el("div", "turns");
   const toolsNote = el("div", "tools-note");
   // Lot P2d: which project memory file the agent reads.
@@ -773,6 +779,8 @@
   let menuPending = false;
   let menuAt = -1;
   let menuQuery = undefined;
+  // Lot P7c: whether the menu lists the commands of `/`, not the files of `@`.
+  let menuSlash = false;
   // The word the user closed with Escape: the menu does not open again for it.
   let menuDismissed = undefined;
 
@@ -818,6 +826,21 @@
     return undefined;
   }
 
+  /**
+   * Lot P7c: the command the message starts with `/`, while the caret is in its name. A path
+   * (`/usr/bin`) is none.
+   */
+  function slashContext() {
+    const caret = input.selectionStart;
+    if (typeof caret !== "number" || caret !== input.selectionEnd) {
+      return undefined;
+    }
+    const match = /^\/([A-Za-z0-9_-]{0,64})(?=\s|$)/.exec(input.value);
+    return match === null || caret < 1 || caret > match[0].length
+      ? undefined
+      : { at: 0, query: match[1], slash: true };
+  }
+
   function mentionMenuOpen() {
     return !mentionMenu.hidden;
   }
@@ -847,7 +870,7 @@
   function drawMentionMenu() {
     const rows = [];
     const header = el("div", "mention-menu-header");
-    header.append(el("span", "mention-menu-title", label("menuTitle")));
+    header.append(el("span", "mention-menu-title", label(menuSlash ? "slashTitle" : "menuTitle")));
     rows.push(header);
     menuItems.forEach(function (item, index) {
       const row = el("div", "mention-item" + (index === menuSelected ? " selected" : ""));
@@ -875,7 +898,7 @@
       rows.push(el("div", "mention-note warning", label("menuIncomplete")));
     }
     mentionMenu.replaceChildren.apply(mentionMenu, rows);
-    mentionMenu.setAttribute("aria-label", label("menuLabel"));
+    mentionMenu.setAttribute("aria-label", label(menuSlash ? "slashLabel" : "menuLabel"));
     input.setAttribute("aria-expanded", "true");
     if (menuItems.length > 0) {
       input.setAttribute("aria-activedescendant", optionId(menuSelected));
@@ -890,7 +913,7 @@
 
   /** Opens, narrows or closes the menu for the word at the caret; asks the extension a moment later. */
   function updateMenu() {
-    const context = mentionContext();
+    const context = slashContext() || mentionContext();
     if (context === undefined || state === undefined) {
       menuDismissed = undefined;
       closeMentionMenu();
@@ -906,6 +929,7 @@
     }
     menuAt = context.at;
     menuQuery = context.query;
+    menuSlash = context.slash === true;
     menuPending = true;
     mentionMenu.hidden = false;
     drawMentionMenu();
@@ -913,7 +937,11 @@
     menuTimer = setTimeout(function () {
       menuTimer = undefined;
       menuId += 1;
-      post({ type: "mentionQuery", id: menuId, query: context.query });
+      post({
+        type: context.slash === true ? "slashQuery" : "mentionQuery",
+        id: menuId,
+        query: context.query,
+      });
     }, MENU_DELAY_MS);
   }
 
@@ -926,6 +954,12 @@
     menuSelected = 0;
     menuComplete = message.complete !== false;
     menuPending = false;
+    // Lot P7c: a word that starts no command is a plain message: the menu leaves Enter alone.
+    if (menuSlash && menuItems.length === 0) {
+      menuDismissed = menuAt + ":" + menuQuery;
+      closeMentionMenu();
+      return;
+    }
     drawMentionMenu();
   }
 
@@ -959,7 +993,13 @@
     }
     const text = input.value;
     const start = menuAt;
-    const end = input.selectionStart;
+    // Lot P7c: the caret may stand inside a command's name: the whole name is replaced, with its space.
+    const named = menuAt + menuQuery.length + 1;
+    const end = !menuSlash
+      ? input.selectionStart
+      : /\s/.test(text.charAt(named))
+        ? named + 1
+        : named;
     let replacement = item.insert;
     // A file already in the message is not inserted twice.
     if (item.kind === "file" && alreadyMentioned(text, replacement.trim(), start, end)) {
@@ -993,6 +1033,18 @@
         drawMentionMenu();
       }
       return true;
+    }
+    // Lot P7c: a command's name typed to its end: Enter sends it, as any message.
+    if (
+      menuSlash &&
+      event.key === "Enter" &&
+      !event.shiftKey &&
+      menuItems.some(function (item) {
+        return item.name === "/" + menuQuery;
+      })
+    ) {
+      closeMentionMenu();
+      return false;
     }
     if ((event.key === "Enter" && !event.shiftKey) || (event.key === "Tab" && !event.shiftKey)) {
       event.preventDefault();
@@ -2682,6 +2734,14 @@
     if (!turn.pending && typeof turn.refusedEdits === "string") {
       node.append(el("div", "refused-edits", turn.refusedEdits));
     }
+    // Lot P7e: every edit failed, whatever the model says it changed.
+    if (!turn.pending && typeof turn.failedEdits === "string") {
+      node.append(el("div", "table-warning failed-edits", turn.failedEdits));
+    }
+    // Lot P7a: the addresses nobody opened, said whatever the model claims.
+    if (!turn.pending && typeof turn.unopened === "string") {
+      node.append(el("div", "table-warning unopened", turn.unopened));
+    }
     // Lot P6c: a figure that may not be the one asked, said where a folded card cannot hide it.
     if (!turn.pending && typeof turn.tableDoubt === "string") {
       node.append(el("div", "table-warning table-doubt", turn.tableDoubt));
@@ -3105,11 +3165,42 @@
     titleView.title = title;
   }
 
+  /** Lot P7e: a text as the history's search compares it: no capital, no accent. */
+  function folded(text) {
+    return String(text).normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  }
+
+  /** Lot P7e: shows the rows whose title holds every typed word, and says when there is none. */
+  function filterHistory() {
+    const words = folded(historySearch.value).split(/\s+/).filter(Boolean);
+    let shown = 0;
+    historyRows.forEach(function (entry) {
+      const kept = words.every(function (word) {
+        return entry.title.indexOf(word) >= 0;
+      });
+      entry.row.hidden = !kept;
+      shown += kept ? 1 : 0;
+    });
+    historyNone.hidden = shown > 0;
+  }
+
   function drawHistory() {
+    const searching = showingHistory && document.activeElement === historySearch;
     historyView.replaceChildren();
+    historyRows = [];
     historyView.hidden = !showingHistory;
     if (!showingHistory) {
+      historySearch.value = "";
       return;
+    }
+    const searchable = state.history.length >= HISTORY_SEARCH_FROM;
+    if (searchable) {
+      historySearch.placeholder = label("historySearch");
+      historySearch.setAttribute("aria-label", label("historySearch"));
+      historyNone.textContent = label("historyNone");
+      historyView.append(historySearch, historyNone);
+    } else {
+      historySearch.value = "";
     }
     if (state.history.length === 0) {
       historyView.append(el("div", "empty", label("historyEmpty")));
@@ -3149,6 +3240,14 @@
       });
       row.append(open, remove);
       historyView.append(row);
+      historyRows.push({ row: row, title: folded(entry.title || label("untitled")) });
+    }
+    if (searchable) {
+      filterHistory();
+      // A redraw (an answer that comes in a tab) leaves the caret where the user types.
+      if (searching) {
+        historySearch.focus();
+      }
     }
   }
 
@@ -4091,6 +4190,7 @@
     showingHistory = !showingHistory;
     drawAll();
   });
+  historySearch.addEventListener("input", filterHistory);
   modelSelect.addEventListener("change", function () {
     if (modelSelect.value !== "") {
       post({ type: "selectModel", model: modelSelect.value });

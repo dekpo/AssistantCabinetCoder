@@ -19,13 +19,22 @@ export function queuedText(queue: readonly QueuedMessage[]): string {
   return queue.map((entry) => entry.text).join("\n\n");
 }
 
+/** Lot P7c: whether a message may start a command with `/` (`slash.slashOf` decides). */
+export function startsCommand(text: string): boolean {
+  return /^\s*\/[A-Za-z0-9]/.test(text);
+}
+
 /**
  * Whether queued messages may join the running answer between two steps (the reference's rule:
  * after the tool calls that run, before the next request). A text with a reference (`@`) waits for
- * the end of the answer, so that its references are read and sent as with any message.
+ * the end of the answer, so that its references are read and sent as with any message. Lot P7c: so
+ * does a text that may start a command with `/`.
  */
 export function canJoin(queue: readonly QueuedMessage[]): boolean {
-  return queue.length > 0 && queue.every((entry) => parseMentions(entry.text).length === 0);
+  return (
+    queue.length > 0 &&
+    queue.every((entry) => parseMentions(entry.text).length === 0 && !startsCommand(entry.text))
+  );
 }
 
 // --- The size of a message against the window -----------------------------------------------------
