@@ -721,3 +721,27 @@ A command against the file and the code found all three before the report reache
 17 December 2026, Lot P7g, human test. The model told the user "call `command_output` with number 1", a tool the user cannot call. A note in the tool's description and result reduced it, not stopped it; the sentence in the system prompt came last.
 
 **Rule:** a new tool comes with one sentence in the system prompt saying that it is the model's and is never named to the user, and the human test looks for the tool's name in the answers.
+
+## 120. A type borrowed from a guarded module broke its guard
+
+17 December 2026, Lot P8a. `src/report.ts` imported the type `BackgroundEnd` from `src/commands.ts`; the guard test that keeps the importers of `commands` a closed list failed in the full run, not in the lot's own tests. Lesson 72 met again: the start's search looked for what the lot would change, not for the guards of what it would import.
+
+**Rule:** before a new module imports another, search the tests for that module's name (`"./commands"`, `importers`); a pure module that only needs a shape writes it again, with a comment that says why.
+
+## 121. A button at the answer's end used the wrong "not now"
+
+17 December 2026, Lot P8a. **Check now** never appeared in the test that expected it: it was offered when the tab was not `working`, and `working` is still true while the message that produced the answer is being finished (`sending`). **Continue**, its neighbour, uses `busy` (an answer runs). Only the test through `session.receive` up to the drawn state showed it.
+
+**Rule:** a new button under an answer takes the same condition as the buttons already there, and its test reads the state the page is sent, not the session's fields.
+
+## 122. The measure removed the step it was meant to tune
+
+17 December 2026, Lot P8a. The lot asked to measure one more model-facing step after an unchecked change before keeping it. Built behind an option, measured on `coder-medium` (5 runs with, 5 without): the model ran the tests by itself every time, so the step never fired and showed nothing. It was taken out whole (driver hook, saved field, sentence, option, tests), and the bench task stays. The reading of the answers also had to learn "was not checked", the very words the step asked for.
+
+**Rule:** a model-facing addition is built behind a switch, measured on the base rate first, and removed whole when it shows no gain, never left switched off. The checker of a measure reads the words the measure asks for.
+
+## 123. A new test's load broke an old test's timing
+
+17 December 2026, Lot P8a. The full suite failed twice on P7g's "closed tab" test (a 5-second wait), which passed alone, under the session tests together, and twice in a copy of the last commit (`git archive`, lesson 118). Measured, not guessed: the full suite without the new `test/check-task.test.ts` passed twice. That test ran the bench project's `npm test` for real about ten times (20 seconds of starting npm on Windows), and the load pushed the old wait past its limit.
+
+**Rule:** a unit test plays what starts a program, with one real run at most to prove the play is faithful; a new failure of an old test is compared with the last commit and with the new test files left out before anything is called flaky.
