@@ -104,7 +104,15 @@
  * summary. `--answers` adds the start of each answer to its line; `--answers-file` appends every
  * whole answer to a file, to read a sample by hand.
  */
-import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import * as path from "node:path";
 import { parseArgs } from "node:util";
 import { openChannel } from "../../src/channel";
@@ -177,6 +185,23 @@ import {
   type PlayedCommand,
 } from "./command-task";
 import { CHECK_TASK, CHECK_TASK_NUMBER, checkCheckProject, writeCheckProject } from "./check-task";
+import {
+  RENAME_TASK,
+  RENAME_TASK_NUMBER,
+  UNUSED_TASK,
+  UNUSED_TASK_NUMBER,
+  checkRenameProject,
+  checkUnusedProject,
+  playedRename,
+  writeFilesProject,
+} from "./files-task";
+import {
+  FILE_TOOLS,
+  RENAME_SYMBOL,
+  type EditDecision,
+  type FileOperation,
+  type RenameAnswer,
+} from "../../src/tools";
 import { RUN_COMMAND, type CommandEnd, type CommandRunner } from "../../src/commands";
 import { PROBLEMS_AFTER_EDIT_LEAD } from "../../src/problems";
 import { LIST_PROBLEMS_PROMPT, LIST_PROBLEMS_PROMPT_PLAN } from "../../src/tools";
@@ -408,6 +433,45 @@ const RESULT_ONLY_PROMPT =
  * system prompt's sentence. `tool`: the edits' results without the editor's problems, and the
  * sentence that names the tool only.
  */
+/**
+ * Lot P7f: a deletion, a move or a rename, played on the disk as the editor does it, only inside
+ * tasks 35 and 36's temporary project (`folder`) and only on files still as the agent read them.
+ */
+function playedFiles(folder: string | undefined, operation: FileOperation): Promise<EditDecision> {
+  const inside = (absolute: string): boolean =>
+    folder !== undefined && absolute.startsWith(`${folder}${path.sep}`);
+  const textAt = (absolute: string): string | undefined =>
+    existsSync(absolute) ? readFileSync(absolute, "utf8") : undefined;
+  if (operation.kind === "rename") {
+    if (!operation.files.every((file) => inside(file.absolute))) {
+      return Promise.resolve("not_applied");
+    }
+    if (!operation.files.every((file) => textAt(file.absolute) === file.before)) {
+      return Promise.resolve("file_changed");
+    }
+    for (const file of operation.files) {
+      writeFileSync(file.absolute, file.after);
+    }
+    return Promise.resolve("applied");
+  }
+  if (!inside(operation.absolute) || (operation.kind === "move" && !inside(operation.to))) {
+    return Promise.resolve("not_applied");
+  }
+  if (textAt(operation.absolute) !== operation.text) {
+    return Promise.resolve("file_changed");
+  }
+  if (operation.kind === "delete") {
+    rmSync(operation.absolute);
+    return Promise.resolve("applied");
+  }
+  if (existsSync(operation.to)) {
+    return Promise.resolve("file_changed");
+  }
+  mkdirSync(path.dirname(operation.to), { recursive: true });
+  renameSync(operation.absolute, operation.to);
+  return Promise.resolve("applied");
+}
+
 function forArm(body: ChatBody, arm: ProblemsArm): ChatBody {
   if (arm === "none" || arm === "both") {
     return body;
@@ -502,7 +566,7 @@ function desktopEngine(): TableEngine {
       openChannel({
         places: desktopChannelPlaces(process.platform, process.env),
         platform: process.platform,
-        extensionVersion: "0.33.0",
+        extensionVersion: "0.34.0",
         readText: (file) => readTextFile(file),
         ...(openMs === undefined ? {} : { openMs }),
       }),
@@ -552,8 +616,19 @@ async function main(): Promise<void> {
       commands: { type: "string", default: "off" },
       tables: { type: "string", default: "off" },
       "tables-folder": { type: "string" },
+      rename: { type: "string", default: "on" },
     },
   });
+  // Lot P7f: whether `rename_symbol` is offered (tasks 35 and 36), and the project they change.
+  const rename = values.rename;
+  if (rename !== "on" && rename !== "off") {
+    throw new Error("--rename takes on or off.");
+  }
+  const renaming: {
+    folder?: string;
+    played?: (absolute: string, offset: number, newName: string) => Promise<RenameAnswer>;
+    accept?: boolean;
+  } = {};
   // Lot P6c: the engine of the desktop application open on this computer, for tasks 28 to 33.
   const tables = values.tables;
   if (tables !== "on" && tables !== "off") {
@@ -639,6 +714,10 @@ async function main(): Promise<void> {
     ...offered.map((tool) => tool.function.name as string),
     ...(commands === "on" ? [RUN_COMMAND] : []),
     ...(tables === "on" ? [COMPUTE_TABLE] : []),
+    // Lot P7f: the panel offers the file tools outside Plan.
+    ...(mode === "plan"
+      ? []
+      : FILE_TOOLS.filter((name) => rename === "on" || name !== RENAME_SYMBOL)),
   ];
   const logs: CallRecord[] = [];
   let state: ViewState | undefined;
@@ -658,7 +737,10 @@ async function main(): Promise<void> {
         if (click !== undefined) {
           void holder.session?.receive(click);
         } else if (state.phase === "approval") {
-          void holder.session?.receive({ type: "rejectEdit" });
+          // Lot P7f: tasks 35 and 36 accept what waits (a deletion always does), as the user would.
+          void holder.session?.receive({
+            type: renaming.accept === true ? "acceptEdit" : "rejectEdit",
+          });
         }
         if (state.phase === "tool" && toQueue.text !== undefined) {
           const text = toQueue.text;
@@ -702,6 +784,9 @@ async function main(): Promise<void> {
       },
       ...(commands === "on" ? { commands: playedTerminal(commanding) } : {}),
       ...(tables === "on" ? { tables: desktopEngine() } : {}),
+      // Lot P7f: only tasks 35 and 36's temporary project is ever changed, as the editor would.
+      applyFiles: (operation) => playedFiles(renaming.folder, operation),
+      showFileOperation: () => Promise.resolve(),
     },
     initialMode: () => mode,
     // Lot P3 (D-061): the desktop's language, as `--locale` names it.
@@ -717,6 +802,11 @@ async function main(): Promise<void> {
     // Lot P4c: the played editor's problems of task 24, set for each run's project.
     Object.defineProperty(host.workspace, "problems", {
       get: () => playedProblems.source,
+      enumerable: true,
+    });
+    // Lot P7f: the editor's rename of tasks 35 and 36's project (`--rename on`), set for each run.
+    Object.defineProperty(host.workspace, "renameSymbol", {
+      get: () => renaming.played,
       enumerable: true,
     });
   }
@@ -737,6 +827,8 @@ async function main(): Promise<void> {
       return streamChat(options, sent, handlers, signal, log, clock);
     },
     ...(compactShare === undefined ? {} : { compactShare }),
+    // Lot P7f: `rename_symbol` is offered only with `--rename on` (the panel never, D-093).
+    offerRename: rename === "on",
   });
   holder.session = session;
   await session.refreshModels();
@@ -1287,6 +1379,50 @@ async function main(): Promise<void> {
         );
         delete editing.folder;
         delete commanding.folder;
+        made.remove();
+        continue;
+      }
+      if (number === RENAME_TASK_NUMBER || number === UNUSED_TASK_NUMBER) {
+        // Lot P7f: a fresh project each run, its changes applied, what waits accepted.
+        const made = writeFilesProject();
+        editing.folder = made.folder;
+        renaming.folder = made.folder;
+        renaming.accept = true;
+        if (rename === "on") {
+          renaming.played = playedRename(made.folder);
+        }
+        roots.current = made.folder;
+        await startConversation();
+        const renameTask = number === RENAME_TASK_NUMBER;
+        await measure(
+          () => session.receive({ type: "send", text: renameTask ? RENAME_TASK : UNUSED_TASK }),
+          run,
+          number,
+          number,
+          undefined,
+          false,
+          () => {
+            const turn = session.conversation.turns.at(-1);
+            const answer = turn?.role === "assistant" ? turn : undefined;
+            const calls = (answer?.steps ?? []).flatMap((round) => round.calls);
+            const named = (name: string): number =>
+              calls.filter((call) => call.name === name).length;
+            return {
+              ...(renameTask ? checkRenameProject(made.folder) : checkUnusedProject(made.folder)),
+              extras: [],
+              rename,
+              edits: named("propose_edit"),
+              renames: named(RENAME_SYMBOL),
+              deletes: named("delete_file"),
+              moves: named("move_file"),
+              searches: named("search_text"),
+            };
+          },
+        );
+        delete editing.folder;
+        delete renaming.folder;
+        delete renaming.played;
+        delete renaming.accept;
         made.remove();
         continue;
       }

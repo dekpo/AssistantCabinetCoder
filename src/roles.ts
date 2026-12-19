@@ -16,7 +16,14 @@ import { cutAtLine, memoryLimitChars } from "./memory";
 import { ALIAS_PATTERN, ROLE_ID_PATTERN } from "./protocol";
 import { OPEN_REPOSITORY } from "./repositories";
 import { COMPUTE_TABLE } from "./tables";
-import { LIST_PROBLEMS, TOOL_NAMES, VIEW_IMAGE, type ToolDefinition, type ToolName } from "./tools";
+import {
+  FILE_TOOLS,
+  LIST_PROBLEMS,
+  TOOL_NAMES,
+  VIEW_IMAGE,
+  type ToolDefinition,
+  type ToolName,
+} from "./tools";
 
 /** Contract section 4: `^[a-z0-9][a-z0-9-]{0,47}$` (kept in `protocol`, which checks it too). */
 export { ROLE_ID_PATTERN };
@@ -158,7 +165,8 @@ export const ROLE_TOOL_WORDS: Readonly<Record<string, readonly ToolName[]>> = {
   // Lot P6c: a figure of a spreadsheet too.
   read: ["read_file", "list_files", "outline", LIST_PROBLEMS, COMPUTE_TABLE],
   search: ["search_text", "find_files", "find_symbol"],
-  edit: ["propose_edit"],
+  // Lot P7f: deleting, moving and renaming are edits too.
+  edit: ["propose_edit", ...FILE_TOOLS],
   image: [VIEW_IMAGE],
   // Lot P5b: commands in the editor's terminal, only for a role that names them. Lot P7g: and what
   // a command in the background wrote.
@@ -175,6 +183,7 @@ const EVERY_TOOL: readonly ToolName[] = [
   COMPUTE_TABLE,
   OPEN_REPOSITORY,
   COMMAND_OUTPUT,
+  ...FILE_TOOLS,
 ];
 
 export interface RoleTools {

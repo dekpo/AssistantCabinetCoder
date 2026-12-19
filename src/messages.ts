@@ -444,6 +444,12 @@ export const AGENT_PANEL = {
   toolTable: "Calculation",
   // Lot P7b: an outside repository, copied to be read.
   toolRepository: "Repository",
+  // Lot P7f: a file deleted, a file moved or renamed, a name renamed everywhere by the editor.
+  toolDelete: "Delete",
+  toolMove: "Move",
+  toolRename: "Rename",
+  moveTarget: "{from} to {to}",
+  renameTarget: "{name} to {newName} (from {path})",
   toolOther: "Tool",
   // The target of a List line for the workspace folder itself, when its name is not known.
   projectFolder: "the project folder",
@@ -605,6 +611,9 @@ export const CHANGE_PANEL = {
   fileCreated: "new",
   fileChanged: "changed since, not compared",
   filePartial: "the latest edits only",
+  // Lot P7f: a file the conversation deleted, or moved (its earlier path after the words).
+  fileDeleted: "deleted",
+  fileMoved: "moved from {from}",
 } as const;
 
 /** Lot P5c: the place of a change in the proposed file. */
@@ -637,6 +646,8 @@ export const REVIEW_EDITOR = {
   sessionTitle: "Changes of this conversation",
   fileTitle: (display: string): string => `${display} (this conversation)`,
   nothing: "No change of this conversation can be shown.",
+  // Lot P7f: the files a waiting rename would change.
+  renameTitle: "Proposed rename",
 } as const;
 
 const TOOL_REASON_NOTES: Record<ToolReason, string> = {
@@ -675,6 +686,11 @@ const TOOL_REASON_NOTES: Record<ToolReason, string> = {
   desktop_closed: "the desktop application does not answer",
   desktop_licence: "needs an active Workstation licence of the desktop application",
   desktop_failed: "the desktop application could not do it",
+  // Lot P7f (D-093): the file tools' refusals.
+  protected_file: "not deleted: a protected file",
+  target_exists: "the new path already exists",
+  no_rename: "no language service could rename it",
+  name_not_found: "the name is not on that line",
   // Lot P3: a tool the conversation's role does not allow.
   role_tool: "not part of this role",
   // Lot P2e: a document the desktop application did not give.
@@ -1003,6 +1019,18 @@ export const RISK_NOTES: Record<EditRisk, string> = {
 };
 
 /**
+ * Lot P7f (D-093): the line under a deletion or a rename that waits for the user: what Undo will
+ * not do, and which files a rename changes.
+ */
+export const FILE_OPERATION_NOTES = {
+  deleteNotKept: "This file is too long to keep: its deletion cannot be undone.",
+  renameFiles: (files: readonly string[]): string =>
+    files.length === 1
+      ? `Changes 1 file: ${files[0] ?? ""}.`
+      : `Changes ${files.length} files: ${files.slice(0, 20).join(", ")}${files.length > 20 ? ", ..." : ""}.`,
+} as const;
+
+/**
  * Lot P2k (D-058): the menu at the right of a user's message (the reference's labels, in the
  * owner's wording), each action's line, why an action is not offered, and the panel's sentences
  * after an action. Sent to the webview with the other labels.
@@ -1123,6 +1151,9 @@ export const PROGRESS_PANEL = {
   doingCommand: "Running a command",
   doingTable: "Waiting for the desktop application's calculation",
   doingRepository: "Copying a repository",
+  doingDelete: "Preparing a deletion",
+  doingMove: "Moving a file",
+  doingRename: "Asking the editor to rename",
   // The title of a step's reasoning, folded.
   thought: "Thought",
   // Many finished calls of one kind in a row become one node with this title.
@@ -1138,6 +1169,9 @@ export const PROGRESS_PANEL = {
   groupCommand: "Ran {n} commands",
   groupTable: "Asked for {n} calculations",
   groupRepository: "Opened {n} repositories",
+  groupDelete: "Deleted {n} files",
+  groupMove: "Moved {n} files",
+  groupRename: "Renamed {n} names",
   groupOther: "Used a tool {n} times",
   // Added to a group's title when some of its calls failed, so a closed group never looks clean.
   groupFailed: "{n} failed",

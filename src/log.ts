@@ -69,6 +69,10 @@ export const LOG_TOOL_NAMES = [
   "open_repository",
   // Lot P7g (D-091): what a command in the background wrote.
   "command_output",
+  // Lot P7f (D-093): delete a file, move a file, rename a name in every file.
+  "delete_file",
+  "move_file",
+  "rename_symbol",
   "other",
 ] as const;
 /**
@@ -120,6 +124,11 @@ export const LOG_TOOL_REASONS = [
   "desktop_closed",
   "desktop_licence",
   "desktop_failed",
+  // Lot P7f (D-093): the file tools' refusals.
+  "protected_file",
+  "target_exists",
+  "no_rename",
+  "name_not_found",
   // Lot P2e: a document the desktop application did not give (`desktop.DESKTOP_REASONS`).
   "desktop_busy",
   "desktop_outside",

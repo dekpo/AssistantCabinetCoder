@@ -751,3 +751,29 @@ A command against the file and the code found all three before the report reache
 17 December 2026, Lot P8a. The bench's `failureKinds` showed `tool_call_parse` in 5 runs of 11, and the run record, the decision and the server's handoff said the new lost-call detection had caught 5 lost calls. The human test's log showed the truth: those failures carried `phase=calling`, the server's own detection of a malformed call; the panel's own mark, `lost_call=1`, never appeared. Six runs replayed with a `lostCalls` count gave 0.
 
 **Rule:** a new detection gets its own mark in the log and its own count in the bench before any claim that it fired; a shared failure code proves nothing about which part caught it.
+
+## 125. Lesson 41 happened again: a shell substitution wrote a tracked file
+
+17 December 2026, Lot P7f. To add `decodeText` to one import line of `src/extension.ts`, the agent ran `sed -i` on it instead of the editing tool. The change was the one intended (checked with `grep` and the compiler at once), but a shell command that writes a tracked file is what lessons 27, 37 and 41 forbid; the owner was told at the end of the lot.
+
+**Rule:** lesson 41 again, with no exception for a "one-line" change: a tracked file is changed with the editing tool only (the version number of `package.json` excepted, as the lots say).
+
+## 126. A bench sitting started on an invented project whose own tests failed
+
+17 December 2026, Lot P7f. The project of bench tasks 35 and 36 had a fault of its own (`dayReport` gave orders where `computeTotals` wanted lines), so its `npm test` failed before the model touched it. The first runs scored every answer wrong on "tests pass", even the deletion that was exactly right. The agent saw it in the first lines, stopped the sitting, ran the project's tests as given (they failed), fixed the project and started again; the void sitting's file was kept apart.
+
+**Rule:** before the first sitting of a new bench task, the invented project's own check (its tests, its build) is run once as it is given, and must pass; and the first line of a sitting is read before the rest is left to run.
+
+## 127. The editor's rename was assumed to reach every file
+
+17 December 2026, Lot P7f. The tool `rename_symbol` was built on the idea that the editor's rename changes every use of a name. Measured on the bench with the TypeScript language service, the service VS Code uses for JavaScript and TypeScript: renamed at its definition, a function exported by `module.exports = { computeTotal }` became `computeTotal: sumOrder`, and the six files that use it kept the old name. It is VS Code's default (`useAliasesForRenames`), not a fault of the service. The model, told "renamed in 1 file", would have stopped there.
+
+**Rule:** what an editor service does is measured on a real project before a tool's result says what it did; a tool's result says what is left as well as what was done (the rename now names the files where the old name is still written).
+
+Two corrections followed, each measured with 5 runs: refusing an aliased rename whole (2 right of 5), then adding every line that names the old name (1 of 5). Without the tool the model was right 5 times of 5. A tool that does part of a job well is worse than no tool when the model trusts it to have done the whole: the owner chose not to offer it (D-093).
+
+## 128. The editor's own move asked a question the tool did not know of
+
+18 December 2026, Lot P7f, human test on Windows. `move_file` in Auto moved `src/cart.js` through a `WorkspaceEdit`, and VS Code's JavaScript extension opened a modal "Update imports for 'cart.js'?" over the window: a question in a mode that promises none, and a Yes that would have changed other files outside the call's records. The tests could not see it: the fake workspace moves files on the disk, and the editor's other extensions answer the editor's events, not ours.
+
+**Rule:** a change made through the editor's own edit API is also an event other extensions answer; before a tool uses one, the agent lists what listens to it in the installed editor (here `onDidRenameFiles` in `typescript-language-features`) and picks the channel that fires none when the change must stay ours alone.

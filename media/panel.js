@@ -2175,6 +2175,15 @@
         if (file.partial === true) {
           row.append(el("span", "file-state", label("filePartial")));
         }
+        // Lot P7f: a deletion, or a move with the path the file had.
+        if (file.deleted === true) {
+          row.append(el("span", "file-state", label("fileDeleted")));
+        }
+        if (typeof file.movedFrom === "string") {
+          row.append(
+            el("span", "file-state", label("fileMoved").replace("{from}", file.movedFrom)),
+          );
+        }
       }
       fold.append(row);
     });

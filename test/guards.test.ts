@@ -116,8 +116,14 @@ describe("no-network and no-risk guard", () => {
     // one exception to file writing, in one named module; test/store.test.ts proves that it writes
     // only inside the folder it is given.
     const WRITER = "src/store.ts";
+    // The one named exception to `rename(` (the owner, 18 December 2026, Lot P7f, D-093): the move
+    // of `move_file` and of its Undo, once, in the adapter, through the editor's file system, so
+    // that VS Code's JavaScript extension asks no "Update imports" question that Undo cannot follow.
+    const MOVE_ON_DISK = "vscode.workspace.fs.rename(from, to, { overwrite: false })";
+    assert.equal(readText("src/extension.ts").split(MOVE_ON_DISK).length, 2);
     for (const file of SOURCES) {
-      const text = readText(file);
+      const read = readText(file);
+      const text = file === "src/extension.ts" ? read.replace(MOVE_ON_DISK, "") : read;
       for (const [label, pattern] of forbidden) {
         if (file === WRITER && label === "file or folder writing") {
           continue;

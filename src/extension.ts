@@ -60,7 +60,7 @@ import {
   TERMINAL_NAME,
   UI,
 } from "./messages";
-import { isMode, planUndo } from "./modes";
+import { isMode, planRecordUndo, planUndo, type AppliedEdit } from "./modes";
 import { commandTerminal, desktopChannelPlaces, desktopPlaces, samePath } from "./platform";
 import { isProgressDisplay } from "./protocol";
 import type { LanguageService, ServiceLocation, ServiceSymbol } from "./navigation";
@@ -81,9 +81,9 @@ import type {
 } from "./session";
 import { REPOSITORIES_FOLDER, repositoryRoot, type RepositoryLibrary } from "./repositories";
 import { createTableEngine, type TableEngine } from "./tables";
-import type { EditProposal } from "./tools";
+import type { EditDecision, EditProposal, FileOperation, RenameAnswer, RenamedFile } from "./tools";
 import { closeAgents, loadCaFile } from "./transport";
-import { IMAGE_EXTENSIONS, MAX_IMAGE_BYTES, nodeWorkspaceFs } from "./workspace";
+import { IMAGE_EXTENSIONS, MAX_IMAGE_BYTES, decodeText, nodeWorkspaceFs } from "./workspace";
 
 /**
  * The attach button of the panel (Lot P2a): the editor's file dialog, filtered to the four image
@@ -445,6 +445,7 @@ function proposalDiffs(): {
   update(proposal: EditProposal): Promise<void>;
   close(proposal: EditProposal): Promise<void>;
   showFiles(files: readonly FileChanges[]): Promise<void>;
+  showRename(files: readonly RenamedFile[]): Promise<void>;
   registration: vscode.Disposable;
 } {
   const documents = memoryDocuments();
@@ -747,7 +748,13 @@ function proposalDiffs(): {
     },
     showFiles: async (files) => {
       const sides = files.map((file) => {
-        const right = vscode.Uri.file(file.absolute);
+        let right = vscode.Uri.file(file.absolute);
+        // Lot P7f: a deleted file is compared with an empty text.
+        if (file.deleted === true) {
+          right = uriOf(file.display, "deleted");
+          documents.set(right, "", true);
+          originals.push(right);
+        }
         // The same path on both sides: the editor would otherwise call the file renamed.
         const left = uriOf(file.display, "original").with({ path: right.path });
         documents.set(left, file.before, true);
@@ -772,6 +779,24 @@ function proposalDiffs(): {
         "vscode.changes",
         REVIEW_EDITOR.sessionTitle,
         sides.map(({ file, left, right }) => [right, file.created ? undefined : left, right]),
+      );
+    },
+    // Lot P7f: a waiting rename, every file at once: the file now, then the editor's proposal.
+    showRename: async (files) => {
+      const sides = files.map((file) => {
+        const left = vscode.Uri.file(file.absolute);
+        const right = uriOf(file.display, "rename");
+        documents.set(right, file.after, true);
+        originals.push(right);
+        return { left, right };
+      });
+      while (originals.length > Math.max(MAX_ORIGINALS, sides.length)) {
+        documents.forget(originals.shift() as vscode.Uri);
+      }
+      await vscode.commands.executeCommand(
+        "vscode.changes",
+        REVIEW_EDITOR.renameTitle,
+        sides.map(({ left, right }) => [left, left, right]),
       );
     },
     registration,
@@ -1169,6 +1194,213 @@ function editorRepositories(storage: vscode.Uri): {
   };
 }
 
+/** Lot P7f: whether the editor holds unsaved changes of a file. */
+function isDirtyAt(absolute: string): boolean {
+  return vscode.workspace.textDocuments.some(
+    (document) => document.isDirty && isSame(document.uri.fsPath, absolute),
+  );
+}
+
+/** Lot P7f: a file's bytes on disk; `undefined` when nothing is there. */
+async function bytesAt(uri: vscode.Uri): Promise<Uint8Array | undefined> {
+  return vscode.workspace.fs.readFile(uri).then(
+    (bytes) => bytes,
+    () => undefined,
+  );
+}
+
+/** Lot P7f: whether a file's bytes are still the text the agent read (a file not text: any). */
+function stillText(bytes: Uint8Array, text: string): boolean {
+  try {
+    return decodeText(bytes) === text;
+  } catch {
+    return text === "";
+  }
+}
+
+/**
+ * Lot P7f (D-093): a deletion, a move or a rename through the editor's `WorkspaceEdit`, whole or
+ * not at all, only when every file is still as the agent read it; then the files saved.
+ */
+async function applyFileOperation(operation: FileOperation): Promise<EditDecision> {
+  const edit = new vscode.WorkspaceEdit();
+  if (operation.kind === "delete" || operation.kind === "move") {
+    const uri = vscode.Uri.file(operation.absolute);
+    if (isDirtyAt(operation.absolute)) {
+      return "unsaved_changes";
+    }
+    const bytes = await bytesAt(uri);
+    if (bytes === undefined || !stillText(bytes, operation.text)) {
+      return "file_changed";
+    }
+    if (operation.kind === "move") {
+      const target = vscode.Uri.file(operation.to);
+      if ((await bytesAt(target)) !== undefined) {
+        return "file_changed";
+      }
+      return (await moveOnDisk(uri, target)) ? "applied" : "not_applied";
+    }
+    edit.deleteFile(uri, { ignoreIfNotExists: false });
+    return (await vscode.workspace.applyEdit(edit)) ? "applied" : "not_applied";
+  }
+  const documents: vscode.TextDocument[] = [];
+  for (const file of operation.files) {
+    const document = await vscode.workspace.openTextDocument(vscode.Uri.file(file.absolute));
+    if (document.isDirty) {
+      return "unsaved_changes";
+    }
+    if (document.getText() !== file.before) {
+      return "file_changed";
+    }
+    edit.replace(
+      document.uri,
+      new vscode.Range(document.positionAt(0), document.positionAt(file.before.length)),
+      file.after,
+    );
+    documents.push(document);
+  }
+  if (!(await vscode.workspace.applyEdit(edit))) {
+    return "not_applied";
+  }
+  for (const document of documents) {
+    await document.save();
+  }
+  return "applied";
+}
+
+/**
+ * Lot P7f: the Undo of a deletion (the file created again, only when nothing is at its place) or of
+ * a move (moved back, only when the file is as the move left it and its old place is free).
+ */
+async function revertFileOperation(
+  applied: AppliedEdit,
+): Promise<"undone" | "file_changed" | "not_applied"> {
+  const uri = vscode.Uri.file(applied.absolute);
+  const edit = new vscode.WorkspaceEdit();
+  if (applied.kind === "delete") {
+    const plan = planRecordUndo(applied, (await bytesAt(uri)) === undefined ? undefined : "");
+    if (!plan.ok || plan.kind !== "recreate") {
+      return "file_changed";
+    }
+    edit.createFile(uri, {
+      contents: new TextEncoder().encode(plan.text),
+      ignoreIfExists: false,
+      overwrite: false,
+    });
+    return (await vscode.workspace.applyEdit(edit)) ? "undone" : "not_applied";
+  }
+  if (applied.to === undefined || isDirtyAt(applied.to)) {
+    return "file_changed";
+  }
+  const moved = vscode.Uri.file(applied.to);
+  const bytes = await bytesAt(moved);
+  let current: string | undefined;
+  try {
+    current = bytes === undefined ? undefined : decodeText(bytes);
+  } catch {
+    current = undefined;
+  }
+  const plan = planRecordUndo(applied, current, (await bytesAt(uri)) === undefined);
+  if (!plan.ok || plan.kind !== "move_back") {
+    return "file_changed";
+  }
+  return (await moveOnDisk(moved, uri)) ? "undone" : "not_applied";
+}
+
+/**
+ * Lot P7f, from its human test: a move through the editor's file system, never through a
+ * `WorkspaceEdit`. A `WorkspaceEdit`'s move fires `onDidRenameFiles`, and VS Code's JavaScript and
+ * TypeScript extension then asks "Update imports for ...?" in a modal dialog; its Yes would change
+ * other files outside the call's records, where Undo cannot follow. The file system's move fires no
+ * such event. An editor tab of the old path is closed and the moved file shown in its place.
+ */
+async function moveOnDisk(from: vscode.Uri, to: vscode.Uri): Promise<boolean> {
+  const tabs = vscode.window.tabGroups.all
+    .flatMap((group) => group.tabs)
+    .filter(
+      (tab) =>
+        tab.input instanceof vscode.TabInputText && tab.input.uri.toString() === from.toString(),
+    );
+  try {
+    await vscode.workspace.fs.createDirectory(vscode.Uri.joinPath(to, ".."));
+    await vscode.workspace.fs.rename(from, to, { overwrite: false });
+  } catch {
+    return false;
+  }
+  if (tabs.length > 0) {
+    await vscode.window.tabGroups.close(tabs).then(
+      () => undefined,
+      () => undefined,
+    );
+    await vscode.window.showTextDocument(to, { preview: true, preserveFocus: true }).then(
+      () => undefined,
+      () => undefined,
+    );
+  }
+  return true;
+}
+
+/**
+ * Lot P7f: the editor's rename of the name at `offset` of a file, from the language's own rename
+ * provider (`vscode.executeDocumentRenameProvider` answers a `WorkspaceEdit` it does not apply):
+ * the whole text of each file it would change, before and after. `none`: no service renamed it, or
+ * it would also create, delete or move files; `unsaved`: one of its files holds unsaved changes.
+ */
+async function editorRename(
+  absolute: string,
+  offset: number,
+  newName: string,
+): Promise<RenameAnswer> {
+  const uri = vscode.Uri.file(absolute);
+  let proposed: vscode.WorkspaceEdit | undefined;
+  try {
+    const document = await vscode.workspace.openTextDocument(uri);
+    if (document.isDirty) {
+      return "unsaved";
+    }
+    proposed = await vscode.commands.executeCommand<vscode.WorkspaceEdit | undefined>(
+      "vscode.executeDocumentRenameProvider",
+      uri,
+      document.positionAt(offset),
+      newName,
+    );
+  } catch {
+    return "none";
+  }
+  if (proposed === undefined) {
+    return "none";
+  }
+  const files: { absolute: string; before: string; after: string }[] = [];
+  for (const [place, edits] of proposed.entries()) {
+    if (place.scheme !== "file" || edits.length === 0) {
+      // A rename that would also create, delete or move files is not taken in part.
+      return "none";
+    }
+    // An edit whose text is not the new name alone keeps the old one by an alias (D-093).
+    if (edits.some((each) => each.newText !== newName)) {
+      return "aliased";
+    }
+    const document = await vscode.workspace.openTextDocument(place);
+    if (document.isDirty) {
+      return "unsaved";
+    }
+    const before = document.getText();
+    const ordered = edits
+      .map((each) => ({
+        start: document.offsetAt(each.range.start),
+        end: document.offsetAt(each.range.end),
+        text: each.newText,
+      }))
+      .sort((a, b) => b.start - a.start);
+    let after = before;
+    for (const each of ordered) {
+      after = after.slice(0, each.start) + each.text + after.slice(each.end);
+    }
+    files.push({ absolute: place.fsPath, before, after });
+  }
+  return { files };
+}
+
 /**
  * The editor side of the panel's tools (Lot P0b): whether they may run, the workspace folders, the
  * read-only file system, the diff view of a proposed change (a read-only virtual document on the
@@ -1299,8 +1531,32 @@ function editorWorkspace(
       await vscode.window.showTextDocument(document, { preview: true, preserveFocus: true });
       return "applied";
     },
+    // Lot P7f (D-093): a deletion, a move or a rename, whole or not at all.
+    applyFiles: (operation) => applyFileOperation(operation),
+    showFileOperation: async (operation) => {
+      if (operation.kind === "delete") {
+        await vscode.commands.executeCommand("vscode.open", vscode.Uri.file(operation.absolute), {
+          preview: true,
+          preserveFocus: true,
+        });
+        return;
+      }
+      if (operation.kind === "move") {
+        await vscode.commands.executeCommand(
+          "revealInExplorer",
+          vscode.Uri.file(operation.absolute),
+        );
+        return;
+      }
+      await diffs.showRename(operation.files);
+    },
+    renameSymbol: (absolute, offset, newName) => editorRename(absolute, offset, newName),
     // Lot P2t: the panel's Undo, through the editor, only on a file exactly as the edit left it.
     revertEdit: async (applied) => {
+      // Lot P7f: a deleted file is created again, a moved one moved back.
+      if (applied.kind === "delete" || applied.kind === "move") {
+        return revertFileOperation(applied);
+      }
       const uri = vscode.Uri.file(applied.absolute);
       let document: vscode.TextDocument;
       try {
