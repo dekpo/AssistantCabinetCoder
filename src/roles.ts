@@ -15,6 +15,7 @@ import { languageSentence } from "./language";
 import { cutAtLine, memoryLimitChars } from "./memory";
 import { ALIAS_PATTERN, ROLE_ID_PATTERN } from "./protocol";
 import { OPEN_REPOSITORY } from "./repositories";
+import { USE_SKILL } from "./skills";
 import { COMPUTE_TABLE } from "./tables";
 import {
   FILE_TOOLS,
@@ -163,7 +164,8 @@ export function parseRoles(body: unknown): RoleCatalogue {
 export const ROLE_TOOL_WORDS: Readonly<Record<string, readonly ToolName[]>> = {
   // Lot P4c: the editor's problems are read, like a file.
   // Lot P6c: a figure of a spreadsheet too.
-  read: ["read_file", "list_files", "outline", LIST_PROBLEMS, COMPUTE_TABLE],
+  // Lot P8b: and a skill, a method that is read.
+  read: ["read_file", "list_files", "outline", LIST_PROBLEMS, COMPUTE_TABLE, USE_SKILL],
   search: ["search_text", "find_files", "find_symbol"],
   // Lot P7f: deleting, moving and renaming are edits too.
   edit: ["propose_edit", ...FILE_TOOLS],
@@ -184,6 +186,7 @@ const EVERY_TOOL: readonly ToolName[] = [
   OPEN_REPOSITORY,
   COMMAND_OUTPUT,
   ...FILE_TOOLS,
+  USE_SKILL,
 ];
 
 export interface RoleTools {

@@ -73,6 +73,8 @@ export const LOG_TOOL_NAMES = [
   "delete_file",
   "move_file",
   "rename_symbol",
+  // Lot P8b (D-094): the text of a skill; the skill's name is never logged.
+  "use_skill",
   "other",
 ] as const;
 /**
@@ -195,6 +197,11 @@ export interface CallRecord {
   masked?: number | undefined;
   /** For a chat request of the agent loop (Lot P2d): the characters of the project memory sent. */
   memory?: number | undefined;
+  /**
+   * Lot P8b (D-094): how many skills the request offered to the model. A count only: never a name,
+   * since a skill of the project is named by whoever wrote the project.
+   */
+  skills?: number | undefined;
   /** For the request that wrote a summary of the conversation (Lot P2d): the turns it covers. */
   summary?: number | undefined;
   /** For a request of the agent loop after a summary (Lot P2d): the turns the summary replaced. */
@@ -406,6 +413,7 @@ export function formatCallLine(record: CallRecord, now: Date): string {
     ["image_bytes", count(record.imageBytes)],
     ["masked", count(record.masked)],
     ["memory", count(record.memory)],
+    ["skills", count(record.skills)],
     ["summary", count(record.summary)],
     ["summarised", count(record.summarised)],
     ["resend", count(record.resend)],

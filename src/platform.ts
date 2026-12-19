@@ -186,6 +186,21 @@ export function desktopPlaces(nodePlatform: string, env: Environment): DesktopPl
   }
 }
 
+/**
+ * Lot P8b (D-094): the user's own skills, `.agents/skills` in the home folder, the folder that
+ * Codex, VS Code, Cursor, Gemini CLI, OpenCode, Goose and Amp read (checked on 19 December 2026).
+ * `undefined` when the environment does not name the home folder; whether it exists is for the
+ * caller to find out.
+ */
+export function userSkillsFolder(nodePlatform: string, env: Environment): string | undefined {
+  if (platformKind(nodePlatform) === "windows") {
+    const home = absoluteEnv(env, "USERPROFILE", path.win32.isAbsolute);
+    return home === undefined ? undefined : path.win32.join(home, ".agents", "skills");
+  }
+  const home = absoluteEnv(env, "HOME", path.posix.isAbsolute);
+  return home === undefined ? undefined : path.posix.join(home, ".agents", "skills");
+}
+
 /** Lot P6b: the two files the application writes while its local channel is open. */
 export interface DesktopChannelPlaces {
   endpointFile: string;

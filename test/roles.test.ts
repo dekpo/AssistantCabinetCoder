@@ -243,7 +243,7 @@ describe("a role's tool names (D-060 (1))", () => {
   it("maps the four words and accepts the panel's own names", () => {
     assert.deepEqual(
       [...(roleTools(["read"]).allowed ?? [])],
-      ["read_file", "list_files", "outline", "list_problems", "compute_table"],
+      ["read_file", "list_files", "outline", "list_problems", "compute_table", "use_skill"],
     );
     assert.deepEqual(
       [...(roleTools(["search"]).allowed ?? [])],
@@ -254,7 +254,7 @@ describe("a role's tool names (D-060 (1))", () => {
       ["propose_edit", "delete_file", "move_file", "rename_symbol"],
     );
     assert.deepEqual([...(roleTools(["image"]).allowed ?? [])], ["view_image"]);
-    assert.deepEqual([...(roleTools(["READ", "Edit"]).allowed ?? [])].length, 9, "any case");
+    assert.deepEqual([...(roleTools(["READ", "Edit"]).allowed ?? [])].length, 10, "any case");
     assert.deepEqual(
       [...(roleTools(["outline", "propose_edit"]).allowed ?? [])],
       ["outline", "propose_edit"],

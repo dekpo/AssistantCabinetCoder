@@ -57,11 +57,27 @@ import {
   STATUS_LABELS,
   STATUS_TOOLTIP,
   REPOSITORY_PANEL,
+  SKILL_PANEL,
   TERMINAL_NAME,
   UI,
 } from "./messages";
+import {
+  EXTENSION_SKILLS_FOLDER,
+  PROJECT_SKILL_FOLDERS,
+  parseSkillsOff,
+  readSkills,
+  skillChoices,
+  skillsOffAfter,
+  type SkillSource,
+} from "./skills";
 import { isMode, planRecordUndo, planUndo, type AppliedEdit } from "./modes";
-import { commandTerminal, desktopChannelPlaces, desktopPlaces, samePath } from "./platform";
+import {
+  commandTerminal,
+  desktopChannelPlaces,
+  desktopPlaces,
+  samePath,
+  userSkillsFolder,
+} from "./platform";
 import { isProgressDisplay } from "./protocol";
 import type { LanguageService, ServiceLocation, ServiceSymbol } from "./navigation";
 import { registerChatView } from "./panel";
@@ -117,6 +133,8 @@ async function pickImages(): Promise<PickedImage[]> {
 }
 
 const PREFIX = "assistantCabinetCoder";
+/** Lot P8b (D-094): the skills switched off in Manage, for this workspace (names only). */
+const SKILLS_OFF_KEY = `${PREFIX}.skillsOff`;
 /** The settings `resolve` reads: a change of one of them asks the server's model list again. */
 const SERVER_SETTINGS = ["serverUrl", "caFile", "autoDiscover", "requestTimeoutSeconds"];
 /** Lot P2g: the settings of the editor's context; a change draws the pill again. */
@@ -1411,6 +1429,7 @@ function editorWorkspace(
   excluded: (relative: string) => boolean,
   tables: TableEngine,
   repositories: RepositoryLibrary,
+  skills: NonNullable<SessionWorkspace["skills"]>,
 ): {
   workspace: SessionWorkspace;
   registration: vscode.Disposable;
@@ -1442,6 +1461,8 @@ function editorWorkspace(
     tables,
     // Lot P7b (D-085): the copies of outside repositories, for `open_repository`.
     repositories,
+    // Lot P8b (D-094): the user's and the extension's skills, and those switched off.
+    skills,
     // Lot P2f (D-062): the `@` menu asks the editor, as the reference's extension does.
     fileSource: {
       find: async (search, limit) => {
@@ -1647,6 +1668,20 @@ export function activate(context: vscode.ExtensionContext): void {
       ...(openMs === undefined ? {} : { openMs }),
     });
   const repositories = editorRepositories(context.globalStorageUri);
+  // Lot P8b (D-094): the skills outside the project, read only, and the switches of Manage, kept
+  // for the workspace.
+  const skillSources = (): SkillSource[] => {
+    const user = userSkillsFolder(process.platform, process.env);
+    return [
+      ...(user === undefined ? [] : [{ place: "user" as const, folder: user }]),
+      {
+        place: "extension" as const,
+        folder: vscode.Uri.joinPath(context.extensionUri, EXTENSION_SKILLS_FOLDER).fsPath,
+      },
+    ];
+  };
+  const skillsOff = (): Set<string> =>
+    parseSkillsOff(context.workspaceState.get<unknown>(SKILLS_OFF_KEY));
   const tools = editorWorkspace(
     excluded,
     createTableEngine({
@@ -1655,6 +1690,7 @@ export function activate(context: vscode.ExtensionContext): void {
       languageOf: answerLanguageOf,
     }),
     repositories.library,
+    { sources: skillSources, off: skillsOff },
   );
   const chatView = registerChatView(context, {
     editor: editorSource(excluded),
@@ -1840,6 +1876,47 @@ export function activate(context: vscode.ExtensionContext): void {
     }
   }
 
+  /**
+   * Lot P8b (D-094): the skills found (the project's only in a trusted folder), each with its place
+   * and a tick; what is left unticked is kept off for this workspace.
+   */
+  async function manageSkills(): Promise<void> {
+    const root = vscode.workspace.isTrusted
+      ? (vscode.workspace.workspaceFolders ?? []).find((folder) => folder.uri.scheme === "file")
+      : undefined;
+    const sources: SkillSource[] = [
+      ...(root === undefined
+        ? []
+        : PROJECT_SKILL_FOLDERS.map((folder) => ({
+            place: "project" as const,
+            folder: vscode.Uri.joinPath(root.uri, folder).fsPath,
+          }))),
+      ...skillSources(),
+    ];
+    const before = skillsOff();
+    const choices = skillChoices(await readSkills(nodeWorkspaceFs, sources), before);
+    if (choices.length === 0) {
+      void vscode.window.showInformationMessage(SKILL_PANEL.none);
+      return;
+    }
+    const ticked = await vscode.window.showQuickPick(choices, {
+      title: SKILL_PANEL.title,
+      placeHolder: SKILL_PANEL.placeholder,
+      canPickMany: true,
+      matchOnDescription: true,
+    });
+    if (ticked === undefined) {
+      return;
+    }
+    const off = skillsOffAfter(
+      choices,
+      ticked.map((choice) => choice.name),
+      before,
+    );
+    await context.workspaceState.update(SKILLS_OFF_KEY, off.length === 0 ? undefined : off);
+    chatView.session.toolsChanged();
+  }
+
   async function manage(): Promise<void> {
     const items = [
       { label: UI.manageItems.setKey, command: COMMANDS.setKey },
@@ -1847,6 +1924,8 @@ export function activate(context: vscode.ExtensionContext): void {
       { label: UI.manageItems.selectCaFile, command: COMMANDS.selectCaFile },
       { label: UI.manageItems.testConnection, command: COMMANDS.testConnection },
       { label: UI.manageItems.showOutput, command: COMMANDS.showOutput },
+      // Lot P8b (D-094): which skills the model may choose in this workspace.
+      { label: SKILL_PANEL.manageItem, command: undefined },
       // Lot P7b: not a command of the palette; the copies are the extension's own files.
       { label: REPOSITORY_PANEL.deleteAll, command: undefined },
     ];
@@ -1857,7 +1936,9 @@ export function activate(context: vscode.ExtensionContext): void {
     if (picked === undefined) {
       return;
     }
-    if (picked.command !== undefined) {
+    if (picked.label === SKILL_PANEL.manageItem) {
+      await manageSkills();
+    } else if (picked.command !== undefined) {
       await vscode.commands.executeCommand(picked.command);
     } else if (await repositories.empty()) {
       void vscode.window.showInformationMessage(REPOSITORY_PANEL.deleted);

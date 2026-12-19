@@ -230,6 +230,7 @@ import {
   describeFailure,
   describeLicence,
   describeMemory,
+  describeSkills,
   describeNoModels,
   describeNoServer,
   describeOverflow,
@@ -358,6 +359,16 @@ import {
   type RepositoryLibrary,
 } from "./repositories";
 import { slashMenu, slashRecord } from "./slash";
+import {
+  PROJECT_SKILL_FOLDERS,
+  USE_SKILL,
+  offerSkills,
+  readSkills,
+  skillLimitChars,
+  type Skill,
+  type SkillOffer,
+  type SkillSource,
+} from "./skills";
 import { StoreError, type ConversationStore } from "./store";
 import {
   MAX_NAMED_ADDRESSES,
@@ -523,6 +534,15 @@ export interface SessionWorkspace {
    * `@terminal` is plain text.
    */
   terminals?: UserTerminals;
+  /**
+   * Lot P8b (D-094): the skills outside the project (the user's own, the extension's) and the names
+   * the user switched off in Manage for this workspace. Absent (most tests, the bench unless asked):
+   * only the project's skills are read.
+   */
+  skills?: {
+    sources(): SkillSource[];
+    off(): ReadonlySet<string>;
+  };
 }
 
 /** Lot P5b: the command of the open answer, from its question to its end. One at most. */
@@ -896,6 +916,8 @@ export class ChatSession {
   private fill: { conversationId: string; percent: number } | undefined;
   /** The project memory file read last (Lot P2d), for the line that names it. */
   private memory: ProjectMemory | undefined;
+  /** Lot P8b: the skills of the last request, read again at every request as the memory is. */
+  private skills: SkillOffer | undefined;
   /** Lot P2t: the mode the next message is sent with. */
   private mode: Mode;
   /**
@@ -1266,6 +1288,11 @@ export class ChatSession {
   /** The workspace's trust or folders changed: the line about the tools is drawn again. */
   toolsChanged(): void {
     this.postState();
+    // Lot P8b: a skill switched in Manage, or a folder trusted, changes the line of the skills.
+    const model = this.model;
+    if (model !== undefined && this.toolsFor(model)) {
+      void this.readSkillOffer(model).then(() => this.postState());
+    }
   }
 
   /** Lot P2s: the setting `progressDisplay` changed: the panel is told at once, no reload. */
@@ -1866,6 +1893,7 @@ export class ChatSession {
         // Lot P2d: the line that names the project's instructions shows before the first message.
         if (this.model !== undefined && this.toolsFor(this.model)) {
           await this.readMemory(this.model);
+          await this.readSkillOffer(this.model);
           this.postState();
         }
         return;
@@ -4701,6 +4729,7 @@ export class ChatSession {
     let fixed = languageSentence(this.answerLanguage).length;
     if (agent) {
       const memory = await this.readMemory(model);
+      await this.readSkillOffer(model);
       const mode = this.mode;
       const problemsTool = this.problemsTool();
       const tools = filterTools(
@@ -4718,6 +4747,7 @@ export class ChatSession {
             tools.some((tool) => tool.function.name === COMPUTE_TABLE),
             tools.some((tool) => isFileTool(tool.function.name)),
             tools.some((tool) => tool.function.name === RENAME_SYMBOL),
+            tools.some((tool) => tool.function.name === USE_SKILL),
           ),
           memory,
         ).length +
@@ -5086,6 +5116,48 @@ export class ChatSession {
     return memory;
   }
 
+  /**
+   * Lot P8b (D-094): the skills the model may choose for a request to `model`: the project's (only
+   * with the tools on, so in a trusted folder), the user's and the extension's, the first of a name
+   * winning, less those switched off, within their share of the window. Read again at every request,
+   * so that a new skill is seen at the next one. Never throws.
+   */
+  async readSkillOffer(model: string): Promise<SkillOffer | undefined> {
+    const workspace = this.host.workspace;
+    if (workspace === undefined || workspace.availability() !== "on") {
+      this.skills = undefined;
+      return undefined;
+    }
+    const root = workspace.roots()[0];
+    const sources: SkillSource[] = [
+      ...(root === undefined
+        ? []
+        : PROJECT_SKILL_FOLDERS.map((folder) => ({
+            place: "project" as const,
+            folder: `${root}/${folder}`,
+          }))),
+      ...(workspace.skills?.sources() ?? []),
+    ];
+    let offer: SkillOffer | undefined;
+    try {
+      const skills = await readSkills(workspace.fs, sources);
+      offer = offerSkills(
+        skills,
+        workspace.skills?.off() ?? new Set(),
+        skillLimitChars(this.windowOf(model), GUARD_CHARS_PER_TOKEN),
+      );
+    } catch {
+      offer = undefined;
+    }
+    this.skills = offer;
+    return offer;
+  }
+
+  /** Lot P8b: the skills of the last request, for the tools of a mode. */
+  private offeredSkills(): readonly Skill[] {
+    return this.skills?.offered ?? [];
+  }
+
   /** Lot P3: the tools the conversation's role allows; `undefined` when it keeps them all. */
   private roleAllowed(conversation: Conversation): ReadonlySet<ToolName> | undefined {
     const role = this.roleOf(conversation);
@@ -5126,6 +5198,8 @@ export class ChatSession {
       // Lot P7f: the file tools where the editor applies them (never in Plan).
       this.filesTool(mode),
       this.filesTool(mode) && this.offerRename,
+      // Lot P8b: `use_skill`, with the list, in every mode.
+      this.offeredSkills(),
     );
   }
 
@@ -5204,6 +5278,8 @@ export class ChatSession {
     }
     // Lot P2d: the project's own instructions follow the system prompt, in the same message.
     const memory = await this.readMemory(model);
+    // Lot P8b (D-094): the skills the model may choose, read again for each request.
+    await this.readSkillOffer(model);
     // Lot P2t: the message's mode chooses the system prompt's sentences and the tools.
     const mode = this.messageMode(conversation);
     // Lot P4c: `list_problems`, and its sentence, only when the editor gives its problems.
@@ -5224,6 +5300,8 @@ export class ChatSession {
           // Lot P7f: the file tools' sentence only with the tools (the mode, the role, the editor).
           tools.some((tool) => isFileTool(tool.function.name)),
           tools.some((tool) => tool.function.name === RENAME_SYMBOL),
+          // Lot P8b: the skills' sentence only with the tool (the skills found, the role).
+          tools.some((tool) => tool.function.name === USE_SKILL),
         ) +
           // Lot P7a and P7b: the web and the copied repositories, only once the user named one.
           this.webPart(
@@ -5788,6 +5866,12 @@ export class ChatSession {
       ...(counts.images === 0 ? {} : { images: counts.images, imageBytes: counts.bytes }),
       ...(built.masked === 0 ? {} : { masked: built.masked }),
       ...(memory === undefined ? {} : { memory: memory.text.length }),
+      // Lot P8b (D-094): how many skills the request offered, never their names.
+      ...(step === undefined ||
+      this.offeredSkills().length === 0 ||
+      !JSON.stringify(body.tools ?? []).includes(`"name":"${USE_SKILL}"`)
+        ? {}
+        : { skills: this.offeredSkills().length }),
       // Lot P3 (D-060 (4)): that a role is in force, never which.
       ...(this.roleOf(conversation) === undefined ? {} : { role: 1 }),
       // Lot P3 (D-061): the answers' language when it is not English, as a short code.
@@ -6395,6 +6479,20 @@ export class ChatSession {
                                 : {}),
                             },
                           }),
+                      // Lot P8b (D-094): the skills offered, those the conversation used (their
+                      // files are read by `skills/<name>/...`), and the bound of a skill's text.
+                      ...(this.offeredSkills().length === 0
+                        ? {}
+                        : {
+                            skills: {
+                              offered: this.offeredSkills(),
+                              opened: skillsUsedIn(conversation, this.offeredSkills()),
+                              maxChars: memoryLimitChars(
+                                this.windowOf(model),
+                                GUARD_CHARS_PER_TOKEN,
+                              ),
+                            },
+                          }),
                       // Lot P5b: only where the terminal can run commands; otherwise the tool is
                       // unknown, as it was before.
                       ...(workspace.commands?.available() === true
@@ -6680,6 +6778,17 @@ export class ChatSession {
     // Lot P2d: the memory file the agent reads, while the tools are on for the chosen model.
     if (this.memory !== undefined && this.model !== undefined && this.toolsFor(this.model)) {
       state.memoryNote = describeMemory(this.memory.file, this.memory.cut, this.memory.text.length);
+    }
+    // Lot P8b (D-094): the skills the model may choose, and those left out, on the same line.
+    const skills = this.skills;
+    if (
+      skills !== undefined &&
+      skills.offered.length + skills.leftOut > 0 &&
+      this.model !== undefined &&
+      this.toolsFor(this.model)
+    ) {
+      const line = describeSkills(skills.offered.length, skills.leftOut);
+      state.memoryNote = state.memoryNote === undefined ? line : `${state.memoryNote} ${line}`;
     }
     if (this.mode !== "manual") {
       state.mode = this.mode;
@@ -7692,6 +7801,21 @@ export function openedIn(conversation: Conversation): string[] {
 }
 
 /**
+ * Lot P8b (D-094): the skills among `offered` that the conversation used, from its own recorded
+ * calls of `use_skill`.
+ */
+export function skillsUsedIn(conversation: Conversation, offered: readonly Skill[]): Skill[] {
+  const names = new Set(
+    conversation.turns
+      .flatMap((turn) => (turn.role === "assistant" ? (turn.steps ?? []) : []))
+      .flatMap((round) => round.calls)
+      .filter((call) => call.name === USE_SKILL && call.status === "done")
+      .map((call) => targetOf(call.name, call.arguments)),
+  );
+  return offered.filter((skill) => names.has(skill.name));
+}
+
+/**
  * Lot P7a (D-084): under each ended answer, the web addresses of its question that nothing opened.
  * A repository opened by an earlier answer stays opened.
  */
@@ -7873,6 +7997,13 @@ const TOOL_VIEWS: Record<
     label: AGENT_PANEL.toolRename,
     doing: PROGRESS_PANEL.doingRename,
     group: "groupRename",
+  },
+  // Lot P8b: the read icon, so the pinned icon sets do not change; the line reads "Skill: name".
+  [USE_SKILL]: {
+    icon: "read",
+    label: AGENT_PANEL.toolSkill,
+    doing: PROGRESS_PANEL.doingSkill,
+    group: "groupSkill",
   },
 };
 

@@ -450,6 +450,8 @@ export const AGENT_PANEL = {
   toolRename: "Rename",
   moveTarget: "{from} to {to}",
   renameTarget: "{name} to {newName} (from {path})",
+  // Lot P8b: a skill the model chose, by its name.
+  toolSkill: "Skill",
   toolOther: "Tool",
   // The target of a List line for the workspace folder itself, when its name is not known.
   projectFolder: "the project folder",
@@ -487,6 +489,32 @@ export function describeMemory(file: string, cut: boolean, chars: number): strin
     ? `Project instructions: ${file} (its first ${chars.toLocaleString("en-US")} characters).`
     : `Project instructions: ${file}.`;
 }
+
+/**
+ * Lot P8b (D-094): the line under the conversation that says which skills the model may choose, and
+ * how many were left out to fit the window (never in silence).
+ */
+export function describeSkills(offered: number, leftOut: number): string {
+  const count = offered === 1 ? "1 skill" : `${offered} skills`;
+  const left =
+    leftOut === 0
+      ? ""
+      : ` ${leftOut === 1 ? "1 more was" : `${leftOut} more were`} left out to fit this model's window (Manage > Skills lists them all).`;
+  return `Skills the model may use: ${count}.${left}`;
+}
+
+/** Lot P8b: the texts of Manage > Skills. */
+export const SKILL_PANEL = {
+  manageItem: "Skills",
+  title: "Skills the model may choose",
+  placeholder: "Tick the skills the model may use in this workspace",
+  none: "No skill found. A skill is a folder with a SKILL.md, in .agents/skills of the project or of your home folder.",
+  places: {
+    project: "this project",
+    user: "your own (~/.agents/skills)",
+    extension: "Cabinet Coder",
+  },
+} as const;
 
 /**
  * The title of a summary shown above the answer it was written for (Lot P2d): how many earlier
@@ -1154,6 +1182,8 @@ export const PROGRESS_PANEL = {
   doingDelete: "Preparing a deletion",
   doingMove: "Moving a file",
   doingRename: "Asking the editor to rename",
+  // Lot P8b: the text of a skill.
+  doingSkill: "Reading a skill",
   // The title of a step's reasoning, folded.
   thought: "Thought",
   // Many finished calls of one kind in a row become one node with this title.
@@ -1172,6 +1202,7 @@ export const PROGRESS_PANEL = {
   groupDelete: "Deleted {n} files",
   groupMove: "Moved {n} files",
   groupRename: "Renamed {n} names",
+  groupSkill: "Read {n} skills",
   groupOther: "Used a tool {n} times",
   // Added to a group's title when some of its calls failed, so a closed group never looks clean.
   groupFailed: "{n} failed",

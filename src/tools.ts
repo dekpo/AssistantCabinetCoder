@@ -58,6 +58,16 @@ import {
   repositoryRoot,
 } from "./repositories";
 import {
+  SKILL_READ_ONLY_RESULT,
+  USE_SKILL,
+  USE_SKILL_PROMPT,
+  skillPath,
+  skillResult,
+  unknownSkillResult,
+  useSkillDefinition,
+  type Skill,
+} from "./skills";
+import {
   MAX_SYMBOL_CHARS,
   findSymbol,
   outlineFile,
@@ -147,7 +157,9 @@ export type ToolName =
   // Lot P7g: offered once a command of the conversation runs, or ran, in the background.
   | typeof COMMAND_OUTPUT
   // Lot P7f: offered where the editor changes files for the panel, never in Plan.
-  | FileToolName;
+  | FileToolName
+  // Lot P8b: offered when at least one skill is, in every mode.
+  | typeof USE_SKILL;
 
 /**
  * Lot P7f (D-093): delete a file, move a file, rename a name in every file. Offered only where the
@@ -274,6 +286,7 @@ export function systemPromptFor(
   tablesTool = false,
   filesTool = false,
   renameTool = false,
+  skillsTool = false,
 ): string {
   const start =
     mode === "plan" ? PROMPT_PLAN : appliesAtOnce(mode) ? PROMPT_AT_ONCE : PROMPT_MANUAL;
@@ -288,6 +301,8 @@ export function systemPromptFor(
     // Lot P7f: no file changes in Plan either.
     ...(filesTool && mode !== "plan" ? [FILE_TOOLS_PROMPT] : []),
     ...(filesTool && renameTool && mode !== "plan" ? [RENAME_SYMBOL_PROMPT] : []),
+    // Lot P8b: a method is read in every mode, Plan included.
+    ...(skillsTool ? [USE_SKILL_PROMPT] : []),
   ].join(" ");
 }
 
@@ -657,6 +672,7 @@ export function toolDefinitionsFor(
   background = false,
   files = false,
   rename = false,
+  skills: readonly Skill[] = [],
 ): readonly ToolDefinition[] {
   const commandsTool = commands !== undefined && mode !== "plan";
   const filesTool = files && mode !== "plan";
@@ -673,7 +689,8 @@ export function toolDefinitionsFor(
     tableLanguage === undefined &&
     !repositories &&
     !background &&
-    !filesTool
+    !filesTool &&
+    skills.length === 0
   ) {
     return tools;
   }
@@ -687,6 +704,8 @@ export function toolDefinitionsFor(
     ...(tableLanguage === undefined ? [] : [computeTableDefinition(tableLanguage)]),
     ...(repositories ? [OPEN_REPOSITORY_DEFINITION] : []),
     ...(background ? [COMMAND_OUTPUT_DEFINITION as unknown as ToolDefinition] : []),
+    // Lot P8b (D-094): last, so that the fixed tools keep their place in every request.
+    ...(skills.length > 0 ? [useSkillDefinition(skills) as ToolDefinition] : []),
   ];
 }
 
@@ -712,7 +731,8 @@ export type ToolRequest =
   | { tool: "command_output"; number: number }
   | { tool: "delete_file"; path: string }
   | { tool: "move_file"; path: string; to: string }
-  | { tool: "rename_symbol"; path: string; line: number; name: string; newName: string };
+  | { tool: "rename_symbol"; path: string; line: number; name: string; newName: string }
+  | { tool: "use_skill"; name: string };
 
 /** Why a call was not run, or how it failed: a closed list, so it can be logged. */
 export type ToolReason =
@@ -764,8 +784,10 @@ export function isToolName(
   backgroundTool = false,
   filesTool = false,
   renameTool = false,
+  skillsTool = false,
 ): name is ToolName {
   return (
+    (skillsTool && name === USE_SKILL) ||
     (TOOL_NAMES as readonly string[]).includes(name) ||
     (imageTool && name === VIEW_IMAGE) ||
     (problemsTool && name === LIST_PROBLEMS) ||
@@ -843,6 +865,7 @@ export function parseToolCall(
   backgroundTool = false,
   filesTool = false,
   renameTool = false,
+  skillsTool = false,
 ): ParsedCall {
   if (
     !isToolName(
@@ -855,6 +878,7 @@ export function parseToolCall(
       backgroundTool,
       filesTool,
       renameTool,
+      skillsTool,
     )
   ) {
     const offered = [
@@ -866,6 +890,7 @@ export function parseToolCall(
       ...(tablesTool ? [COMPUTE_TABLE] : []),
       ...(repositoriesTool ? [OPEN_REPOSITORY] : []),
       ...(backgroundTool ? [COMMAND_OUTPUT] : []),
+      ...(skillsTool ? [USE_SKILL] : []),
     ];
     return {
       ok: false,
@@ -1140,12 +1165,31 @@ export function parseToolCall(
       }
       return { ok: true, request: { tool: name, url: url.trim() } };
     }
+    case "use_skill": {
+      const skill = args["name"];
+      if (typeof skill !== "string" || skill.trim() === "") {
+        return invalid("name must be a non-empty string");
+      }
+      return { ok: true, request: { tool: name, name: skill.trim() } };
+    }
   }
 }
 
 /** What the panel shows of a call: its target (a path or a query), never a file's content. */
 export function targetOf(name: string, argumentsText: string): string {
-  const parsed = parseToolCall(name, argumentsText, true, true, true, true, true, true, true, true);
+  const parsed = parseToolCall(
+    name,
+    argumentsText,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+  );
   if (!parsed.ok) {
     return "";
   }
@@ -1153,6 +1197,8 @@ export function targetOf(name: string, argumentsText: string): string {
   switch (request.tool) {
     case "command_output":
       return String(request.number);
+    case "use_skill":
+      return request.name;
     case "search_text":
       return request.query;
     case "find_files":
@@ -1328,6 +1374,16 @@ export interface ToolDeps {
    * offered: by default it is not (`session.OFFER_RENAME`).
    */
   renameTool?: boolean;
+  /**
+   * Lot P8b (D-094): the skills this request offers (`use_skill` is offered when there is one), the
+   * skills outside the project the conversation used (their files are read by `skills/<name>/...`),
+   * and the longest text of a skill, in characters. Absent: `use_skill` is an unknown tool.
+   */
+  skills?: {
+    offered: readonly Skill[];
+    opened: readonly Skill[];
+    maxChars: number;
+  };
 }
 
 /** The fewest characters a result may be bounded to, so that a tiny window still reads a line. */
@@ -1962,6 +2018,7 @@ export async function runToolCall(
     deps.commandOutput !== undefined,
     deps.fileOperation !== undefined || deps.planMode === true,
     deps.renameTool === true,
+    (deps.skills?.offered.length ?? 0) > 0,
   );
   if (!parsed.ok) {
     return failure(parsed.reason, parsed.result);
@@ -1970,7 +2027,11 @@ export async function runToolCall(
     return failure("role_tool", ROLE_TOOL_RESULT);
   }
   try {
-    const inCopy = await inRepository(parsed.request, deps);
+    const inSkillFolder = await inSkill(parsed.request, deps);
+    if ("status" in inSkillFolder) {
+      return inSkillFolder;
+    }
+    const inCopy = await inRepository(inSkillFolder.request, inSkillFolder.deps);
     if ("status" in inCopy) {
       return inCopy;
     }
@@ -2038,8 +2099,62 @@ async function inRepository(
   };
 }
 
+/**
+ * Lot P8b (D-094): a call whose path names a file of a skill outside the project, among those the
+ * conversation used, reads there, with the skill's folder as its only root and the plain text rules.
+ * Nothing of it can be changed. Every other call is returned as it is.
+ */
+async function inSkill(
+  request: ToolRequest,
+  deps: ToolDeps,
+): Promise<{ request: ToolRequest; deps: ToolDeps } | ToolOutcome> {
+  const opened = deps.skills?.opened ?? [];
+  if (opened.length === 0 || !("path" in request)) {
+    return { request, deps };
+  }
+  const found = skillPath(request.path, opened);
+  if (found === undefined) {
+    return { request, deps };
+  }
+  if (
+    request.tool === "propose_edit" ||
+    request.tool === "compute_table" ||
+    isFileTool(request.tool)
+  ) {
+    return failure("outside_workspace", SKILL_READ_ONLY_RESULT);
+  }
+  return {
+    request: { ...request, path: found.path },
+    deps: {
+      fs: deps.fs,
+      roots: [found.skill.folder],
+      proposeEdit: deps.proposeEdit,
+      ...(deps.maxResultChars === undefined ? {} : { maxResultChars: deps.maxResultChars }),
+      ...(deps.signal === undefined ? {} : { signal: deps.signal }),
+    },
+  };
+}
+
+/** Lot P8b: the text of a skill the request offers, and the files beside it. */
+async function useSkill(name: string, deps: ToolDeps): Promise<ToolOutcome> {
+  const offered = deps.skills?.offered ?? [];
+  const skill = offered.find((each) => each.name === name);
+  if (skill === undefined || deps.skills === undefined) {
+    return failure("not_found", unknownSkillResult(offered));
+  }
+  // A skill of the project is read by its path in the project, as any of its files.
+  const display =
+    skill.place === "project"
+      ? (await resolvePath(deps.fs, deps.roots, skill.folder).catch(() => undefined))?.display
+      : undefined;
+  const result = await skillResult(deps.fs, skill, deps.skills.maxChars, display);
+  return { status: "done", result: result.text, note: TOOL_NOTES.files(result.files) };
+}
+
 async function run(request: ToolRequest, deps: ToolDeps): Promise<ToolOutcome> {
   switch (request.tool) {
+    case "use_skill":
+      return useSkill(request.name, deps);
     case "open_repository":
       return (
         (await deps.repositories?.open?.(request.url)) ??
