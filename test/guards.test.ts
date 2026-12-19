@@ -308,8 +308,9 @@ describe("contract guard", () => {
       context.skip("the server repository is not next to this one");
       return;
     }
-    assert.ok(
-      readFileSync(server).equals(readFileSync(path.join(ROOT, "docs", "IDE-CONTRACT.md"))),
-    );
+    // The owner's yes, 19 December 2026 (D-094, lesson 129): the line ends are left out, since a
+    // checkout with `core.autocrlf=true` gives the server's copy Windows line ends.
+    const text = (file: string): string => readFileSync(file, "utf8").replace(/\r\n/g, "\n");
+    assert.equal(text(server), text(path.join(ROOT, "docs", "IDE-CONTRACT.md")));
   });
 });

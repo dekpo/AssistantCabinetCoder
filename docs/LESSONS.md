@@ -782,7 +782,7 @@ Two corrections followed, each measured with 5 runs: refusing an aliased rename 
 
 19 December 2026, baseline of Lot P8b (1 979 tests, 1 failed). The server had changed its contract on 17 December (server D-157, on its branch `feat/win-lot-70-packages-with-licence`); the owner chose to copy it over. The copy was taken from the server's commit (`git show 0f7583d:docs/IDE-CONTRACT.md`, LF, as this repository keeps every file) and is the same text, but the guard stayed red: the server's repository on this PC has `core.autocrlf=true`, so its working file has CR LF ends, and the guard compares the two files byte for byte.
 
-**Rule:** a red contract guard is first read with `diff --strip-trailing-cr` and against the server's commit (`git show <commit>:docs/IDE-CONTRACT.md`); a difference of line ends alone is not a change of the contract, and is told to the owner as such. Whether the guard ignores line ends is the owner's decision (it is an existing test).
+**Rule:** a red contract guard is first read with `diff --strip-trailing-cr` and against the server's commit (`git show <commit>:docs/IDE-CONTRACT.md`); a difference of line ends alone is not a change of the contract, and is told to the owner as such. Whether the guard ignores line ends is the owner's decision (it is an existing test). **Decided on 19 December 2026 (D-094):** it ignores them.
 
 ## 130. A request that names a file is read as a question on the code, and the skill is passed by
 
