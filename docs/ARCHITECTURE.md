@@ -64,6 +64,8 @@ The agent loop and its tools (Lot P0b, D-030):
 
 `report` (Lot P8a, D-092) is pure: what an answer changed and what was checked after its last change, and the lost tool call of the server's section 13.3.
 
+`skills` (Lot P8b, D-094) is pure: the catalogue of the skills the model may choose (read through the workspace's read-only file system), what fits the window, the tool `use_skill` and its result, the list of Manage > Skills.
+
 `changes` (Lot P5c, D-075) is pure: the changes of an edit, their review, the edit that is left, what the model is told of it, and what a conversation changed in a file.
 
 `chat` reads the streamed tool calls (`readToolCallDeltas`, `ToolCallCollector`: pieces joined by index); `conversation` keeps the steps an answer took with tools (`AssistantTurn.steps`) and builds the loop's body (`agentRequestBody`); `history` writes format 2 and still reads format 1; `session` drives the loop and waits for the user's decision on an edit; the editor side of the tools (trust, folders, the diff view, `WorkspaceEdit`) is built in `extension` (`editorWorkspace`), because the guard keeps `panel` away from the workspace, and handed to `panel`, which passes it to `session`.
@@ -534,3 +536,14 @@ Everything that knows about a calculation is in `src/tables.ts`; the editor give
 8. **The bench**: tasks 35 (rename everywhere, `--rename on|off`, `on` sets `offerRename`, the rename played by the TypeScript language service as VS Code does it) and 36 (remove the unused file), `test/bench/files-task.ts`.
 
 **Rule:** nothing deletes a file without the user's click, and nothing is taken back over a change the user made since.
+
+## Skills the model chooses (Lot P8b, D-094)
+
+1. **The catalogue** (`src/skills.ts`, pure). `readSkills` reads each source in the order of `SKILL_PLACES` (the project's `.agents/skills` then `.claude/skills`, the user's `~/.agents/skills`, the extension's `skills`); a skill is a folder holding `SKILL.md` whose front matter (`slash.readFrontMatter`) has a valid `name` equal to the folder's and a `description`, and whose body is not empty. The first skill of a name wins; a link is skipped (the file system lists it as `other`); `model` is false with `disable-model-invocation: true`. Bounds: `MAX_SKILLS_READ` folders read per source, `MAX_SKILLS` 30 offered, `MAX_SKILL_DESCRIPTION_CHARS` 200 per line, and the whole list within `skillLimitChars` (a sixteenth of the window, `SKILL_SHARE`). `offerSkills` gives what is offered, what was left out and what the user switched off.
+2. **The session** (`session.readSkillOffer`): read beside the memory file (at `ready`, before a send and its steps, and at `toolsChanged`), only when the server answers. The project's sources come only from a workspace that is trusted (the adapter gives no project folder otherwise), the others from `SessionWorkspace.skills.sources()`; the switched-off names from `skills.off()` (workspace state `assistantCabinetCoder.skillsOff`). The note line of the panel (`messages.describeSkills`) says how many are offered and how many were left out.
+3. **The tool** `use_skill` (`useSkillDefinition`: the list is in its description, the name an enum) is offered last, in every mode, when one skill at least is offered, and under the role word `read`; `systemPromptFor` adds `USE_SKILL_PROMPT`. `tools.useSkill` gives `skillResult`: the body cut to the memory's bound, the files beside it (at most `MAX_SKILL_FILES`), and for a skill outside the project, the paths `skills/<name>/...` that `read_file`, `list_files` and `search_text` then accept read only (`inSkill`, the same routing as `inRepository`; an edit, a table or a file tool there is refused with `SKILL_READ_ONLY_RESULT`). A skill's folder is opened only after the conversation called `use_skill` for it (`session.skillsUsedIn`).
+4. **No right is given:** `allowed-tools` is never read; a script of a skill runs only through `run_command`, with its card and the command rules.
+5. **The adapter** (`src/extension.ts`): `skillSources` (the user's folder from `platform.userSkillsFolder`, the extension's `skills` folder) and **Manage > Skills** (`manageSkills`, one quick pick with a tick per skill the model may use, its place as description; saved by `skillsOffAfter`, then `session.toolsChanged()`).
+6. **The bench**: task 37 (`test/bench/skills-task.ts`, `--skills on|off`), three invented skills in the user's folder and fifteen requests, each in a new conversation.
+
+**Rule:** a skill is a method, never a permission; nothing of its name, description or text reaches the log, which counts the skills offered (`skills=`).
