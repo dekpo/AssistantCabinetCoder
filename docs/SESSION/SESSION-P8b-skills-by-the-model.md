@@ -14,6 +14,7 @@ A skill is a method written down: how to write tests, how to review a form for a
 - `src/slash.ts` already reads `.agents/skills`, `.claude/skills` and `.claude/commands` of the first folder, through the workspace's rules, with a small reader of the front matter (`readFrontMatter`).
 - A model may be offered 20 skills at about 100 tokens each: 2 000 tokens of a window of 32 768, in every request.
 - The panel sends more tools than the bench, and the model reads other words around each (lesson 106).
+- **From P7f (0.34.0, D-093):** two more tools outside Plan, `delete_file` and `move_file` (role word `edit`, offered when the workspace has `applyFiles`), with one more sentence in the system prompt (`tools.FILE_TOOLS_PROMPT`): the request's fixed part is larger than when this lot was written, so measure the skills' share against today's request. A third, `rename_symbol`, is written and tested but **not offered** (`session.OFFER_RENAME` false, the owner's choice after the measure: 4 right in 15 with it, 5 in 5 without); do not count it in the request. The bench offers it only with task 35 `--rename on`. Next free: decision D-094, lesson 129, bench task 37; version 0.35.0.
 
 ## Tasks
 
