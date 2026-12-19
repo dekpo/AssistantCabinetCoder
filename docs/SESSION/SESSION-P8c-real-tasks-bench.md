@@ -10,7 +10,8 @@ P8d writes skills. Without a figure before and after, a skill is only a belief (
 
 ## Facts
 
-- `test/bench/context-bench.ts` and its task files hold 33 tasks; the next free number is **34**. It runs the real agent loop without VS Code. Extend it; do not start a second bench.
+- **From P8b (0.35.0, D-094):** the model may choose a skill by itself (tool `use_skill`, module `src/skills.ts`, offered only when one skill at least is found: the project's `.agents/skills` or `.claude/skills`, the user's `~/.agents/skills`, the extension's `skills`). In the bench no user folder is read except for task 37 (`--skills on|off`), so a baseline "without any skill" means a project with no skills folder. Measured on `coder-medium`: the right skill 24 times of 30, never one where none fits, the first request 200 tokens larger. The suite counted 2 018 tests at the end of P8b, the contract guard failing on line ends alone (lesson 129) unless the owner decided otherwise. Next free: decision D-095, lesson 131, bench task 38; the version stays 0.35.0.
+- `test/bench/context-bench.ts` and its task files hold 37 tasks; the next free number is **38**. It runs the real agent loop without VS Code. Extend it; do not start a second bench.
 - Its tasks prove one feature each. None is a whole piece of work, from a request to a program that runs.
 - The bench is not the panel (lesson 106): the winners are tried again in the panel.
 - It needs commands: `command-task.ts` already plays `run_command` in a folder of its own.

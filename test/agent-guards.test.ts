@@ -112,6 +112,7 @@ describe("the log's closed lists", () => {
         "delete_file",
         "move_file",
         "rename_symbol",
+        "use_skill",
       ],
     );
     const tools = readText("src/tools.ts");

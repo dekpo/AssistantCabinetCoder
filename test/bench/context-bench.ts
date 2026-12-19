@@ -186,6 +186,12 @@ import {
 } from "./command-task";
 import { CHECK_TASK, CHECK_TASK_NUMBER, checkCheckProject, writeCheckProject } from "./check-task";
 import {
+  SKILLS_TASK_NUMBER,
+  SKILL_REQUESTS,
+  checkSkillAnswer,
+  writeSkillsProject,
+} from "./skills-task";
+import {
   RENAME_TASK,
   RENAME_TASK_NUMBER,
   UNUSED_TASK,
@@ -211,6 +217,7 @@ import { ChatSession, type SessionHost } from "../../src/session";
 import type { ConversationStore, LoadResult } from "../../src/store";
 import { targetOf, toolDefinitionsFor } from "../../src/tools";
 import { nodeWorkspaceFs } from "../../src/workspace";
+import { USE_SKILL } from "../../src/skills";
 import {
   MEMORY_TEST_COMMAND,
   answerLanguage,
@@ -566,7 +573,7 @@ function desktopEngine(): TableEngine {
       openChannel({
         places: desktopChannelPlaces(process.platform, process.env),
         platform: process.platform,
-        extensionVersion: "0.34.0",
+        extensionVersion: "0.35.0",
         readText: (file) => readTextFile(file),
         ...(openMs === undefined ? {} : { openMs }),
       }),
@@ -617,8 +624,15 @@ async function main(): Promise<void> {
       tables: { type: "string", default: "off" },
       "tables-folder": { type: "string" },
       rename: { type: "string", default: "on" },
+      skills: { type: "string", default: "on" },
     },
   });
+  // Lot P8b: whether task 37's three skills are in the user's folder (`off`: an empty catalogue).
+  const skillsArm = values.skills;
+  if (skillsArm !== "on" && skillsArm !== "off") {
+    throw new Error("--skills takes on or off.");
+  }
+  const skilling: { folder?: string } = {};
   // Lot P7f: whether `rename_symbol` is offered (tasks 35 and 36), and the project they change.
   const rename = values.rename;
   if (rename !== "on" && rename !== "off") {
@@ -718,6 +732,10 @@ async function main(): Promise<void> {
     ...(mode === "plan"
       ? []
       : FILE_TOOLS.filter((name) => rename === "on" || name !== RENAME_SYMBOL)),
+    // Lot P8b: the panel offers use_skill when a skill is in the catalogue.
+    ...(skillsArm === "on" && values.tasks?.split(",").includes(String(SKILLS_TASK_NUMBER))
+      ? [USE_SKILL]
+      : []),
   ];
   const logs: CallRecord[] = [];
   let state: ViewState | undefined;
@@ -807,6 +825,16 @@ async function main(): Promise<void> {
     // Lot P7f: the editor's rename of tasks 35 and 36's project (`--rename on`), set for each run.
     Object.defineProperty(host.workspace, "renameSymbol", {
       get: () => renaming.played,
+      enumerable: true,
+    });
+    // Lot P8b: task 37's folder of the user's skills, set for each request.
+    Object.defineProperty(host.workspace, "skills", {
+      get: () => {
+        const folder = skilling.folder;
+        return folder === undefined
+          ? undefined
+          : { sources: () => [{ place: "user", folder }], off: () => new Set<string>() };
+      },
       enumerable: true,
     });
   }
@@ -1424,6 +1452,39 @@ async function main(): Promise<void> {
         delete renaming.played;
         delete renaming.accept;
         made.remove();
+        continue;
+      }
+      if (number === SKILLS_TASK_NUMBER) {
+        // Lot P8b: fifteen requests, each in a new conversation of a fresh project, with the three
+        // invented skills in the user's folder (`--skills off`: that folder empty).
+        for (const [index, request] of SKILL_REQUESTS.entries()) {
+          const made = writeSkillsProject(skillsArm === "on");
+          skilling.folder = made.skills;
+          roots.current = made.project;
+          await startConversation();
+          await measure(
+            () => session.receive({ type: "send", text: request.text }),
+            run,
+            number,
+            number,
+            index + 1,
+            false,
+            () => {
+              const turn = session.conversation.turns.at(-1);
+              const answer = turn?.role === "assistant" ? turn : undefined;
+              const skillsOffered = logs.filter((record) => record.call === "chat").at(-1)?.skills;
+              return {
+                ...checkSkillAnswer(answer, request),
+                fits: request.skill ?? "none",
+                skillsArm,
+                skillsOffered: skillsOffered ?? 0,
+                answerText: answer?.text ?? "",
+              };
+            },
+          );
+          delete skilling.folder;
+          made.remove();
+        }
         continue;
       }
       if (number === CHECK_TASK_NUMBER) {
