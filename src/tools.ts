@@ -34,7 +34,7 @@ import {
 import { MAX_GLOB_CHARS } from "./globs";
 import { DEFAULT_ANSWER_LANGUAGE, languageSentence } from "./language";
 import { TABLE_NOTES, TOOL_NOTES, describeNotComputed } from "./messages";
-import { appliesAtOnce, type Mode } from "./modes";
+import { MAX_CHECKPOINT_EDIT_CHARS, appliesAtOnce, pathRisk, type Mode } from "./modes";
 import {
   PROBLEMS_SETTLE_MS,
   PROBLEMS_WAIT_MS,
@@ -88,6 +88,7 @@ import {
   MAX_CONTEXT_LINES,
   MAX_QUERY_CHARS,
   WorkspaceError,
+  decodeText,
   excerptOf,
   findFiles,
   isDesktopDocument,
@@ -108,6 +109,7 @@ import {
   type WorkspaceFs,
   type WorkspaceReason,
 } from "./workspace";
+import { escapeRegex } from "./patterns";
 
 /**
  * The tools offered to every model that reports tool calling: the four of Lot P0b, then the three
@@ -143,7 +145,34 @@ export type ToolName =
   | typeof COMPUTE_TABLE
   | typeof OPEN_REPOSITORY
   // Lot P7g: offered once a command of the conversation runs, or ran, in the background.
-  | typeof COMMAND_OUTPUT;
+  | typeof COMMAND_OUTPUT
+  // Lot P7f: offered where the editor changes files for the panel, never in Plan.
+  | FileToolName;
+
+/**
+ * Lot P7f (D-093): delete a file, move a file, rename a name in every file. Offered only where the
+ * editor applies them (the adapter's `applyFiles`), never in Plan; each is undone as an edit is.
+ */
+export const DELETE_FILE = "delete_file";
+export const MOVE_FILE = "move_file";
+export const RENAME_SYMBOL = "rename_symbol";
+export const FILE_TOOLS = [DELETE_FILE, MOVE_FILE, RENAME_SYMBOL] as const;
+export type FileToolName = (typeof FILE_TOOLS)[number];
+
+export function isFileTool(name: string): name is FileToolName {
+  return (FILE_TOOLS as readonly string[]).includes(name);
+}
+
+/**
+ * Lot P7f: the most bytes of a file that is deleted or moved (read once, for its digest and, when
+ * it is text of at most `MAX_CHECKPOINT_EDIT_CHARS` characters, for its undo).
+ */
+export const MAX_FILE_OPERATION_BYTES = 64 * 1024 * 1024;
+/**
+ * Lot P7f: the most files one rename may change (its names are bounded as `find_symbol`'s, by
+ * `navigation.MAX_SYMBOL_CHARS`).
+ */
+export const MAX_RENAMED_FILES = 500;
 
 /** Which of the tools offered only sometimes a request offers (Lot P2a, Lot P4c). */
 export interface OptionalTools {
@@ -211,6 +240,15 @@ export const SYSTEM_PROMPT_AT_ONCE = [
  */
 export const SYSTEM_PROMPT_PLAN = [...PROMPT_PLAN, ...promptEnd(DEFAULT_ANSWER_LANGUAGE)].join(" ");
 
+/** Lot P7f: the sentence added to the system prompt when the file tools are offered. */
+export const FILE_TOOLS_PROMPT = "To delete or move a file, call delete_file or move_file.";
+/**
+ * Lot P7f (D-093): the sentence added when `rename_symbol` is offered too. It is not, by default
+ * (the owner's choice of 17 December 2026 after the measure: `session.OFFER_RENAME`).
+ */
+export const RENAME_SYMBOL_PROMPT =
+  "To rename a function, class or variable in every file, call rename_symbol.";
+
 /** The sentence added to the system prompt when `view_image` is offered (Lot P2a). */
 export const VIEW_IMAGE_PROMPT = "To look at an image file of the project, call view_image.";
 
@@ -234,6 +272,8 @@ export function systemPromptFor(
   problemsTool = false,
   commandsTool = false,
   tablesTool = false,
+  filesTool = false,
+  renameTool = false,
 ): string {
   const start =
     mode === "plan" ? PROMPT_PLAN : appliesAtOnce(mode) ? PROMPT_AT_ONCE : PROMPT_MANUAL;
@@ -245,6 +285,9 @@ export function systemPromptFor(
     // Lot P5b: no command runs in Plan, so nothing is said of them there.
     ...(commandsTool && mode !== "plan" ? [RUN_COMMAND_PROMPT] : []),
     ...(tablesTool ? [COMPUTE_TABLE_PROMPT] : []),
+    // Lot P7f: no file changes in Plan either.
+    ...(filesTool && mode !== "plan" ? [FILE_TOOLS_PROMPT] : []),
+    ...(filesTool && renameTool && mode !== "plan" ? [RENAME_SYMBOL_PROMPT] : []),
   ].join(" ");
 }
 
@@ -479,6 +522,91 @@ export const LIST_PROBLEMS_DEFINITION: ToolDefinition = {
   },
 };
 
+/**
+ * Lot P7f (D-093): the three file tools, as the model reads them in Manual. `delete_file` always
+ * waits for the user; the other two say what becomes of them in the modes that act at once
+ * (`fileToolDefinitions`).
+ */
+const FILE_TOOL_DECIDED_BY_USER = "The user accepts or rejects it; the result says which.";
+const FILE_TOOL_AT_ONCE =
+  "It is done at once, or shown to the user first when it is risky; the result says which.";
+
+export const DELETE_FILE_DEFINITION: ToolDefinition = {
+  type: "function",
+  function: {
+    name: DELETE_FILE,
+    description:
+      "Delete one file of the project, never a folder. Search first that nothing still uses it. The user is always asked first; the result says whether it was deleted.",
+    parameters: {
+      type: "object",
+      properties: { path: PATH_PARAMETER },
+      required: ["path"],
+    },
+  },
+};
+
+export const MOVE_FILE_DEFINITION: ToolDefinition = {
+  type: "function",
+  function: {
+    name: MOVE_FILE,
+    description: `Move or rename one file of the project, never a folder. The new path must not exist; its folders are created. Other files that refer to the old path are not changed: search for it and update them with propose_edit. ${FILE_TOOL_DECIDED_BY_USER}`,
+    parameters: {
+      type: "object",
+      properties: {
+        path: PATH_PARAMETER,
+        to: {
+          type: "string",
+          description: "The new path, relative to the project folder, for example src/lib/util.py.",
+        },
+      },
+      required: ["path", "to"],
+    },
+  },
+};
+
+export const RENAME_SYMBOL_DEFINITION: ToolDefinition = {
+  type: "function",
+  function: {
+    name: RENAME_SYMBOL,
+    description: `Rename a function, class, variable or other name everywhere it is used, in one change across every file, through the editor's language service. Give a file and a line where the name appears. ${FILE_TOOL_DECIDED_BY_USER}`,
+    parameters: {
+      type: "object",
+      properties: {
+        path: PATH_PARAMETER,
+        line: { type: "integer", description: "A line of that file where the name appears." },
+        name: { type: "string", description: "The name as it is now." },
+        new_name: { type: "string", description: "The new name." },
+      },
+      required: ["path", "line", "name", "new_name"],
+    },
+  },
+};
+
+/** Lot P7f: the file tools of a mode (none in Plan); `rename_symbol` only when `rename`. */
+function fileToolDefinitions(mode: Mode, rename: boolean): ToolDefinition[] {
+  if (mode === "plan") {
+    return [];
+  }
+  const told = (tool: ToolDefinition): ToolDefinition =>
+    appliesAtOnce(mode)
+      ? {
+          type: "function",
+          function: {
+            ...tool.function,
+            description: tool.function.description.replace(
+              FILE_TOOL_DECIDED_BY_USER,
+              FILE_TOOL_AT_ONCE,
+            ),
+          },
+        }
+      : tool;
+  return [
+    DELETE_FILE_DEFINITION,
+    told(MOVE_FILE_DEFINITION),
+    ...(rename ? [told(RENAME_SYMBOL_DEFINITION)] : []),
+  ];
+}
+
 /** The last sentence of `propose_edit`'s description, in the manual mode and in the others. */
 const EDIT_DECIDED_BY_USER =
   "The user sees the change and accepts or rejects it; the result says which.";
@@ -527,8 +655,11 @@ export function toolDefinitionsFor(
   tableLanguage?: string,
   repositories = false,
   background = false,
+  files = false,
+  rename = false,
 ): readonly ToolDefinition[] {
   const commandsTool = commands !== undefined && mode !== "plan";
+  const filesTool = files && mode !== "plan";
   const tools =
     mode === "plan"
       ? TOOL_DEFINITIONS_PLAN
@@ -541,12 +672,15 @@ export function toolDefinitionsFor(
     !commandsTool &&
     tableLanguage === undefined &&
     !repositories &&
-    !background
+    !background &&
+    !filesTool
   ) {
     return tools;
   }
   return [
     ...tools,
+    // Lot P7f: right after the edit tools' list, before the tools offered only sometimes.
+    ...(filesTool ? fileToolDefinitions(mode, rename) : []),
     ...(imageTool ? [VIEW_IMAGE_DEFINITION] : []),
     ...(problemsTool ? [LIST_PROBLEMS_DEFINITION] : []),
     ...(commandsTool ? [runCommandDefinition(mode === "auto" ? commands : [], powershell)] : []),
@@ -575,7 +709,10 @@ export type ToolRequest =
   | { tool: "run_command"; command: string; background?: true }
   | { tool: "compute_table"; path: string; question: string; sheet: string | undefined }
   | { tool: "open_repository"; url: string }
-  | { tool: "command_output"; number: number };
+  | { tool: "command_output"; number: number }
+  | { tool: "delete_file"; path: string }
+  | { tool: "move_file"; path: string; to: string }
+  | { tool: "rename_symbol"; path: string; line: number; name: string; newName: string };
 
 /** Why a call was not run, or how it failed: a closed list, so it can be logged. */
 export type ToolReason =
@@ -598,6 +735,12 @@ export type ToolReason =
   | "no_terminal"
   // Lot P6c: a calculation the desktop application's engine did not do.
   | "not_computed"
+  // Lot P7f: a file the agent may not delete, a move onto a path that exists, a name the language
+  // service cannot change, or no service at all, a name not on the line given.
+  | "protected_file"
+  | "target_exists"
+  | "no_rename"
+  | "name_not_found"
   | TableReason
   // Lot P2e: a document the desktop application did not give.
   | DesktopReason;
@@ -619,6 +762,8 @@ export function isToolName(
   tablesTool = false,
   repositoriesTool = false,
   backgroundTool = false,
+  filesTool = false,
+  renameTool = false,
 ): name is ToolName {
   return (
     (TOOL_NAMES as readonly string[]).includes(name) ||
@@ -627,7 +772,8 @@ export function isToolName(
     (commandsTool && name === RUN_COMMAND) ||
     (tablesTool && name === COMPUTE_TABLE) ||
     (repositoriesTool && name === OPEN_REPOSITORY) ||
-    (backgroundTool && name === COMMAND_OUTPUT)
+    (backgroundTool && name === COMMAND_OUTPUT) ||
+    (filesTool && isFileTool(name) && (renameTool || name !== RENAME_SYMBOL))
   );
 }
 
@@ -695,6 +841,8 @@ export function parseToolCall(
   tablesTool = false,
   repositoriesTool = false,
   backgroundTool = false,
+  filesTool = false,
+  renameTool = false,
 ): ParsedCall {
   if (
     !isToolName(
@@ -705,10 +853,13 @@ export function parseToolCall(
       tablesTool,
       repositoriesTool,
       backgroundTool,
+      filesTool,
+      renameTool,
     )
   ) {
     const offered = [
       ...TOOL_NAMES,
+      ...(filesTool ? FILE_TOOLS.filter((tool) => renameTool || tool !== RENAME_SYMBOL) : []),
       ...(imageTool ? [VIEW_IMAGE] : []),
       ...(problemsTool ? [LIST_PROBLEMS] : []),
       ...(commandsTool ? [RUN_COMMAND] : []),
@@ -895,6 +1046,59 @@ export function parseToolCall(
       }
       return { ok: true, request: { tool: name, number } };
     }
+    case "delete_file": {
+      const path = args["path"];
+      if (typeof path !== "string" || path.trim() === "") {
+        return invalid("path must be a non-empty string");
+      }
+      return { ok: true, request: { tool: name, path } };
+    }
+    case "move_file": {
+      const path = args["path"];
+      const to = args["to"];
+      if (typeof path !== "string" || path.trim() === "") {
+        return invalid("path must be a non-empty string");
+      }
+      if (typeof to !== "string" || to.trim() === "") {
+        return invalid("to must be a non-empty string");
+      }
+      return { ok: true, request: { tool: name, path, to } };
+    }
+    case "rename_symbol": {
+      const path = args["path"];
+      const line = lineNumber(args["line"]);
+      const symbol = args["name"];
+      const newName = args["new_name"];
+      if (typeof path !== "string" || path.trim() === "") {
+        return invalid("path must be a non-empty string");
+      }
+      if (line === undefined || line === null) {
+        return invalid("line must be a whole number from 1");
+      }
+      for (const [field, value] of [
+        ["name", symbol],
+        ["new_name", newName],
+      ] as const) {
+        if (
+          typeof value !== "string" ||
+          value.trim() === "" ||
+          value.trim().length > MAX_SYMBOL_CHARS ||
+          /\s/.test(value.trim())
+        ) {
+          return invalid(`${field} must be one name, without spaces`);
+        }
+      }
+      return {
+        ok: true,
+        request: {
+          tool: name,
+          path,
+          line,
+          name: (symbol as string).trim(),
+          newName: (newName as string).trim(),
+        },
+      };
+    }
     case "compute_table": {
       const path = args["path"];
       const question = args["question"];
@@ -941,7 +1145,7 @@ export function parseToolCall(
 
 /** What the panel shows of a call: its target (a path or a query), never a file's content. */
 export function targetOf(name: string, argumentsText: string): string {
-  const parsed = parseToolCall(name, argumentsText, true, true, true, true, true, true);
+  const parsed = parseToolCall(name, argumentsText, true, true, true, true, true, true, true, true);
   if (!parsed.ok) {
     return "";
   }
@@ -977,6 +1181,45 @@ export interface EditProposal {
   end: number;
   newText: string;
 }
+
+/** Lot P7f: one file of a rename, its whole text before and after. */
+export interface RenamedFile {
+  absolute: string;
+  display: string;
+  before: string;
+  after: string;
+}
+
+/**
+ * Lot P7f (D-093): a change of files waiting for the user's decision, or applied at once. `text`
+ * is the file's whole content as read when the call was planned (decoded as UTF-8 whatever it
+ * holds): the editor refuses to go on when the file changed since. `kept`: the deletion can be
+ * undone (a text file of at most `MAX_CHECKPOINT_EDIT_CHARS` characters).
+ */
+export type FileOperation =
+  | { kind: "delete"; absolute: string; display: string; text: string; kept: boolean }
+  | {
+      kind: "move";
+      absolute: string;
+      display: string;
+      to: string;
+      toDisplay: string;
+      text: string;
+    }
+  | { kind: "rename"; name: string; newName: string; files: RenamedFile[] };
+
+/**
+ * Lot P7f: what the editor's language service answers for a rename: the whole text before and
+ * after of each file it changes, or why there is none (`none`: no service could, or it changed
+ * nothing; `unsaved`: a file it would change has unsaved changes in the editor).
+ */
+export type RenameAnswer =
+  | { files: { absolute: string; before: string; after: string }[] }
+  | "none"
+  | "unsaved"
+  // Lot P7f (D-093): the editor would keep the old name through an alias (an edit whose text is
+  // not the new name alone, such as `computeTotal: sumOrder`) instead of renaming every use.
+  | "aliased";
 
 /**
  * What became of a proposed change: `applied` after the user's Accept, `applied_at_once` without
@@ -1069,6 +1312,22 @@ export interface ToolDeps {
     opened: readonly string[];
     open?(url: string): Promise<ToolOutcome>;
   };
+  /**
+   * Lot P7f (D-093): asks the user, or applies at once, a deletion, a move or a rename, as the mode
+   * says (a deletion always asks). Absent (the editor cannot, Plan, most tests): the three tools
+   * are unknown.
+   */
+  fileOperation?(operation: FileOperation): Promise<EditDecision>;
+  /**
+   * Lot P7f: the editor's rename of the name that starts at `offset` in the file. Absent (the
+   * bench, the tests unless played): `rename_symbol` is refused with a pointer to search_text.
+   */
+  renameSymbol?(absolute: string, offset: number, newName: string): Promise<RenameAnswer>;
+  /**
+   * Lot P7f (D-093): `rename_symbol` was offered. Without it the tool is unknown, like any tool not
+   * offered: by default it is not (`session.OFFER_RENAME`).
+   */
+  renameTool?: boolean;
 }
 
 /** The fewest characters a result may be bounded to, so that a tiny window still reads a line. */
@@ -1701,6 +1960,8 @@ export async function runToolCall(
     deps.computeTable !== undefined,
     deps.repositories?.open !== undefined,
     deps.commandOutput !== undefined,
+    deps.fileOperation !== undefined || deps.planMode === true,
+    deps.renameTool === true,
   );
   if (!parsed.ok) {
     return failure(parsed.reason, parsed.result);
@@ -1751,7 +2012,11 @@ async function inRepository(
   if (found === undefined) {
     return { request, deps };
   }
-  if (wanted.tool === "propose_edit" || wanted.tool === "compute_table") {
+  if (
+    wanted.tool === "propose_edit" ||
+    wanted.tool === "compute_table" ||
+    isFileTool(wanted.tool)
+  ) {
     return failure("outside_workspace", REPOSITORY_READ_ONLY_RESULT);
   }
   const copy = await resolvePath(deps.fs, [copies.folder], repositoryRoot(found.name)).catch(
@@ -1899,6 +2164,12 @@ async function run(request: ToolRequest, deps: ToolDeps): Promise<ToolOutcome> {
       return deps.commandOutput === undefined
         ? failure("unknown_tool", `Error: there is no tool named ${COMMAND_OUTPUT}.`)
         : deps.commandOutput(request.number);
+    case "delete_file":
+      return deleteFile(request, deps);
+    case "move_file":
+      return moveFile(request, deps);
+    case "rename_symbol":
+      return renameSymbol(request, deps);
     case "compute_table":
       return computeTable(request, deps);
   }
@@ -2075,4 +2346,295 @@ async function proposeEdit(
     default:
       return failure(decision, DECISIONS[decision]);
   }
+}
+
+// --- Lot P7f (D-093): delete a file, move a file, rename a name in every file ---------------------
+
+/** Lot P7f: a file the agent may not delete (`modes.pathRisk`): the user does it. */
+export const PROTECTED_FILE_RESULT =
+  "Not deleted: this file may hold secrets, or belongs to the repository's internals, the editor's settings or the agent's instructions. Ask the user to delete it themselves.";
+/** Lot P7f: no language service could rename the name. */
+export const NO_RENAME_RESULT =
+  "Not available: no language service can rename this name here. Use search_text to find each use, then propose_edit to change each one.";
+/**
+ * Lot P7f (D-093, measured): the editor's rename would keep the old name through an alias. Nothing
+ * is changed: on the bench, an aliased rename followed by edits broke the project in 4 runs of 5,
+ * and search with edits alone renamed it right in 5 of 5.
+ */
+export const ALIASED_RENAME_RESULT =
+  "Not done: the editor's rename would keep the old name through an alias (for example in an export) instead of renaming its uses in the other files, so nothing was changed. Use search_text to find each use of the name, then propose_edit to change each one.";
+/**
+ * Lot P7f: the reminder of every move: the editor changes no other file. From its human test (18
+ * December 2026): the first reminder named the whole path, which code rarely writes (`../src/cart`,
+ * no extension), so the model found nothing and stopped with two paths broken; the reminder now
+ * says how a path is written, and the moved file's own relative paths when its folder changed.
+ */
+export function movedReminder(from: string, to: string): string {
+  const folderOf = (display: string): string => {
+    const cut = Math.max(display.lastIndexOf("/"), display.lastIndexOf("\\"));
+    return cut < 0 ? "." : display.slice(0, cut);
+  };
+  const own =
+    folderOf(from) === folderOf(to)
+      ? ""
+      : ` The relative paths written in ${to} itself (its imports, includes or requires) now start from ${folderOf(to)}/, not ${folderOf(from)}/: check each one.`;
+  return `No other file was changed. A file that loads ${from} usually writes it as a relative path and often without its extension, so a search for the whole path finds nothing: update every line below that refers to it with propose_edit, then run the tests if the project has them.${own}`;
+}
+
+/** Lot P7f: the name of a file without its folder and its last extension (`src/cart.js`: `cart`). */
+export function fileStem(display: string): string {
+  const name = display.slice(Math.max(display.lastIndexOf("/"), display.lastIndexOf("\\")) + 1);
+  const dot = name.lastIndexOf(".");
+  return dot > 0 ? name.slice(0, dot) : name;
+}
+
+/**
+ * Lot P7f: the whole content of a file that is deleted or moved, read once: as UTF-8 whatever it
+ * holds (for its digest), and whether it is text that can be written back by an undo.
+ */
+async function wholeFile(
+  deps: ToolDeps,
+  absolute: string,
+): Promise<{ text: string; isText: boolean }> {
+  const stat = await deps.fs.stat(absolute).catch(() => undefined);
+  if (stat === undefined) {
+    throw new WorkspaceError("not_found");
+  }
+  if (stat.kind !== "file") {
+    throw new WorkspaceError("not_a_file");
+  }
+  if (stat.size > MAX_FILE_OPERATION_BYTES) {
+    throw new WorkspaceError("too_large");
+  }
+  const bytes = await deps.fs.readFile(absolute).catch(() => undefined);
+  if (bytes === undefined) {
+    throw new WorkspaceError("unreadable");
+  }
+  try {
+    return { text: decodeText(bytes), isText: true };
+  } catch {
+    return { text: new TextDecoder("utf-8").decode(bytes), isText: false };
+  }
+}
+
+/** Lot P7f: the result of a file operation that was not done, by its decision. */
+function notDone(decision: EditDecision, unchanged: string): ToolOutcome | undefined {
+  if (typeof decision === "object" || decision === "applied" || decision === "applied_at_once") {
+    return undefined;
+  }
+  switch (decision) {
+    case "rejected":
+      return {
+        status: "rejected",
+        result: `Rejected by the user: ${unchanged}. Ask the user what to do instead.`,
+        note: TOOL_NOTES.rejected,
+      };
+    case "stopped":
+      return { status: "stopped", result: DECISIONS.stopped, note: TOOL_NOTES.stopped };
+    default:
+      return failure(decision, DECISIONS[decision]);
+  }
+}
+
+async function deleteFile(
+  request: Extract<ToolRequest, { tool: "delete_file" }>,
+  deps: ToolDeps,
+): Promise<ToolOutcome> {
+  if (deps.planMode === true || deps.fileOperation === undefined) {
+    return failure("plan_mode", PLAN_MODE_RESULT);
+  }
+  const target = await resolvePath(deps.fs, deps.roots, request.path);
+  if (target.display === ".") {
+    return failure("not_a_file", REFUSALS.not_a_file);
+  }
+  if (pathRisk(target.display) !== undefined) {
+    return failure("protected_file", PROTECTED_FILE_RESULT);
+  }
+  const file = await wholeFile(deps, target.absolute);
+  const kept = file.isText && file.text.length <= MAX_CHECKPOINT_EDIT_CHARS;
+  const decision = await deps.fileOperation({
+    kind: "delete",
+    absolute: target.absolute,
+    display: target.display,
+    text: file.text,
+    kept,
+  });
+  return (
+    notDone(decision, `${target.display} is still there`) ?? {
+      status: "accepted",
+      result: `The user accepted: ${target.display} was deleted.`,
+      note: TOOL_NOTES.accepted,
+    }
+  );
+}
+
+async function moveFile(
+  request: Extract<ToolRequest, { tool: "move_file" }>,
+  deps: ToolDeps,
+): Promise<ToolOutcome> {
+  if (deps.planMode === true || deps.fileOperation === undefined) {
+    return failure("plan_mode", PLAN_MODE_RESULT);
+  }
+  const from = await resolvePath(deps.fs, deps.roots, request.path);
+  if (from.display === ".") {
+    return failure("not_a_file", REFUSALS.not_a_file);
+  }
+  const file = await wholeFile(deps, from.absolute);
+  const to = await resolvePath(deps.fs, deps.roots, request.to, true);
+  if (to.exists || to.display === ".") {
+    return failure(
+      "target_exists",
+      `Error: something already exists at ${to.display}. Choose a path that does not exist.`,
+    );
+  }
+  const decision = await deps.fileOperation({
+    kind: "move",
+    absolute: from.absolute,
+    display: from.display,
+    to: to.absolute,
+    toDisplay: to.display,
+    text: file.text,
+  });
+  const done = notDone(decision, `${from.display} is still where it was`);
+  if (done !== undefined) {
+    return done;
+  }
+  const reminder =
+    movedReminder(from.display, to.display) + (await usesOf(deps, fileStem(from.display)));
+  return decision === "applied"
+    ? {
+        status: "accepted",
+        result: `The user accepted: ${from.display} was moved to ${to.display}. ${reminder}`,
+        note: TOOL_NOTES.accepted,
+      }
+    : {
+        status: "accepted",
+        result: `${from.display} was moved to ${to.display}. ${reminder}`,
+        note: TOOL_NOTES.appliedAtOnce,
+      };
+}
+
+/** Lot P7f: the most files named in the note of the uses a rename left. */
+export const MAX_LEFT_FILES = 20;
+
+/**
+ * Lot P7f: the note after a rename when the old name is still a whole word somewhere in the
+ * project. The editor's rename follows what its language service links: an export may keep its
+ * name by an alias (VS Code's default for JavaScript and TypeScript), and files it does not link
+ * are left. Empty when nothing is left, or the search could not tell.
+ */
+async function stillNamed(deps: ToolDeps, name: string): Promise<string> {
+  try {
+    const outcome = await searchText(deps.fs, deps.roots, `\\b${escapeRegex(name)}\\b`, "", {
+      regex: true,
+      filesOnly: true,
+    });
+    const files = outcome.files ?? [];
+    if (files.length === 0) {
+      return "";
+    }
+    const named = files.slice(0, MAX_LEFT_FILES).map((file) => file.display);
+    const more = files.length > MAX_LEFT_FILES || outcome.more ? ", ..." : "";
+    return `\n\n${name} is still written in ${files.length === 1 ? "1 file" : `${files.length} files`}: ${named.join(", ")}${more}. The language service did not link those uses to this name (an export may keep its old name through an alias, as in "${name}: ..."). If they are the same function, class or variable, update them with propose_edit.`;
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Lot P7f (D-093, measured): every line where a name is written as a whole word, after a rename the
+ * editor would only have done by an alias, so that the model has the whole list to edit. Empty when
+ * the search could not tell.
+ */
+async function usesOf(deps: ToolDeps, name: string): Promise<string> {
+  try {
+    const outcome = await searchText(deps.fs, deps.roots, `\\b${escapeRegex(name)}\\b`, "", {
+      regex: true,
+    });
+    return `\n\nEvery line where ${name} is written now, to change one by one:\n${searchResult(outcome)}`;
+  } catch {
+    return "";
+  }
+}
+
+/** Lot P7f: where a name starts on a line of a text, as a whole word; `undefined`: not there. */
+export function nameOffset(text: string, line: number, name: string): number | undefined {
+  let start = 0;
+  for (let index = 1; index < line; index += 1) {
+    const next = text.indexOf("\n", start);
+    if (next < 0) {
+      return undefined;
+    }
+    start = next + 1;
+  }
+  const end = text.indexOf("\n", start);
+  const content = text.slice(start, end < 0 ? undefined : end);
+  const word = /[\p{L}\p{N}_$]/u;
+  for (let at = content.indexOf(name); at >= 0; at = content.indexOf(name, at + 1)) {
+    const before = content[at - 1];
+    const after = content[at + name.length];
+    if (
+      (before === undefined || !word.test(before)) &&
+      (after === undefined || !word.test(after))
+    ) {
+      return start + at;
+    }
+  }
+  return undefined;
+}
+
+async function renameSymbol(
+  request: Extract<ToolRequest, { tool: "rename_symbol" }>,
+  deps: ToolDeps,
+): Promise<ToolOutcome> {
+  if (deps.planMode === true || deps.fileOperation === undefined) {
+    return failure("plan_mode", PLAN_MODE_RESULT);
+  }
+  const target = await resolvePath(deps.fs, deps.roots, request.path);
+  const { text } = await readWorkspaceText(deps.fs, target.absolute);
+  const offset = nameOffset(text, request.line, request.name);
+  if (offset === undefined) {
+    return failure(
+      "name_not_found",
+      `Error: ${request.name} is not on line ${request.line} of ${target.display}. Read the file, or call find_symbol, to find a line where it appears.`,
+    );
+  }
+  if (deps.renameSymbol === undefined) {
+    return failure("no_rename", NO_RENAME_RESULT);
+  }
+  const answer = await deps.renameSymbol(target.absolute, offset, request.newName);
+  if (answer === "unsaved") {
+    return failure("unsaved_changes", DECISIONS.unsaved_changes);
+  }
+  if (answer === "aliased") {
+    return failure("no_rename", `${ALIASED_RENAME_RESULT}${await usesOf(deps, request.name)}`);
+  }
+  if (answer === "none" || answer.files.length === 0 || answer.files.length > MAX_RENAMED_FILES) {
+    return failure("no_rename", NO_RENAME_RESULT);
+  }
+  // Every file of the rename must be inside the project, or none is changed.
+  const files: RenamedFile[] = [];
+  for (const file of answer.files) {
+    const place = await resolvePath(deps.fs, deps.roots, file.absolute);
+    files.push({ ...file, absolute: place.absolute, display: place.display });
+  }
+  files.sort((a, b) => (a.display < b.display ? -1 : a.display > b.display ? 1 : 0));
+  const decision = await deps.fileOperation({
+    kind: "rename",
+    name: request.name,
+    newName: request.newName,
+    files,
+  });
+  const done = notDone(decision, "no file was changed");
+  if (done !== undefined) {
+    return done;
+  }
+  const lead = decision === "applied" ? "The user accepted: " : "";
+  const list = files.map((file) => `- ${file.display}`).join("\n");
+  const left = await stillNamed(deps, request.name);
+  return {
+    status: "accepted",
+    result: `${lead}${request.name} was renamed to ${request.newName} in ${files.length === 1 ? "1 file" : `${files.length} files`}:\n${list}${left}`,
+    note: decision === "applied" ? TOOL_NOTES.accepted : TOOL_NOTES.appliedAtOnce,
+  };
 }

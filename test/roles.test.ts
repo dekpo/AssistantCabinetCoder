@@ -249,9 +249,12 @@ describe("a role's tool names (D-060 (1))", () => {
       [...(roleTools(["search"]).allowed ?? [])],
       ["search_text", "find_files", "find_symbol"],
     );
-    assert.deepEqual([...(roleTools(["edit"]).allowed ?? [])], ["propose_edit"]);
+    assert.deepEqual(
+      [...(roleTools(["edit"]).allowed ?? [])],
+      ["propose_edit", "delete_file", "move_file", "rename_symbol"],
+    );
     assert.deepEqual([...(roleTools(["image"]).allowed ?? [])], ["view_image"]);
-    assert.deepEqual([...(roleTools(["READ", "Edit"]).allowed ?? [])].length, 6, "any case");
+    assert.deepEqual([...(roleTools(["READ", "Edit"]).allowed ?? [])].length, 9, "any case");
     assert.deepEqual(
       [...(roleTools(["outline", "propose_edit"]).allowed ?? [])],
       ["outline", "propose_edit"],

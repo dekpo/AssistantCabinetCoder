@@ -109,6 +109,9 @@ describe("the log's closed lists", () => {
         "compute_table",
         "open_repository",
         "command_output",
+        "delete_file",
+        "move_file",
+        "rename_symbol",
       ],
     );
     const tools = readText("src/tools.ts");

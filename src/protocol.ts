@@ -718,6 +718,10 @@ export interface ViewFileChanges {
   /** The file is no longer as the conversation left it: it is not compared. */
   changed?: true;
   partial?: true;
+  /** Lot P7f: the conversation deleted the file. */
+  deleted?: true;
+  /** Lot P7f: the path the file had before the conversation moved it. */
+  movedFrom?: string;
 }
 
 /**

@@ -18,7 +18,9 @@ import {
   changePlaces,
   decideChange,
   fileChanges,
+  fileGroups,
   isReviewable,
+  placeNow,
   reviewedEdit,
   setReviewedText,
   startReview,
@@ -202,6 +204,7 @@ import {
   REVIEW_EDITOR,
   PROGRESS_PANEL,
   RISK_NOTES,
+  FILE_OPERATION_NOTES,
   ROLE_PANEL,
   SERVER_PANEL,
   TABLE_PANEL,
@@ -269,10 +272,15 @@ import {
   appliedEditChars,
   appliesAtOnce,
   boundCheckpoints,
+  deletedFile,
   digestOf,
   editRisk,
   isAsBefore,
   keepable,
+  movedFile,
+  pathRisk,
+  planRecordUndo,
+  renamedFile,
   rewindOrder,
   type AppliedEdit,
   type CheckpointAction,
@@ -386,8 +394,14 @@ import {
   targetOf,
   tooManyCallsResult,
   toolDefinitionsFor,
+  DELETE_FILE,
+  MOVE_FILE,
+  RENAME_SYMBOL,
+  isFileTool,
   type EditDecision,
   type EditProposal,
+  type FileOperation,
+  type RenameAnswer,
   type ToolName,
   type ToolOutcome,
 } from "./tools";
@@ -449,6 +463,20 @@ export interface SessionWorkspace {
    * the editor, only when the file is exactly as the edit left it (`modes.planUndo`).
    */
   revertEdit?(edit: AppliedEdit): Promise<UndoOutcome>;
+  /**
+   * Lot P7f (D-093): deletes, moves or renames through the editor, whole or not at all, only when
+   * every file is still as it was read (else `file_changed`, or `unsaved_changes`). Called only
+   * after the user's Accept, or in a mode that acts at once once the safety check found nothing.
+   * Absent: `delete_file`, `move_file` and `rename_symbol` are not offered.
+   */
+  applyFiles?(operation: FileOperation): Promise<EditDecision>;
+  /** Lot P7f: shows what a waiting deletion or rename changes, in the editor. */
+  showFileOperation?(operation: FileOperation): Promise<void>;
+  /**
+   * Lot P7f: the editor's rename of the name at `offset` (its rename provider, not applied).
+   * Absent: `rename_symbol` names search_text instead.
+   */
+  renameSymbol?(absolute: string, offset: number, newName: string): Promise<RenameAnswer>;
   /**
    * The editor's language services, for `outline` and `find_symbol` (Lot P2c). Absent: the plain
    * text rules answer.
@@ -560,6 +588,12 @@ interface Awaiting {
   applying: boolean;
   /** Lot P2t: why it waits, in a mode that applies edits at once. */
   risk?: EditRisk;
+  /**
+   * Lot P7f (D-093): a deletion, a move or a rename waits, not an edit: Accept applies it whole
+   * through the editor (`applyFiles`); `proposal` and `review` then only stand for it (a deletion's
+   * text against nothing, which its diff shows; nothing to review for the other two).
+   */
+  operation?: FileOperation;
 }
 
 /**
@@ -719,7 +753,17 @@ export interface SessionOptions {
   commandLimitMs?: number;
   /** Lot P7g: when a running command is offered the background (`BACKGROUND_AFTER_MS`). */
   backgroundAfterMs?: number;
+  /** Lot P7f: whether `rename_symbol` is offered to the model (`OFFER_RENAME`). */
+  offerRename?: boolean;
 }
+
+/**
+ * Lot P7f (D-093): `rename_symbol` is not offered by default. Measured on a JavaScript project
+ * (coder-medium, 5 runs each), the model renamed right 4 times in 15 with it and 5 times in 5
+ * without it: the editor's rename leaves uses it does not link, and the model trusts it. The code
+ * stays, tested, until a measure on another language shows a gain (the owner, 17 December 2026).
+ */
+export const OFFER_RENAME = false;
 
 /** The pauses before a request the engine failed goes again (Lot P2r, D-053). */
 export interface Pauses {
@@ -862,9 +906,10 @@ export class ChatSession {
   private lastPick: Mode | undefined;
   /**
    * Lot P2t: the undo of each edit the panel applied in this session, by `undoKey` (oldest first),
-   * and the characters they hold.
+   * and the characters they hold. Lot P7f: a call's records, in the order they were applied (a
+   * rename has one for each file; every other call one).
    */
-  private undoable = new Map<string, AppliedEdit>();
+  private undoable = new Map<string, AppliedEdit[]>();
   private undoChars = 0;
   /**
    * Lot P2k (D-058): the checkpoints of the open conversation (the record of each edit the panel
@@ -946,6 +991,7 @@ export class ChatSession {
   private readonly background: BackgroundDesk;
   private readonly leaveBackground: () => void;
   private readonly backgroundAfterMs: number;
+  private readonly offerRename: boolean;
   private backgroundTimer: ReturnType<typeof setTimeout> | undefined;
   /**
    * Lot P5b: the digest of each file as the agent last read or wrote it, by conversation and path,
@@ -968,6 +1014,7 @@ export class ChatSession {
     this.commandLimitMs = options.commandLimitMs ?? COMMAND_TIME_LIMIT_MS;
     this.background = host.background ?? new BackgroundDesk();
     this.backgroundAfterMs = options.backgroundAfterMs ?? BACKGROUND_AFTER_MS;
+    this.offerRename = options.offerRename ?? OFFER_RENAME;
     // A command that went on, or ended: the line above the message box, and the end in its thread.
     this.leaveBackground = this.background.onChange(() => {
       if (!this.closing) {
@@ -1810,11 +1857,7 @@ export class ChatSession {
         // Lot P4e: the change that waited in a tab not shown opens its diff now.
         if (this.diffLater) {
           this.diffLater = false;
-          if (this.awaiting !== undefined) {
-            void this.host.workspace
-              ?.showProposal(this.awaiting.proposal, this.awaiting.desk)
-              .catch(() => undefined);
-          }
+          void this.showAwaiting();
         }
         await this.editorChanged();
         if (this.models.length === 0) {
@@ -1913,11 +1956,7 @@ export class ChatSession {
         await this.decide(false);
         return;
       case "showDiff":
-        if (this.awaiting !== undefined) {
-          await this.host.workspace
-            ?.showProposal(this.awaiting.proposal, this.awaiting.desk)
-            .catch(() => undefined);
-        }
+        await this.showAwaiting();
         return;
       case "changeAccept":
       case "changeReject":
@@ -2117,28 +2156,35 @@ export class ChatSession {
     return keys;
   }
 
-  /** Lot P2t: keeps the undo of an edit just applied, dropping the oldest beyond the bounds. */
-  private keepUndo(key: string, edit: AppliedEdit): void {
-    const chars = appliedEditChars(edit);
-    if (chars > MAX_UNDO_CHARS) {
+  /**
+   * Lot P2t: keeps the undo of an edit just applied, dropping the oldest beyond the bounds. Lot
+   * P7f: the records of one call (a rename has one per file), or the one record of an edit.
+   */
+  private keepUndo(key: string, records: AppliedEdit | readonly AppliedEdit[]): void {
+    const edits: readonly AppliedEdit[] = Array.isArray(records)
+      ? records
+      : [records as AppliedEdit];
+    this.dropUndo(key);
+    const chars = recordsChars(edits);
+    if (chars > MAX_UNDO_CHARS || edits.length === 0) {
       return;
     }
-    this.undoable.set(key, edit);
+    this.undoable.set(key, [...edits]);
     this.undoChars += chars;
-    for (const [oldest, record] of this.undoable) {
+    for (const [oldest, records] of this.undoable) {
       if (this.undoable.size <= MAX_UNDO_EDITS && this.undoChars <= MAX_UNDO_CHARS) {
         break;
       }
       this.undoable.delete(oldest);
-      this.undoChars -= appliedEditChars(record);
+      this.undoChars -= recordsChars(records);
     }
   }
 
   private dropUndo(key: string): void {
-    const record = this.undoable.get(key);
-    if (record !== undefined) {
+    const records = this.undoable.get(key);
+    if (records !== undefined) {
       this.undoable.delete(key);
-      this.undoChars -= appliedEditChars(record);
+      this.undoChars -= recordsChars(records);
     }
   }
 
@@ -2157,19 +2203,14 @@ export class ChatSession {
     let refused = 0;
     let failed = 0;
     for (const key of keys) {
-      const edit = this.undoable.get(key);
+      const records = this.undoable.get(key);
       const step = stepOfKey(conversation, key);
-      if (edit === undefined || step === undefined) {
+      if (records === undefined || step === undefined) {
         failed += 1;
         continue;
       }
       const started = this.host.clock();
-      let outcome: UndoOutcome;
-      try {
-        outcome = await workspace.revertEdit(edit);
-      } catch {
-        outcome = "not_applied";
-      }
+      const outcome = await this.revertCall(records);
       this.host.log({
         call: "undo",
         durationMs: this.host.clock() - started,
@@ -2208,18 +2249,78 @@ export class ChatSession {
   }
 
   /**
+   * Lot P7f (D-093): puts back the records of one call, newest first, through the editor. A call of
+   * several records (a rename) is first checked whole: each file must be exactly as the call left
+   * it, or nothing is put back, so that a rename is never half undone.
+   */
+  private async revertCall(records: readonly AppliedEdit[]): Promise<UndoOutcome> {
+    const workspace = this.host.workspace;
+    if (workspace?.revertEdit === undefined) {
+      return "not_applied";
+    }
+    if (records.length > 1) {
+      for (const record of records) {
+        if (!(await this.canRevert(record))) {
+          return "file_changed";
+        }
+      }
+    }
+    for (const record of [...records].reverse()) {
+      let outcome: UndoOutcome;
+      try {
+        outcome = await workspace.revertEdit(record);
+      } catch {
+        outcome = "not_applied";
+      }
+      if (outcome !== "undone") {
+        return outcome;
+      }
+    }
+    return "undone";
+  }
+
+  /** Lot P7f: whether a record's file is now exactly as the record left it (its undo can run). */
+  private async canRevert(record: AppliedEdit): Promise<boolean> {
+    const at = record.kind === "move" ? record.to : record.absolute;
+    if (at === undefined) {
+      return false;
+    }
+    const current = await this.readNow(at);
+    const free =
+      record.kind === "move" ? (await this.readNow(record.absolute)) === undefined : true;
+    return planRecordUndo(record, current, free).ok;
+  }
+
+  /** Lot P7f: a file's whole text now, read as UTF-8; `undefined` when nothing can be read there. */
+  private async readNow(absolute: string): Promise<string | undefined> {
+    const workspace = this.host.workspace;
+    if (workspace === undefined) {
+      return undefined;
+    }
+    try {
+      return new TextDecoder("utf-8").decode(await workspace.fs.readFile(absolute));
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
    * Lot P2k (D-058): keeps the checkpoint of an edit just applied (with the open conversation's
    * others, within the bounds of `modes.boundCheckpoints`) and saves them in the background.
+   * Lot P7f: the records of one call; a rename's each carry their `part`.
    */
   private recordCheckpoint(
     conversation: Conversation,
     place: { turn: number; round: number; call: number },
-    edit: AppliedEdit,
+    edits: readonly AppliedEdit[],
+    parts: boolean,
   ): void {
-    if (this.checkpoints.id !== conversation.id || !keepable(edit)) {
+    // A call is kept whole or not at all: half a rename could not be put back.
+    if (this.checkpoints.id !== conversation.id || !edits.every(keepable)) {
       return;
     }
-    this.checkpoints.edits = boundCheckpoints([...this.checkpoints.edits, { ...edit, ...place }]);
+    const records = edits.map((edit, part) => ({ ...edit, ...place, ...(parts ? { part } : {}) }));
+    this.checkpoints.edits = boundCheckpoints([...this.checkpoints.edits, ...records]);
     this.saveCheckpoints(conversation.id, this.checkpoints.edits);
   }
 
@@ -2265,10 +2366,15 @@ export class ChatSession {
   /** Lot P2k: makes `edits` the open conversation's checkpoints, each with its Undo. */
   private useCheckpoints(conversation: Conversation, edits: SavedEdit[]): void {
     this.checkpoints = { id: conversation.id, edits };
+    // Lot P7f: the records of one call (a rename's files) come back together, in their order.
+    const byCall = new Map<string, SavedEdit[]>();
     for (const edit of edits) {
       const key = editKey(conversation.id, edit);
+      byCall.set(key, [...(byCall.get(key) ?? []), edit]);
+    }
+    for (const [key, records] of byCall) {
       this.dropUndo(key);
-      this.keepUndo(key, edit);
+      this.keepUndo(key, records);
     }
     this.files = [];
     void this.readFiles();
@@ -2297,7 +2403,24 @@ export class ChatSession {
         });
       });
     });
-    const paths = [...new Set([...keys.values()].filter((path) => path !== ""))];
+    // Lot P7f: a rename names each of its files, and a move its new place too, from its records.
+    const named = new Map<string, string[]>();
+    if (this.checkpoints.id === conversation.id) {
+      for (const edit of this.checkpoints.edits) {
+        const key = editKey(conversation.id, edit);
+        if (keys.has(key)) {
+          named.set(key, [
+            ...(named.get(key) ?? []),
+            ...[edit.display, edit.toDisplay].filter((each): each is string => each !== undefined),
+          ]);
+        }
+      }
+    }
+    const paths = [
+      ...new Set(
+        [...keys].flatMap(([key, path]) => named.get(key) ?? [path]).filter((path) => path !== ""),
+      ),
+    ];
     return { paths, keys };
   }
 
@@ -2395,6 +2518,9 @@ export class ChatSession {
     const left = new Set<string>();
     const handled = new Set<string>();
     const done = new Set<string>();
+    // Lot P7f: the records of a call (a rename's files) put back so far, and those that were not.
+    const doneRecords = new Set<SavedEdit>();
+    const notDone = new Set<string>();
     for (const edit of rewindOrder(this.checkpoints.edits, index)) {
       const key = editKey(conversation.id, edit);
       const step = stepOfKey(conversation, key);
@@ -2403,6 +2529,8 @@ export class ChatSession {
       }
       handled.add(key);
       const shown = edit.display ?? keys.get(key) ?? "";
+      // Lot P7f: a move put back is seen at its new place until then.
+      const shownNow = edit.kind === "move" ? (edit.toDisplay ?? shown) : shown;
       let outcome: UndoOutcome = "not_applied";
       if (workspace?.revertEdit !== undefined && (await this.sameFile(edit))) {
         try {
@@ -2415,16 +2543,34 @@ export class ChatSession {
         }
       }
       if (outcome !== "undone") {
-        left.add(shown);
+        left.add(shownNow);
+        notDone.add(key);
+        continue;
+      }
+      doneRecords.add(edit);
+      if (edit.kind === "move") {
+        back.add(shown);
+        removed.add(shownNow);
+      } else {
+        (edit.kind === "create" ? removed : back).add(shown);
+      }
+      // The call counts as put back once every one of its records is.
+      const parts = this.checkpoints.edits.filter((each) => editKey(conversation.id, each) === key);
+      if (notDone.has(key) || !parts.every((each) => doneRecords.has(each))) {
         continue;
       }
       done.add(key);
       this.dropUndo(key);
       step.note = TOOL_NOTES.undone;
       step.result = `${step.result ?? ""} ${UNDONE_RESULT}`.trim();
-      (edit.kind === "create" ? removed : back).add(shown);
     }
-    this.dropCheckpoints(conversation, (edit) => done.has(editKey(conversation.id, edit)));
+    this.dropCheckpoints(conversation, (edit) => doneRecords.has(edit));
+    // Lot P7f: a call put back in part keeps its Undo for what is left of it.
+    for (const key of notDone) {
+      const rest = this.checkpoints.edits.filter((each) => editKey(conversation.id, each) === key);
+      this.dropUndo(key);
+      this.keepUndo(key, rest);
+    }
     const missing = [
       ...new Set([...keys].filter(([key]) => !handled.has(key)).map(([, path]) => path)),
     ].filter((path) => path !== "");
@@ -2456,27 +2602,26 @@ export class ChatSession {
     if (workspace === undefined) {
       return false;
     }
-    try {
-      const target = await resolvePath(workspace.fs, workspace.roots(), edit.absolute, true);
-      return target.absolute === edit.absolute;
-    } catch {
-      return false;
+    // Lot P7f: a moved file's two places are both checked.
+    for (const place of [edit.absolute, ...(edit.to === undefined ? [] : [edit.to])]) {
+      try {
+        const target = await resolvePath(workspace.fs, workspace.roots(), place, true);
+        if (target.absolute !== place) {
+          return false;
+        }
+      } catch {
+        return false;
+      }
     }
+    return true;
   }
 
   /** Lot P2k: whether a checkpoint's file is already as it was before the edit. */
   private async asBefore(edit: SavedEdit): Promise<boolean> {
-    const workspace = this.host.workspace;
-    if (workspace === undefined) {
-      return false;
-    }
-    let current: string | undefined;
-    try {
-      current = Buffer.from(await workspace.fs.readFile(edit.absolute)).toString("utf8");
-    } catch {
-      current = undefined;
-    }
-    return isAsBefore(edit, current);
+    const current = await this.readNow(edit.absolute);
+    // Lot P7f: a moved file is as before only when its new place is free again.
+    const toFree = edit.to === undefined ? false : (await this.readNow(edit.to)) === undefined;
+    return isAsBefore(edit, current, toFree);
   }
 
   /** Lot P2k: the user's message at `index` back in the composer: its text and its images. */
@@ -3008,6 +3153,16 @@ export class ChatSession {
     if (awaiting === undefined || awaiting.applying || workspace === undefined) {
       return;
     }
+    // Lot P7f: a deletion, a move or a rename is applied whole or not at all.
+    if (awaiting.operation !== undefined) {
+      if (!accept) {
+        awaiting.settle("rejected");
+        return;
+      }
+      awaiting.applying = true;
+      awaiting.settle(await this.applyOperation(awaiting.operation));
+      return;
+    }
     // Lot P5c: what is applied is what the review left; an edit with nothing left is rejected.
     const edit = accept ? reviewedEdit(awaiting.proposal, awaiting.review) : undefined;
     if (edit === undefined) {
@@ -3104,17 +3259,19 @@ export class ChatSession {
     this.filesTicket += 1;
     const ticket = this.filesTicket;
     const { id } = this.checkpoints;
-    const byFile = new Map<string, SavedEdit[]>();
-    for (const edit of [...this.checkpoints.edits].reverse()) {
-      byFile.set(edit.absolute, [edit, ...(byFile.get(edit.absolute) ?? [])]);
-    }
+    // Lot P7f: a file is followed through its moves.
     const files: FileOfList[] = [];
-    for (const [absolute, edits] of byFile) {
+    for (const edits of fileGroups(this.checkpoints.edits)) {
       const last = edits[edits.length - 1];
+      if (last === undefined) {
+        continue;
+      }
       const found = fileChanges(edits, await this.textNow(last));
       if (found !== undefined) {
         files.push(
-          found === "changed" ? { changed: true, display: last?.display ?? absolute } : found,
+          found === "changed"
+            ? { changed: true, display: last.toDisplay ?? last.display ?? last.absolute }
+            : found,
         );
       }
     }
@@ -3134,7 +3291,7 @@ export class ChatSession {
     if (edit === undefined || workspace === undefined || !(await this.sameFile(edit))) {
       return undefined;
     }
-    return readWorkspaceText(workspace.fs, edit.absolute).then(
+    return readWorkspaceText(workspace.fs, placeNow(edit)).then(
       (read) => read.text,
       () => undefined,
     );
@@ -3150,6 +3307,8 @@ export class ChatSession {
             removed: file.removed,
             ...(file.created ? { created: true as const } : {}),
             ...(file.partial === true ? { partial: true as const } : {}),
+            ...(file.deleted === true ? { deleted: true as const } : {}),
+            ...(file.movedFrom === undefined ? {} : { movedFrom: file.movedFrom }),
           },
     );
   }
@@ -3210,6 +3369,68 @@ export class ChatSession {
       decision = "not_applied";
     }
     return decision === "applied" ? "applied_at_once" : decision;
+  }
+
+  /**
+   * Lot P7f (D-093): what becomes of a deletion, a move or a rename, by the message's mode (Plan
+   * never comes here). A deletion always waits for the user, in every mode (the owner's answer of
+   * 17 December 2026). A move or a rename waits in Manual; in Accept edits and Auto it is applied
+   * at once, unless one of its paths is risky (`modes.pathRisk`), and then the user decides, told
+   * why.
+   */
+  private async decideOperation(
+    callId: string,
+    operation: FileOperation,
+    signal: AbortSignal,
+    mode: Mode,
+    risks: Map<string, EditRisk>,
+  ): Promise<EditDecision> {
+    const risk = operationRisk(operation);
+    if (operation.kind === "delete" || !appliesAtOnce(mode)) {
+      return this.waitForDecision(
+        callId,
+        operationProposal(operation),
+        signal,
+        undefined,
+        operation,
+      );
+    }
+    if (risk !== undefined) {
+      risks.set(callId, risk);
+      return this.waitForDecision(callId, operationProposal(operation), signal, risk, operation);
+    }
+    if (signal.aborted) {
+      return "stopped";
+    }
+    const decision = await this.applyOperation(operation);
+    return decision === "applied" ? "applied_at_once" : decision;
+  }
+
+  /** Lot P7f: applies a deletion, a move or a rename through the editor, whole or not at all. */
+  private async applyOperation(operation: FileOperation): Promise<EditDecision> {
+    const workspace = this.host.workspace;
+    if (workspace?.applyFiles === undefined) {
+      return "not_applied";
+    }
+    try {
+      return await workspace.applyFiles(operation);
+    } catch {
+      return "not_applied";
+    }
+  }
+
+  /** Lot P5c, P7f: opens what the change that waits would do, in the editor. */
+  private async showAwaiting(change?: number): Promise<void> {
+    const awaiting = this.awaiting;
+    const workspace = this.host.workspace;
+    if (awaiting === undefined || workspace === undefined) {
+      return;
+    }
+    if (awaiting.operation !== undefined) {
+      await workspace.showFileOperation?.(awaiting.operation).catch(() => undefined);
+      return;
+    }
+    await workspace.showProposal(awaiting.proposal, awaiting.desk, change).catch(() => undefined);
   }
 
   /**
@@ -3293,6 +3514,7 @@ export class ChatSession {
     proposal: EditProposal,
     signal: AbortSignal,
     risk?: EditRisk,
+    operation?: FileOperation,
   ): Promise<EditDecision> {
     const workspace = this.host.workspace;
     return new Promise<EditDecision>((resolve) => {
@@ -3331,6 +3553,7 @@ export class ChatSession {
         settle,
         applying: false,
         ...(risk === undefined ? {} : { risk }),
+        ...(operation === undefined ? {} : { operation }),
       };
       if (signal.aborted) {
         settle("stopped");
@@ -3344,6 +3567,9 @@ export class ChatSession {
       // Lot P4e: in a tab the panel does not show, the diff opens once the tab is shown.
       if (this.host.tabShown?.() === false) {
         this.diffLater = true;
+      } else if (operation !== undefined) {
+        // Lot P7f: a deletion or a rename shows its files; a move has nothing to show.
+        void this.showAwaiting();
       } else {
         void workspace?.showProposal(proposal, desk).catch(() => undefined);
       }
@@ -4490,6 +4716,8 @@ export class ChatSession {
             problemsTool,
             tools.some((tool) => tool.function.name === RUN_COMMAND),
             tools.some((tool) => tool.function.name === COMPUTE_TABLE),
+            tools.some((tool) => isFileTool(tool.function.name)),
+            tools.some((tool) => tool.function.name === RENAME_SYMBOL),
           ),
           memory,
         ).length +
@@ -4895,7 +5123,15 @@ export class ChatSession {
       this.repositoriesTool(),
       // Lot P7g: `command_output` once a command of this conversation went to the background.
       this.background.of(this.current.id).length > 0,
+      // Lot P7f: the file tools where the editor applies them (never in Plan).
+      this.filesTool(mode),
+      this.filesTool(mode) && this.offerRename,
     );
+  }
+
+  /** Lot P7f (D-093): whether the editor can delete, move and rename for this message's mode. */
+  private filesTool(mode: Mode): boolean {
+    return this.host.workspace?.applyFiles !== undefined && mode !== "plan";
   }
 
   /**
@@ -4985,6 +5221,9 @@ export class ChatSession {
           // Lot P5b: the commands' sentence only with the tool (the mode, the role, the terminal).
           tools.some((tool) => tool.function.name === RUN_COMMAND),
           tools.some((tool) => tool.function.name === COMPUTE_TABLE),
+          // Lot P7f: the file tools' sentence only with the tools (the mode, the role, the editor).
+          tools.some((tool) => isFileTool(tool.function.name)),
+          tools.some((tool) => tool.function.name === RENAME_SYMBOL),
         ) +
           // Lot P7a and P7b: the web and the copied repositories, only once the user named one.
           this.webPart(
@@ -5982,7 +6221,9 @@ export class ChatSession {
     const risks = new Map<string, EditRisk>();
     // Lot P3: a call to a tool the role does not allow is refused, as one the mode removed.
     const roleAllowed = this.roleAllowed(conversation);
-    const applied = new Map<string, AppliedEdit>();
+    // Lot P7f: a call's records (a rename has one for each file), and whether they are parts.
+    const applied = new Map<string, { edits: AppliedEdit[]; parts: boolean }>();
+    const filesTool = this.filesTool(mode);
     // Lot P6c: the calculations of this answer (once refused as busy, never asked again in it).
     const lastAsked = [...conversation.turns].reverse().find((turn) => turn.role === "user");
     const computeTable =
@@ -6075,12 +6316,46 @@ export class ChatSession {
                               ? proposal
                               : undefined;
                         if (edit !== undefined) {
-                          applied.set(call.id, appliedEdit(edit));
+                          applied.set(call.id, { edits: [appliedEdit(edit)], parts: false });
                           // Lot P5b: the agent knows the file as its own edit left it.
                           await this.noteFile(conversation, proposal.absolute);
                         }
                         return decision;
                       },
+                      // Lot P7f (D-093): deleting, moving, renaming; never in Plan.
+                      ...(filesTool
+                        ? {
+                            fileOperation: async (operation: FileOperation) => {
+                              const decision = await this.decideOperation(
+                                call.id,
+                                operation,
+                                signal,
+                                mode,
+                                risks,
+                              );
+                              if (decision === "applied" || decision === "applied_at_once") {
+                                const records = operationRecords(operation);
+                                if (records.length > 0) {
+                                  applied.set(call.id, {
+                                    edits: records,
+                                    parts: operation.kind === "rename",
+                                  });
+                                }
+                                for (const record of records) {
+                                  if (record.kind !== "delete") {
+                                    await this.noteFile(conversation, record.to ?? record.absolute);
+                                  }
+                                }
+                              }
+                              return decision;
+                            },
+                            ...(workspace.renameSymbol === undefined
+                              ? {}
+                              : { renameSymbol: workspace.renameSymbol.bind(workspace) }),
+                            // Not offered by default (D-093): then an unknown tool.
+                            renameTool: this.offerRename,
+                          }
+                        : {}),
                       ...(mode === "plan" ? { planMode: true } : {}),
                       ...(roleAllowed === undefined ? {} : { roleTools: roleAllowed }),
                       imageTool: this.visionModels.has(model),
@@ -6190,18 +6465,21 @@ export class ChatSession {
               step.table = outcome.table;
             }
             // Lot P2t: an edit the panel applied can be undone from its line in this session.
-            const edit = applied.get(call.id);
+            const records = applied.get(call.id);
             applied.delete(call.id);
             const rounds = answer?.steps ?? [];
-            if (edit !== undefined && outcome.status === "accepted" && answer !== undefined) {
+            if (records !== undefined && outcome.status === "accepted" && answer !== undefined) {
               const place = {
                 turn: conversation.turns.indexOf(answer),
                 round: rounds.length - 1,
                 call: current.indexOf(step),
               };
-              this.keepUndo(undoKey(conversation.id, place.turn, place.round, place.call), edit);
+              this.keepUndo(
+                undoKey(conversation.id, place.turn, place.round, place.call),
+                records.edits,
+              );
               // Lot P2k: and saved with the conversation, so it survives a reload.
-              this.recordCheckpoint(conversation, place, edit);
+              this.recordCheckpoint(conversation, place, records.edits, records.parts);
             }
             if (outcome.image !== undefined) {
               // The image goes to the model in a user message after this step's results.
@@ -6578,6 +6856,17 @@ export class ChatSession {
   private markModes(turns: ViewTurn[]): void {
     const risk = this.awaiting?.risk;
     const review = this.reviewView();
+    // Lot P7f: an operation's own line joins the risk's.
+    const operation = this.awaiting?.operation;
+    const operationLine =
+      operation?.kind === "delete" && !operation.kept
+        ? FILE_OPERATION_NOTES.deleteNotKept
+        : operation?.kind === "rename"
+          ? FILE_OPERATION_NOTES.renameFiles(operation.files.map((file) => file.display))
+          : undefined;
+    const riskLine = [risk === undefined ? undefined : RISK_NOTES[risk], operationLine]
+      .filter((line): line is string => line !== undefined)
+      .join(" ");
     turns.forEach((view, turnIndex) => {
       if (view.role !== "assistant") {
         return;
@@ -6585,8 +6874,8 @@ export class ChatSession {
       let undoable = 0;
       (view.steps ?? []).forEach((round, roundIndex) => {
         round.calls.forEach((call, callIndex) => {
-          if (call.status === "awaiting" && risk !== undefined) {
-            call.risk = RISK_NOTES[risk];
+          if (call.status === "awaiting" && riskLine !== "") {
+            call.risk = riskLine;
           }
           if (call.status === "awaiting" && review !== undefined && call.command === undefined) {
             call.review = review;
@@ -6748,8 +7037,67 @@ function editKey(conversationId: string, edit: SavedEdit): string {
 /** Lot P2k: a call that is an edit the panel applied and that was not undone since. */
 function isAppliedEdit(call: ToolStep): boolean {
   return (
-    call.name === "propose_edit" && call.status === "accepted" && call.note !== TOOL_NOTES.undone
+    (call.name === "propose_edit" || isFileTool(call.name)) &&
+    call.status === "accepted" &&
+    call.note !== TOOL_NOTES.undone
   );
+}
+
+/** Lot P7f: the characters the records of one call keep in memory. */
+function recordsChars(edits: readonly AppliedEdit[]): number {
+  return edits.reduce((sum, edit) => sum + appliedEditChars(edit), 0);
+}
+
+/**
+ * Lot P7f: the records of an applied deletion, move or rename, for Undo and the checkpoints: a
+ * deletion whose text was too long to keep has none (its card said it cannot be undone), a rename
+ * one per file.
+ */
+function operationRecords(operation: FileOperation): AppliedEdit[] {
+  switch (operation.kind) {
+    case "delete":
+      return operation.kept ? [deletedFile(operation)] : [];
+    case "move":
+      return [movedFile(operation)];
+    case "rename":
+      return operation.files.map((file) => renamedFile(file));
+  }
+}
+
+/** Lot P7f: the first risk the safety check finds on the paths of an operation. */
+function operationRisk(operation: FileOperation): EditRisk | undefined {
+  switch (operation.kind) {
+    case "delete":
+      return pathRisk(operation.display);
+    case "move":
+      return pathRisk(operation.display) ?? pathRisk(operation.toDisplay);
+    case "rename":
+      for (const file of operation.files) {
+        const risk = pathRisk(file.display);
+        if (risk !== undefined) {
+          return risk;
+        }
+      }
+      return undefined;
+  }
+}
+
+/**
+ * Lot P7f: the stand-in proposal an operation waits with: no change to review one by one, so the
+ * card offers Accept and Reject of the whole.
+ */
+function operationProposal(operation: FileOperation): EditProposal {
+  const first = operation.kind === "rename" ? operation.files[0] : operation;
+  return {
+    absolute: first?.absolute ?? "",
+    display: first?.display ?? "",
+    kind: "edit",
+    before: "",
+    after: "",
+    start: 0,
+    end: 0,
+    newText: "",
+  };
 }
 
 /** Lot P2k: what a rewind did: the note for the model and the panel, and its counts for the log. */
@@ -7507,7 +7855,44 @@ const TOOL_VIEWS: Record<
     doing: PROGRESS_PANEL.doingCommand,
     group: "groupCommand",
   },
+  // Lot P7f: the edit's icon, so the pinned icon sets do not change.
+  [DELETE_FILE]: {
+    icon: "edit",
+    label: AGENT_PANEL.toolDelete,
+    doing: PROGRESS_PANEL.doingDelete,
+    group: "groupDelete",
+  },
+  [MOVE_FILE]: {
+    icon: "edit",
+    label: AGENT_PANEL.toolMove,
+    doing: PROGRESS_PANEL.doingMove,
+    group: "groupMove",
+  },
+  [RENAME_SYMBOL]: {
+    icon: "edit",
+    label: AGENT_PANEL.toolRename,
+    doing: PROGRESS_PANEL.doingRename,
+    group: "groupRename",
+  },
 };
+
+/** Lot P7f: the line of a move, with its two paths, and of a renamed name, with the file. */
+function fileTarget(call: ToolStep): string | undefined {
+  if (call.name !== MOVE_FILE && call.name !== RENAME_SYMBOL) {
+    return undefined;
+  }
+  const parsed = parseArguments(call.arguments);
+  const text = (key: string): string => {
+    const value = parsed?.[key];
+    return typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "";
+  };
+  return call.name === MOVE_FILE
+    ? AGENT_PANEL.moveTarget.replace("{from}", text("path")).replace("{to}", text("to"))
+    : AGENT_PANEL.renameTarget
+        .replace("{name}", text("name"))
+        .replace("{newName}", text("new_name"))
+        .replace("{path}", text("path"));
+}
 
 /** The keys of `PROGRESS_PANEL` that title a group of calls. */
 type GroupKey = Extract<keyof typeof PROGRESS_PANEL, `group${string}`>;
@@ -7557,7 +7942,7 @@ export function viewCall(
   const known = Object.prototype.hasOwnProperty.call(TOOL_VIEWS, call.name)
     ? TOOL_VIEWS[call.name]
     : undefined;
-  const raw = targetOf(call.name, call.arguments).replace(/\s+/g, " ");
+  const raw = fileTarget(call) ?? targetOf(call.name, call.arguments).replace(/\s+/g, " ");
   const target =
     call.name === "list_files" && FOLDER_ITSELF.has(raw)
       ? (folder ?? AGENT_PANEL.projectFolder)

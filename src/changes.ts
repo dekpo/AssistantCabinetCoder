@@ -11,7 +11,7 @@
  * The session's changes are put together here too: what each file was before the conversation's
  * first edit, from the undo records kept with it.
  */
-import { planUndo, type AppliedEdit } from "./modes";
+import { planRecordUndo, type AppliedEdit } from "./modes";
 
 /** An edit of more changes than this is reviewed as one change (the reference's bound). */
 export const MAX_CHANGES = 100;
@@ -518,6 +518,10 @@ export interface FileChanges {
   removed: number;
   /** The file changed between two of the edits: the earlier ones are not counted. */
   partial?: true;
+  /** Lot P7f: the conversation deleted the file (`absolute` is where it was). */
+  deleted?: true;
+  /** Lot P7f: the path the file had before the conversation moved it. */
+  movedFrom?: string;
 }
 
 /**
@@ -532,13 +536,21 @@ export function textBefore(
   let text = current;
   let taken = 0;
   for (const edit of [...edits].reverse()) {
-    const plan = planUndo(edit, text);
-    if (!plan.ok || text === undefined) {
+    // Lot P7f: a deletion gives its text back, a move leaves the text as it is.
+    const plan = planRecordUndo(edit, text);
+    if (!plan.ok) {
       break;
     }
     taken += 1;
     if (plan.kind === "delete") {
       return { text: "", created: true, partial: taken < edits.length };
+    }
+    if (plan.kind === "recreate") {
+      text = plan.text;
+      continue;
+    }
+    if (plan.kind === "move_back" || text === undefined) {
+      continue;
     }
     text = text.slice(0, plan.start) + plan.text + text.slice(plan.end);
   }
@@ -560,20 +572,59 @@ export function fileChanges(
     return undefined;
   }
   const earlier = textBefore(edits, current);
-  if (earlier === undefined || current === undefined) {
+  // Lot P7f: a deleted file is read as absent, and compared with nothing.
+  const deleted = last.kind === "delete";
+  if (earlier === undefined || (current === undefined && !deleted)) {
     return "changed";
   }
-  const changes = changesOf(earlier.text, current);
-  if (changes.length === 0 && !earlier.created) {
+  if (deleted && earlier.created) {
     return undefined;
   }
+  const changes = changesOf(earlier.text, current ?? "");
+  const move = edits.find((edit) => edit.kind === "move" && edit.to !== undefined);
+  const movedFrom =
+    move === undefined || earlier.partial ? undefined : (move.display ?? move.absolute);
+  if (changes.length === 0 && !earlier.created && movedFrom === undefined && !deleted) {
+    return undefined;
+  }
+  const moved = last.kind === "move" && last.to !== undefined;
   return {
-    absolute: last.absolute,
-    display: last.display ?? last.absolute,
+    absolute: moved ? (last.to ?? last.absolute) : last.absolute,
+    display: moved ? (last.toDisplay ?? last.to ?? last.absolute) : (last.display ?? last.absolute),
     created: earlier.created,
     before: earlier.text,
     added: changes.reduce((sum, each) => sum + each.added, 0),
     removed: changes.reduce((sum, each) => sum + each.removed, 0),
     ...(earlier.partial ? { partial: true as const } : {}),
+    ...(deleted ? { deleted: true as const } : {}),
+    ...(movedFrom === undefined ? {} : { movedFrom }),
   };
+}
+
+/**
+ * Lot P7f: the records of a conversation (oldest first) grouped by file, a file followed through
+ * its moves; a file created again after its deletion starts a group of its own.
+ */
+export function fileGroups<T extends AppliedEdit>(edits: readonly T[]): T[][] {
+  const groups: T[][] = [];
+  const groupOf = new Map<string, T[]>();
+  for (const edit of edits) {
+    let group = groupOf.get(edit.absolute);
+    if (group === undefined || group[group.length - 1]?.kind === "delete") {
+      group = [];
+      groups.push(group);
+      groupOf.set(edit.absolute, group);
+    }
+    group.push(edit);
+    if (edit.kind === "move" && edit.to !== undefined) {
+      groupOf.delete(edit.absolute);
+      groupOf.set(edit.to, group);
+    }
+  }
+  return groups;
+}
+
+/** Lot P7f: where the file of a group of records is now (a move's new path). */
+export function placeNow(edit: AppliedEdit): string {
+  return edit.kind === "move" && edit.to !== undefined ? edit.to : edit.absolute;
 }

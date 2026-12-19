@@ -753,20 +753,31 @@ function isAbsolutePath(value: unknown): value is string {
   );
 }
 
-function readSavedEdit(value: unknown): SavedEdit | undefined {
+/**
+ * One record of the file. `operation`: read from the list `operations` (Lot P7f), which also takes
+ * a deleted or moved file and a record that is one part of a call's several.
+ */
+function readSavedEdit(value: unknown, operation = false): SavedEdit | undefined {
   const record = asRecord(value);
   if (record === undefined) {
     return undefined;
   }
   const { turn, round, call, absolute, kind, start, oldText, newText } = record;
   const { afterLength, afterDigest, beforeLength, beforeDigest, display } = record;
+  const { to, toDisplay, part } = record;
   if (
     !isCount(turn) ||
     turn < 1 ||
     !isCount(round) ||
     !isCount(call) ||
     !isAbsolutePath(absolute) ||
-    (kind !== "create" && kind !== "edit") ||
+    (kind !== "create" &&
+      kind !== "edit" &&
+      (!operation || (kind !== "delete" && kind !== "move"))) ||
+    // Lot P7f: a deleted file keeps its whole text and wrote nothing; a move keeps no text.
+    (kind === "delete" && (start !== 0 || newText !== "" || afterLength !== 0)) ||
+    (kind === "move" && (!isAbsolutePath(to) || start !== 0 || oldText !== "" || newText !== "")) ||
+    (operation && part !== undefined && !isCount(part)) ||
     !isCount(start) ||
     !isText(oldText, MAX_TURN_CHARS) ||
     !isText(newText, MAX_TURN_CHARS) ||
@@ -795,7 +806,26 @@ function readSavedEdit(value: unknown): SavedEdit | undefined {
     edit.beforeLength = beforeLength;
     edit.beforeDigest = beforeDigest;
   }
+  if (kind === "move" && typeof to === "string") {
+    edit.to = to;
+    if (isText(toDisplay, MAX_SAVED_PATH_CHARS) && toDisplay !== "") {
+      edit.toDisplay = toDisplay;
+    }
+  }
+  if (operation && isCount(part)) {
+    edit.part = part;
+  }
   return edit;
+}
+
+/**
+ * Lot P7f (D-093): whether a record goes in the list every version reads (`edits`): an edit or a
+ * creation that is its call's only record, which a version before 0.34.0 reads exactly as this
+ * one. A deleted or moved file, and each file of a rename, goes in `operations`, which those
+ * versions do not read, so that they keep reading the rest (the format stays 1).
+ */
+function isPlainEdit(edit: SavedEdit): boolean {
+  return (edit.kind === "create" || edit.kind === "edit") && edit.part === undefined;
 }
 
 /** The edits of a checkpoint file of conversation `id`, or `undefined` when it cannot be read. */
@@ -808,26 +838,54 @@ export function parseCheckpoints(text: string, id: string): SavedEdit[] | undefi
   }
   const record = asRecord(parsed);
   const list = record?.["edits"];
+  // Lot P7f: absent in a file written before 0.34.0, or with no such record.
+  const operations = record?.["operations"] ?? [];
   if (
     record?.["format"] !== CHECKPOINT_FORMAT ||
     record["id"] !== id ||
     !Array.isArray(list) ||
-    list.length > MAX_SAVED_EDITS
+    !Array.isArray(operations) ||
+    list.length + operations.length > MAX_SAVED_EDITS
   ) {
     return undefined;
   }
   const edits: SavedEdit[] = [];
-  for (const item of list) {
-    const edit = readSavedEdit(item);
-    if (edit === undefined) {
-      return undefined;
+  for (const [items, operation] of [
+    [list, false],
+    [operations, true],
+  ] as const) {
+    for (const item of items) {
+      const edit = readSavedEdit(item, operation);
+      if (edit === undefined) {
+        return undefined;
+      }
+      edits.push(edit);
     }
-    edits.push(edit);
   }
-  return edits;
+  if (operations.length === 0) {
+    return edits;
+  }
+  // The two lists back in the order the records were made: by answer, step, call and part.
+  return edits.sort(
+    (a, b) =>
+      a.turn - b.turn || a.round - b.round || a.call - b.call || (a.part ?? 0) - (b.part ?? 0),
+  );
 }
 
-/** The text of a conversation's checkpoint file. */
+/**
+ * The text of a conversation's checkpoint file. Lot P7f (D-093): the records an older version
+ * cannot read go in `operations` (`isPlainEdit`), present only when there is one, so that a file
+ * without them is written byte for byte as before.
+ */
 export function serializeCheckpoints(id: string, edits: readonly SavedEdit[]): string {
-  return JSON.stringify({ format: CHECKPOINT_FORMAT, id, edits });
+  const operations = edits.filter((edit) => !isPlainEdit(edit));
+  if (operations.length === 0) {
+    return JSON.stringify({ format: CHECKPOINT_FORMAT, id, edits });
+  }
+  return JSON.stringify({
+    format: CHECKPOINT_FORMAT,
+    id,
+    edits: edits.filter(isPlainEdit),
+    operations,
+  });
 }

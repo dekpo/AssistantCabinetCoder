@@ -81,6 +81,15 @@ export interface AnswerReport {
 export type ProjectScripts = Readonly<Record<string, string>>;
 
 const EDIT_TOOL = "propose_edit";
+/** Lot P7f (D-093): a file deleted, moved, or a name renamed in its files, is a change too. */
+const MOVE_TOOL = "move_file";
+const RENAME_TOOL = "rename_symbol";
+const CHANGE_TOOLS: ReadonlySet<string> = new Set([
+  EDIT_TOOL,
+  "delete_file",
+  MOVE_TOOL,
+  RENAME_TOOL,
+]);
 const COMMAND_TOOL = "run_command";
 const PROBLEMS_TOOL = "list_problems";
 /** The note an edit carries once it was undone (`messages.TOOL_NOTES.undone`). */
@@ -467,7 +476,37 @@ function callsOf(turn: AssistantTurn): ToolStep[] {
 
 /** Whether an edit changed a file and still stands (accepted or applied, not undone since). */
 function isChange(call: ToolStep): boolean {
-  return call.name === EDIT_TOOL && call.status === "accepted" && call.note !== UNDONE_NOTE;
+  return CHANGE_TOOLS.has(call.name) && call.status === "accepted" && call.note !== UNDONE_NOTE;
+}
+
+/**
+ * Lot P7f: the files of an answer's changes, counted once each: a move counts its two paths as
+ * one file, and a rename counts the files its result lists.
+ */
+function changedFiles(calls: readonly ToolStep[]): number {
+  const identity = new Map<string, string>();
+  const files = new Set<string>();
+  const add = (path: string): string => {
+    const known = identity.get(path) ?? path;
+    identity.set(path, known);
+    files.add(known);
+    return known;
+  };
+  for (const call of calls) {
+    if (call.name === RENAME_TOOL) {
+      for (const line of (call.result ?? "").split("\n").slice(1)) {
+        if (line.startsWith("- ")) {
+          add(line.slice(2).trim());
+        }
+      }
+      continue;
+    }
+    const known = add(argumentOf(call, "path"));
+    if (call.name === MOVE_TOOL) {
+      identity.set(argumentOf(call, "to"), known);
+    }
+  }
+  return files.size;
 }
 
 /**
@@ -486,7 +525,7 @@ export function answerReport(
   if (lastChange === undefined) {
     return undefined;
   }
-  const files = new Set(changes.map((index) => argumentOf(calls[index] as ToolStep, "path"))).size;
+  const files = changedFiles(changes.map((index) => calls[index] as ToolStep));
   const before: Check[] = [];
   const after: Check[] = [];
   let other: AnswerReport["other"];

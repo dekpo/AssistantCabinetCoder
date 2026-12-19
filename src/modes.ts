@@ -123,11 +123,12 @@ function lineBreaks(text: string): number {
 }
 
 /**
- * Why an edit must wait for the user's Accept, or `undefined` when it may be applied at once. The
- * first reason that applies, in the order of `EDIT_RISKS`.
+ * Lot P7f (D-093): the risks a path carries by itself, whatever is done to the file: a file that
+ * may hold secrets, the repository's internals, the editor's settings, the agent's instruction
+ * files. `undefined`: none.
  */
-export function editRisk(facts: EditFacts): EditRisk | undefined {
-  const segments = facts.display
+export function pathRisk(display: string): EditRisk | undefined {
+  const segments = display
     .split(/[\\/]/)
     .filter((part) => part !== "" && part !== ".")
     .map((part) => part.toLowerCase());
@@ -144,6 +145,18 @@ export function editRisk(facts: EditFacts): EditRisk | undefined {
   }
   if (INSTRUCTION_FILES.has(name)) {
     return "instructions_file";
+  }
+  return undefined;
+}
+
+/**
+ * Why an edit must wait for the user's Accept, or `undefined` when it may be applied at once. The
+ * first reason that applies, in the order of `EDIT_RISKS`.
+ */
+export function editRisk(facts: EditFacts): EditRisk | undefined {
+  const risk = pathRisk(facts.display);
+  if (risk !== undefined) {
+    return risk;
   }
   if (facts.kind === "create") {
     return undefined;
@@ -169,7 +182,15 @@ export interface AppliedEdit {
   absolute: string;
   /** Lot P2k: the path relative to its workspace folder, as the panel shows it. */
   display?: string;
-  kind: "create" | "edit";
+  /**
+   * Lot P7f (D-093): `delete`, a file removed (`oldText` is its whole text, `newText` empty);
+   * `move`, a file moved from `absolute` to `to` (both texts empty; the digests are those of its
+   * text, unchanged by the move).
+   */
+  kind: AppliedKind;
+  /** Lot P7f: where a moved file went, absolute, and as the panel shows it. */
+  to?: string;
+  toDisplay?: string;
   start: number;
   /** The text the edit replaced, and the text it wrote in its place. */
   oldText: string;
@@ -185,8 +206,98 @@ export interface AppliedEdit {
   beforeDigest?: string;
 }
 
+/** What an applied record did: Lot P2t's two kinds, then Lot P7f's two. */
+export const APPLIED_KINDS = ["create", "edit", "delete", "move"] as const;
+export type AppliedKind = (typeof APPLIED_KINDS)[number];
+
 export function digestOf(text: string): string {
   return createHash("sha256").update(text, "utf8").digest("hex");
+}
+
+/**
+ * Lot P7f (D-093): the record of a file the panel deleted: its whole text, to create it again. The
+ * caller keeps it only within `MAX_CHECKPOINT_EDIT_CHARS` (`keepable`).
+ */
+export function deletedFile(facts: {
+  absolute: string;
+  display: string;
+  text: string;
+}): AppliedEdit {
+  return {
+    absolute: facts.absolute,
+    display: facts.display,
+    kind: "delete",
+    start: 0,
+    oldText: facts.text,
+    newText: "",
+    afterLength: 0,
+    afterDigest: digestOf(""),
+    beforeLength: facts.text.length,
+    beforeDigest: digestOf(facts.text),
+  };
+}
+
+/**
+ * Lot P7f (D-093): the record of a file the panel moved: its two places, and the digest of its text
+ * (read as UTF-8, whatever it holds), which a move does not change.
+ */
+export function movedFile(facts: {
+  absolute: string;
+  display: string;
+  to: string;
+  toDisplay: string;
+  text: string;
+}): AppliedEdit {
+  const digest = digestOf(facts.text);
+  return {
+    absolute: facts.absolute,
+    display: facts.display,
+    kind: "move",
+    to: facts.to,
+    toDisplay: facts.toDisplay,
+    start: 0,
+    oldText: "",
+    newText: "",
+    afterLength: facts.text.length,
+    afterDigest: digest,
+    beforeLength: facts.text.length,
+    beforeDigest: digest,
+  };
+}
+
+/**
+ * Lot P7f: the record of one file of a rename, as an edit: the span between the first and the last
+ * character the rename changed, before and after (the common start and end left out).
+ */
+export function renamedFile(facts: {
+  absolute: string;
+  display: string;
+  before: string;
+  after: string;
+}): AppliedEdit {
+  const { before, after } = facts;
+  let start = 0;
+  while (start < before.length && start < after.length && before[start] === after[start]) {
+    start += 1;
+  }
+  let tail = 0;
+  while (
+    tail < before.length - start &&
+    tail < after.length - start &&
+    before[before.length - 1 - tail] === after[after.length - 1 - tail]
+  ) {
+    tail += 1;
+  }
+  return appliedEdit({
+    absolute: facts.absolute,
+    display: facts.display,
+    kind: "edit",
+    before,
+    after,
+    start,
+    end: before.length - tail,
+    newText: after.slice(start, after.length - tail),
+  });
 }
 
 /** The record of an edit just applied, from its plan. */
@@ -216,7 +327,7 @@ export function appliedEdit(plan: {
 
 /** The characters an undo record holds, for the bound of what is kept in memory. */
 export function appliedEditChars(edit: AppliedEdit): number {
-  return edit.oldText.length + edit.newText.length + edit.absolute.length;
+  return edit.oldText.length + edit.newText.length + edit.absolute.length + (edit.to?.length ?? 0);
 }
 
 /** How to undo an edit: what to replace, or the file to remove, or why it cannot be undone. */
@@ -226,10 +337,55 @@ export type UndoPlan =
   | { ok: false; reason: "file_changed" };
 
 /**
+ * Lot P7f (D-093): the undo of any record: an edit's (`UndoPlan`), or the deleted file to create
+ * again with its text, or the moved file to move back.
+ */
+export type RecordUndoPlan =
+  UndoPlan | { ok: true; kind: "recreate"; text: string } | { ok: true; kind: "move_back" };
+
+function sameText(
+  current: string,
+  length: number | undefined,
+  digest: string | undefined,
+): boolean {
+  return current.length === length && digest !== undefined && digestOf(current) === digest;
+}
+
+/**
+ * Lot P7f (D-093): the undo of any record against its file now. A deleted file is created again
+ * only when nothing is at its place (`current` undefined). A moved file is moved back only when its
+ * text at the new place (`current`) is the one it had, and its old place is free (`placeFree`). An
+ * edit or a creation: `planUndo`.
+ */
+export function planRecordUndo(
+  edit: AppliedEdit,
+  current: string | undefined,
+  placeFree = true,
+): RecordUndoPlan {
+  if (edit.kind === "delete") {
+    return current === undefined
+      ? { ok: true, kind: "recreate", text: edit.oldText }
+      : { ok: false, reason: "file_changed" };
+  }
+  if (edit.kind === "move") {
+    return current !== undefined &&
+      placeFree &&
+      sameText(current, edit.afterLength, edit.afterDigest)
+      ? { ok: true, kind: "move_back" }
+      : { ok: false, reason: "file_changed" };
+  }
+  return planUndo(edit, current);
+}
+
+/**
  * The undo of an edit against the file's text now (`undefined`: the file no longer exists). It is
- * possible only when the file is exactly as the edit left it.
+ * possible only when the file is exactly as the edit left it. Lot P7f: a deleted or moved file is
+ * never undone here (`planRecordUndo` is).
  */
 export function planUndo(edit: AppliedEdit, current: string | undefined): UndoPlan {
+  if (edit.kind === "delete" || edit.kind === "move") {
+    return { ok: false, reason: "file_changed" };
+  }
   if (
     current === undefined ||
     current.length !== edit.afterLength ||
@@ -253,17 +409,22 @@ export function planUndo(edit: AppliedEdit, current: string | undefined): UndoPl
  * Lot P2k (D-058): whether a file is already as it was before an edit (`undefined`: the file does
  * not exist), for instance after the editor's own Undo: then there is nothing left to put back.
  * Unknown for a record saved before the digest of the file before the edit was kept.
+ *
+ * Lot P7f: a deleted file is as before when its text is back at its place; a moved file, when its
+ * text is back at its old place (`current`) and its new place is free (`movedPlaceFree`).
  */
-export function isAsBefore(edit: AppliedEdit, current: string | undefined): boolean {
+export function isAsBefore(
+  edit: AppliedEdit,
+  current: string | undefined,
+  movedPlaceFree = false,
+): boolean {
   if (edit.kind === "create") {
     return current === undefined;
   }
-  return (
-    current !== undefined &&
-    edit.beforeDigest !== undefined &&
-    current.length === edit.beforeLength &&
-    digestOf(current) === edit.beforeDigest
-  );
+  if (edit.kind === "move" && !movedPlaceFree) {
+    return false;
+  }
+  return current !== undefined && sameText(current, edit.beforeLength, edit.beforeDigest);
 }
 
 /**
@@ -275,6 +436,11 @@ export interface SavedEdit extends AppliedEdit {
   turn: number;
   round: number;
   call: number;
+  /**
+   * Lot P7f (D-093): the file's place among the records of one call (a rename changes several
+   * files, each its own record). Absent: the call's only record.
+   */
+  part?: number;
 }
 
 /**
@@ -296,7 +462,7 @@ export function keepable(edit: AppliedEdit): boolean {
 
 /** The order edits were applied in: by answer, then step, then call. */
 function compareEdits(a: SavedEdit, b: SavedEdit): number {
-  return a.turn - b.turn || a.round - b.round || a.call - b.call;
+  return a.turn - b.turn || a.round - b.round || a.call - b.call || (a.part ?? 0) - (b.part ?? 0);
 }
 
 /**

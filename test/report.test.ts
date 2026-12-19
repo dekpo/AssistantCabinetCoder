@@ -382,3 +382,62 @@ describe("a tool call the engine lost (the server's section 13.3)", () => {
     );
   });
 });
+
+describe("a file deleted, moved or renamed counts as a change (Lot P7f)", () => {
+  function fileCall(name: string, args: Record<string, unknown>, result = ""): ToolStep {
+    ids += 1;
+    return {
+      id: `f${ids}`,
+      name,
+      arguments: JSON.stringify(args),
+      status: "accepted",
+      note: TOOL_NOTES.accepted,
+      result,
+    };
+  }
+
+  it("an edit, then a move, then tests: passed, and the moved file is one file", () => {
+    const made = report(
+      answer(
+        edit("src/a.ts"),
+        fileCall("move_file", { path: "src/a.ts", to: "src/b.ts" }),
+        run("npm test", exit(0)),
+      ),
+    );
+    assert.equal(made.verdict, "passed");
+    assert.equal(made.files, 1);
+  });
+
+  it("tests, then a deletion: checked before the last change only", () => {
+    const made = report(
+      answer(run("npm test", exit(0)), fileCall("delete_file", { path: "src/old.ts" })),
+    );
+    assert.equal(made.verdict, "early");
+    assert.equal(made.files, 1);
+  });
+
+  it("a rename counts the files its result lists", () => {
+    const made = report(
+      answer(
+        fileCall(
+          "rename_symbol",
+          { path: "src/a.ts", line: 3, name: "x", new_name: "y" },
+          "The user accepted: x was renamed to y in 2 files:\n- src/a.ts\n- src/b.ts",
+        ),
+        edit("src/c.ts"),
+      ),
+    );
+    assert.equal(made.verdict, "unchecked");
+    assert.equal(made.files, 3);
+  });
+
+  it("a deletion undone, or refused, is no change", () => {
+    const undone = { ...fileCall("delete_file", { path: "a.ts" }), note: TOOL_NOTES.undone };
+    assert.equal(answerReport(answer(undone)), undefined);
+    const refused = {
+      ...fileCall("move_file", { path: "a.ts", to: "b.ts" }),
+      status: "rejected" as const,
+    };
+    assert.equal(answerReport(answer(refused)), undefined);
+  });
+});
