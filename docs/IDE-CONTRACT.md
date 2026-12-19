@@ -21,6 +21,7 @@ Every **chat alias** the gateway serves (`MODEL_ALIASES` minus the embedding ali
 {
   "object": "list",
   "ide_api": 1,
+  "edition": "server",
   "features": {
     "agents": false,
     "document_analysis": false,
@@ -52,6 +53,7 @@ Every **chat alias** the gateway serves (`MODEL_ALIASES` minus the embedding ali
 | Field | Meaning |
 | --- | --- |
 | `ide_api` | Integer version. The extension refuses any other value than the one it knows. |
+| `edition` | `"server"` or `"personal"`, the edition installed (D-157): the Personal edition is installed in one person's profile, listens on this computer only and runs on the processor. `GET /health` says the same. Absent on an older server: read it as `"server"`. Additive: `ide_api` stays 1. |
 | `features.agents` | `true` from Lot 16 when `GET /ide/v1/agents` is available. |
 | `features.document_analysis` | `true` from Lot 17 when `IDE_DOCUMENT_ANALYSIS=on` and `POST /ide/v1/files/analyze` is mounted. |
 | `features.image_description` | `true` from Lot 17 when `IDE_VISION_ALIAS` names a vision-capable alias (so the analysis route can describe images and scanned pages) **and `features.document_analysis` is also `true`**: the flag says what the route can do, so it is `false` while the route is not mounted. Asked again at each call of this route: the runtime must report `vision` for the weight now. |
@@ -83,7 +85,7 @@ OpenAI Chat Completions shape, with tool calling and images. **No output-languag
 
 | Field | Accepted | Notes |
 | --- | --- | --- |
-| `model` | string | An alias. Absent means `DEFAULT_MODEL_ALIAS`. Unknown alias: `model_alias_not_allowed` 400. Embedding alias: refused the same way. |
+| `model` | string | An alias. Absent means `DEFAULT_MODEL_ALIAS`; on a server that has no default model (only code models, D-157) an absent alias is refused like an unknown one, with `data.requested` empty and the names in `data.allowed`. Unknown alias: `model_alias_not_allowed` 400. Embedding alias: refused the same way. |
 | `messages` | non-empty list | Roles `system`, `user`, `assistant`, `tool`. |
 | `messages[].content` | string, `null`, or list of parts | `null` is allowed for an assistant message that only carries `tool_calls`. Parts: `{"type":"text","text":...}` and `{"type":"image_url","image_url":{"url":"data:image/png;base64,..."}}`. Any other part type is `invalid_request` 422 (field name only). |
 | image parts | `user` messages only | Only `data:` URLs with media type `image/png`, `image/jpeg`, `image/webp` or `image/gif` and valid base64. **An `http(s)` URL is refused** (`invalid_request` 422): the server fetches nothing. Limits: `IDE_MAX_IMAGES_PER_REQUEST`, `IDE_MAX_IMAGE_BYTES` per image (`payload_too_large` 413). An image sent to a model whose `capabilities.vision` is false is `provider_capability_unsupported` 400 (with `data.capability: "vision"`). A client that has an image to return from a tool puts it in a following `user` message, as OpenAI requires. |
