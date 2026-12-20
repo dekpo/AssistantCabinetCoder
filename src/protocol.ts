@@ -14,6 +14,7 @@ import {
 } from "./conversation";
 import { isCheckpointAction, isMode, type CheckpointAction, type Mode } from "./modes";
 import { LEVEL_PATTERN } from "./models";
+import { MAX_FREE_ANSWER_CHARS as MAX_QUESTION_ANSWER_CHARS } from "./questions";
 import type { Block } from "./render";
 import type { ReportVerdict } from "./report";
 import { MAX_IMAGE_BYTES, isImageMediaType, type ImageMediaType } from "./workspace";
@@ -57,8 +58,22 @@ export type WebviewMessage =
   | { type: "undoEdit"; turn: number; round: number; call: number }
   /** Lot P2t: undo every edit of an answer that can still be undone, newest first. */
   | { type: "undoAll"; turn: number }
-  /** Lot P2t: carry out the plan of the last answer in the mode chosen. */
+  /**
+   * Lot P2t: carry out the plan of the last answer in the mode chosen. Lot P8f: as the user changed
+   * it in its document, with the comments put on its lines.
+   */
   | { type: "carryOutPlan"; mode: Exclude<Mode, "plan"> }
+  /** Lot P8f (D-100): open the plan of the last answer as a document beside, writable. */
+  | { type: "openPlan" }
+  /** Lot P8f: send the plan's comments (and its changed text) for a new plan, still in Plan. */
+  | { type: "revisePlan" }
+  /**
+   * Lot P8f (D-100): the answer to the question card `ask` (a number never used twice in a window):
+   * one of its choices by its place, words of the user's own, or Skip.
+   */
+  | ({ type: "questionAnswer"; ask: number } & (
+      { choice: number } | { text: string } | { skip: true }
+    ))
   /** Lot P2k: an action of the menu of a user's message, named by the message's turn. */
   | { type: "checkpoint"; turn: number; action: CheckpointAction }
   /** Lot P3: the role of the open conversation, by its id in the catalogue; `null` for none. */
@@ -502,6 +517,30 @@ export function parseWebviewMessage(value: unknown): WebviewMessage | undefined 
         ? { type, mode }
         : undefined;
     }
+    case "openPlan":
+    case "revisePlan":
+      return exactKeys(record, ["type"]) ? { type } : undefined;
+    case "questionAnswer": {
+      const ask = record["ask"];
+      if (typeof ask !== "number" || !Number.isSafeInteger(ask) || ask <= 0) {
+        return undefined;
+      }
+      const choice = record["choice"];
+      if (exactKeys(record, ["type", "ask", "choice"])) {
+        return typeof choice === "number" && Number.isSafeInteger(choice) && choice >= 0
+          ? { type, ask, choice }
+          : undefined;
+      }
+      const text = record["text"];
+      if (exactKeys(record, ["type", "ask", "text"])) {
+        return boundedText(text, 1, MAX_QUESTION_ANSWER_CHARS) && text.trim() !== ""
+          ? { type, ask, text }
+          : undefined;
+      }
+      return exactKeys(record, ["type", "ask", "skip"]) && record["skip"] === true
+        ? { type, ask, skip: true }
+        : undefined;
+    }
     case "undoEdit": {
       const turn = record["turn"];
       const round = record["round"];
@@ -673,6 +712,24 @@ export interface ViewCall {
   review?: ViewReview;
   /** Lot P6c: the card of a calculation (`compute_table`); absent for every other tool. */
   table?: ViewTable;
+  /** Lot P8f: the card of a question (`ask_user`); absent for every other tool. */
+  question?: ViewQuestion;
+}
+
+/**
+ * Lot P8f (D-100): a question of the model, its choices, and, once answered, what the user chose.
+ * `ask` is present while it waits: the number a click sends back.
+ */
+export interface ViewQuestion {
+  question: string;
+  choices: { label: string; detail?: string }[];
+  ask?: number;
+  /** The place of the choice made; absent for an answer in words, Skip or no answer. */
+  chosen?: number;
+  /** The user's own words, as they answered. */
+  text?: string;
+  /** The user left the choice to the model. */
+  skipped?: true;
 }
 
 /**
@@ -836,6 +893,13 @@ export type ViewTurn =
       canUndoAll?: true;
       /** Lot P2t: the last answer, a plan, offers to carry it out in a mode of the user's choice. */
       planChoices?: true;
+      /**
+       * Lot P8f (D-100): with `planChoices`, once the plan's document was opened, the line that says
+       * what Start will send (its changed text, its comments) and that the comments may be lost.
+       */
+      planDocument?: string;
+      /** Lot P8f: with `planChoices`, the editor can open the plan as a document (its button). */
+      planOpen?: true;
       /**
        * Lot P2s: the reasoning that came before the final text, bounded for the display (the answer
        * ended) or its newest lines (the answer is coming, display `full` only).

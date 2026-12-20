@@ -112,6 +112,12 @@
  * `--keep-pages <folder>` copies task 38's project, as each run left it, into
  * `<folder>/<model>.<arm>.run<n>`, for the design checks of `design-check.ts`.
  *
+ * Lot P8f (D-100) adds task 46 (`questions-task.ts`: eight requests, three that leave out what
+ * matters and five clear ones; the played user stops the answer once a question is shown) and
+ * `--questions all|plan|none` (where `ask_user` is offered; `none` by default, so that earlier
+ * measures keep their requests), and `--questions-set main|held` (the eight, or five requests kept
+ * apart to check a reworded sentence). Each line says `asked`, `unclear` and the questions written.
+ *
  * It drives the panel's own `ChatSession` without the editor: the real file system (read only),
  * an in-memory store, a proposed edit always rejected; the system prompt and the tools are the
  * panel's as it ships. Tasks 1 to 5 run in `--server-copy`, 6 to 11 in `--desktop-copy`
@@ -223,6 +229,14 @@ import {
   checkSkillAnswer,
   writeSkillsProject,
 } from "./skills-task";
+import {
+  QUESTIONS_TASK_NUMBER,
+  QUESTION_REQUESTS,
+  HELD_OUT_REQUESTS,
+  checkQuestionAnswer,
+  writeQuestionsProject,
+} from "./questions-task";
+import { ASK_USER } from "../../src/questions";
 import {
   RENAME_TASK,
   RENAME_TASK_NUMBER,
@@ -622,7 +636,7 @@ function desktopEngine(): TableEngine {
       openChannel({
         places: desktopChannelPlaces(process.platform, process.env),
         platform: process.platform,
-        extensionVersion: "0.37.0",
+        extensionVersion: "0.38.0",
         readText: (file) => readTextFile(file),
         ...(openMs === undefined ? {} : { openMs }),
       }),
@@ -702,6 +716,8 @@ async function main(): Promise<void> {
       skills: { type: "string", default: "on" },
       "extension-skills": { type: "string", default: "off" },
       "keep-pages": { type: "string" },
+      questions: { type: "string", default: "none" },
+      "questions-set": { type: "string", default: "main" },
     },
   });
   // Lot P8b: whether task 37's three skills are in the user's folder (`off`: an empty catalogue).
@@ -730,6 +746,16 @@ async function main(): Promise<void> {
     if (absent.length > 0) {
       throw new Error(`No such skill in ${extensionSkills}: ${absent.join(", ")}.`);
     }
+  }
+  // Lot P8f: where `ask_user` is offered (task 46 measures it).
+  const questions = values.questions;
+  if (questions !== "all" && questions !== "plan" && questions !== "none") {
+    throw new Error("--questions takes all, plan or none.");
+  }
+  const questioning = questions === "all" || (questions === "plan" && values.mode === "plan");
+  const questionSet = values["questions-set"];
+  if (questionSet !== "main" && questionSet !== "held") {
+    throw new Error("--questions-set takes main or held.");
   }
   // Lot P7f: whether `rename_symbol` is offered (tasks 35 and 36), and the project they change.
   const rename = values.rename;
@@ -842,6 +868,8 @@ async function main(): Promise<void> {
     extensionArm !== "off"
       ? [USE_SKILL]
       : []),
+    // Lot P8f: the question, where `--questions` offers it.
+    ...(questioning ? [ASK_USER] : []),
   ];
   const logs: CallRecord[] = [];
   let state: ViewState | undefined;
@@ -858,7 +886,17 @@ async function main(): Promise<void> {
         state = message.state;
         // Lot P5b: a command's card is clicked as the user would; any other question is a change.
         const click = answerCard(state, commanding);
-        if (click !== undefined) {
+        // Lot P8f: a question's card is never answered by the bench: the answer is stopped, and
+        // only whether it asked is scored.
+        const shown = state.turns.at(-1);
+        const asking =
+          shown?.role === "assistant" &&
+          (shown.steps ?? []).some((round) =>
+            round.calls.some((call) => call.question?.ask !== undefined),
+          );
+        if (asking === true) {
+          void holder.session?.receive({ type: "stop" });
+        } else if (click !== undefined) {
           void holder.session?.receive(click);
         } else if (state.phase === "approval") {
           // Lot P7f: tasks 35 and 36 accept what waits (a deletion always does), as the user would;
@@ -980,6 +1018,7 @@ async function main(): Promise<void> {
     ...(compactShare === undefined ? {} : { compactShare }),
     // Lot P7f: `rename_symbol` is offered only with `--rename on` (the panel never, D-093).
     offerRename: rename === "on",
+    offerQuestions: questions,
   });
   holder.session = session;
   await session.refreshModels();
@@ -1672,6 +1711,43 @@ async function main(): Promise<void> {
         delete renaming.played;
         delete renaming.accept;
         made.remove();
+        continue;
+      }
+      if (number === QUESTIONS_TASK_NUMBER) {
+        // Lot P8f: eight requests, each in a new conversation of a fresh project whose edits are
+        // applied; the answer is stopped once a question is shown.
+        const requests = questionSet === "held" ? HELD_OUT_REQUESTS : QUESTION_REQUESTS;
+        for (const [index, request] of requests.entries()) {
+          const made = writeQuestionsProject();
+          editing.folder = made.folder;
+          roots.current = made.folder;
+          await startConversation();
+          await measure(
+            () => session.receive({ type: "send", text: request.text }),
+            run,
+            number,
+            number,
+            index + 1,
+            false,
+            () => {
+              const turn = session.conversation.turns.at(-1);
+              const answer = turn?.role === "assistant" ? turn : undefined;
+              const check = checkQuestionAnswer(answer, request);
+              return {
+                score: check.right ? "right" : "wrong",
+                met: [],
+                missed: [],
+                extras: [],
+                unclear: request.unclear,
+                questionsArm: questions,
+                questionSet,
+                ...check,
+              };
+            },
+          );
+          delete editing.folder;
+          made.remove();
+        }
         continue;
       }
       if (number === SKILLS_TASK_NUMBER) {

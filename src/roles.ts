@@ -14,6 +14,7 @@ import { COMMAND_OUTPUT, RUN_COMMAND } from "./commands";
 import { languageSentence } from "./language";
 import { cutAtLine, memoryLimitChars } from "./memory";
 import { ALIAS_PATTERN, ROLE_ID_PATTERN } from "./protocol";
+import { ASK_USER } from "./questions";
 import { OPEN_REPOSITORY } from "./repositories";
 import { USE_SKILL } from "./skills";
 import { COMPUTE_TABLE } from "./tables";
@@ -227,7 +228,12 @@ export function filterTools(
   tools: readonly ToolDefinition[],
   allowed: ReadonlySet<ToolName> | undefined,
 ): readonly ToolDefinition[] {
-  return allowed === undefined ? tools : tools.filter((tool) => allowed.has(tool.function.name));
+  return allowed === undefined
+    ? tools
+    : tools.filter(
+        // Lot P8f (D-100): a question is no capability of a role: it stays wherever it is offered.
+        (tool) => allowed.has(tool.function.name) || tool.function.name === ASK_USER,
+      );
 }
 
 /** The most characters of a role's instructions for a window, as the memory file (an eighth). */

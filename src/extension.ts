@@ -53,6 +53,7 @@ import {
   formatReport,
   PANEL,
   PROBLEMS_PANEL,
+  PLAN_EDITOR,
   REVIEW_EDITOR,
   STATUS_LABELS,
   STATUS_TOOLTIP,
@@ -91,6 +92,7 @@ import {
 import type {
   EditorSource,
   PickedImage,
+  PlanDocuments,
   ReviewDesk,
   SessionResolution,
   SessionWorkspace,
@@ -168,6 +170,9 @@ const COMMANDS = {
   acceptChange: `${PREFIX}.acceptChange`,
   rejectChange: `${PREFIX}.rejectChange`,
   reviewChanges: `${PREFIX}.reviewChanges`,
+  // Lot P8f: a comment put on a line of a plan's document, and its removal.
+  planComment: `${PREFIX}.planComment`,
+  planCommentDelete: `${PREFIX}.planCommentDelete`,
 } as const;
 
 /**
@@ -444,6 +449,189 @@ function memoryDocuments(): {
     },
     forget: (uri) => void kept.delete(uri.toString()),
   };
+}
+
+/** Lot P8f (D-100): the scheme of the plans' documents, held in memory only. */
+const PLAN_SCHEME = "assistant-cabinet-coder-plan";
+/** Lot P8f: how long the text of a plan rests before it is saved in memory and the panel told. */
+const PLAN_SETTLE_MS = 300;
+
+/** Lot P8f: a plan opened beside the panel: its document, its comments, and whom to tell. */
+interface OpenPlan {
+  uri: vscode.Uri;
+  text: string;
+  threads: Set<vscode.CommentThread>;
+  changed: () => void;
+  timer?: ReturnType<typeof setTimeout>;
+}
+
+/**
+ * Lot P8f (D-100): a plan as a document beside the panel, writable, with the editor's comments on
+ * its lines. Nothing reaches the disk: the text is saved in memory as it is typed (so closing its
+ * tab asks nothing), and the comments live in the editor until Start or Ask for a new plan.
+ */
+function planDocuments(): { plans: PlanDocuments; registration: vscode.Disposable } {
+  const documents = memoryDocuments();
+  const opened = new Map<string, OpenPlan>();
+  const controller = vscode.comments.createCommentController(
+    `${PREFIX}.plan`,
+    PLAN_EDITOR.controller,
+  );
+  controller.options = { prompt: PLAN_EDITOR.prompt, placeHolder: PLAN_EDITOR.placeholder };
+  let counter = 0;
+
+  const entryOf = (uri: vscode.Uri | undefined): OpenPlan | undefined =>
+    uri === undefined
+      ? undefined
+      : [...opened.values()].find((entry) => entry.uri.toString() === uri.toString());
+  const documentOf = (uri: vscode.Uri): vscode.TextDocument | undefined =>
+    vscode.workspace.textDocuments.find((each) => each.uri.toString() === uri.toString());
+
+  controller.commentingRangeProvider = {
+    provideCommentingRanges: (document) =>
+      entryOf(document.uri) === undefined
+        ? []
+        : [new vscode.Range(0, 0, Math.max(0, document.lineCount - 1), 0)],
+  };
+
+  /** The text rests: it is saved in memory (the tab is never dirty) and the panel is told. */
+  function settle(entry: OpenPlan): void {
+    clearTimeout(entry.timer);
+    entry.timer = setTimeout(() => {
+      const document = documentOf(entry.uri);
+      if (document?.isDirty === true) {
+        void document.save().then(undefined, () => undefined);
+      }
+      entry.changed();
+    }, PLAN_SETTLE_MS);
+  }
+
+  function bodyText(body: string | vscode.MarkdownString): string {
+    return typeof body === "string" ? body : body.value;
+  }
+
+  const plans: PlanDocuments = {
+    show: async (key, text, changed) => {
+      let entry = opened.get(key);
+      if (entry === undefined) {
+        counter += 1;
+        const uri = vscode.Uri.from({ scheme: PLAN_SCHEME, path: "/Plan.md", query: `${counter}` });
+        documents.set(uri, text);
+        entry = { uri, text, threads: new Set(), changed };
+        opened.set(key, entry);
+      } else {
+        entry.changed = changed;
+      }
+      const document = await vscode.workspace.openTextDocument(entry.uri);
+      await vscode.window.showTextDocument(document, {
+        viewColumn: vscode.ViewColumn.Beside,
+        preview: false,
+      });
+    },
+    read: (key) => {
+      const entry = opened.get(key);
+      if (entry === undefined) {
+        return undefined;
+      }
+      const comments = [...entry.threads].flatMap((thread) =>
+        thread.comments.map((comment) => ({
+          line: (thread.range?.start.line ?? 0) + 1,
+          text: bodyText(comment.body),
+        })),
+      );
+      return { text: documentOf(entry.uri)?.getText() ?? entry.text, comments };
+    },
+    close: async (key) => {
+      const entry = opened.get(key);
+      if (entry === undefined) {
+        return;
+      }
+      opened.delete(key);
+      clearTimeout(entry.timer);
+      for (const thread of entry.threads) {
+        thread.dispose();
+      }
+      const document = documentOf(entry.uri);
+      if (document?.isDirty === true) {
+        await document.save();
+      }
+      const tabs = vscode.window.tabGroups.all
+        .flatMap((group) => group.tabs)
+        .filter(
+          (tab) =>
+            tab.input instanceof vscode.TabInputText &&
+            tab.input.uri.toString() === entry.uri.toString(),
+        );
+      if (tabs.length > 0) {
+        await vscode.window.tabGroups.close(tabs, true);
+      }
+      documents.forget(entry.uri);
+    },
+  };
+
+  // A window closed while a plan was open: its document has nothing to show any more.
+  const stale = vscode.window.tabGroups.all
+    .flatMap((group) => group.tabs)
+    .filter(
+      (tab) => tab.input instanceof vscode.TabInputText && tab.input.uri.scheme === PLAN_SCHEME,
+    );
+  for (const tab of stale) {
+    documents.set((tab.input as vscode.TabInputText).uri, "", true);
+  }
+  if (stale.length > 0) {
+    void vscode.window.tabGroups.close(stale, true).then(undefined, () => undefined);
+  }
+
+  const registration = vscode.Disposable.from(
+    vscode.workspace.registerFileSystemProvider(PLAN_SCHEME, documents.provider, {
+      isCaseSensitive: true,
+    }),
+    controller,
+    vscode.workspace.onDidChangeTextDocument((event) => {
+      const entry = entryOf(event.document.uri);
+      if (entry !== undefined && event.contentChanges.length > 0) {
+        entry.text = event.document.getText();
+        settle(entry);
+      }
+    }),
+    // The comment written in a thread's box, on a line of a plan.
+    vscode.commands.registerCommand(COMMANDS.planComment, (reply: vscode.CommentReply) => {
+      const entry = entryOf(reply?.thread?.uri);
+      if (entry === undefined || reply.text.trim() === "") {
+        return;
+      }
+      const thread = reply.thread;
+      thread.comments = [
+        ...thread.comments,
+        {
+          body: reply.text,
+          mode: vscode.CommentMode.Preview,
+          author: { name: PLAN_EDITOR.author },
+          contextValue: "planComment",
+        },
+      ];
+      thread.collapsibleState = vscode.CommentThreadCollapsibleState.Expanded;
+      entry.threads.add(thread);
+      settle(entry);
+    }),
+    vscode.commands.registerCommand(COMMANDS.planCommentDelete, (target: vscode.Comment) => {
+      for (const entry of opened.values()) {
+        for (const thread of entry.threads) {
+          if (!thread.comments.includes(target)) {
+            continue;
+          }
+          thread.comments = thread.comments.filter((comment) => comment !== target);
+          if (thread.comments.length === 0) {
+            entry.threads.delete(thread);
+            thread.dispose();
+          }
+          settle(entry);
+          return;
+        }
+      }
+    }),
+  );
+  return { plans, registration };
 }
 
 /** Lot P5c: a proposal shown in a diff: its two sides, its review and the bars under its changes. */
@@ -1481,6 +1669,8 @@ function editorWorkspace(
   registration: vscode.Disposable;
 } {
   const diffs = proposalDiffs();
+  // Lot P8f: the plans opened as documents beside the panel.
+  const planDocs = planDocuments();
   const commands = editorCommands();
   const terminals = editorTerminals(commands.own);
 
@@ -1565,6 +1755,7 @@ function editorWorkspace(
     updateProposal: diffs.update,
     closeProposal: diffs.close,
     showFiles: diffs.showFiles,
+    plans: planDocs.plans,
     applyProposal: async (proposal) => {
       const uri = vscode.Uri.file(proposal.absolute);
       const edit = new vscode.WorkspaceEdit();
@@ -1679,6 +1870,7 @@ function editorWorkspace(
     workspace,
     registration: vscode.Disposable.from(
       diffs.registration,
+      planDocs.registration,
       commands.registration,
       terminals.registration,
     ),

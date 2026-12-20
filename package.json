@@ -2,7 +2,7 @@
   "name": "assistant-cabinet-coder",
   "displayName": "Assistant Cabinet Coder",
   "description": "A chat panel with a coding agent for the models of an Assistant Cabinet server.",
-  "version": "0.37.0",
+  "version": "0.38.0",
   "publisher": "assistantcabinet",
   "icon": "images/icon.png",
   "license": "MIT",
@@ -158,6 +158,17 @@
         "command": "assistantCabinetCoder.reviewChanges",
         "title": "Review the Conversation's Changes",
         "category": "Assistant Cabinet Coder"
+      },
+      {
+        "command": "assistantCabinetCoder.planComment",
+        "title": "Add Comment",
+        "category": "Assistant Cabinet Coder"
+      },
+      {
+        "command": "assistantCabinetCoder.planCommentDelete",
+        "title": "Delete Comment",
+        "category": "Assistant Cabinet Coder",
+        "icon": "$(trash)"
       }
     ],
     "keybindings": [
@@ -225,6 +236,28 @@
         {
           "command": "assistantCabinetCoder.rejectChange",
           "when": "resourceScheme == assistant-cabinet-coder-proposal"
+        },
+        {
+          "command": "assistantCabinetCoder.planComment",
+          "when": "false"
+        },
+        {
+          "command": "assistantCabinetCoder.planCommentDelete",
+          "when": "false"
+        }
+      ],
+      "comments/commentThread/context": [
+        {
+          "command": "assistantCabinetCoder.planComment",
+          "when": "commentController == assistantCabinetCoder.plan",
+          "group": "inline"
+        }
+      ],
+      "comments/comment/title": [
+        {
+          "command": "assistantCabinetCoder.planCommentDelete",
+          "when": "commentController == assistantCabinetCoder.plan && comment == planComment",
+          "group": "inline"
         }
       ],
       "comments/commentThread/title": [

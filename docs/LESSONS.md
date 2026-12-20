@@ -843,3 +843,27 @@ Two corrections followed, each measured with 5 runs: refusing an aliased rename 
 20 December 2026, Lot P8e. The narrow panel was measured at 290 points and passed; the owner dragged the panel's edge as far as it went, 159 points, and the chips were cut to one letter and the `/` menu scrolled sideways.
 
 **Rule:** a layout is looked at at the smallest width the editor allows (drag the edge to its end), as well as at the widths named by the lot.
+
+## 140. A tool offered by default changes every request the tests pinned
+
+20 December 2026, Lot P8f. `ask_user` was first offered in every session, as the panel offers it. Twenty existing tests failed at once: they compare whole requests (the memory, the modes, the roles, the language, the agent loop, the skills) and every request now had one tool and one sentence more. The tests were right: the requests had changed for every user.
+
+**Rule:** a new tool is off for a session built without its option, and the panel turns it on; a test that pins a request stays as it was, and the new tool's own tests say where it is offered.
+
+## 141. The compiled folder rebuilt while a sitting ran from it
+
+20 December 2026, Lot P8f. While the first sitting of task 46 ran from `out/`, the agent compiled again for the bench's next option; the build starts by deleting `out/`. The sitting was not harmed only because every module it needs was loaded at its start; a module loaded later would have been missing, and a sentence changed in `src/` would have reached the middle of a measure.
+
+**Rule:** a sitting runs from its own copy of the compiled folder (made before it starts, removed after), started with `NODE_PATH` set to the project's `node_modules` (the bench needs the development modules: the first copy stopped at once on `typescript`); `out/` is then free for the work that goes on.
+
+## 142. A tracked file is changed with the editing tool, even for a long mechanical change
+
+20 December 2026, Lot P8f. Threading one more argument through `tools.ts` looked mechanical, and a small script was written to do it. It was deleted before it ran, and the change was made with the editing tool (lesson 125): a script that rewrites a tracked file shows no diff before it acts and can match more than it should. Later the same day, with this lesson already written, a script put the measure's table into `docs/DECISIONS.md` in place of a mark; its diff was read at once (30 lines added, nothing else) and the indentation it lost was mended with the editing tool. Knowing the rule did not stop the habit. Counted at the end of the lot: `sed -i` also changed tracked files about fifteen times (lines of `test/bench/context-bench.ts`, of the new tests, one line each of `AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/DECISIONS.md` and `docs/LESSONS.md`), each checked by printing the lines after, then by the compiler, the linter, the formatter and the full suite. Nothing wrong was found, but lessons 27, 37, 41 and 125 forbid exactly this, and the owner was told at the end of the lot.
+
+**Rule:** lesson 125 holds for every tracked file and every new file of the lot, whatever the size of the change; a long change is made in several edits. Before a shell command, the agent asks itself whether it writes a file of the repository: if so, the editing tool instead.
+
+## 143. A human test that waits on what a model chooses to do
+
+20 December 2026, the human test of Lot P8f. Steps 1 and 2 pasted a request the bench had seen draw a card 3 times in 5, and asked the owner to try again up to three times when no card came. In the real panel, answering in French, it drew one in five. The owner did not know a try had failed, took the plan's buttons for the card, and pasted the same text again and again; one try went out in the wrong mode; the one card she answered was folded out of sight; and after the reload seven conversations had the same title. She found the test disordered, rightly. The steps were rewritten so that the text asks the model to ask, and each conversation begins with its own words; all six steps then passed at the first try.
+
+**Rule:** a human test checks what the product does with a behaviour, not how often a model shows it (that is the bench's measure). A step that needs the model to do something gives a text that asks for it plainly; every conversation of a test has a title of its own; and the agent checks after each step, before the next, that what the step needs really happened, and says so to the owner in one line.

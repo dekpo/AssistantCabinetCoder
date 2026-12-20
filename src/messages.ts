@@ -452,6 +452,8 @@ export const AGENT_PANEL = {
   renameTarget: "{name} to {newName} (from {path})",
   // Lot P8b: a skill the model chose, by its name.
   toolSkill: "Skill",
+  // Lot P8f: a question the model asks, with its choices.
+  toolQuestion: "Question",
   toolOther: "Tool",
   // The target of a List line for the workspace folder itself, when its name is not known.
   projectFolder: "the project folder",
@@ -678,6 +680,14 @@ export const REVIEW_EDITOR = {
   renameTitle: "Proposed rename",
 } as const;
 
+/** Lot P8f (D-100): the texts of a plan's document and of its comments, in the editor. */
+export const PLAN_EDITOR = {
+  controller: "Cabinet Coder: plan",
+  author: "You",
+  prompt: "Comment this line of the plan",
+  placeholder: "What should change here? Start or Ask for a new plan sends it.",
+} as const;
+
 const TOOL_REASON_NOTES: Record<ToolReason, string> = {
   unknown_tool: "unknown tool",
   invalid_arguments: "invalid arguments",
@@ -757,6 +767,10 @@ export const MODE_PANEL = {
   planStartEdit: "Start in Accept edits",
   planStartAuto: "Start in Auto",
   planKeep: "Keep planning",
+  // Lot P8f (D-100): the plan as a document beside, and a new plan asked from its comments.
+  planOpen: "Open the plan",
+  planOpenTitle: "Open the plan beside, to change its text or comment its lines",
+  planRevise: "Ask for a new plan",
   // The undo of an applied edit.
   undo: "Undo",
   undoAll: "Undo all",
@@ -1189,6 +1203,8 @@ export const PROGRESS_PANEL = {
   doingRename: "Asking the editor to rename",
   // Lot P8b: the text of a skill.
   doingSkill: "Reading a skill",
+  // Lot P8f: a question waits for the user.
+  doingQuestion: "Waiting for your answer",
   // The title of a step's reasoning, folded.
   thought: "Thought",
   // Many finished calls of one kind in a row become one node with this title.
@@ -1208,6 +1224,7 @@ export const PROGRESS_PANEL = {
   groupMove: "Moved {n} files",
   groupRename: "Renamed {n} names",
   groupSkill: "Read {n} skills",
+  groupQuestion: "Asked {n} questions",
   groupOther: "Used a tool {n} times",
   // Added to a group's title when some of its calls failed, so a closed group never looks clean.
   groupFailed: "{n} failed",
@@ -1820,4 +1837,41 @@ export const TOOL_NOTES = {
     return `${errors === 1 ? "1 error" : `${errors} errors`}, ${total - errors === 1 ? "1 other" : `${total - errors} others`} in ${open}`;
   },
   reason: (reason: ToolReason): string => TOOL_REASON_NOTES[reason],
+  // Lot P8f: what became of a question.
+  questionAnswered: "answered",
+  questionSkipped: "left to the agent",
+  questionRefused: "not asked",
 } as const;
+
+/**
+ * Lot P8f (D-100): the card of a question the model asks: its choices, a free answer and Skip, and,
+ * once answered, what was chosen. Sent to the webview with the other labels.
+ */
+export const QUESTION_PANEL = {
+  questionSkip: "Skip",
+  questionSkipTitle: "Let the agent decide",
+  questionOwn: "Or answer in your own words",
+  questionSend: "Answer",
+  questionKeys: "Press 1 to 4 to choose, or type your answer",
+  questionChosen: "Chosen",
+  questionYouAnswered: "You answered:",
+  questionSkipped: "You let the agent decide.",
+} as const;
+
+/**
+ * Lot P8f (D-100): the line under a plan once its document was opened: what Start will send, and
+ * that the comments live only in the editor until then.
+ */
+export function describePlanDocument(changed: boolean, comments: number): string {
+  const what = [
+    ...(changed ? ["your changes to the plan"] : []),
+    ...(comments === 0 ? [] : [comments === 1 ? "1 comment" : `${comments} comments`]),
+  ];
+  if (what.length === 0) {
+    return "Change the plan's text or comment its lines in the editor; Start then sends the plan as you left it.";
+  }
+  const sent = `Start sends ${what.join(" and ")}${comments === 0 ? "" : "; Ask for a new plan sends the comments and stays in Plan"}.`;
+  return comments === 0
+    ? sent
+    : `${sent} The comments are kept only while this window is open: closing it loses them.`;
+}

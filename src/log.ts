@@ -75,6 +75,8 @@ export const LOG_TOOL_NAMES = [
   "rename_symbol",
   // Lot P8b (D-094): the text of a skill; the skill's name is never logged.
   "use_skill",
+  // Lot P8f (D-100): a question with choices; neither the question nor the answer is logged.
+  "ask_user",
   "other",
 ] as const;
 /**
