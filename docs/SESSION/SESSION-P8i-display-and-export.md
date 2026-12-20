@@ -1,5 +1,7 @@
 # Lot P8i: colours in the code, diagrams, and a conversation one can keep
 
+> **Carried by `docs/SESSION/SESSION-P8-night.md` (D-101), on the branch `feat/p8-night`:** that file wins over this one for the launch, the branch and what was to be decided with the owner.
+>
 > **Ready to launch once P8h is merged into `develop`.** It waits for no other project. Written on 17 December 2026 (D-090).
 
 Branch: `feat/p8i-display-and-export`, from `develop`. Version: the next minor one. Estimate: 6 hours, and 10 minutes of test.

@@ -1,5 +1,7 @@
 # Lot P8k: the official documentation of the project's own technologies
 
+> **Carried by `docs/SESSION/SESSION-P8-night.md` (D-101) if the night reaches it, on the branch `feat/p8-night`:** that file wins over this one for the launch, the branch and what was to be decided with the owner.
+>
 > **Launched if time allows before the release** (group D of D-090), once P8d is merged into `develop`. It waits for no other project. Written on 17 December 2026.
 
 Branch: `feat/p8k-official-documentation`, from `develop`. Version: the next minor one. Estimate: 6 hours, and 15 minutes of test.

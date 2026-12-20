@@ -1,8 +1,10 @@
 # Lot P8g: the user's rules, the rules of a folder, and what the agent may remember
 
+> **Carried by `docs/SESSION/SESSION-P8-night.md` (D-101), on the branch `feat/p8-night`:** that file wins over this one for the launch, the branch and what was to be decided with the owner.
+>
 > **Ready to launch once P8f is merged into `develop`.** It waits for no other project. Written on 17 December 2026 (D-090).
 >
-> **Aligned at the end of P8f (20 December 2026, D-100).** The baseline is **2 120 tests, 2 110 pass, 10 skipped, 0 fail**; next free decision **D-101**, lesson **144**, bench task **47**; version **0.39.0** (`package.json`, `package-lock.json`, `test/manifest.test.ts`, the README's install line and the bench's `extensionVersion`). What P8f leaves for it to know:
+> **Aligned at the end of P8f (20 December 2026, D-100).** The baseline is **2 120 tests, 2 110 pass, 10 skipped, 0 fail**; next free decision **D-102** (D-101 is the night's), lesson **144**, bench task **47**; version **0.39.0** (`package.json`, `package-lock.json`, `test/manifest.test.ts`, the README's install line and the bench's `extensionVersion`). What P8f leaves for it to know:
 >
 > - **A tool a small model must call by itself is measured first, in the mode it is meant for.** `ask_user` reached 4 of 15 in Edit with three wordings and is offered in Plan only (D-100 point 3). `propose_memory` is the same kind of tool: measure it with `--mode` as the panel will offer it, and keep requests apart (as task 46's `--questions-set held`) to check that a reworded sentence was not fitted to the measured ones.
 > - **A new tool is off for a session built without its option** (`SessionOptions`, as `offerQuestions`), the panel turns it on: the tests that pin whole requests stay as they are (lesson 140).

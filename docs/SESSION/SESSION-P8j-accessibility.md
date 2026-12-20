@@ -1,5 +1,7 @@
 # Lot P8j: the panel without a mouse and without eyes
 
+> **Carried by `docs/SESSION/SESSION-P8-night.md` (D-101), on the branch `feat/p8-night`:** that file wins over this one for the launch, the branch and what was to be decided with the owner.
+>
 > **Ready to launch once P8i is merged into `develop`**: after the lots that draw new things. Written on 17 December 2026 (D-090).
 
 Branch: `feat/p8j-accessibility`, from `develop`. Version: the next one. Estimate: 6 hours, and 15 minutes of test.

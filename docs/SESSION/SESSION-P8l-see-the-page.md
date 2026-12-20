@@ -1,5 +1,7 @@
 # Lot P8l: the agent sees the page it made
 
+> **Carried by `docs/SESSION/SESSION-P8-night.md` (D-101) if the night reaches it, on the branch `feat/p8-night`:** that file wins over this one for the launch, the branch and what was to be decided with the owner.
+>
 > **Launched if time allows before the release** (group D of D-090), once P7g and P8d are merged into `develop`. It needs a model that sees. Written on 17 December 2026.
 
 Branch: `feat/p8l-see-the-page`, from `develop`. Version: the next minor one. Estimate: 8 hours, and 15 minutes of test.

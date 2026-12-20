@@ -39,7 +39,7 @@ Short form of the binding rules. The practices are in `docs/VIBE-CODING-PRACTICE
 
 ## Sessions
 
-- Every session starts from a prompt file prepared in advance from the implementation plan (`docs/SESSION/SESSION-<lot>.md`), launched by the owner in a **new chat tab**, so that each session leaves its own trace. One chat never runs across lots: at the end of a lot the agent writes the handoff (run record, decisions, lessons) and aligns the next prompt file before stopping, and says which file to launch.
+- Every session starts from a prompt file prepared in advance from the implementation plan (`docs/SESSION/SESSION-<lot>.md`), launched by the owner in a **new chat tab**, so that each session leaves its own trace. One chat never runs across lots: at the end of a lot the agent writes the handoff (run record, decisions, lessons) and aligns the next prompt file before stopping, and says which file to launch. **One exception, named by the owner:** the night of 20 to 21 December 2026 carries lots P8g to P8l in one chat, from `docs/SESSION/SESSION-P8-night.md`, without a question to her (D-101).
 
 ## The owner's computer
 

@@ -1,5 +1,7 @@
 # Lot P8h: change a selection in the editor, without the panel
 
+> **Carried by `docs/SESSION/SESSION-P8-night.md` (D-101), on the branch `feat/p8-night`:** that file wins over this one for the launch, the branch and what was to be decided with the owner.
+>
 > **Ready to launch once P8g is merged into `develop`.** It waits for no other project. Written on 17 December 2026 (D-090).
 
 Branch: `feat/p8h-edit-in-place`, from `develop`. Version: the next minor one. Estimate: 7 hours, and 15 minutes of test.
