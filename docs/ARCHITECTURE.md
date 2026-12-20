@@ -547,3 +547,12 @@ Everything that knows about a calculation is in `src/tables.ts`; the editor give
 6. **The bench**: task 37 (`test/bench/skills-task.ts`, `--skills on|off`), three invented skills in the user's folder and fifteen requests, each in a new conversation.
 
 **Rule:** a skill is a method, never a permission; nothing of its name, description or text reaches the log, which counts the skills offered (`skills=`).
+
+## The bench of real tasks (Lot P8c, D-095)
+
+Nothing of `src/` changes; the bench only. How to run it and the baseline's table: `docs/REAL-TASKS-BENCH.md`.
+
+1. **The tasks** (`test/bench/real-*.ts`, listed in `real-list.ts`, numbers 38 to 45): each a `RealTask` (`real-tasks.ts`) with its request, its invented project, the programs it needs (`node`, `npm`, `python`, `browser`), its scorer, a right version and three wrong ones. A task whose program is missing on the computer is skipped with its reason (`missingProgram`); nothing is downloaded.
+2. **Running** (`real-tasks.runIn`): only inside a temporary folder whose name starts with `acc-real-task-`, with a minimal environment, under `sandbox-exec` on macOS (the loopback only, no writing outside). Hidden tests are written beside the project after the run, never inside it (`hiddenPython`, `hiddenNode`, read by test name). The page of task 38 is opened by `real-browser.openPage` in a headless Chrome or Edge over the DevTools protocol (Node's own `WebSocket`), with every host name unresolved.
+3. **The played user** (`context-bench.ts`, `--mode edit --commands on --rename off`, which the bench requires for these tasks): every change that waits is accepted; a command's card is run when `acceptedCommand` gives its words (the test commands of such projects) and rejected otherwise; the played editor makes the folders of a new file, as the editor's file service does.
+4. **The checks of the scorers**: `real-check.ts`, run by hand before a sitting (the project as given fails, the right one passes, the three wrong ones fail); the pure parts in `test/real-tasks.test.ts`. **The table**: `real-table.ts`, from the bench's lines.

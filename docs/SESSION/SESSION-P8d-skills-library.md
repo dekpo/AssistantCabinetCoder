@@ -8,6 +8,21 @@ Branch: `feat/p8d-skills-library`, from `develop`. Version: the next minor one. 
 
 A developer who does not master every technology must get work that holds: tests that test, pages that are clean and usable by everyone, no open door. Local models know less than the large ones; a short method at the right moment is the cheapest way to help them. "A first set, limited but of great quality, rather than a gigantic library" (the owner's brief).
 
+## Facts from Lot P8c (20 December 2026, D-095), binding
+
+- **The bench of real tasks** is bench tasks 38 to 45 (`docs/REAL-TASKS-BENCH.md`: what each task asks, how it is scored, how to run it again, the baseline and the faults). Run them with `--mode edit --commands on --rename off --answers-file ...`, five runs a task, and build the table with `real-table.js` over the lines and the kept answers. Next free: decision **D-096**, lesson **132**, bench task **46**; the suite counts **2 037 tests** (2 029 pass, 8 skipped).
+- **The baseline without skills**, out of 40 (eight tasks, five runs): `coder-compact` 29, `coder-mini` 24, `coder-medium` 25, `coder-large` 38. `coder-large` leaves almost nothing to win (it also passed 5 of 5 in the panel on tasks 40, 43 and 41); **a skill is measured on the three smaller models**, where the room is. The bar "two runs more of ten" means two sittings of five runs against the baseline's five, the same model and the same task.
+- **The faults seen most often**, the list that chooses the skills (D-095 point 7):
+  - (a) a tool invented to write a file (`write_file`, `create_file`, `open_file`): 38 calls, most in tasks 38 and 39;
+  - (b) a part of the request left out: 39 `DELETE` 10 runs of 20; 40 the fix made only for the user's own case (any case of the tier 7, silver 5) → `debug`;
+  - (c) a move that changes the behaviour, and edits whose text is not found: 42, 10 of 20 passed, 31 `text_not_found` → `refactor` rises;
+  - (d) a path checked by a bare prefix: 43, 8 runs; files left broken by an edit (`coder-medium` 0 of 5 on 43) → `security-review`;
+  - (e) tests written outside the asked folder: 41, 3 runs → `write-tests`;
+  - (f) a pass claimed that was not true: 21 runs of 160;
+  - (g) shell commands where a tool or a test command would do (`mkdir -p`, `python -c`, `cd /testbed`, `cat`, pipes).
+- **Little to teach:** 44 (18 of 20) and 45 (20 of 20). 38, the page, passed 18 of 20: its score counts labels and figures, not design, so `design-interface` needs the measure of task 3 below and cannot lean on task 38 alone. No task measures `plan-a-new-project` yet.
+- **Lesson 131 and lesson 71:** an escape written with the editing tool arrives as the character itself; a scorer's pattern is checked with `npm run lint` and the ASCII check before it is trusted.
+
 ## The first five (P8c's list of faults may change them)
 
 | Skill                | What it must change                                                                                                                                |
