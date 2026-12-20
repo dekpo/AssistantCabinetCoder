@@ -69,6 +69,22 @@ A task is one file `test/bench/real-<name>.ts` exporting a `RealTask` (`test/ben
 | coder-medium  | 11              | 12           | 32 362               | 871                  | 74                          | 1                 | 9                        | 1              |
 | coder-large   | 46              | 8            | 27 115               | 1 440                | 51                          | 10                | 2                        | 0              |
 
+## Measuring a skill of the extension (Lot P8d)
+
+- `--extension-skills off|all|<names>` (tasks 38 to 45 only; `off` by default) offers the extension's folder `skills/`, found beside the compiled `out/`, as the panel's third place; names set apart by commas offer only those, the others switched off as **Manage > Skills** does. Each line then gives `extensionSkills`, `skillsOffered` (how many the request carried) and `skillCalls` (the skills the model opened). Run a sitting from a copy of `out/` and `skills/`, so that the text measured cannot change while it runs (lesson 132).
+- `--keep-pages <folder>` keeps the page task 38 leaves in each run, as `<folder>/<model>.<arm>.run<n>`.
+- `node out/test/bench/design-check.js <pages folder> --lines <file.jsonl> ... [--shots <folder>] [--blind <folder> --key <file>]` counts five design checks on each kept page in a headless Edge or Chrome (a label for each field, contrast, no sideways scroll at 360 pixels, an empty bill handled, the result read aloud), joins each page to its run's pass, takes pictures at 1 024 and 360 pixels, and draws five pages with a skill and five without, shuffled, for a blind look, the key in its own file.
+
+D-097 gives the measure and its results: five skills written, none shipped. The same day's sitting without any skill (20 December 2026, 08:11 to 09:19, server 0.1.19):
+
+| Model         | 38 tip-page | 39 library | 40 invoicing | 41 textkit | 42 reports | 43 notes | 44 sales-report | 45 bookings | All   |
+| ------------- | ----------- | ---------- | ------------ | ---------- | ---------- | -------- | --------------- | ----------- | ----- |
+| coder-compact | 5/5         | 2/5        | 3/5          | 4/5        | 3/5        | 4/5      | 5/5             | 5/5         | 31/40 |
+| coder-mini    | 3/5         | 1/5        | 2/5          | 5/5        | 1/5        | 4/5      | 2/5             | 5/5         | 23/40 |
+| coder-medium  | 5/5         | 3/5        | 5/5          | 2/5        | 2/5        | 4/5      | 5/5             | 2/5         | 28/40 |
+
+Between this sitting and P8c's, the same model moves by up to three runs of five on one task: read a difference of one or two runs of five as noise.
+
 ## The faults seen most often (all four models, 20 runs a task)
 
 This list chooses the skills of Lot P8d.
