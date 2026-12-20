@@ -142,7 +142,9 @@ export function registerChatView(
     post: (message) => {
       void current?.webview.postMessage(message);
     },
-    makeSession: (host) => new ChatSession(host),
+    // Lot P8f (D-100): the question with choices is offered in Plan only: in the other modes
+    // `coder-medium` asked in at most 4 of 15 unclear requests (the rule wanted 10).
+    makeSession: (host) => new ChatSession(host, { offerQuestions: "plan" }),
     ...(deps.openChannel === undefined ? {} : { openChannel: deps.openChannel }),
     // Lot P6b: the editor's own `focusedView` stays empty for a view like this one (measured on
     // VS Code 1.143.1), so the page says it, and the condition of the panel's key is ours.

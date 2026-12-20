@@ -2080,6 +2080,139 @@
     return node;
   }
 
+  // --- Lot P8f (D-100): a question of the model, with its choices -------------------------------
+
+  // The card that waits: its number, the button or field that had the focus, and the words typed
+  // in its field, kept through a redraw; and the last card the focus was given to.
+  let questionAsk = undefined;
+  const questionButtons = new Map();
+  let questionField = undefined;
+  const questionDrafts = new Map();
+  let questionFocused = 0;
+
+  function answerQuestion(ask, answer) {
+    const message = { type: "questionAnswer", ask: ask };
+    for (const key of Object.keys(answer)) {
+      message[key] = answer[key];
+    }
+    questionDrafts.delete(ask);
+    post(message);
+  }
+
+  /**
+   * The card of a question: the question, a button for each choice (1 to 4 on the keyboard), a
+   * field for an answer in the user's own words, and Skip. Escape is never an answer. Once
+   * answered, the card shows what was chosen.
+   */
+  function questionNode(call, status) {
+    const question = call.question;
+    const asking = typeof question.ask === "number";
+    const node = el("div", "tool-call question-call " + status);
+    const mark = el("span", "tool-icon");
+    mark.append(icon("tool"));
+    node.append(mark, el("span", "tool-label", call.label));
+    if (call.note && !asking) {
+      node.append(el("span", "tool-note", call.note));
+    }
+    node.append(el("div", "question-text", question.question));
+    const choices = el("div", "question-choices");
+    question.choices.forEach(function (choice, index) {
+      const chosen = question.chosen === index;
+      const button = el("button", "question-choice" + (chosen ? " chosen" : ""));
+      button.append(el("span", "question-number", String(index + 1)));
+      const words = el("span", "question-words");
+      words.append(el("span", "question-label", choice.label));
+      if (typeof choice.detail === "string") {
+        words.append(el("span", "question-detail", choice.detail));
+      }
+      button.append(words);
+      if (asking) {
+        button.addEventListener("click", function (event) {
+          if (event && event.detail > 1) {
+            return;
+          }
+          answerQuestion(question.ask, { choice: index });
+        });
+        questionButtons.set(question.ask + ":" + index, button);
+      } else {
+        button.disabled = true;
+        button.setAttribute("aria-pressed", chosen ? "true" : "false");
+        if (chosen) {
+          button.title = label("questionChosen");
+        }
+      }
+      choices.append(button);
+    });
+    node.append(choices);
+    if (!asking) {
+      if (typeof question.text === "string") {
+        const own = el("div", "question-answer");
+        own.append(
+          el("span", "question-answer-lead", label("questionYouAnswered")),
+          el("span", "question-answer-text", question.text),
+        );
+        node.append(own);
+      } else if (question.skipped === true) {
+        node.append(el("div", "question-answer", label("questionSkipped")));
+      }
+      return node;
+    }
+    questionAsk = question.ask;
+    const own = el("div", "question-own");
+    const field = el("input", "question-field");
+    field.type = "text";
+    field.placeholder = label("questionOwn");
+    field.setAttribute("aria-label", label("questionOwn"));
+    field.value = questionDrafts.get(question.ask) || "";
+    field.addEventListener("input", function () {
+      questionDrafts.set(question.ask, field.value);
+    });
+    const send = el("button", "question-send", label("questionSend"));
+    const sendOwn = function () {
+      if (field.value.trim() !== "") {
+        answerQuestion(question.ask, { text: field.value });
+      }
+    };
+    send.addEventListener("click", sendOwn);
+    field.addEventListener("keydown", function (event) {
+      if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+        event.preventDefault();
+        sendOwn();
+      }
+    });
+    questionField = field;
+    questionButtons.set(question.ask + ":send", send);
+    const skip = el("button", "question-skip", label("questionSkip"));
+    skip.title = label("questionSkipTitle");
+    skip.addEventListener("click", function (event) {
+      if (event && event.detail > 1) {
+        return;
+      }
+      answerQuestion(question.ask, { skip: true });
+    });
+    questionButtons.set(question.ask + ":skip", skip);
+    own.append(field, send, skip);
+    node.append(own, el("div", "question-keys", label("questionKeys")));
+    // The keyboard on the card: a figure chooses (not in the field, where it is text); Escape
+    // answers nothing and stops nothing.
+    node.addEventListener("keydown", function (event) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+      if (event.target === field || event.altKey || event.ctrlKey || event.metaKey) {
+        return;
+      }
+      const figure = /^[1-4]$/.test(event.key) ? Number(event.key) - 1 : -1;
+      if (figure >= 0 && figure < question.choices.length) {
+        event.preventDefault();
+        answerQuestion(question.ask, { choice: figure });
+      }
+    });
+    return node;
+  }
+
   // --- Lot P5c (D-075): an edit change by change, and the files the conversation changed ----------
 
   // The list of the edit that waits, kept through a redraw: its place and the button in use.
@@ -2259,6 +2392,9 @@
     if (call.table && typeof call.table.question === "string") {
       return calculationNode(call, status);
     }
+    if (call.question && typeof call.question.question === "string") {
+      return questionNode(call, status);
+    }
     const node = el("div", "tool-call " + status);
     const iconName = TOOL_ICON_NAMES.indexOf(call.icon) >= 0 ? call.icon : "tool";
     const mark = el("span", "tool-icon");
@@ -2314,8 +2450,22 @@
   }
 
   /** The plan's choices under its answer: carry it out in a mode, or keep planning. */
-  function planChoicesNode() {
+  function planChoicesNode(turn) {
     const node = el("div", "plan-choices");
+    // Lot P8f (D-100): the plan as a document beside, then what Start will send from it.
+    if (turn.planOpen === true) {
+      const open = el("button", "plan-choice plan-open", label("planOpen"));
+      open.title = label("planOpenTitle");
+      open.addEventListener("click", function () {
+        if (!busy()) {
+          post({ type: "openPlan" });
+        }
+      });
+      node.append(open);
+    }
+    if (typeof turn.planDocument === "string") {
+      node.append(el("div", "plan-document-line", turn.planDocument));
+    }
     node.append(el("span", "plan-choices-title", label("planChoices")));
     const choices = [
       ["manual", "planStartManual"],
@@ -2337,6 +2487,15 @@
       input.focus();
     });
     node.append(keep);
+    if (typeof turn.planDocument === "string") {
+      const revise = el("button", "plan-choice revise", label("planRevise"));
+      revise.addEventListener("click", function () {
+        if (!busy()) {
+          post({ type: "revisePlan" });
+        }
+      });
+      node.append(revise);
+    }
     return node;
   }
 
@@ -2892,7 +3051,7 @@
     }
     // Lot P2t: the last answer, a plan, offers to carry it out.
     if (turn.planChoices === true) {
-      node.append(planChoicesNode());
+      node.append(planChoicesNode(turn));
     }
     return node;
   }
@@ -2951,6 +3110,17 @@
     }
     changesList = undefined;
     changeButtons.clear();
+    // Lot P8f: the question's card keeps the button or the field the keyboard is on.
+    let questionKey = undefined;
+    for (const [key, button] of questionButtons) {
+      if (button === document.activeElement) {
+        questionKey = key;
+      }
+    }
+    const inField = questionField !== undefined && questionField === document.activeElement;
+    questionButtons.clear();
+    questionField = undefined;
+    questionAsk = undefined;
     turnsView.replaceChildren();
     turnNodes = [];
     phaseNode = undefined;
@@ -2984,6 +3154,19 @@
     }
     if (choice !== undefined && changeButtons.has(choice)) {
       changeButtons.get(choice).focus({ preventScroll: true });
+    }
+    // Lot P8f: a new question takes the keyboard on its first choice, unless the user is typing.
+    if (inField && questionField !== undefined) {
+      questionField.focus({ preventScroll: true });
+    } else if (questionKey !== undefined && questionButtons.has(questionKey)) {
+      questionButtons.get(questionKey).focus({ preventScroll: true });
+    } else if (questionAsk !== undefined && questionAsk !== questionFocused) {
+      questionFocused = questionAsk;
+      const typing = document.activeElement === input && input.value.trim() !== "";
+      const first = questionButtons.get(questionAsk + ":0");
+      if (!typing && first !== undefined) {
+        first.focus({ preventScroll: true });
+      }
     }
     showNewestOutput();
     if (follow || busy()) {

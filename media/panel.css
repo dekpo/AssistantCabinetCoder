@@ -1728,6 +1728,15 @@ button.mention-mark:hover {
   color: var(--vscode-descriptionForeground);
 }
 
+/* Lot P8f (D-100): what Start will send from the plan's document, on a line of its own. */
+.plan-document-line {
+  flex-basis: 100%;
+  margin: 4px 0;
+  font-size: 0.9em;
+  color: var(--vscode-descriptionForeground);
+  overflow-wrap: anywhere;
+}
+
 /* The living answer (Lot P2s, D-055): a word with moving dots, and a thread along the steps. The
    two brand colours are those of the extension's icon (a blue that turns green). Nothing here
    moves when the user asks for less motion: VS Code's own choice (the class it gives the webview's
@@ -2289,6 +2298,109 @@ body.vscode-reduce-motion .dot {
 
 .command-call.end-passed .tool-note {
   color: var(--vscode-charts-green, var(--vscode-foreground));
+}
+
+/* Lot P8f (D-100): the card of a question. Each part takes a whole line of the card. */
+
+.question-call > div {
+  flex-basis: 100%;
+  min-width: 0;
+}
+
+.question-text {
+  color: var(--vscode-foreground);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.question-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.question-choice {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 4px 8px;
+  border: 1px solid var(--vscode-button-border, var(--vscode-panel-border, transparent));
+  border-radius: 2px;
+  background: var(--vscode-button-secondaryBackground, var(--vscode-button-background));
+  color: var(--vscode-button-secondaryForeground, var(--vscode-button-foreground));
+  text-align: left;
+  font: inherit;
+}
+
+.question-choice:hover:not(:disabled) {
+  background: var(--vscode-button-secondaryHoverBackground, var(--vscode-button-hoverBackground));
+}
+
+.question-choice:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.question-choice.chosen {
+  border-color: var(--vscode-focusBorder);
+  opacity: 1;
+}
+
+.question-number {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.8;
+}
+
+.question-words {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.question-detail {
+  font-size: 0.9em;
+  opacity: 0.85;
+}
+
+.question-own {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.question-field {
+  flex: 1 1 10em;
+  min-width: 0;
+  padding: 3px 6px;
+  border: 1px solid var(--vscode-input-border, transparent);
+  background: var(--vscode-input-background);
+  color: var(--vscode-input-foreground);
+  font: inherit;
+}
+
+.question-send,
+.question-skip {
+  padding: 2px 10px;
+  border: 1px solid var(--vscode-button-border, transparent);
+  border-radius: 2px;
+  background: var(--vscode-button-secondaryBackground, var(--vscode-button-background));
+  color: var(--vscode-button-secondaryForeground, var(--vscode-button-foreground));
+}
+
+.question-keys,
+.question-answer {
+  font-size: 0.9em;
+  overflow-wrap: anywhere;
+}
+
+.question-answer-lead {
+  margin-right: 4px;
 }
 
 /* Lot P6c: the card of a calculation. Each part takes a whole line of the card. */

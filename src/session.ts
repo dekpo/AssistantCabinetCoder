@@ -190,6 +190,7 @@ import {
   BACKGROUND_PANEL_NOTES,
   CHANGE_PANEL,
   DICTATION_PANEL,
+  QUESTION_PANEL,
   CHECKPOINT_PANEL,
   COMMAND_ASK_NOTES,
   COMMAND_INTERRUPTED_NOTE,
@@ -230,6 +231,7 @@ import {
   describeFailure,
   describeLicence,
   describeMemory,
+  describePlanDocument,
   describeSkills,
   describeNoModels,
   describeNoServer,
@@ -330,6 +332,7 @@ import {
   type ViewMention,
   type ViewRound,
   type ViewState,
+  type ViewQuestion,
   type ViewTable,
   type ViewTurn,
   type WebviewMessage,
@@ -359,6 +362,26 @@ import {
   repositoryRoot,
   type RepositoryLibrary,
 } from "./repositories";
+import {
+  MAX_PLAN_CHARS,
+  isChanged,
+  keptComments,
+  reviseMessage,
+  startMessage,
+  type PlanEdit,
+} from "./plans";
+import {
+  ASK_USER,
+  MAX_QUESTIONS,
+  ONE_AT_A_TIME_RESULT,
+  TOO_MANY_QUESTIONS_RESULT,
+  answerOf,
+  answerResult,
+  parseQuestion,
+  savedAnswer,
+  type Question,
+  type QuestionAnswer,
+} from "./questions";
 import { slashMenu, slashRecord } from "./slash";
 import {
   PROJECT_SKILL_FOLDERS,
@@ -467,6 +490,12 @@ export interface SessionWorkspace {
   updateProposal?(proposal: EditProposal): Promise<void>;
   /** Lot P5c: shows what the conversation changed in these files, in the editor. */
   showFiles?(files: readonly FileChanges[]): Promise<void>;
+  /**
+   * Lot P8f (D-100): the plans opened as documents beside the panel, in the editor's memory, by a
+   * key the session gives (the conversation and the answer). Absent (the bench, most tests): no
+   * plan opens, and Start sends the plan as it was written.
+   */
+  plans?: PlanDocuments;
   /** Closes that diff view once the user decided. */
   closeProposal(proposal: EditProposal): Promise<void>;
   /** Applies the change through the editor (so Undo reverts it). */
@@ -777,6 +806,39 @@ export interface SessionOptions {
   backgroundAfterMs?: number;
   /** Lot P7f: whether `rename_symbol` is offered to the model (`OFFER_RENAME`). */
   offerRename?: boolean;
+  /** Lot P8f: in which modes `ask_user` is offered to the model (`OFFER_QUESTIONS`). */
+  offerQuestions?: QuestionModes;
+}
+
+/**
+ * Lot P8f (D-100): the modes where the model may ask a question with choices: every mode (Auto
+ * included, the owner's choice: the user chose to be asked less, not never), Plan only (where a
+ * question costs least), or none. The editor's panel asks for `all` (`panel.ts`); a session made
+ * without the option (the tests, the bench unless `--questions`) offers none, so its requests are
+ * those of the lots before.
+ */
+export type QuestionModes = "all" | "plan" | "none";
+export const OFFER_QUESTIONS: QuestionModes = "none";
+
+/**
+ * Lot P8f (D-100): the editor's side of a plan's document. `show` opens it beside (writable, in
+ * memory) or brings it to the front, and calls `changed` after each change of its text or its
+ * comments; `read` gives what the user left there (`undefined`: never opened in this window);
+ * `close` forgets it and closes its tab.
+ */
+export interface PlanDocuments {
+  show(key: string, text: string, changed: () => void): Promise<void>;
+  read(key: string): PlanEdit | undefined;
+  close(key: string): Promise<void>;
+}
+
+/** Lot P8f: the question of the open answer, from its card to its answer. One at most. */
+interface QuestionCard {
+  callId: string;
+  /** Never used twice in a window: a click names this very card (shared with the commands). */
+  ask: number;
+  question: Question;
+  decide?(answer: QuestionAnswer | "stopped"): void;
 }
 
 /**
@@ -1018,6 +1080,9 @@ export class ChatSession {
   private readonly leaveBackground: () => void;
   private readonly backgroundAfterMs: number;
   private readonly offerRename: boolean;
+  /** Lot P8f: the question that waits for the user's answer, if one does. */
+  private question: QuestionCard | undefined;
+  private readonly offerQuestions: QuestionModes;
   private backgroundTimer: ReturnType<typeof setTimeout> | undefined;
   /**
    * Lot P5b: the digest of each file as the agent last read or wrote it, by conversation and path,
@@ -1041,6 +1106,7 @@ export class ChatSession {
     this.background = host.background ?? new BackgroundDesk();
     this.backgroundAfterMs = options.backgroundAfterMs ?? BACKGROUND_AFTER_MS;
     this.offerRename = options.offerRename ?? OFFER_RENAME;
+    this.offerQuestions = options.offerQuestions ?? OFFER_QUESTIONS;
     // A command that went on, or ended: the line above the message box, and the end in its thread.
     this.leaveBackground = this.background.onChange(() => {
       if (!this.closing) {
@@ -1117,7 +1183,11 @@ export class ChatSession {
   /** Whether a change or a command of the open answer waits for the user's decision. */
   get waitingForUser(): boolean {
     return (
-      this.awaiting !== undefined || this.card?.state === "asking" || this.card?.state === "long"
+      this.awaiting !== undefined ||
+      this.card?.state === "asking" ||
+      this.card?.state === "long" ||
+      // Lot P8f: a question waits for its answer.
+      this.question !== undefined
     );
   }
 
@@ -1925,7 +1995,15 @@ export class ChatSession {
         await this.markDraft(message.text);
         return;
       case "queue":
+        // Lot P8f: what is typed while a question waits answers it, in the user's own words.
+        if (this.question !== undefined) {
+          this.answerQuestion(this.question.ask, { text: message.text });
+          return;
+        }
         await this.enqueue(message.text);
+        return;
+      case "questionAnswer":
+        this.answerQuestion(message.ask, message);
         return;
       case "queueRemove":
       case "queueEdit":
@@ -2096,9 +2174,27 @@ export class ChatSession {
       case "carryOutPlan":
         // Lot P2t: only the last answer, a plan, offers it, and only while nothing runs.
         if (!this.busy && this.planChoicesNow()) {
+          // Lot P8f: the plan as the user left it in its document, with its comments.
+          const text = (await this.planMessage("start")) ?? CARRY_OUT_PLAN_TEXT;
           this.mode = message.mode;
           this.lastPick = message.mode;
-          await this.sendMessage(CARRY_OUT_PLAN_TEXT);
+          await this.sendMessage(text);
+        }
+        return;
+      case "openPlan":
+        // Lot P8f (D-100): the last plan, beside, writable, with comments on its lines.
+        if (!this.busy) {
+          await this.openPlan();
+        }
+        return;
+      case "revisePlan":
+        // Lot P8f: the comments (and the changed text) go back for a new plan, still in Plan.
+        if (!this.busy && this.planChoicesNow()) {
+          const text = await this.planMessage("revise");
+          if (text !== undefined) {
+            this.mode = "plan";
+            await this.sendMessage(text);
+          }
         }
         return;
       case "undoEdit":
@@ -3945,6 +4041,99 @@ export class ChatSession {
     });
   }
 
+  /**
+   * Lot P8f (D-100): shows a question's card and waits for its answer: a choice, words of the
+   * user's own, Skip, or the answer's Stop. No time limit. One question at a time, and at most
+   * `MAX_QUESTIONS` asked in one answer; past that the model is told to decide.
+   */
+  private askUser(
+    callId: string,
+    question: Question,
+    answer: AssistantTurn | undefined,
+    current: readonly ToolStep[],
+    signal: AbortSignal,
+  ): Promise<ToolOutcome> {
+    const refused = (result: string): ToolOutcome => ({
+      status: "failed",
+      result,
+      note: TOOL_NOTES.questionRefused,
+      reason: "too_many_calls",
+    });
+    // A second question of the same step was written before the first was answered.
+    const self = current.findIndex((step) => step.id === callId && step.status === undefined);
+    if (current.slice(0, Math.max(0, self)).some((step) => step.name === ASK_USER)) {
+      return Promise.resolve(refused(ONE_AT_A_TIME_RESULT));
+    }
+    const asked = (answer?.steps ?? [])
+      .flatMap((round) => round.calls)
+      .filter((step) => step.name === ASK_USER && step.answer !== undefined).length;
+    if (asked >= MAX_QUESTIONS) {
+      return Promise.resolve(refused(TOO_MANY_QUESTIONS_RESULT));
+    }
+    if (signal.aborted) {
+      return Promise.resolve({
+        status: "stopped",
+        result: STOPPED_RESULT,
+        note: TOOL_NOTES.stopped,
+      });
+    }
+    lastAsk += 1;
+    const card: QuestionCard = { callId, ask: lastAsk, question };
+    return new Promise((resolve) => {
+      const since = this.host.clock();
+      const settle = (given: QuestionAnswer | "stopped"): void => {
+        if (card.decide === undefined) {
+          return;
+        }
+        delete card.decide;
+        signal.removeEventListener("abort", onAbort);
+        this.waited += Math.max(0, this.host.clock() - since);
+        if (this.question === card) {
+          this.question = undefined;
+        }
+        this.phase = "tool";
+        resolve(
+          given === "stopped"
+            ? { status: "stopped", result: STOPPED_RESULT, note: TOOL_NOTES.stopped }
+            : {
+                status: "done",
+                result: answerResult(question, given),
+                note:
+                  given.kind === "skipped"
+                    ? TOOL_NOTES.questionSkipped
+                    : TOOL_NOTES.questionAnswered,
+                answer: given,
+              },
+        );
+      };
+      const onAbort = (): void => settle("stopped");
+      card.decide = settle;
+      signal.addEventListener("abort", onAbort);
+      this.question = card;
+      this.phase = "approval";
+      this.showBadge(true);
+      this.postState();
+    });
+  }
+
+  /**
+   * Lot P8f: an answer to the open question, from its card or from the message box (what is typed
+   * there while a question waits answers it). Anything that names another card does nothing.
+   */
+  private answerQuestion(
+    ask: number,
+    click: { choice?: number; text?: string; skip?: true },
+  ): void {
+    const card = this.question;
+    if (card === undefined || card.ask !== ask) {
+      return;
+    }
+    const given = answerOf(card.question, click);
+    if (given !== undefined) {
+      card.decide?.(given);
+    }
+  }
+
   /** Waits until no other command of the window runs; `undefined`: stopped meanwhile. */
   private async takeCommandTurn(
     card: CommandCard,
@@ -4768,6 +4957,7 @@ export class ChatSession {
             tools.some((tool) => isFileTool(tool.function.name)),
             tools.some((tool) => tool.function.name === RENAME_SYMBOL),
             tools.some((tool) => tool.function.name === USE_SKILL),
+            tools.some((tool) => tool.function.name === ASK_USER),
           ),
           memory,
         ).length +
@@ -5229,7 +5419,14 @@ export class ChatSession {
       this.filesTool(mode) && this.offerRename,
       // Lot P8b: `use_skill`, with the list, in every mode.
       this.offeredSkills(),
+      // Lot P8f: `ask_user`, in the modes chosen (every mode by default).
+      this.questionsTool(mode),
     );
+  }
+
+  /** Lot P8f (D-100): whether the model may ask a question with choices in this message's mode. */
+  private questionsTool(mode: Mode): boolean {
+    return this.offerQuestions === "all" || (this.offerQuestions === "plan" && mode === "plan");
   }
 
   /** Lot P7f (D-093): whether the editor can delete, move and rename for this message's mode. */
@@ -5331,6 +5528,8 @@ export class ChatSession {
           tools.some((tool) => tool.function.name === RENAME_SYMBOL),
           // Lot P8b: the skills' sentence only with the tool (the skills found, the role).
           tools.some((tool) => tool.function.name === USE_SKILL),
+          // Lot P8f: the question's sentence only with the tool (the mode chosen).
+          tools.some((tool) => tool.function.name === ASK_USER),
         ) +
           // Lot P7a and P7b: the web and the copied repositories, only once the user named one.
           this.webPart(
@@ -6553,6 +6752,13 @@ export class ChatSession {
                               ),
                           }
                         : {}),
+                      // Lot P8f (D-100): a question with choices, in the modes chosen.
+                      ...(this.questionsTool(mode)
+                        ? {
+                            askUser: (question: Question) =>
+                              this.askUser(call.id, question, answer, current, signal),
+                          }
+                        : {}),
                     });
           // Lot P2s: the tool's time (without the user's wait) joins its step's time.
           addRoundTime(conversation, this.host.clock() - started - (this.waited - waitedBefore));
@@ -6591,6 +6797,10 @@ export class ChatSession {
             // Lot P6c: the figures of a calculation, for its card.
             if (outcome.table !== undefined) {
               step.table = outcome.table;
+            }
+            // Lot P8f: what the user answered to a question, for its card.
+            if (outcome.answer !== undefined) {
+              step.answer = savedAnswer(outcome.answer);
             }
             // Lot P2t: an edit the panel applied can be undone from its line in this session.
             const records = applied.get(call.id);
@@ -6716,6 +6926,9 @@ export class ChatSession {
     const command = this.cardView();
     if (command !== undefined) {
       context.command = command;
+    }
+    if (this.question !== undefined) {
+      context.question = { callId: this.question.callId, ask: this.question.ask };
     }
     return context;
   }
@@ -7034,7 +7247,86 @@ export class ChatSession {
     const last = turns[turns.length - 1];
     if (last?.role === "assistant" && !this.busy && this.planChoicesNow()) {
       last.planChoices = true;
+      if (this.host.workspace?.plans !== undefined) {
+        last.planOpen = true;
+      }
+      // Lot P8f: once its document was opened, what Start and Ask for a new plan will send.
+      const plan = this.planNow();
+      if (plan !== undefined && (plan.edit !== undefined || plan.turn.planText !== undefined)) {
+        const edit = plan.edit ?? { text: plan.turn.planText ?? plan.turn.text, comments: [] };
+        last.planDocument = describePlanDocument(
+          isChanged(plan.turn.text, edit.text),
+          keptComments(edit.text, edit.comments).length,
+        );
+      }
     }
+  }
+
+  /**
+   * Lot P8f (D-100): the plan of the last answer, its document's key, and what the user left in
+   * that document (`undefined` while it was not opened in this window).
+   */
+  private planNow(): { turn: AssistantTurn; key: string; edit: PlanEdit | undefined } | undefined {
+    const index = this.current.turns.length - 1;
+    const turn = this.current.turns[index];
+    if (turn?.role !== "assistant" || !this.planChoicesNow()) {
+      return undefined;
+    }
+    const key = `${this.current.id}:${index}`;
+    return { turn, key, edit: this.host.workspace?.plans?.read(key) };
+  }
+
+  /** Lot P8f: opens the last plan beside, as the user last changed it. */
+  private async openPlan(): Promise<void> {
+    const plan = this.planNow();
+    const plans = this.host.workspace?.plans;
+    if (plan === undefined || plans === undefined) {
+      return;
+    }
+    const conversation = this.current;
+    const { turn, key } = plan;
+    await plans
+      .show(key, plan.edit?.text ?? turn.planText ?? turn.text, () => {
+        // The text as changed is kept with the answer; the comments only in the editor.
+        const edit = plans.read(key);
+        if (edit === undefined) {
+          return;
+        }
+        const changed = isChanged(turn.text, edit.text);
+        if (changed && turn.planText !== edit.text) {
+          turn.planText = edit.text.slice(0, MAX_PLAN_CHARS);
+          this.save(conversation);
+        } else if (!changed && turn.planText !== undefined) {
+          delete turn.planText;
+          this.save(conversation);
+        }
+        if (conversation === this.current) {
+          this.postState();
+        }
+      })
+      .catch(() => undefined);
+    this.postState();
+  }
+
+  /**
+   * Lot P8f (D-100): the message that carries out the last plan (`start`), as the user left it in
+   * its document, or asks for a new one from its comments (`revise`; `undefined`: nothing to send).
+   * The document is closed once its message is made.
+   */
+  private async planMessage(action: "start" | "revise"): Promise<string | undefined> {
+    const plan = this.planNow();
+    if (plan === undefined) {
+      return action === "start" ? CARRY_OUT_PLAN_TEXT : undefined;
+    }
+    const edit =
+      plan.edit ??
+      (plan.turn.planText === undefined ? undefined : { text: plan.turn.planText, comments: [] });
+    const message =
+      action === "start" ? startMessage(plan.turn.text, edit) : reviseMessage(plan.turn.text, edit);
+    if (message !== undefined) {
+      await this.host.workspace?.plans?.close(plan.key).catch(() => undefined);
+    }
+    return message;
   }
 
   /**
@@ -7505,6 +7797,7 @@ export function labels(): Record<string, string> {
     ...Object.entries(TABLE_PANEL),
     ...Object.entries(CHANGE_PANEL),
     ...Object.entries(DICTATION_PANEL),
+    ...Object.entries(QUESTION_PANEL),
   ]) {
     if (typeof value === "string") {
       out[key] = value;
@@ -7536,6 +7829,8 @@ export interface ViewContext {
   thinking?: string;
   /** Lot P5b: the card of the open answer's command, and the call it is for. */
   command?: { callId: string; view: ViewCommand };
+  /** Lot P8f: the open answer's question that waits, by its call, and the number a click sends. */
+  question?: { callId: string; ask: number };
   /** Lot P6d: whose server it is; absent: an administrator's. */
   edition?: ServerEdition;
 }
@@ -7684,6 +7979,12 @@ export function viewTurn(turn: Turn, awaitingCallId?: string, context: ViewConte
             turn.state === "pending" && call.id === awaitingCallId,
             context.folder,
             call === openCommand ? context.command?.view : undefined,
+            // Lot P8f: the question that waits takes clicks; an ended one shows its answer.
+            turn.state === "pending" &&
+              call.status === undefined &&
+              call.id === context.question?.callId
+              ? context.question.ask
+              : undefined,
           ),
         ),
       };
@@ -8082,6 +8383,13 @@ const TOOL_VIEWS: Record<
     doing: PROGRESS_PANEL.doingSkill,
     group: "groupSkill",
   },
+  // Lot P8f: an existing icon, so the pinned icon sets do not change; the card says the rest.
+  [ASK_USER]: {
+    icon: "tool",
+    label: AGENT_PANEL.toolQuestion,
+    doing: PROGRESS_PANEL.doingQuestion,
+    group: "groupQuestion",
+  },
 };
 
 /** Lot P7f: the line of a move, with its two paths, and of a renamed name, with the file. */
@@ -8110,6 +8418,38 @@ const MAX_TARGET_CHARS = 200;
 
 /** How a model names the workspace folder itself in `list_files`. */
 const FOLDER_ITSELF = new Set([".", "./", ".\\"]);
+
+/**
+ * Lot P8f (D-100): the card of a question: the question and its choices as the call's arguments
+ * give them, and what the user answered once they did. `ask` only while it waits.
+ */
+function viewQuestion(call: ToolStep, ask: number | undefined): ViewQuestion | undefined {
+  const args = parseArguments(call.arguments);
+  const question = args === undefined ? undefined : parseQuestion(args);
+  if (question === undefined || typeof question === "string") {
+    return undefined;
+  }
+  const view: ViewQuestion = {
+    question: question.question,
+    choices: question.choices.map((choice) =>
+      choice.detail === undefined
+        ? { label: choice.label }
+        : { label: choice.label, detail: choice.detail },
+    ),
+  };
+  if (ask !== undefined) {
+    view.ask = ask;
+  }
+  const answer = call.answer;
+  if (answer?.kind === "choice" && answer.choice < question.choices.length) {
+    view.chosen = answer.choice;
+  } else if (answer?.kind === "text") {
+    view.text = answer.text;
+  } else if (answer?.kind === "skipped") {
+    view.skipped = true;
+  }
+  return view;
+}
 
 /** Lot P6c: the card of a calculation: the question, then the figures with their source. */
 function viewTable(question: string, path: string, table: ComputedTable | undefined): ViewTable {
@@ -8146,6 +8486,7 @@ export function viewCall(
   awaiting = false,
   folder?: string,
   card?: ViewCommand,
+  questionAsk?: number,
 ): ViewCall {
   const known = Object.prototype.hasOwnProperty.call(TOOL_VIEWS, call.name)
     ? TOOL_VIEWS[call.name]
@@ -8169,6 +8510,16 @@ export function viewCall(
     const question = parseArguments(call.arguments)?.["question"];
     if (typeof question === "string") {
       view.table = viewTable(question, view.target, call.table);
+    }
+    return view;
+  }
+  if (call.name === ASK_USER) {
+    const question = viewQuestion(call, questionAsk);
+    if (question !== undefined) {
+      view.question = question;
+      if (question.ask !== undefined) {
+        view.status = "awaiting";
+      }
     }
     return view;
   }

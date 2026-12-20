@@ -34,7 +34,7 @@ describe("manifest", () => {
     assert.equal(manifest.name, "assistant-cabinet-coder");
     assert.equal(manifest.displayName, "Assistant Cabinet Coder");
     assert.equal(manifest.publisher, "assistantcabinet");
-    assert.equal(manifest.version, "0.37.0");
+    assert.equal(manifest.version, "0.38.0");
     assert.equal(manifest.main, "./out/src/extension.js");
     assert.deepEqual(manifest.categories, ["AI", "Chat"]);
   });
@@ -71,6 +71,9 @@ describe("manifest", () => {
         "assistantCabinetCoder.reviewChanges",
         // Lot P6b (the owner's go of 16 December 2026: the list lengthened, never weakened).
         "assistantCabinetCoder.dictate",
+        // Lot P8f (the owner's go of 20 December 2026: the list lengthened, never weakened).
+        "assistantCabinetCoder.planComment",
+        "assistantCabinetCoder.planCommentDelete",
       ].sort(),
     );
     for (const command of manifest.contributes.commands) {

@@ -46,6 +46,8 @@ import {
   MAX_QUEUED_MESSAGES,
   ROLE_ID_PATTERN,
 } from "./protocol";
+import { MAX_PLAN_CHARS } from "./plans";
+import { ASK_USER, readQuestionAnswer } from "./questions";
 import { isTableMissing, readCardTable } from "./tables";
 import { IMAGE_EXTENSIONS, MAX_IMAGE_BYTES, isImageMediaType } from "./workspace";
 
@@ -337,6 +339,11 @@ function readTurn(value: unknown): Turn | undefined {
   if (isTableMissing(record["tablesMissing"])) {
     turn.tablesMissing = record["tablesMissing"];
   }
+  // Lot P8f (D-100): the plan's text as the user changed it, dropped when it is not one.
+  const planText = record["planText"];
+  if (state === "complete" && isText(planText, MAX_PLAN_CHARS) && planText.trim() !== "") {
+    turn.planText = planText;
+  }
   return turn;
 }
 
@@ -568,6 +575,11 @@ function readCall(value: unknown): ToolStep | undefined {
   const table = readCardTable(record["table"]);
   if (table !== undefined) {
     call.table = table;
+  }
+  // Lot P8f: what the user answered to a question, dropped when it is not one of its shapes.
+  const answer = call.name === ASK_USER ? readQuestionAnswer(record["answer"]) : undefined;
+  if (answer !== undefined) {
+    call.answer = answer;
   }
   return call;
 }

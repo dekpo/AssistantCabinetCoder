@@ -59,6 +59,14 @@ import {
   repositoryRoot,
 } from "./repositories";
 import {
+  ASK_USER,
+  ASK_USER_DEFINITION,
+  ASK_USER_PROMPT,
+  parseQuestion,
+  type Question,
+  type QuestionAnswer,
+} from "./questions";
+import {
   SKILL_READ_ONLY_RESULT,
   USE_SKILL,
   USE_SKILL_PROMPT,
@@ -160,7 +168,9 @@ export type ToolName =
   // Lot P7f: offered where the editor changes files for the panel, never in Plan.
   | FileToolName
   // Lot P8b: offered when at least one skill is, in every mode.
-  | typeof USE_SKILL;
+  | typeof USE_SKILL
+  // Lot P8f: a question with choices, in every mode, whatever the role.
+  | typeof ASK_USER;
 
 /**
  * Lot P7f (D-093): delete a file, move a file, rename a name in every file. Offered only where the
@@ -288,6 +298,7 @@ export function systemPromptFor(
   filesTool = false,
   renameTool = false,
   skillsTool = false,
+  questionsTool = false,
 ): string {
   const start =
     mode === "plan" ? PROMPT_PLAN : appliesAtOnce(mode) ? PROMPT_AT_ONCE : PROMPT_MANUAL;
@@ -304,6 +315,8 @@ export function systemPromptFor(
     ...(filesTool && renameTool && mode !== "plan" ? [RENAME_SYMBOL_PROMPT] : []),
     // Lot P8b: a method is read in every mode, Plan included.
     ...(skillsTool ? [USE_SKILL_PROMPT] : []),
+    // Lot P8f: a question in every mode, Plan included.
+    ...(questionsTool ? [ASK_USER_PROMPT] : []),
   ].join(" ");
 }
 
@@ -674,6 +687,7 @@ export function toolDefinitionsFor(
   files = false,
   rename = false,
   skills: readonly Skill[] = [],
+  questions = false,
 ): readonly ToolDefinition[] {
   const commandsTool = commands !== undefined && mode !== "plan";
   const filesTool = files && mode !== "plan";
@@ -691,7 +705,8 @@ export function toolDefinitionsFor(
     !repositories &&
     !background &&
     !filesTool &&
-    skills.length === 0
+    skills.length === 0 &&
+    !questions
   ) {
     return tools;
   }
@@ -707,6 +722,8 @@ export function toolDefinitionsFor(
     ...(background ? [COMMAND_OUTPUT_DEFINITION as unknown as ToolDefinition] : []),
     // Lot P8b (D-094): last, so that the fixed tools keep their place in every request.
     ...(skills.length > 0 ? [useSkillDefinition(skills) as ToolDefinition] : []),
+    // Lot P8f (D-100): after every other, so that the fixed tools keep their place.
+    ...(questions ? [ASK_USER_DEFINITION as unknown as ToolDefinition] : []),
   ];
 }
 
@@ -733,7 +750,8 @@ export type ToolRequest =
   | { tool: "delete_file"; path: string }
   | { tool: "move_file"; path: string; to: string }
   | { tool: "rename_symbol"; path: string; line: number; name: string; newName: string }
-  | { tool: "use_skill"; name: string };
+  | { tool: "use_skill"; name: string }
+  | { tool: "ask_user"; question: Question };
 
 /** Why a call was not run, or how it failed: a closed list, so it can be logged. */
 export type ToolReason =
@@ -786,8 +804,10 @@ export function isToolName(
   filesTool = false,
   renameTool = false,
   skillsTool = false,
+  questionsTool = false,
 ): name is ToolName {
   return (
+    (questionsTool && name === ASK_USER) ||
     (skillsTool && name === USE_SKILL) ||
     (TOOL_NAMES as readonly string[]).includes(name) ||
     (imageTool && name === VIEW_IMAGE) ||
@@ -867,6 +887,7 @@ export function parseToolCall(
   filesTool = false,
   renameTool = false,
   skillsTool = false,
+  questionsTool = false,
 ): ParsedCall {
   if (
     !isToolName(
@@ -880,6 +901,7 @@ export function parseToolCall(
       filesTool,
       renameTool,
       skillsTool,
+      questionsTool,
     )
   ) {
     const offered = [
@@ -892,6 +914,7 @@ export function parseToolCall(
       ...(repositoriesTool ? [OPEN_REPOSITORY] : []),
       ...(backgroundTool ? [COMMAND_OUTPUT] : []),
       ...(skillsTool ? [USE_SKILL] : []),
+      ...(questionsTool ? [ASK_USER] : []),
     ];
     return {
       ok: false,
@@ -1173,6 +1196,12 @@ export function parseToolCall(
       }
       return { ok: true, request: { tool: name, name: skill.trim() } };
     }
+    case "ask_user": {
+      const question = parseQuestion(args);
+      return typeof question === "string"
+        ? invalid(question)
+        : { ok: true, request: { tool: name, question } };
+    }
   }
 }
 
@@ -1181,6 +1210,7 @@ export function targetOf(name: string, argumentsText: string): string {
   const parsed = parseToolCall(
     name,
     argumentsText,
+    true,
     true,
     true,
     true,
@@ -1200,6 +1230,8 @@ export function targetOf(name: string, argumentsText: string): string {
       return String(request.number);
     case "use_skill":
       return request.name;
+    case "ask_user":
+      return request.question.question;
     case "search_text":
       return request.query;
     case "find_files":
@@ -1394,6 +1426,11 @@ export interface ToolDeps {
    * skills outside the project the conversation used (their files are read by `skills/<name>/...`),
    * and the longest text of a skill, in characters. Absent: `use_skill` is an unknown tool.
    */
+  /**
+   * Lot P8f (D-100): shows the question's card and waits for the user's answer (a choice, words of
+   * their own, or Skip). Absent (the tool not offered): `ask_user` is an unknown tool.
+   */
+  askUser?(question: Question): Promise<ToolOutcome>;
   skills?: {
     offered: readonly Skill[];
     opened: readonly Skill[];
@@ -1545,6 +1582,8 @@ export interface ToolOutcome {
   review?: { changes: number; refused: number; corrected: number } | undefined;
   /** Lot P6c: the figures a calculation gave, for its card. */
   table?: ComputedTable | undefined;
+  /** Lot P8f: what the user answered to a question, for its card. */
+  answer?: QuestionAnswer | undefined;
 }
 
 /** The result the model reads for a refusal of the workspace rules. */
@@ -2042,11 +2081,17 @@ export async function runToolCall(
     deps.fileOperation !== undefined || deps.planMode === true,
     deps.renameTool === true,
     (deps.skills?.offered.length ?? 0) > 0,
+    deps.askUser !== undefined,
   );
   if (!parsed.ok) {
     return failure(parsed.reason, parsed.result);
   }
-  if (deps.roleTools !== undefined && !deps.roleTools.has(parsed.request.tool)) {
+  // Lot P8f: a question is no capability of a role: every role may ask one.
+  if (
+    deps.roleTools !== undefined &&
+    parsed.request.tool !== ASK_USER &&
+    !deps.roleTools.has(parsed.request.tool)
+  ) {
     return failure("role_tool", ROLE_TOOL_RESULT);
   }
   try {
@@ -2176,6 +2221,11 @@ async function useSkill(name: string, deps: ToolDeps): Promise<ToolOutcome> {
 
 async function run(request: ToolRequest, deps: ToolDeps): Promise<ToolOutcome> {
   switch (request.tool) {
+    case "ask_user":
+      return (
+        (await deps.askUser?.(request.question)) ??
+        failure("unknown_tool", "Error: no question can be asked here.")
+      );
     case "use_skill":
       return useSkill(request.name, deps);
     case "open_repository":

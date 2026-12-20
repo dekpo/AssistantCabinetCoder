@@ -22,6 +22,7 @@ import {
 } from "./commands";
 import type { Mode } from "./modes";
 import type { AnswerNote } from "./protocol";
+import type { QuestionAnswer } from "./questions";
 import { OPEN_REPOSITORY } from "./repositories";
 import {
   STEPS_SUMMARY_LEAD,
@@ -252,6 +253,11 @@ export interface AssistantTurn {
    * Saved (format 2 unchanged).
    */
   tablesMissing?: TableMissing;
+  /**
+   * Lot P8f (D-100): the plan's text as the user changed it in its document, so that a closed
+   * window loses only the comments; absent while it was not changed. Saved (format 2 unchanged).
+   */
+  planText?: string;
   /** Lot P2r: how many times a step was tried again after its resends failed. */
   retries?: number;
   /** Lot P2r: the loop ended by itself because it went round in circles. */
@@ -359,6 +365,11 @@ export interface ToolStep {
   refused?: number;
   /** Lot P6c: the figures a calculation gave, for its card (format 2 unchanged). */
   table?: ComputedTable;
+  /**
+   * Lot P8f (D-100): what the user answered to an `ask_user` question, for its card; the question
+   * and its choices are the call's arguments (format 2 unchanged).
+   */
+  answer?: QuestionAnswer;
 }
 
 export type ToolStepStatus = "done" | "failed" | "accepted" | "rejected" | "stopped";
