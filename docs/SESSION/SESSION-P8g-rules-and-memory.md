@@ -1,6 +1,15 @@
 # Lot P8g: the user's rules, the rules of a folder, and what the agent may remember
 
 > **Ready to launch once P8f is merged into `develop`.** It waits for no other project. Written on 17 December 2026 (D-090).
+>
+> **Aligned at the end of P8f (20 December 2026, D-100).** The baseline is **2 120 tests, 2 110 pass, 10 skipped, 0 fail**; next free decision **D-101**, lesson **144**, bench task **47**; version **0.39.0** (`package.json`, `package-lock.json`, `test/manifest.test.ts`, the README's install line and the bench's `extensionVersion`). What P8f leaves for it to know:
+>
+> - **A tool a small model must call by itself is measured first, in the mode it is meant for.** `ask_user` reached 4 of 15 in Edit with three wordings and is offered in Plan only (D-100 point 3). `propose_memory` is the same kind of tool: measure it with `--mode` as the panel will offer it, and keep requests apart (as task 46's `--questions-set held`) to check that a reworded sentence was not fitted to the measured ones.
+> - **A new tool is off for a session built without its option** (`SessionOptions`, as `offerQuestions`), the panel turns it on: the tests that pin whole requests stay as they are (lesson 140).
+> - **A sitting runs from its own copy of `out/`**, started with `NODE_PATH` set to the project's `node_modules` (lesson 141).
+> - **A tracked file is changed with the editing tool only**, never `sed -i` nor a script (lessons 125 and 142: broken about fifteen times in P8f).
+> - **A card that waits for the user** now exists in three kinds (an edit, a command, a question): `session.askUser` and `QuestionCard` are the newest model for `propose_memory`'s card (a typed message answers it, Stop ends it, the answer kept with the step and read strictly).
+> - **Its human test gives texts that ask the model plainly** for what a step needs (a memory proposed, say), each conversation with its own first words, and the agent checks after each step that it really happened before giving the next (lesson 143: P8f's first steps waited on a card that came 1 time in 5, and the owner judged the test disordered). P8f's run record also leaves: a card answered is folded with the steps from three steps on, and `coder-medium` asks less often in French than on the bench in English.
 
 Branch: `feat/p8g-rules-and-memory`, from `develop`. Version: the next minor one. Estimate: 7 hours, and 15 minutes of test.
 
