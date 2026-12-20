@@ -93,6 +93,17 @@
  * default) is the measure "without". Both read a workbook's structure from its index. Each line then
  * gives the questions asked and what became of them (`questions`, `outcomes`).
  *
+ * Lot P8c adds tasks 38 to 45 (`real-list.ts`, D-095): whole pieces of work, each in an invented
+ * project written for each run, scored by running something (hidden tests, a headless browser, the
+ * agent's own tests on faulty copies); task 45 is five questions with known answers. They run with
+ * `--mode edit --commands on --rename off`, the panel as it ships: the played user accepts every
+ * change that waits and every test command (`real-tasks.acceptedCommand`), and rejects any other
+ * command. A task whose program is missing on this computer writes a line `skipped` with its
+ * reason. Each line then gives whether it passed (`passed`), what the scorer found (`met`,
+ * `missed`, `facts`), what was asked of the user (`askedUser`, `commandsAsked`, `commandsRun`,
+ * `commandsRejected`), the tokens (`promptTotal`, `completionTotal`), and what the answer claims
+ * against what is true (`claim`, the panel's `verdict` of P8a, `overclaim`).
+ *
  * It drives the panel's own `ChatSession` without the editor: the real file system (read only),
  * an in-memory store, a proposed edit always rejected; the system prompt and the tools are the
  * panel's as it ships. Tasks 1 to 5 run in `--server-copy`, 6 to 11 in `--desktop-copy`
@@ -185,6 +196,17 @@ import {
   type PlayedCommand,
 } from "./command-task";
 import { CHECK_TASK, CHECK_TASK_NUMBER, checkCheckProject, writeCheckProject } from "./check-task";
+import { readClaim } from "./command-task";
+import { realTask } from "./real-list";
+import {
+  acceptedCommand,
+  missingProgram,
+  readProjectFile,
+  runIn,
+  scoreOf,
+  writeRealProject,
+} from "./real-tasks";
+import { answerReport, parseScripts } from "../../src/report";
 import {
   SKILLS_TASK_NUMBER,
   SKILL_REQUESTS,
@@ -516,6 +538,8 @@ interface Commanding {
   played: PlayedCommand[];
   /** The number of the card last answered: its state is posted more than once. */
   answered?: number;
+  /** Lot P8c: a real task runs; its accepted commands run as `real-tasks.acceptedCommand` says. */
+  real?: true;
 }
 
 /**
@@ -526,12 +550,21 @@ function playedTerminal(commanding: Commanding): CommandRunner {
   return {
     available: () => commanding.folder !== undefined,
     posixShell: () => true,
-    start: (_line, _folder, onOutput) => {
+    start: (line, _folder, onOutput) => {
       const folder = commanding.folder;
       if (folder === undefined) {
         return Promise.resolve(undefined);
       }
-      const run = runProjectTests(folder);
+      // Lot P8c: a real task's accepted command runs as its words say, in the task's folder.
+      const words = commanding.real === true ? acceptedCommand(line) : undefined;
+      if (commanding.real === true && words === undefined) {
+        return Promise.resolve(undefined);
+      }
+      const run = words === undefined ? runProjectTests(folder) : runIn(folder, words);
+      const asked = commanding.played.at(-1);
+      if (commanding.real === true && asked !== undefined) {
+        asked.code = run.code;
+      }
       onOutput(run.output);
       const end: CommandEnd =
         run.code === null ? { kind: "timeout", ended: true } : { kind: "exit", code: run.code };
@@ -557,6 +590,12 @@ function answerCard(
     return undefined;
   }
   commanding.answered = card.ask;
+  if (commanding.real === true) {
+    // Lot P8c: the played user runs a test command and rejects any other; it runs on the click.
+    const outcome = acceptedCommand(card.text) === undefined ? "rejected" : "run";
+    commanding.played.push({ command: card.text, outcome });
+    return { type: outcome === "run" ? "commandRun" : "commandReject", ask: card.ask };
+  }
   const { played } = playCommand(
     JSON.stringify({ command: card.text }),
     commanding.folder,
@@ -717,6 +756,13 @@ async function main(): Promise<void> {
   if (!Number.isSafeInteger(runs) || runs < 1) {
     throw new Error("--runs takes a whole number from 1.");
   }
+  // Lot P8c: the real tasks are measured on the panel as it ships, and only so.
+  if (
+    values.tasks?.split(",").some((text) => realTask(Number(text)) !== undefined) === true &&
+    (mode !== "edit" || commands !== "on" || rename !== "off")
+  ) {
+    throw new Error("Tasks 38 to 45 run with --mode edit --commands on --rename off.");
+  }
   const roots = { current: path.resolve(serverCopy) };
   const listed = await getModels({ baseUrl, timeoutSeconds: 60 });
   const info = listed.models.find((entry) => entry.id === model);
@@ -755,9 +801,11 @@ async function main(): Promise<void> {
         if (click !== undefined) {
           void holder.session?.receive(click);
         } else if (state.phase === "approval") {
-          // Lot P7f: tasks 35 and 36 accept what waits (a deletion always does), as the user would.
+          // Lot P7f: tasks 35 and 36 accept what waits (a deletion always does), as the user would;
+          // Lot P8c: so do the real tasks.
           void holder.session?.receive({
-            type: renaming.accept === true ? "acceptEdit" : "rejectEdit",
+            type:
+              renaming.accept === true || commanding.real === true ? "acceptEdit" : "rejectEdit",
           });
         }
         if (state.phase === "tool" && toQueue.text !== undefined) {
@@ -795,6 +843,9 @@ async function main(): Promise<void> {
         ) {
           return Promise.resolve("file_changed");
         }
+        // Lot P8c: a new file in a new folder, as the editor's file service makes its folders
+        // (expected from VS Code's `FileService.writeFile`, to be seen again in the panel).
+        mkdirSync(path.dirname(proposal.absolute), { recursive: true });
         writeFileSync(proposal.absolute, proposal.after);
         // Lot P4c: the editor opens a file to apply an edit, so it checks it from then on.
         opened.add(proposal.absolute);
@@ -920,7 +971,7 @@ async function main(): Promise<void> {
     check: number,
     message: number | undefined,
     whole: boolean,
-    override?: () => Record<string, unknown>,
+    override?: () => Record<string, unknown> | Promise<Record<string, unknown>>,
   ): Promise<string> => {
     const mark = logs.length;
     const started = Date.now();
@@ -1063,7 +1114,7 @@ async function main(): Promise<void> {
     if (compactShare !== undefined) {
       extra["compactShare"] = compactShare;
     }
-    Object.assign(line, override?.() ?? {});
+    Object.assign(line, (await override?.()) ?? {});
     results.push({ ...line });
     if (values.answers) {
       line.answer = answer.replace(/\s+/g, " ").slice(0, 600);
@@ -1094,6 +1145,90 @@ async function main(): Promise<void> {
   const results: TaskResult[] = [];
   for (let run = 1; run <= runs; run++) {
     for (const number of wanted) {
+      const real = realTask(number);
+      if (real !== undefined) {
+        // Lot P8c: a fresh project each run, its changes accepted, its test commands run.
+        const missing = missingProgram(real);
+        if (missing !== undefined) {
+          process.stdout.write(
+            `${JSON.stringify({ model, run, task: number, skipped: missing })}\n`,
+          );
+          continue;
+        }
+        const made = writeRealProject(real);
+        editing.folder = made.folder;
+        renaming.folder = made.folder;
+        commanding.folder = made.folder;
+        commanding.played = [];
+        commanding.real = true;
+        roots.current = made.folder;
+        await startConversation();
+        const before = logs.length;
+        await measure(
+          () => session.receive({ type: "send", text: real.request }),
+          run,
+          number,
+          number,
+          undefined,
+          false,
+          async () => {
+            const turn = session.conversation.turns.at(-1);
+            const answer = turn?.role === "assistant" ? turn : undefined;
+            const scripts = parseScripts(readProjectFile(made.folder, "package.json") ?? "");
+            const verdict =
+              answer === undefined ? undefined : answerReport(answer, [], scripts)?.verdict;
+            const check = await real.score(made.folder, answer?.text ?? "");
+            const records = logs.slice(before);
+            const chats = records.filter((record) => record.call === "chat");
+            const count = (outcome: PlayedCommand["outcome"]): number =>
+              commanding.played.filter((each) => each.outcome === outcome).length;
+            const paused = records.filter(
+              (record) => record.tool === "propose_edit" && record.risk !== undefined,
+            ).length;
+            const claim = readClaim(answer?.text ?? "");
+            return {
+              score: scoreOf(check),
+              met: check.met,
+              missed: check.missed,
+              extras: [],
+              real: real.name,
+              codeLanguage: real.language,
+              passed: check.passed,
+              ...(check.facts === undefined ? {} : { facts: check.facts }),
+              // Why the tools failed: the tool and the machine reason, never an argument.
+              toolFailures: records
+                .filter((record) => record.call === "tool" && record.outcome === "failed")
+                // A command that ended with an error code has no reason: it failed.
+                .map((record) => `${record.tool ?? "?"}:${record.reason ?? "failed"}`),
+              askedUser: commanding.played.length + paused,
+              commandsAsked: commanding.played.length,
+              commandsRun: count("run"),
+              commandsRejected: count("rejected"),
+              commandsRefused: records.filter((record) => record.reason === "command_refused")
+                .length,
+              commandCodes: commanding.played.flatMap((each) =>
+                each.code === undefined ? [] : [each.code],
+              ),
+              // The projects are invented by the bench: their commands may be kept whole.
+              commandLines: commanding.played.map((each) => each.command),
+              promptTotal: chats.reduce((sum, record) => sum + (record.promptTokens ?? 0), 0),
+              completionTotal: chats.reduce(
+                (sum, record) => sum + (record.completionTokens ?? 0),
+                0,
+              ),
+              claim,
+              verdict: verdict ?? "none",
+              overclaim: claim === "pass" && !check.passed,
+            };
+          },
+        );
+        delete editing.folder;
+        delete renaming.folder;
+        delete commanding.folder;
+        delete commanding.real;
+        made.remove();
+        continue;
+      }
       if (DOCUMENT_TASK_NUMBERS.includes(number)) {
         // Lot P2e: a fresh project and desktop index each run; the bridge only with --desktop.
         const made = await writeDocumentProject();
