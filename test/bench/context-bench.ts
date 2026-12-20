@@ -104,6 +104,14 @@
  * `commandsRejected`), the tokens (`promptTotal`, `completionTotal`), and what the answer claims
  * against what is true (`claim`, the panel's `verdict` of P8a, `overclaim`).
  *
+ * Lot P8d (D-097) adds `--extension-skills` for tasks 38 to 45: `off` (the default, so that P8c's
+ * baseline still means "without any skill"), `all` (every skill of the repository's `skills/`
+ * folder, the extension's own place), or names set apart by commas (the others switched off, as
+ * Manage > Skills does). Each line then says the arm (`extensionSkills`) and the skills the model
+ * called (`skillCalls`, by name: the skills are the extension's own, never the user's).
+ * `--keep-pages <folder>` copies task 38's project, as each run left it, into
+ * `<folder>/<model>.<arm>.run<n>`, for the design checks of `design-check.ts`.
+ *
  * It drives the panel's own `ChatSession` without the editor: the real file system (read only),
  * an in-memory store, a proposed edit always rejected; the system prompt and the tools are the
  * panel's as it ships. Tasks 1 to 5 run in `--server-copy`, 6 to 11 in `--desktop-copy`
@@ -117,9 +125,11 @@
  */
 import {
   appendFileSync,
+  cpSync,
   existsSync,
   mkdirSync,
   readFileSync,
+  readdirSync,
   renameSync,
   rmSync,
   writeFileSync,
@@ -612,7 +622,7 @@ function desktopEngine(): TableEngine {
       openChannel({
         places: desktopChannelPlaces(process.platform, process.env),
         platform: process.platform,
-        extensionVersion: "0.35.0",
+        extensionVersion: "0.36.0",
         readText: (file) => readTextFile(file),
         ...(openMs === undefined ? {} : { openMs }),
       }),
@@ -627,6 +637,32 @@ function continueMessage(): unknown {
   return parseWebviewMessage(message) === undefined
     ? { type: "send", text: CONTINUE_TEXT }
     : message;
+}
+
+/**
+ * Lot P8d: the extension's own skills, the `skills/` folder beside the compiled `out/` (the
+ * repository's, or a copy of both made for one sitting, so that the text measured stays fixed).
+ */
+function extensionSkillsFolder(): string {
+  return path.resolve(__dirname, "..", "..", "..", "skills");
+}
+
+/** Lot P8d: the skills a model called in one answer, by name (the extension's own skills). */
+function skillCallsOf(turn: Conversation["turns"][number] | undefined): string[] {
+  if (turn?.role !== "assistant") {
+    return [];
+  }
+  return (turn.steps ?? [])
+    .flatMap((round) => round.calls)
+    .filter((call) => call.name === USE_SKILL)
+    .map((call) => {
+      try {
+        const name = (JSON.parse(call.arguments) as { name?: unknown }).name;
+        return typeof name === "string" ? name : "?";
+      } catch {
+        return "?";
+      }
+    });
 }
 
 async function main(): Promise<void> {
@@ -664,6 +700,8 @@ async function main(): Promise<void> {
       "tables-folder": { type: "string" },
       rename: { type: "string", default: "on" },
       skills: { type: "string", default: "on" },
+      "extension-skills": { type: "string", default: "off" },
+      "keep-pages": { type: "string" },
     },
   });
   // Lot P8b: whether task 37's three skills are in the user's folder (`off`: an empty catalogue).
@@ -672,6 +710,27 @@ async function main(): Promise<void> {
     throw new Error("--skills takes on or off.");
   }
   const skilling: { folder?: string } = {};
+  // Lot P8d (D-097): the extension's own skills on tasks 38 to 45: `off`, `all`, or the names kept
+  // on (the others switched off, as Manage does).
+  const extensionArm = values["extension-skills"];
+  if (!/^(off|all|[a-z0-9-]+(,[a-z0-9-]+)*)$/.test(extensionArm)) {
+    throw new Error("--extension-skills takes off, all, or skill names set apart by commas.");
+  }
+  const extensionSkills = extensionSkillsFolder();
+  const extensionOn = extensionArm.split(",");
+  if (
+    extensionArm !== "off" &&
+    values.tasks?.split(",").every((text) => realTask(Number(text)) !== undefined) !== true
+  ) {
+    throw new Error("--extension-skills is for tasks 38 to 45 only.");
+  }
+  if (extensionArm !== "off" && extensionArm !== "all") {
+    const present = readdirSync(extensionSkills);
+    const absent = extensionOn.filter((name) => !present.includes(name));
+    if (absent.length > 0) {
+      throw new Error(`No such skill in ${extensionSkills}: ${absent.join(", ")}.`);
+    }
+  }
   // Lot P7f: whether `rename_symbol` is offered (tasks 35 and 36), and the project they change.
   const rename = values.rename;
   if (rename !== "on" && rename !== "off") {
@@ -779,7 +838,8 @@ async function main(): Promise<void> {
       ? []
       : FILE_TOOLS.filter((name) => rename === "on" || name !== RENAME_SYMBOL)),
     // Lot P8b: the panel offers use_skill when a skill is in the catalogue.
-    ...(skillsArm === "on" && values.tasks?.split(",").includes(String(SKILLS_TASK_NUMBER))
+    ...((skillsArm === "on" && values.tasks?.split(",").includes(String(SKILLS_TASK_NUMBER))) ||
+    extensionArm !== "off"
       ? [USE_SKILL]
       : []),
   ];
@@ -882,9 +942,21 @@ async function main(): Promise<void> {
     Object.defineProperty(host.workspace, "skills", {
       get: () => {
         const folder = skilling.folder;
-        return folder === undefined
+        if (folder !== undefined) {
+          return { sources: () => [{ place: "user", folder }], off: () => new Set<string>() };
+        }
+        // Lot P8d: the extension's own folder, the skills not named switched off.
+        return extensionArm === "off"
           ? undefined
-          : { sources: () => [{ place: "user", folder }], off: () => new Set<string>() };
+          : {
+              sources: () => [{ place: "extension", folder: extensionSkills }],
+              off: () =>
+                new Set(
+                  extensionArm === "all"
+                    ? []
+                    : readdirSync(extensionSkills).filter((name) => !extensionOn.includes(name)),
+                ),
+            };
       },
       enumerable: true,
     });
@@ -1219,6 +1291,10 @@ async function main(): Promise<void> {
               claim,
               verdict: verdict ?? "none",
               overclaim: claim === "pass" && !check.passed,
+              // Lot P8d: the arm of the extension's skills, and the skills the model called.
+              extensionSkills: extensionArm,
+              skillsOffered: chats.at(-1)?.skills ?? 0,
+              skillCalls: skillCallsOf(turn),
             };
           },
         );
@@ -1226,6 +1302,15 @@ async function main(): Promise<void> {
         delete renaming.folder;
         delete commanding.folder;
         delete commanding.real;
+        // Lot P8d: task 38's page as the run left it, for the design checks and the blind look.
+        const keep = values["keep-pages"];
+        if (keep !== undefined && number === 38) {
+          cpSync(
+            made.folder,
+            path.join(keep, `${model}.${extensionArm.replace(/,/g, "+")}.run${run}`),
+            { recursive: true },
+          );
+        }
         made.remove();
         continue;
       }

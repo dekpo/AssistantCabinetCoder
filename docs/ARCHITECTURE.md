@@ -64,7 +64,7 @@ The agent loop and its tools (Lot P0b, D-030):
 
 `report` (Lot P8a, D-092) is pure: what an answer changed and what was checked after its last change, and the lost tool call of the server's section 13.3.
 
-`skills` (Lot P8b, D-094) is pure: the catalogue of the skills the model may choose (read through the workspace's read-only file system), what fits the window, the tool `use_skill` and its result, the list of Manage > Skills.
+`skills` (Lot P8b, D-094) is pure: the catalogue of the skills the model may choose (read through the workspace's read-only file system), what fits the window, the tool `use_skill` and its result, the list of Manage > Skills. The extension's own skills (Lot P8d, D-097) are files of the package, in `skills/`, not code; none is shipped yet.
 
 `changes` (Lot P5c, D-075) is pure: the changes of an edit, their review, the edit that is left, what the model is told of it, and what a conversation changed in a file.
 
@@ -556,3 +556,13 @@ Nothing of `src/` changes; the bench only. How to run it and the baseline's tabl
 2. **Running** (`real-tasks.runIn`): only inside a temporary folder whose name starts with `acc-real-task-`, with a minimal environment, under `sandbox-exec` on macOS (the loopback only, no writing outside). Hidden tests are written beside the project after the run, never inside it (`hiddenPython`, `hiddenNode`, read by test name). The page of task 38 is opened by `real-browser.openPage` in a headless Chrome or Edge over the DevTools protocol (Node's own `WebSocket`), with every host name unresolved.
 3. **The played user** (`context-bench.ts`, `--mode edit --commands on --rename off`, which the bench requires for these tasks): every change that waits is accepted; a command's card is run when `acceptedCommand` gives its words (the test commands of such projects) and rejected otherwise; the played editor makes the folders of a new file, as the editor's file service does.
 4. **The checks of the scorers**: `real-check.ts`, run by hand before a sitting (the project as given fails, the right one passes, the three wrong ones fail); the pure parts in `test/real-tasks.test.ts`. **The table**: `real-table.ts`, from the bench's lines.
+
+## The extension's own skills (Lot P8d, D-097)
+
+Nothing of `src/` changes: the extension's folder was already read by P8b's catalogue as the third place (`EXTENSION_SKILLS_FOLDER`, the adapter's `skillSources`).
+
+1. **The folder** `skills/` at the repository's root, shipped in the package once it holds a skill (`package.json` `files` then holds `skills/**`; none met its measure in P8d, so the folder is absent and the package names nothing): one folder per skill, `SKILL.md` (front matter `name`, `description`, `license: MIT`; a body under 1 500 tokens) and `references/` (the details, one file a subject, and `SOURCES.md`: what was read, its address, its licence, the day). A skill is kept only on its measure (D-097); a project's or the user's skill of the same name wins, and **Manage > Skills** switches one off.
+2. **The guard** `test/skills-library.test.ts` reads whatever the folder holds: the standard's name and description (within `MAX_SKILL_DESCRIPTION_CHARS`, so the panel shows it whole), the body's bound, no dead link and no reference left unpointed, the sources' rows, plain ASCII English, neutrality, no version quoted; then the panel's own reader (`readSkills`, `offerSkills`) reads them all as the extension's place within a window of 32 768.
+3. **The bench**: `--extension-skills off|all|<names>` offers the folder beside the compiled `out/` on tasks 38 to 45 (a copy of both for each sitting keeps the text measured fixed); each line gives `extensionSkills`, `skillsOffered` and `skillCalls`. `--keep-pages <folder>` keeps task 38's page of each run, and `test/bench/design-check.ts` counts five design checks on it (labels, contrast, reflow at 360 pixels, the empty state, a result read aloud) in a headless browser, takes its pictures and makes the shuffled set of the blind look; its pure parts are tested in `test/design-check.test.ts`.
+
+**Rule:** a skill is shipped only on its measure, and a skill is written for a kind of task, never for the bench's project (no name, value or cause of a task in its text).
