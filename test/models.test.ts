@@ -22,6 +22,7 @@ import {
   MODEL_PANEL,
   NO_SERVER_MESSAGES,
   PANEL,
+  SERVER_PANEL,
   describeCode,
 } from "../src/messages";
 import {
@@ -584,6 +585,12 @@ describe("the server's hard cases against the stub", () => {
     assert.equal(host.lastState().notice, PANEL.noModels);
   });
 
+  it("says the server offers no model as soon as the list is read, before any message (Lot P8e)", async () => {
+    const { host } = await setup("no-models");
+    assert.deepEqual(host.lastState().models, []);
+    assert.equal(host.lastState().notice, PANEL.noModels);
+  });
+
   it("says both to the user of a Personal edition, who can act alone (Lot P6d)", async () => {
     for (const [mode, sentence] of [
       ["no-models", PANEL.noModelsPersonal],
@@ -622,6 +629,27 @@ describe("the server's hard cases against the stub", () => {
     assert.ok(last?.role === "assistant");
     assert.equal(last.failure, undefined, "the answer finished");
     assert.ok(calls >= 3);
+  });
+
+  it("says a lost connection, not a failure of the engine, when it sends again (Lot P8e)", async () => {
+    for (const code of ["unreachable", "stream_truncated"] as const) {
+      let calls = 0;
+      const { host, session } = await setup("ok", {
+        send: () => {
+          calls += 1;
+          return calls === 2
+            ? { outcome: "failed", phase: "reading", code, durationMs: 1 }
+            : undefined;
+        },
+      });
+      await session.receive({ type: "selectModel", model: "cabinet-chat" });
+      await session.receive({ type: "send", text: READ });
+      const last = host.lastState().turns.at(-1);
+      assert.ok(last?.role === "assistant");
+      assert.equal(last.failure, undefined, code);
+      assert.equal(last.resendNote, undefined, code);
+      assert.equal(host.lastState().notice, SERVER_PANEL.silentResent, code);
+    }
   });
 
   it("fails at once when the server is unreachable before the first step", async () => {

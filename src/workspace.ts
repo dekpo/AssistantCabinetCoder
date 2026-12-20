@@ -11,6 +11,7 @@
  */
 import { promises as nodeFs } from "node:fs";
 import * as path from "node:path";
+import { decodeBytes, type DecodedText, type FallbackEncoding } from "./encoding";
 import { compileGlob, isIgnored, parseIgnoreFile, type IgnoreFile } from "./globs";
 import { compileRegex, hasCapital } from "./patterns";
 
@@ -44,8 +45,6 @@ export const MAX_PATH_CHARS = 1024;
 export const MAX_QUERY_CHARS = 200;
 /** Folders that listing and searching skip. */
 export const SKIPPED_FOLDERS: readonly string[] = [".git", "node_modules"];
-/** How many first bytes are checked for a NUL byte, the sign of a binary file. */
-const BINARY_PROBE_BYTES = 8192;
 
 export type EntryKind = "file" | "folder" | "other";
 
@@ -66,6 +65,12 @@ export interface WorkspaceFs {
   stat(target: string): Promise<FileStat>;
   readFile(target: string): Promise<Uint8Array>;
   readDir(target: string): Promise<DirEntry[]>;
+  /**
+   * Lot P8e (D-099): present when files that are not UTF-8 may be read (the editor's adapter, whose
+   * edits keep a file's encoding): UTF-16 with its mark, and the encoding it returns for bytes that
+   * are not UTF-8 (none: such a file stays refused). Absent: UTF-8 only, as before.
+   */
+  fallbackEncoding?(): FallbackEncoding | undefined;
 }
 
 function kindOf(entry: { isFile(): boolean; isDirectory(): boolean }): EntryKind {
@@ -249,22 +254,27 @@ async function missingPath(fs: WorkspaceFs, candidate: string): Promise<string> 
 
 /** A NUL byte in the first bytes, or bytes that are not UTF-8, make a file binary. */
 export function decodeText(bytes: Uint8Array): string {
-  const probe = bytes.subarray(0, BINARY_PROBE_BYTES);
-  if (probe.includes(0)) {
+  return decodeFile(bytes).text;
+}
+
+/**
+ * Lot P8e (D-099): a file's text and encoding, by the rule the file system allows
+ * (`WorkspaceFs.fallbackEncoding`); without it, UTF-8 only. Not text: `binary`.
+ */
+export function decodeFile(bytes: Uint8Array, fs?: WorkspaceFs): DecodedText {
+  const others = fs?.fallbackEncoding !== undefined;
+  const decoded = decodeBytes(bytes, others, others ? fs?.fallbackEncoding?.() : undefined);
+  if (decoded === undefined) {
     throw new WorkspaceError("binary");
   }
-  try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-  } catch {
-    throw new WorkspaceError("binary");
-  }
+  return decoded;
 }
 
 /** The text of a file inside the workspace: refused when too large or binary, before any use. */
 export async function readWorkspaceText(
   fs: WorkspaceFs,
   absolute: string,
-): Promise<{ text: string; size: number }> {
+): Promise<{ text: string; size: number; encoding: DecodedText["encoding"] }> {
   let stat: FileStat;
   try {
     stat = await fs.stat(absolute);
@@ -286,7 +296,8 @@ export async function readWorkspaceText(
   if (bytes.length > MAX_FILE_BYTES) {
     throw new WorkspaceError("too_large");
   }
-  return { text: decodeText(bytes), size: bytes.length };
+  const { text, encoding } = decodeFile(bytes, fs);
+  return { text, size: bytes.length, encoding };
 }
 
 /**

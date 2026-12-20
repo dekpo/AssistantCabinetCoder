@@ -16,7 +16,7 @@ import type {
 import { MAX_STEPS } from "./agent";
 import type { NoServerReason } from "./discovery";
 import type { ServerEdition } from "./platform";
-import type { ComputedTable, TableDoubt, TableFilter, TableReason } from "./tables";
+import type { ComputedTable, TableDoubt, TableFilter, TableMissing, TableReason } from "./tables";
 import type { ToolReason } from "./tools";
 import type { AnswerReport, CheckKind } from "./report";
 import { MAX_IMAGES_PER_REQUEST } from "./conversation";
@@ -996,6 +996,11 @@ export const MENTION_PANEL = {
   stateWhole: "whole",
   stateExcerpt: "part",
   statePointer: "not read",
+  /**
+   * Lot P8e (D-099): a PDF, office document or workbook is not sent with the message; the agent
+   * reads or computes it with its tools. "not read" looked like a failure under a right calculation.
+   */
+  stateDocument: "read with the agent's tools",
   stateOutside: "outside the project",
   stateUnsaved: "unsaved changes in the editor: the saved file is read",
   stateAttached: "attached",
@@ -1219,6 +1224,8 @@ export const COMMAND_PANEL = {
   commandReject: "Reject",
   commandFolder: "In the folder",
   commandWhy: "Why it asks",
+  // Lot P8e: the heading of the sentences that say what a command does (the copy of a repository).
+  commandAbout: "What it does",
   commandOdd: "Characters that may look like others",
   commandList: "Add to the list",
   commandListLine:
@@ -1474,6 +1481,20 @@ export function describeTableCut(table: ComputedTable): string | undefined {
   ];
   return parts.length === 0 ? undefined : `Shown: ${parts.join(", ")}.`;
 }
+
+/**
+ * Lot P8e (D-099, the owner's words in the human test): under an answer about a spreadsheet when the
+ * desktop application could not compute, why, and what gives an exact answer. Written by the panel,
+ * whatever the model says; the question was still answered by the model.
+ */
+const TABLES_LEAD =
+  "Exact figures from a spreadsheet come from the Assistant Cabinet desktop application: its own engine computes them from every row, without a language model.";
+
+export const TABLES_MISSING: Record<TableMissing, string> = {
+  closed: `${TABLES_LEAD} It is not open, or its extension channel is off (Settings > Extensions). Open it and ask again for an exact answer: this one was written without it.`,
+  old: `${TABLES_LEAD} The version on this computer cannot compute for VS Code yet. Update it and ask again for an exact answer: this one was written without it.`,
+  none: `${TABLES_LEAD} It does not run on this kind of computer: this answer was written without it.`,
+};
 
 /**
  * Lot P7a (D-084): under an answer, the web addresses of the question that nothing opened, counted

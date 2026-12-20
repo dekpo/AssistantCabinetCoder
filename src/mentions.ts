@@ -25,7 +25,7 @@ import {
   MAX_IMAGE_BYTES,
   MAX_PATH_CHARS,
   WorkspaceError,
-  decodeText,
+  decodeFile,
   imageTypeOf,
   isOfficeDocument,
   listFolder,
@@ -573,7 +573,9 @@ export async function inspectMention(
     return { ...base, kind: "file", bytes: bytes.length, tooLarge: true };
   }
   try {
-    return { ...base, kind: "file", bytes: bytes.length, lines: splitLines(decodeText(bytes)) };
+    // Lot P8e (D-099): a file that is not UTF-8 is read by the rule the file system allows.
+    const lines = splitLines(decodeFile(bytes, fs).text);
+    return { ...base, kind: "file", bytes: bytes.length, lines };
   } catch {
     return { ...base, kind: "binary", bytes: bytes.length };
   }
@@ -889,7 +891,7 @@ export async function instructionRecords(
         if (stat.kind !== "file" || stat.size > MAX_FILE_BYTES) {
           continue;
         }
-        text = decodeText(await fs.readFile(resolved.absolute));
+        text = decodeFile(await fs.readFile(resolved.absolute), fs).text;
         display = resolved.display;
       } catch {
         continue;

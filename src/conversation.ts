@@ -30,7 +30,7 @@ import {
   latestSummary,
   type SummaryRecord,
 } from "./summary";
-import type { ComputedTable } from "./tables";
+import type { ComputedTable, TableMissing } from "./tables";
 import { IMAGE_EXTENSIONS, type ImageMediaType } from "./workspace";
 
 /** The phase of one request to the model: before or after the first event of its answer. */
@@ -246,6 +246,12 @@ export interface AssistantTurn {
    * version ignores the field).
    */
   licence?: LicenceFacts;
+  /**
+   * Lot P8e (D-099): why the desktop application's exact figures were not offered to this answer
+   * (closed or its channel off, too old, none here); absent when they were, or when no tool was.
+   * Saved (format 2 unchanged).
+   */
+  tablesMissing?: TableMissing;
   /** Lot P2r: how many times a step was tried again after its resends failed. */
   retries?: number;
   /** Lot P2r: the loop ended by itself because it went round in circles. */

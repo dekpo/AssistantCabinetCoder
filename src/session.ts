@@ -241,6 +241,7 @@ import {
   REPOSITORY_PANEL,
   describeEarlierCopy,
   describeUnopened,
+  TABLES_MISSING,
   describeResends,
   describeChangePlace,
   describeReview,
@@ -382,6 +383,7 @@ import {
 import {
   COMPUTE_TABLE,
   MAX_TABLE_QUESTION_CHARS,
+  isTableFile,
   tableDesk,
   type ComputedTable,
   type TableEngine,
@@ -899,6 +901,8 @@ export class ChatSession {
   private runtimeDown = false;
   /** Lot P6d: whose server the last connection found. */
   private edition: ServerEdition = "server";
+  /** Lot P8e: the edition the last model list named, which wins over what this computer holds. */
+  private namedEdition: ServerEdition | undefined;
   /** The images waiting in the composer, in order. */
   private pending: PendingImage[] = [];
   private pendingCount = 0;
@@ -1164,6 +1168,7 @@ export class ChatSession {
     };
     this.runtimeDown = source.runtimeDown;
     this.edition = source.edition;
+    this.namedEdition = source.namedEdition;
     this.connectionNotice = source.connectionNotice;
     this.catalogue = source.catalogue;
     this.agentsFeature = source.agentsFeature;
@@ -1674,7 +1679,7 @@ export class ChatSession {
   private async resolveServer(): Promise<SessionResolution> {
     const resolved = await this.host.resolve();
     if (resolved.ok) {
-      this.edition = resolved.edition ?? "server";
+      this.edition = this.namedEdition ?? resolved.edition ?? "server";
     }
     return resolved;
   }
@@ -1686,6 +1691,8 @@ export class ChatSession {
       (result) => ({ ok: true as const, result }),
       (error: unknown) => ({ ok: false as const, error }),
     );
+    // Lot P8e: a list read again may come from another server; its own word is waited for.
+    this.namedEdition = undefined;
     const resolved = await this.resolveServer();
     if (ticket !== this.modelTicket) {
       return;
@@ -1708,6 +1715,12 @@ export class ChatSession {
       }
       if (ticket !== this.modelTicket) {
         return;
+      }
+      // Lot P8e: the edition the server names wins over what this computer holds (Lot P6d), so a
+      // Personal edition reached elsewhere is said as such; a server that names none keeps that.
+      if (result.edition !== undefined) {
+        this.namedEdition = result.edition;
+        this.edition = result.edition;
       }
       // Lot P4a (D-064): the tested range first; a model the menu leaves out is not offered.
       const menu = modelMenu(result.models);
@@ -1755,7 +1768,12 @@ export class ChatSession {
       }
       // Lot P4a: an engine that is down is said as such, not as models without tools.
       this.runtimeDown = runtimeLooksDown(result.models);
-      this.connectionNotice = this.runtimeDown ? describeRuntimeDown(this.edition) : undefined;
+      // Lot P8e (D-099): a list read empty is said at once, not only at the next message (D-064).
+      this.connectionNotice = this.runtimeDown
+        ? describeRuntimeDown(this.edition)
+        : menu.order.length === 0
+          ? describeNoModels(this.edition)
+          : undefined;
       this.firstModel = startModel(menu, serverDefault);
       this.chooseModel(this.model, this.firstModel);
       // Lot P3: the catalogue of roles, when the server says it has one.
@@ -4300,7 +4318,9 @@ export class ChatSession {
       state: card.state,
       ask: card.ask,
       folder: card.folder,
-      ...(card.state === "asking" && card.about !== undefined ? { reasons: [...card.about] } : {}),
+      ...(card.state === "asking" && card.about !== undefined
+        ? { reasons: [...card.about], about: true as const }
+        : {}),
       ...(card.state === "asking" && card.about === undefined
         ? {
             reasons: card.reasons
@@ -4937,6 +4957,15 @@ export class ChatSession {
     }
     const conversation = this.current;
     const answer = pendingAnswer(conversation);
+    // Lot P8e (D-099): why exact figures were not offered to this answer, kept with it, so the panel
+    // can say so under an answer about a spreadsheet, after a reload too.
+    const missing =
+      this.toolsFor(model) && this.tableLanguage === undefined
+        ? this.host.workspace?.tables?.missing?.()
+        : undefined;
+    if (answer !== undefined && missing !== undefined) {
+      answer.tablesMissing = missing;
+    }
     const userTurn = conversation.turns[conversation.turns.length - 2];
     // Lot P2k: the notes that waited for this message (no answer was left before it).
     if (userTurn?.role === "user" && this.pendingNotes?.id === conversation.id) {
@@ -6010,8 +6039,9 @@ export class ChatSession {
       this.clearTimers();
       if (answer !== undefined) {
         answer.text = written;
-        // Lot P4f: a lost connection is not a failure of the engine: it has its own sentence.
-        if (result.code === "server_silent") {
+        // Lot P4f: a lost connection is not a failure of the engine: it has its own sentence. Lot
+        // P8e (D-099): so are a stream cut before its end and a server that went away (D-064).
+        if (result.code !== undefined && LOST_CONNECTION_CODES.has(result.code)) {
           this.notice = SERVER_PANEL.silentResent;
         } else if (exhausted) {
           answer.retries = (answer.retries ?? 0) + 1;
@@ -6708,6 +6738,7 @@ export class ChatSession {
     this.markCheckpoints(turns);
     this.markTextBack(turns);
     markUnopened(turns, this.current);
+    markTablesMissing(turns, this.current);
     this.markChecks(turns);
     const state: ViewState = {
       conversationId: this.current.turns.length > 0 ? this.current.id : undefined,
@@ -7294,6 +7325,17 @@ export const RECONNECT_CODES: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * Lot P8e (D-099): the failures that are the connection's, not the engine's. Sent again, they are
+ * said with `SERVER_PANEL.silentResent` and never counted as the engine's resends. A server that
+ * cannot reach its engine (`provider_unreachable`) stays the engine's.
+ */
+export const LOST_CONNECTION_CODES: ReadonlySet<string> = new Set([
+  "server_silent",
+  "stream_truncated",
+  "unreachable",
+]);
+
+/**
  * When the engine refused a request longer than its window (Lot P2r), the characters per token
  * are taken below what that refusal proves, by this factor.
  */
@@ -7856,6 +7898,41 @@ export function markUnopened(views: ViewTurn[], conversation: Conversation): voi
     );
     if (line !== undefined) {
       view.unopened = line;
+    }
+  });
+}
+
+/**
+ * Lot P8e (D-099): under each ended answer about a spreadsheet (a CSV or workbook named in the
+ * question, referred to with @, or read by a tool) to which exact figures were not offered, why, and
+ * that the desktop application gives them. Counted from the question and the calls, never from the
+ * model's text.
+ */
+export function markTablesMissing(views: ViewTurn[], conversation: Conversation): void {
+  views.forEach((view, index) => {
+    const answer = conversation.turns[index];
+    const user = conversation.turns[index - 1];
+    if (
+      view.role !== "assistant" ||
+      answer?.role !== "assistant" ||
+      user?.role !== "user" ||
+      answer.tablesMissing === undefined ||
+      answer.state === "pending" ||
+      answer.text.trim() === ""
+    ) {
+      return;
+    }
+    const named = user.text
+      .split(/[\s"'`()<>,;]+/)
+      .some((word) => isTableFile(word.replace(/[.?!:]+$/, "")));
+    const referred = (user.mentions ?? []).some(
+      (mention) => mention.path !== undefined && isTableFile(mention.path),
+    );
+    const read = (answer.steps ?? [])
+      .flatMap((round) => round.calls)
+      .some((call) => isTableFile(targetOf(call.name, call.arguments)));
+    if (named || referred || read) {
+      view.tablesMissing = TABLES_MISSING[answer.tablesMissing];
     }
   });
 }

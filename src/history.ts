@@ -46,7 +46,7 @@ import {
   MAX_QUEUED_MESSAGES,
   ROLE_ID_PATTERN,
 } from "./protocol";
-import { readCardTable } from "./tables";
+import { isTableMissing, readCardTable } from "./tables";
 import { IMAGE_EXTENSIONS, MAX_IMAGE_BYTES, isImageMediaType } from "./workspace";
 
 /**
@@ -332,6 +332,10 @@ function readTurn(value: unknown): Turn | undefined {
   const ends = parseBackgroundEnds(record["backgroundEnds"]);
   if (ends !== undefined && state !== "pending") {
     turn.backgroundEnds = ends;
+  }
+  // Lot P8e (D-099): why exact figures were not offered; another value is dropped.
+  if (isTableMissing(record["tablesMissing"])) {
+    turn.tablesMissing = record["tablesMissing"];
   }
   return turn;
 }

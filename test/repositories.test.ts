@@ -565,6 +565,17 @@ describe("a repository opened from the panel", () => {
     }
   });
 
+  it("says what the copy does under a heading of its own, not as reasons to ask (Lot P8e)", async () => {
+    const run = await start([[open]]);
+    const sent = run.session.receive({ type: "send", text: `Study ${SITE}Owner/Repo please` });
+    await until(() => asking(run) !== undefined);
+    const card = asking(run)?.command;
+    assert.equal(card?.about, true);
+    assert.deepEqual(card?.reasons, [REPOSITORY_PANEL.cardWhat, REPOSITORY_PANEL.cardNetwork]);
+    await run.session.receive({ type: "commandReject", ask: card?.ask });
+    await sent;
+  });
+
   it("is not copied when the user refuses: the model is told, and the panel says it too", async () => {
     const run = await start([[open]]);
     const sent = run.session.receive({ type: "send", text: `Study ${SITE}Owner/Repo please` });

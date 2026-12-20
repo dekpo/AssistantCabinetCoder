@@ -16,6 +16,7 @@ import {
   type MachineCode,
 } from "./codes";
 import { parseCodingRange, parseReasoning, type CodingRange, type ReasoningCard } from "./models";
+import type { ServerEdition } from "./platform";
 import { parseRoles, type RoleCatalogue } from "./roles";
 import { open, type RequestSpec, type TransportOptions } from "./transport";
 
@@ -104,6 +105,11 @@ export interface ModelsResult {
   ideApi: number;
   features: ServerFeatures;
   models: ModelInfo[];
+  /**
+   * Lot P8e: the edition the server says it is (contract, `edition`, server D-157); absent from an
+   * older server, or any other value, which the caller reads as it did before.
+   */
+  edition?: ServerEdition;
 }
 
 export type ConnectionState =
@@ -305,7 +311,13 @@ export function parseModels(body: unknown): ModelsResult {
       serverFeatures[name] = flag;
     }
   }
-  return { ideApi: SUPPORTED_IDE_API, features: serverFeatures, models };
+  const edition = record["edition"];
+  return {
+    ideApi: SUPPORTED_IDE_API,
+    features: serverFeatures,
+    models,
+    ...(edition === "server" || edition === "personal" ? { edition } : {}),
+  };
 }
 
 /** Lot P4f: the body of `GET /ide/v1/status` (contract section 8); unknown fields are ignored. */
