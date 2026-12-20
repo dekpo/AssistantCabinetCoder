@@ -742,6 +742,11 @@ export interface ViewCommand {
   folder?: string;
   /** Why it asks, as sentences. */
   reasons?: string[];
+  /**
+   * Lot P8e: the sentences say what the command does (the copy of a repository), not why it asks;
+   * their heading is then `COMMAND_PANEL.commandAbout`.
+   */
+  about?: true;
   /** Its characters outside plain English text, by their codes. */
   odd?: string[];
   /** Whether it can be put on the list, or is on it now. */
@@ -874,6 +879,11 @@ export type ViewTurn =
       tableDoubt?: string;
       /** Lot P7a (D-084): the web addresses of the question that nothing opened (a sentence). */
       unopened?: string;
+      /**
+       * Lot P8e (D-099): an answer about a spreadsheet written without the desktop application's
+       * exact figures: why, and what gives them (a sentence of `messages.TABLES_MISSING`).
+       */
+      tablesMissing?: string;
       /** Lot P7e (D-087): every edit of this answer failed (a sentence); absent otherwise. */
       failedEdits?: string;
       /**

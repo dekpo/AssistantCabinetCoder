@@ -1,8 +1,14 @@
 # Lot P8f: a question with choices, and a plan one can comment
 
 > **Ready to launch once P8e is merged into `develop`.** It waits for no other project. Written on 17 December 2026 (D-090).
+>
+> **Aligned at the end of P8e (20 December 2026, D-099).** The baseline is **2 081 tests, 2 071 pass, 10 skipped, 0 fail**; next free decision **D-100**, lesson **140**, bench task **46**; version **0.38.0** (`package.json`, `package-lock.json`, `test/manifest.test.ts`, the README's install line and the bench's `extensionVersion`). D-098's "no questions" held for P8e only: this lot asks its two questions at the start, as written below. What P8e leaves for it to know:
+>
+> - **The measure in the panel** starts from fresh conversations: the panel holds eight tabs at most and refuses a ninth in silence; close the tabs first and check `action=new` in the log for each run (lesson 136).
+> - **A tool result is a place to tell the model again what it must not do** (P8e's `TABLE_ROWS_NOTE` after a CSV's rows held 5 of 5 where the prompt alone did not); a question card is one more tool, so lesson 133 applies: measured on the real tasks, not only on its own.
+> - **P8e's list of what is left** (D-099 point 7, table) is the owner's to place; none of its lines is in this lot.
 
-Branch: `feat/p8f-questions-and-plan`, from `develop`. Version: the next minor one. Estimate: 7 hours, and 15 minutes of test.
+Branch: `feat/p8f-questions-and-plan`, from `develop`. Version: 0.38.0. Estimate: 7 hours, and 15 minutes of test.
 
 ## Goal and why
 

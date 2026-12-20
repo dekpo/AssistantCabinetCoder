@@ -851,7 +851,37 @@ export interface TableEngine {
    * otherwise: the tool is then not offered.
    */
   language(): Promise<string | undefined>;
+  /**
+   * Lot P8e (D-099): why the last `language()` found no calculation, or `undefined` when it found
+   * one (or was never asked).
+   */
+  missing?(): TableMissing | undefined;
   compute(request: TableRequest): Promise<TableReply>;
+}
+
+/**
+ * Lot P8e (D-099): why exact figures could not be offered. `closed`: no application answered (not
+ * open, or its extension channel off); `old`: an application too old to compute for the extension;
+ * `none`: no such application on this kind of computer.
+ */
+export const TABLE_MISSING = ["closed", "old", "none"] as const;
+export type TableMissing = (typeof TABLE_MISSING)[number];
+
+export function isTableMissing(value: unknown): value is TableMissing {
+  return typeof value === "string" && (TABLE_MISSING as readonly string[]).includes(value);
+}
+
+/** The reason of a failed probe, from the channel's code. */
+export function tableMissingOf(error: unknown): TableMissing {
+  if (error instanceof ChannelError) {
+    if (error.code === "channel_old") {
+      return "old";
+    }
+    if (error.code === "channel_no_application") {
+      return "none";
+    }
+  }
+  return "closed";
 }
 
 export interface TableEngineOptions {
@@ -947,17 +977,22 @@ export function createTableEngine(options: TableEngineOptions): TableEngine {
     }
   }
 
+  let lastMissing: TableMissing | undefined;
   return {
     async language() {
       try {
         const channel = await options.open(TABLE_PROBE_MS);
         channel.close();
-        return channel.hello.capabilities.includes(TABLE_CAPABILITY)
-          ? options.languageOf(channel.hello.language)
-          : undefined;
-      } catch {
+        const computes = channel.hello.capabilities.includes(TABLE_CAPABILITY);
+        lastMissing = computes ? undefined : "old";
+        return computes ? options.languageOf(channel.hello.language) : undefined;
+      } catch (error) {
+        lastMissing = tableMissingOf(error);
         return undefined;
       }
+    },
+    missing() {
+      return lastMissing;
     },
     compute(request) {
       const turn = last.then(() => ask(request));

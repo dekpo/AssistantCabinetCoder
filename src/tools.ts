@@ -31,6 +31,7 @@ import {
   type DesktopText,
   type DesktopWorkbook,
 } from "./desktop";
+import { encodingName, unwritable, type TextEncoding } from "./encoding";
 import { MAX_GLOB_CHARS } from "./globs";
 import { DEFAULT_ANSWER_LANGUAGE, languageSentence } from "./language";
 import { TABLE_NOTES, TOOL_NOTES, describeNotComputed } from "./messages";
@@ -1226,6 +1227,20 @@ export interface EditProposal {
   start: number;
   end: number;
   newText: string;
+  /**
+   * Lot P8e (D-099): the file's encoding when it is not UTF-8; the editor opens and saves the file
+   * in it, so the file keeps it. Absent: UTF-8, as before.
+   */
+  encoding?: Exclude<TextEncoding, "utf8" | "utf8bom">;
+}
+
+/**
+ * Lot P8e (D-099): an edit refused because the file's encoding cannot hold some of its characters;
+ * the model is told which, and what it can do.
+ */
+export function unwritableResult(encoding: TextEncoding, characters: readonly string[]): string {
+  const listed = characters.map((character) => JSON.stringify(character)).join(", ");
+  return `Error: the file is saved in the ${encodingName(encoding)} encoding, which cannot hold these characters of new_text: ${listed}. Nothing was changed. Write the text without them (for example plain quotes and hyphens), or ask the user to convert the file to UTF-8 first.`;
 }
 
 /** Lot P7f: one file of a rename, its whole text before and after. */
@@ -1767,6 +1782,14 @@ function workbookResult(
 }
 
 /**
+ * Lot P8e (D-099): after the rows of a CSV read while compute_table is offered. Seen in the panel:
+ * the engine left out a part of the question, the model read the rows and wrote totals of its own,
+ * wrong ones.
+ */
+export const TABLE_ROWS_NOTE =
+  "[These rows are to read, not to count: a total, a count, an average or a group of them comes from compute_table only. Never add them up yourself. When compute_table did not compute what was asked, say so and give no figure of your own.]";
+
+/**
  * Lot P2e: `read_file` and `outline` on a PDF, office document or workbook ask the desktop
  * application's index first. `undefined`: no desktop here, so the refusal of Lot P2b stands.
  */
@@ -2176,9 +2199,16 @@ async function run(request: ToolRequest, deps: ToolDeps): Promise<ToolOutcome> {
           ? undefined
           : Math.max(MIN_RESULT_CHARS, deps.maxResultChars - 300),
       );
+      // Lot P8e (D-099): rows of a CSV, readable whatever their encoding, are not a figure; while the
+      // engine computes, the model is told again where a figure comes from.
+      const computes =
+        deps.tableTool === true &&
+        deps.computeTable !== undefined &&
+        (deps.roleTools?.has(COMPUTE_TABLE) ?? true) &&
+        isTableFile(request.path.trim());
       return {
         status: "done",
-        result: excerptResult(excerpt),
+        result: computes ? `${excerptResult(excerpt)}\n${TABLE_ROWS_NOTE}` : excerptResult(excerpt),
         note: TOOL_NOTES.lines(excerpt.from, excerpt.to, excerpt.total),
       };
     }
@@ -2403,11 +2433,15 @@ async function proposeEdit(
     return failure("plan_mode", PLAN_MODE_RESULT);
   }
   const target = await resolvePath(deps.fs, deps.roots, request.path, true);
-  const current = target.exists
-    ? (await readWorkspaceText(deps.fs, target.absolute)).text
-    : undefined;
+  const read = target.exists ? await readWorkspaceText(deps.fs, target.absolute) : undefined;
+  const current = read?.text;
   // Lot P5c: the model reads and writes plain line ends; the file keeps its own.
   const newText = withLineEndsOf(current, request.newText);
+  // Lot P8e (D-099): a file that is not UTF-8 keeps its encoding, or the edit is not made.
+  const lost = read === undefined ? [] : unwritable(newText, read.encoding);
+  if (read !== undefined && lost.length > 0) {
+    return failure("not_applied", unwritableResult(read.encoding, lost));
+  }
   const plan = planEdit(current, withLineEndsOf(current, request.oldText), newText);
   if (!plan.ok) {
     return failure(plan.reason, REFUSALS[plan.reason]);
@@ -2421,6 +2455,9 @@ async function proposeEdit(
     start: plan.start,
     end: plan.end,
     newText,
+    ...(read === undefined || read.encoding === "utf8" || read.encoding === "utf8bom"
+      ? {}
+      : { encoding: read.encoding }),
   });
   if (typeof decision === "object") {
     const problems = await problemsAfterEdit(target.absolute, target.display, deps);

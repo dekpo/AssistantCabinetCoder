@@ -99,7 +99,15 @@ import { REPOSITORIES_FOLDER, repositoryRoot, type RepositoryLibrary } from "./r
 import { createTableEngine, type TableEngine } from "./tables";
 import type { EditDecision, EditProposal, FileOperation, RenameAnswer, RenamedFile } from "./tools";
 import { closeAgents, loadCaFile } from "./transport";
-import { IMAGE_EXTENSIONS, MAX_IMAGE_BYTES, decodeText, nodeWorkspaceFs } from "./workspace";
+import {
+  IMAGE_EXTENSIONS,
+  MAX_IMAGE_BYTES,
+  decodeFile,
+  decodeText,
+  nodeWorkspaceFs,
+  type WorkspaceFs,
+} from "./workspace";
+import { unwritable, type TextEncoding } from "./encoding";
 
 /**
  * The attach button of the panel (Lot P2a): the editor's file dialog, filtered to the four image
@@ -495,6 +503,10 @@ function proposalDiffs(): {
     if (proposal.kind === "create") {
       left = uriOf(proposal.display, "empty");
       documents.set(left, "", true);
+    } else if (proposal.encoding !== undefined) {
+      // Lot P8e (D-099): the editor might read the file in another encoding; the text as read is shown.
+      left = uriOf(proposal.display, "original");
+      documents.set(left, proposal.before, true);
     }
     const view: ProposalView = {
       proposal,
@@ -760,7 +772,7 @@ function proposalDiffs(): {
       await closeTabs((right) => right.toString() !== view.right.toString());
       views.delete(proposal);
       documents.forget(view.right);
-      if (proposal.kind === "create") {
+      if (proposal.kind === "create" || proposal.encoding !== undefined) {
         documents.forget(view.left);
       }
     },
@@ -1212,6 +1224,40 @@ function editorRepositories(storage: vscode.Uri): {
   };
 }
 
+/**
+ * Lot P8e (D-099): the read-only file system of the panel's tools, which also reads files that are
+ * not UTF-8: UTF-16 with its mark, and Windows-1252. Every edit of such a file is opened and saved by
+ * the editor in that encoding. The user's `files.encoding` is not read (`fallbackFor` would gate it):
+ * the adapter reads only the editor's two exclude settings, which a test holds.
+ */
+const editorFs: WorkspaceFs = {
+  ...nodeWorkspaceFs,
+  fallbackEncoding: () => "windows1252",
+};
+
+/**
+ * Lot P8e (D-099): a file opened in the editor in the encoding the panel read it in, so that a
+ * change saved there keeps it; a UTF-8 file is opened as before. Throws as `openTextDocument` does
+ * (a document with unsaved changes in another encoding, for one).
+ */
+async function openInItsEncoding(
+  uri: vscode.Uri,
+  encoding?: TextEncoding,
+): Promise<vscode.TextDocument> {
+  let chosen = encoding;
+  if (chosen === undefined) {
+    const bytes = await bytesAt(uri);
+    try {
+      chosen = bytes === undefined ? undefined : decodeFile(bytes, editorFs).encoding;
+    } catch {
+      chosen = undefined;
+    }
+  }
+  return chosen === undefined || chosen === "utf8" || chosen === "utf8bom"
+    ? vscode.workspace.openTextDocument(uri)
+    : vscode.workspace.openTextDocument(uri, { encoding: chosen });
+}
+
 /** Lot P7f: whether the editor holds unsaved changes of a file. */
 function isDirtyAt(absolute: string): boolean {
   return vscode.workspace.textDocuments.some(
@@ -1449,7 +1495,8 @@ function editorWorkspace(
       (vscode.workspace.workspaceFolders ?? [])
         .filter((folder) => folder.uri.scheme === "file")
         .map((folder) => folder.uri.fsPath),
-    fs: nodeWorkspaceFs,
+    // Lot P8e (D-099): files that are not UTF-8 are read too, since the edits keep their encoding.
+    fs: editorFs,
     language: editorLanguage(),
     // Lot P4c: the editor's problems, for `list_problems` and an applied edit's result.
     problems: editorProblems(),
@@ -1532,7 +1579,22 @@ function editorWorkspace(
         edit.createFile(uri, { contents: new TextEncoder().encode(proposal.after) });
         return (await vscode.workspace.applyEdit(edit)) ? "applied" : "not_applied";
       }
-      const document = await vscode.workspace.openTextDocument(uri);
+      // Lot P8e (D-099): a file that is not UTF-8 is opened, and so saved, in its own encoding; a
+      // character it cannot hold (typed in the diff, say) is never saved as a question mark.
+      if (proposal.encoding !== undefined) {
+        if (unwritable(proposal.newText, proposal.encoding).length > 0) {
+          return "not_applied";
+        }
+        if (isDirtyAt(proposal.absolute)) {
+          return "unsaved_changes";
+        }
+      }
+      let document: vscode.TextDocument;
+      try {
+        document = await openInItsEncoding(uri, proposal.encoding);
+      } catch {
+        return "not_applied";
+      }
       if (document.isDirty) {
         return "unsaved_changes";
       }
@@ -1581,7 +1643,10 @@ function editorWorkspace(
       const uri = vscode.Uri.file(applied.absolute);
       let document: vscode.TextDocument;
       try {
-        document = await vscode.workspace.openTextDocument(uri);
+        // Lot P8e (D-099): in the encoding the file has, so that the Undo keeps it too.
+        document = isDirtyAt(applied.absolute)
+          ? await vscode.workspace.openTextDocument(uri)
+          : await openInItsEncoding(uri);
       } catch {
         return "file_changed";
       }

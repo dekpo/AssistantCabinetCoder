@@ -1103,7 +1103,9 @@
         ? label("stateExcerpt")
         : mark.state === "outside"
           ? label("stateOutside")
-          : label("statePointer");
+          : mark.kind === "document"
+            ? label("stateDocument")
+            : label("statePointer");
   }
 
   function markNode(mark, tag) {
@@ -1916,7 +1918,10 @@
     if (command.state === "asking") {
       if (Array.isArray(command.reasons) && command.reasons.length > 0) {
         const why = el("div", "command-why");
-        why.append(el("div", "command-name", label("commandWhy")));
+        // Lot P8e: a repository's card says what the copy does, which is no reason to ask.
+        why.append(
+          el("div", "command-name", label(command.about === true ? "commandAbout" : "commandWhy")),
+        );
         const list = el("ul", "command-reasons");
         for (const reason of command.reasons) {
           list.append(el("li", undefined, reason));
@@ -2778,6 +2783,10 @@
     // Lot P7a: the addresses nobody opened, said whatever the model claims.
     if (!turn.pending && typeof turn.unopened === "string") {
       node.append(el("div", "table-warning unopened", turn.unopened));
+    }
+    // Lot P8e: an answer about a spreadsheet written without the desktop application's figures.
+    if (!turn.pending && typeof turn.tablesMissing === "string") {
+      node.append(el("div", "table-warning tables-missing", turn.tablesMissing));
     }
     // Lot P6c: a figure that may not be the one asked, said where a folded card cannot hide it.
     if (!turn.pending && typeof turn.tableDoubt === "string") {

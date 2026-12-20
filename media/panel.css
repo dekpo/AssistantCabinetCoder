@@ -84,11 +84,15 @@ svg {
   gap: 2px;
   overflow-x: auto;
   overflow-y: hidden;
-  scrollbar-width: thin;
+  /* Lot P8e: the tabs shrink before the strip scrolls, and a strip too long for the panel scrolls
+     without a bar of its own (the bar covered the tabs from three or four tabs on); the tab chosen
+     is brought into sight by the page. */
+  scrollbar-width: none;
 }
 
 .tab {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 48px;
   display: flex;
   align-items: center;
   gap: 4px;
@@ -466,6 +470,39 @@ svg {
   background: var(--vscode-textCodeBlock-background, transparent);
 }
 
+/* Lot P8e: in a narrow panel a column is never squeezed to a few letters a line: each column takes
+   its natural width (a long text wraps at 22em), the table scrolls inside its frame, and its first
+   column stays in view, on the page's colour, with a line at its edge. */
+.table-wrap table {
+  width: max-content;
+}
+
+.table-wrap th,
+.table-wrap td {
+  max-width: 22em;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+.table-wrap th:first-child,
+.table-wrap td:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  max-width: 12em;
+  background: var(--vscode-sideBar-background, var(--vscode-editor-background));
+  box-shadow: inset -1px 0 0 var(--vscode-widget-border, var(--vscode-panel-border, transparent));
+}
+
+.table-wrap th:first-child {
+  background:
+    linear-gradient(
+      var(--vscode-textCodeBlock-background, transparent),
+      var(--vscode-textCodeBlock-background, transparent)
+    ),
+    var(--vscode-sideBar-background, var(--vscode-editor-background));
+}
+
 .table-wrap .align-center {
   text-align: center;
 }
@@ -677,6 +714,50 @@ svg {
 
 .composer:focus-within {
   border-color: var(--vscode-focusBorder);
+}
+
+/* Lot P8e: in a narrow panel the row under the text takes two lines, the model's name alone on the
+   first, so that it stays readable while an answer runs, and the mode's name whole on the second. */
+.composer {
+  container-type: inline-size;
+}
+
+@container (max-width: 360px) {
+  .toolbar {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+
+  .toolbar .model {
+    order: -1;
+    flex: 1 1 100%;
+    max-width: 100%;
+  }
+
+  /* The panel goes down to about 160 points: there the chips wrap too, rather than lose their
+     names (seen in the human test, "M..." and "N..."). */
+  .toolbar .spacer {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+}
+
+/* Lot P8e (human test, 159 points): in the narrowest panel a row of the `/` and `@` menus puts its
+   description under its name, whole, instead of a column too narrow for one word. */
+@container (max-width: 220px) {
+  .mention-menu .mention-item {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+
+  .mention-menu .mention-item-name {
+    max-width: 100%;
+  }
+
+  .mention-menu .mention-item-about,
+  .mention-menu .mention-item-dir {
+    flex-basis: 100%;
+  }
 }
 
 .input {
@@ -956,6 +1037,16 @@ svg {
   color: var(--vscode-descriptionForeground);
   font-size: 0.9em;
   white-space: normal;
+}
+
+/* Lot P8e: on the row chosen, the path and the description take the row's own colour: the grey of
+   a description on the selection's colour read 1.78 to 1 (Light Modern) and 1.67 (Dark Modern);
+   now 6.31 and 4.53, and above 12 in the two high-contrast themes. */
+.mention-item:hover .mention-item-dir,
+.mention-item:hover .mention-item-about,
+.mention-item.selected .mention-item-dir,
+.mention-item.selected .mention-item-about {
+  color: inherit;
 }
 
 .mention-note {
