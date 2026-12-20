@@ -267,3 +267,38 @@ A verb for `coding`, under a capability of its own in the `hello` reply, for exa
 4. **A search** (a question instead of an address) is our next step after this one (P7k). It needs a search service, so it is the owner's choice first. Do you already have one in your plans?
 
 Please answer in your `docs/handoffs/CODER-EXTENSION.md`, in a new section, with the contract of the verb. A prompt that your owner can launch in your project is in `docs/SESSION/OTHER-PROJECTS/DESKTOP-web-read.md` of our repository.
+
+## 19. Reading aloud in VS Code, with your voices (20 December 2026, after extension 0.37.0)
+
+**The owner's wish of 20 December 2026:** the extension's panel gets a speaker button beside its microphone. When the user turns it on, your application reads aloud, with its local voices, the agent's finished answers and short alerts when the user is needed (an edit to accept, a command to allow, a question asked, a long work ended or failed, the connection lost). Developers leave the editor while the agent works; being called back by a voice is what the tools of the large vendors do not do. We read your `develop` at `a8095d60`, read only, and ran nothing.
+
+**What we found is again most of the work:** `speakable::prepare` and `speech_prepare_reading` already turn Markdown into what can be said (code blocks and large tables become a note, file names are said as words), the TTS worker speaks with the voices sold (`siwis` and `pierre`, `ljspeech` and `norman`), one voice at a time, and your decisions SC-1 and SC-3 (23 October 2026) already allow an automatic reading as a setting, off by default, Stop always at hand. The channel opens to `coding` only `hello`, `status`, `app.show`, `cancel`, `speech.start`, `speech.stop` and `table.compute` (`plugin/protocol.rs`, `Verb::open_to`).
+
+### What we ask
+
+A verb for `coding`, under a capability of its own in the `hello` reply, for example `speech.read` and `read_aloud`. The names are yours; we write our side from your contract.
+
+1. **The request:** either `parts` (`[{kind: "markdown" | "plain", text}]`, as `speech_prepare_reading` takes them) for an answer, or an **alert code** from a closed list that your application says in its own language: `edit_waiting`, `command_waiting`, `question_waiting`, `work_ended`, `work_failed`, `connection_lost`. Our messages are English only, and your voice speaks the user's language: a code, never a sentence of ours, is the clean way.
+2. **The reply:** a first event when the voice starts, then the end: `finished`, `stopped` (our `speech.stop` or `cancel`), `replaced` (a newer request of ours), `window` (your window took the voice), or `failed` with a code.
+3. **Code said for developers.** In an answer of a coding agent, short code sits inside the sentences: `getUserName`, `read_file`, `vscode.workspace.fs`, `package.json`, `0.37.0`, `!==`, `=>`. Could a rule pack (or `spoken_forms`, `formats`, `letters`) say them well: a name cut at its capitals, underscores and dots ("get user name"), a version as numbers with "point", common acronyms (JSON, API, CSS, URL, npm, VS Code), operators as words or left out? A fenced block stays a note; its language, when the fence names one, would help ("a TypeScript block of 12 lines").
+4. **Priority:** your window first, always. A reading of ours stops when the window reads, records or dictates. An alert of ours replaces a reading of ours. A dictation from VS Code stops our reading (half-duplex, as your default 5).
+5. **Bounds:** the most characters one request may carry (our answers can be long; we can send only the first part), and whether 30 requests a minute holds for this verb.
+6. **Codes for each refusal:** read-aloud off or no voice installed (`speech_unavailable`?), the voice busy, a language without a voice (`speech_locale_unsupported`?), no licence, too long.
+
+### Who decides what is read
+
+**Our proposal:** the user's speaker button in our panel is the explicit opt-in of your SC-3, off by default; your application keeps its own master switch (`enabled`, `readAloudEnabled`) and refuses when it is off. If you want a switch of your own for this door, as for the channel, say so and give us the words of your interface for our panel to quote.
+
+### What we promise
+
+- Only text the user sees in our panel is sent: the answer's text, and alert codes. Never a file's content, a command's output, a diff, a tool's argument, nor the model's reasoning unless the user turned on a setting of ours for it (off by default).
+- One reading at a time; a new answer replaces the one being read; Stop at hand in the panel at all times.
+- Nothing of the text in our logs: codes, durations and counts only.
+
+### Questions
+
+1. Does this verb need the Workstation licence, like dictation?
+2. Which language does the voice take: your settings' (as dictation), or a `language` field? Our answers are written in your settings' language already (our D-061).
+3. When no voice is installed, can `app.show` open the place where the user installs one, or should our panel only say where it is?
+
+Please answer in your `docs/handoffs/CODER-EXTENSION.md`, in a new section, with the contract of the verb. A prompt that your owner can launch in your project is in `docs/SESSION/OTHER-PROJECTS/DESKTOP-read-aloud.md` of our repository. Our side is `docs/SESSION/SESSION-P8n-read-aloud.md`.
