@@ -807,3 +807,39 @@ Two corrections followed, each measured with 5 runs: refusing an aliased rename 
 20 December 2026, Lot P8d. `write-tests`, offered alone on its own task, made it pass 29 times in 30 against 23 without. Offered on every real task, it went with `coder-medium` passing tasks 39, 43 and 44 one, one and one time in five, against three, four and five the same morning, and `coder-medium` never opened it in those forty runs: what changed was the tool `use_skill`, its prompt and one description in every request. The measure written before the runs held the check "offered on every task, no task loses more than one run of five", and it alone caught this; measured only on its own task, the skill would have shipped.
 
 **Rule:** anything added to every request (a tool, a prompt, a list of skills or of roles) is measured on every real task and every model, never only on the task it was written for; a gain on one task does not pay for a loss on another. The figures of one sitting move by up to three runs of five between days, so the check is against a sitting of the same day, with its rule written before.
+
+## 134. A file made readable gave the model rows to count
+
+20 December 2026, Lot P8e. Reading Windows-1252 files was asked, built and tested. In the panel, with the desktop application open, a question the engine could only half answer ("the week of 12 January") then went on: the model read the CSV, readable since that morning, and wrote week totals of its own, wrong. Before the lot, the same file was "not a text file", and that refusal had been, without anyone saying so, part of what kept the figures with the engine.
+
+**Rule:** before a refusal is lifted, ask what it was also protecting; then play in the editor the questions of the features that lived next to it (here P6c's), not only the new one.
+
+## 135. A guard that counts is not dodged by writing the same thing another way
+
+20 December 2026, Lot P8e. Reading the editor's `files.encoding` made `test/editorcontext.test.ts` fail: it counts exactly two reads of the editor's `files` and `search` settings. The same value could be read through `getConfiguration()` with the full key, which the count does not see. That would keep the test green and break what it holds. The read was left out, and the decision says what it costs and that it waits for the owner.
+
+**Rule:** a guard test is read for what it holds, not for the pattern it matches; when a change needs what it forbids, the change waits for the owner, never a spelling that slips past.
+
+## 136. A measure in the panel starts from fresh conversations
+
+20 December 2026, Lot P8e. Five runs of one question were sent with "New" each time, but the panel already held eight tabs, its maximum: "New" was refused in silence (`action=refused` in the log), and runs 2 to 5 went on in the same conversation, two of them answered from what the model had read in the first. The figures looked like a result.
+
+**Rule:** before a series of runs in the panel, close the tabs, and check in the log that each run opened a tab (`action=new`) and that the tools were called in each; a run that is not fresh is not counted.
+
+## 137. A webview's policy refuses injected styles; the page's own file is changed instead
+
+20 December 2026, Lot P8e. To try a style in the test window, a `<style>` element was added to the panel through the debugging port: nothing changed. The webview's policy allows styles only from its own source (`style-src` without `unsafe-inline`). Copying the changed `panel.css` into the installed extension's folder and loading the page's `<link>` again with a new query string showed each try in a second, with the policy untouched.
+
+**Rule:** in a webview, a style is tried through the page's own style sheet (copied into the installed extension, its link reloaded), never by an injected element, and the copy is undone by the next install.
+
+## 138. A desktop build started from its file shows an error page
+
+20 December 2026, Lot P8e. For the human test the agent started the desktop application's development build directly from `target/debug`. Its channel answered, but its window loads its page from the development server (`localhost:1420`), which was not running: the owner saw an error page in a window she had not opened, closed it and started the build herself with `pnpm tauri dev`.
+
+**Rule:** the desktop application used in a human test is the owner's to start. The agent asks her for it in the step itself (which build, which command, in full), and never opens a window of it she will see.
+
+## 139. The narrowest panel is the editor's, not the one measured
+
+20 December 2026, Lot P8e. The narrow panel was measured at 290 points and passed; the owner dragged the panel's edge as far as it went, 159 points, and the chips were cut to one letter and the `/` menu scrolled sideways.
+
+**Rule:** a layout is looked at at the smallest width the editor allows (drag the edge to its end), as well as at the widths named by the lot.
