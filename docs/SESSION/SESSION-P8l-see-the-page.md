@@ -4,7 +4,18 @@
 >
 > **Launched if time allows before the release** (group D of D-090), once P7g and P8d are merged into `develop`. It needs a model that sees. Written on 17 December 2026.
 
+> **Not carried by the night of 20 to 21 December 2026 (aligned at its end):** its measure needs the models that see, and the Mac's server refused every connection all night; a tool kept or not on its measure could not be finished cleanly, so the lot was left out whole (D-101). Its step 1, which needs no model, was made: see **The finding on Windows** below. Baseline when it starts: `develop` with the night merged, version 0.42.0, 2 197 tests (2 187 pass, 10 skipped); next free decision D-106, lesson 147, bench task 47. The night left it a tool it can reuse: `test/bench/real-browser.ts` `openPage(..., focused)` and `test/bench/panel-walk.ts` (a page walked in headless Edge with focus emulated).
+
 Branch: `feat/p8l-see-the-page`, from `develop`. Version: the next minor one. Estimate: 8 hours, and 15 minutes of test.
+
+## The finding on Windows (20 December 2026, 23:35, Windows 11, Edge in `C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`)
+
+The page: a text, then a red block drawn by a script 800 ms after the load.
+
+- **Git Bash:** `"/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" --headless=new --disable-gpu --no-first-run --no-default-browser-check --user-data-dir=<empty folder> --screenshot=<file.png> --window-size=360,800 --virtual-time-budget=3000 "file:///<page>"` waits, ends with **exit code 0** in about 1.5 s, writes `N bytes written to file <file>` on its output, and one harmless error line (`Failed to claim pipe name plugin_browser_pipe_Default_`). **Without `--virtual-time-budget` the picture is taken before the script drew**: the red block is missing. With `--virtual-time-budget=3000` it is there.
+- **PowerShell:** `& "...\msedge.exe" ...` **does not wait** (Edge is a windowed program): the prompt comes back at once, `$LASTEXITCODE` is empty, and the picture appears a moment later. `Start-Process -FilePath "...\msedge.exe" -ArgumentList @(...) -Wait -PassThru -NoNewWindow` waits, and its `.ExitCode` is **0**, with the same output.
+- **macOS and zsh:** to check, not claimed.
+- So the command of the card must, on Windows, be the `Start-Process -Wait` form in PowerShell, keep `--virtual-time-budget`, and take a profile folder of its own each time.
 
 ## Goal and why
 
