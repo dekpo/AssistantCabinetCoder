@@ -34,6 +34,9 @@ import {
 } from "./completion";
 import {
   MAX_COMMAND_CHARS,
+  hookJudgement,
+  parseListed,
+  withHook,
   terminalKeeper,
   terminalNameFor,
   type CommandEnd,
@@ -69,6 +72,8 @@ import {
   STATUS_TOOLTIP,
   CODE_PANEL,
   COMPLETION_STATUS,
+  HOOK_MANAGE,
+  describeHookRefusal,
   INPLACE_PANEL,
   MEMORY_PANEL,
   PROGRAM_COMMAND_REFUSALS,
@@ -143,7 +148,7 @@ import {
   type ServiceLocation,
   type ServiceSymbol,
 } from "./navigation";
-import { registerChatView } from "./panel";
+import { COMMANDS_KEY, HOOKS_OFF_KEY, registerChatView } from "./panel";
 import {
   PROBLEM_SEVERITIES,
   fixArguments,
@@ -1335,6 +1340,14 @@ function editorCommands(): {
             shown.dispose();
           }
           return said;
+        },
+        // Lot P7l (D-120): a hook's Show, while its terminal is still open.
+        show: () => {
+          if (!vscode.window.terminals.includes(shown)) {
+            return false;
+          }
+          shown.show(false);
+          return true;
         },
         // Lot P7g (D-091): the terminal leaves the turn; the next command opens its own.
         background: () => {
@@ -3058,6 +3071,65 @@ export function activate(context: vscode.ExtensionContext): void {
     }
   }
 
+  // --- Lot P7l (D-120): Manage > Hooks -------------------------------------------------------
+
+  /**
+   * Manage > Hooks: Turn All Hooks Off (or On) for this project, then each command of the list with
+   * its state; picking one marks it Run After Each Edit or takes the mark away (at most
+   * `MAX_HOOKS`). A command the rules of commands would ask about, or refuse, says why.
+   */
+  async function manageHooks(): Promise<void> {
+    const list = parseListed(context.workspaceState.get<unknown>(COMMANDS_KEY));
+    if (list.length === 0) {
+      void vscode.window.showInformationMessage(HOOK_MANAGE.none);
+      return;
+    }
+    const off = context.workspaceState.get<unknown>(HOOKS_OFF_KEY) === true;
+    const runner = tools.workspace.commands;
+    const roots = tools.workspace.roots();
+    const windowsShell = runner?.windowsShell?.();
+    const items: (vscode.QuickPickItem & { command?: string })[] = [
+      off
+        ? { label: HOOK_MANAGE.allOn, detail: HOOK_MANAGE.allOnDetail }
+        : { label: HOOK_MANAGE.allOff, detail: HOOK_MANAGE.allOffDetail },
+      ...list.map((entry) => {
+        const refusal = describeHookRefusal(
+          hookJudgement(entry.command, {
+            roots,
+            posixShell: runner?.posixShell() ?? false,
+            ...(windowsShell === undefined ? {} : { windowsShell }),
+          }),
+        );
+        return {
+          label: entry.command,
+          description:
+            entry.hook !== true ? HOOK_MANAGE.off : off ? HOOK_MANAGE.onButOff : HOOK_MANAGE.on,
+          ...(refusal === undefined ? {} : { detail: HOOK_MANAGE.refused(refusal) }),
+          command: entry.command,
+        };
+      }),
+    ];
+    const picked = await vscode.window.showQuickPick(items, {
+      title: HOOK_MANAGE.title,
+      placeHolder: HOOK_MANAGE.placeholder,
+    });
+    if (picked === undefined) {
+      return;
+    }
+    if (picked.command === undefined) {
+      await context.workspaceState.update(HOOKS_OFF_KEY, off ? undefined : true);
+    } else {
+      const on = list.find((entry) => entry.command === picked.command)?.hook !== true;
+      const changed = withHook(list, picked.command, on);
+      if (changed === undefined) {
+        void vscode.window.showWarningMessage(HOOK_MANAGE.full);
+        return;
+      }
+      await context.workspaceState.update(COMMANDS_KEY, changed);
+    }
+    chatView.session.toolsChanged();
+  }
+
   async function manage(): Promise<void> {
     const items = [
       { label: UI.manageItems.setKey, command: COMMANDS.setKey },
@@ -3071,6 +3143,8 @@ export function activate(context: vscode.ExtensionContext): void {
       { label: MEMORY_PANEL.manageItem, command: undefined, detail: MEMORY_PANEL.manageDetail },
       // Lot P7j (D-114): the programs whose tools the agent may use, each call asked first.
       { label: PROGRAM_MANAGE.item, command: undefined, detail: PROGRAM_MANAGE.itemDetail },
+      // Lot P7l (D-120): the commands of the list that run after each edit.
+      { label: HOOK_MANAGE.item, command: undefined, detail: HOOK_MANAGE.itemDetail },
       // Lot P7b: not a command of the palette; the copies are the extension's own files.
       { label: REPOSITORY_PANEL.deleteAll, command: undefined },
     ];
@@ -3087,6 +3161,8 @@ export function activate(context: vscode.ExtensionContext): void {
       await showUserRules();
     } else if (picked.label === PROGRAM_MANAGE.item) {
       await managePrograms();
+    } else if (picked.label === HOOK_MANAGE.item) {
+      await manageHooks();
     } else if (picked.command !== undefined) {
       await vscode.commands.executeCommand(picked.command);
     } else if (await repositories.empty()) {

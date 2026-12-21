@@ -2521,8 +2521,32 @@
     const title =
       list.length === 1 ? label("listOne") : label("listMany").replace("{n}", String(list.length));
     const fold = foldNode("command-list", "commands", title, false);
+    // Lot P7l (D-120): each command's switch Run After Each Edit, at most three on.
+    const hooks = Array.isArray(state.hooks) ? state.hooks : [];
+    const paused = Array.isArray(state.hooksPaused) ? state.hooksPaused : [];
     for (const command of list) {
-      fold.append(el("pre", "command-text", command));
+      const on = hooks.indexOf(command) >= 0;
+      const row = el("div", "command-list-row");
+      row.append(el("pre", "command-text", command));
+      const hook = el(
+        "button",
+        "command-button hook-switch" + (on ? " on" : ""),
+        label("hookSwitch"),
+      );
+      hook.title =
+        on || hooks.length < HOOKS_AT_MOST ? label("hookSwitchTitle") : label("hookFull");
+      hook.setAttribute("aria-pressed", on ? "true" : "false");
+      hook.addEventListener("click", function () {
+        post({ type: "hookSwitch", command: command, on: !on });
+      });
+      row.append(hook);
+      if (on && paused.indexOf(command) >= 0) {
+        row.append(el("span", "hook-paused", label("hookPausedMark")));
+      }
+      fold.append(row);
+    }
+    if (hooks.length > 0 && state.hooksOff === true) {
+      fold.append(el("div", "hooks-off", label("hooksOff")));
     }
     const empty = el("button", "command-button empty", label("listEmpty"));
     empty.addEventListener("click", function () {
@@ -2595,8 +2619,37 @@
       });
       node.append(undo);
     }
+    // Lot P7l (D-120): what the hooks did after this edit, each with Show while its terminal is.
+    if (Array.isArray(call.hooks) && place) {
+      call.hooks.forEach(function (hook, index) {
+        if (!hook || typeof hook.text !== "string") {
+          return;
+        }
+        const end = HOOK_ENDS.indexOf(hook.end) >= 0 ? hook.end : "unknown";
+        const line = el("div", "hook-line " + end, hook.text);
+        if (hook.show === true) {
+          const show = el("button", "command-button hook-show", label("hookShow"));
+          show.title = label("hookShowTitle");
+          show.addEventListener("click", function () {
+            post({
+              type: "hookShow",
+              turn: place.turn,
+              round: place.round,
+              call: place.call,
+              hook: index,
+            });
+          });
+          line.append(show);
+        }
+        node.append(line);
+      });
+    }
     return node;
   }
+
+  // Lot P7l (D-120): a hook's ends, as `commands.HOOK_ENDS`, and how many hooks a project has at most.
+  const HOOK_ENDS = ["passed", "failed", "unknown", "timeout", "stopped", "refused", "no_terminal"];
+  const HOOKS_AT_MOST = 3;
 
   // Lot P2t: the agent's modes, in the order of the menu and of Shift+Tab.
   const MODES = ["manual", "edit", "plan", "auto"];
@@ -2776,6 +2829,8 @@
         FINISHED_CALLS.indexOf(call.status) < 0 ||
         call.undo === true ||
         call.risk ||
+        // Lot P7l: and an edit after which hooks ran, with their line.
+        call.hooks ||
         // Lot P5b: a command stays visible too, with how it ended.
         call.command ||
         call.icon === "edit" ||

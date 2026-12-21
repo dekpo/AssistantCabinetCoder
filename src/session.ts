@@ -30,6 +30,7 @@ import {
 import {
   getAgents,
   getHealth,
+  type HealthFacts,
   getModels,
   getStatus,
   type ClientOptions,
@@ -89,6 +90,14 @@ import {
   type CommandRunner,
   type ListedCommand,
   type RunningCommand,
+  HOOK_TIME_LIMIT_MS,
+  HookFailures,
+  hookEndOf,
+  hookSection,
+  hooksInResult,
+  hooksOf,
+  withHook,
+  type HookRun,
 } from "./commands";
 import type { DesktopBridge } from "./desktop";
 import {
@@ -186,6 +195,8 @@ import {
 } from "./composer";
 import {
   AGENT_PANEL,
+  HOOK_PANEL,
+  describeHook,
   BACKGROUND_FULL_NOTE,
   BACKGROUND_PANEL_NOTES,
   CHANGE_PANEL,
@@ -312,6 +323,7 @@ import {
   planRecordUndo,
   renamedFile,
   rewindOrder,
+  withHookChange,
   type AppliedEdit,
   type CheckpointAction,
   type EditRisk,
@@ -883,6 +895,11 @@ export interface SessionHost {
    */
   commandList?(): unknown;
   saveCommandList?(list: readonly ListedCommand[]): void;
+  /**
+   * Lot P7l (D-120): `true` when the user turned every hook of this project off in Manage > Hooks
+   * (read again at each step); absent: hooks run when marked.
+   */
+  hooksOff?(): boolean;
   /** Lot P5b: one command at a time for the window; absent: this session's own turn. */
   commandTurns?: CommandTurns;
   /** Lot P7g (D-091): the window's commands in the background; absent: this session's own. */
@@ -931,6 +948,8 @@ export interface SessionOptions {
   commandLimitMs?: number;
   /** Lot P7g: when a running command is offered the background (`BACKGROUND_AFTER_MS`). */
   backgroundAfterMs?: number;
+  /** Lot P7l: when a hook is stopped (`HOOK_TIME_LIMIT_MS`). */
+  hookLimitMs?: number;
   /** Lot P7f: whether `rename_symbol` is offered to the model (`OFFER_RENAME`). */
   offerRename?: boolean;
   /** Lot P8f: in which modes `ask_user` is offered to the model (`OFFER_QUESTIONS`). */
@@ -1245,6 +1264,15 @@ export class ChatSession {
   private outputTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly commandTurns: CommandTurns;
   private readonly commandLimitMs: number;
+  /**
+   * Lot P7l (D-120): when a hook is stopped; the failures in a row of each hook in each
+   * conversation; the way to show the terminal of each hook that ran after an edit (by the edit's
+   * step, the newest 20 kept); the hook running now, for the activity line.
+   */
+  private readonly hookLimitMs: number;
+  private readonly hookFailures = new HookFailures();
+  private readonly hookShows = new Map<ToolStep, ((() => boolean) | undefined)[]>();
+  private hookRunning = false;
   /** Lot P7g (D-091): the window's commands in the background, and when to offer the button. */
   private readonly background: BackgroundDesk;
   private readonly leaveBackground: () => void;
@@ -1276,6 +1304,7 @@ export class ChatSession {
     this.line = host.line ?? new WindowLine();
     this.commandTurns = host.commandTurns ?? new CommandTurns();
     this.commandLimitMs = options.commandLimitMs ?? COMMAND_TIME_LIMIT_MS;
+    this.hookLimitMs = options.hookLimitMs ?? HOOK_TIME_LIMIT_MS;
     this.background = host.background ?? new BackgroundDesk();
     this.backgroundAfterMs = options.backgroundAfterMs ?? BACKGROUND_AFTER_MS;
     this.offerRename = options.offerRename ?? OFFER_RENAME;
@@ -2083,9 +2112,9 @@ export class ChatSession {
       // Lot P4a (D-064): the tested range first; a model the menu leaves out is not offered.
       // Lot P7i (server D-170): a model of completion while typing is never a conversation's.
       const menu = modelMenu(result.models.filter((model) => model.completion !== true));
-      let serverDefault: string | undefined;
+      let health: HealthFacts = {};
       if (menu.range.length > 0 && this.needsStartModel(menu.order)) {
-        serverDefault = await this.serverDefaultModel(resolved.options);
+        health = await this.serverHealth(resolved.options);
         if (ticket !== this.modelTicket) {
           return;
         }
@@ -2133,7 +2162,7 @@ export class ChatSession {
         : menu.order.length === 0
           ? describeNoModels(this.edition)
           : undefined;
-      this.firstModel = startModel(menu, serverDefault);
+      this.firstModel = startModel(menu, health.defaultModel, health.memoryGb);
       this.chooseModel(this.model, this.firstModel);
       // Lot P3: the catalogue of roles, when the server says it has one.
       this.agentsFeature = result.features.agents;
@@ -2466,6 +2495,32 @@ export class ChatSession {
         this.host.saveCommandList?.([]);
         this.postState();
         return;
+      case "hookSwitch": {
+        // Lot P7l (D-120): only a command already on the list, and at most `MAX_HOOKS` of them.
+        const changed = withHook(this.listed(), message.command, message.on);
+        if (changed === undefined) {
+          if (message.on && this.listed().some((entry) => entry.command === message.command)) {
+            this.notice = HOOK_PANEL.hookFull;
+          }
+        } else {
+          this.host.saveCommandList?.(changed);
+        }
+        this.postState();
+        return;
+      }
+      case "hookShow": {
+        const step = stepOfKey(
+          this.current,
+          undoKey(this.current.id, message.turn, message.round, message.call),
+        );
+        const show = step === undefined ? undefined : this.hookShows.get(step)?.[message.hook];
+        if (show !== undefined && !show()) {
+          this.hookShows.get(step as ToolStep)?.splice(message.hook, 1, undefined);
+          this.notice = HOOK_PANEL.hookClosed;
+          this.postState();
+        }
+        return;
+      }
       case "attachImage":
         // The webview's type and size are checked again on the bytes themselves.
         this.notice = this.visionNow()
@@ -5249,14 +5304,14 @@ export class ChatSession {
   }
 
   /**
-   * Lot P4a: the server's default model (`GET /health`), read only when a new profile needs a start
-   * model; any failure is no default, never a notice.
+   * Lot P4a: the server's default model (`GET /health`), and since Lot P7l (D-119) its memory, read
+   * only when a new profile needs a start model; any failure is no fact, never a notice.
    */
-  private async serverDefaultModel(options: ClientOptions): Promise<string | undefined> {
+  private async serverHealth(options: ClientOptions): Promise<HealthFacts> {
     try {
-      return (await getHealth(options)).defaultModel;
+      return await getHealth(options);
     } catch {
-      return undefined;
+      return {};
     }
   }
 
@@ -7456,6 +7511,15 @@ export class ChatSession {
     const roleAllowed = this.roleAllowed(conversation);
     // Lot P7f: a call's records (a rename has one for each file), and whether they are parts.
     const applied = new Map<string, { edits: AppliedEdit[]; parts: boolean }>();
+    // Lot P7l (D-120): the edits applied in the open step, for its hooks once its calls ended.
+    let stepEdits: StepEdit[] = [];
+    const hooksAfterStep = async (): Promise<void> => {
+      const done = stepEdits;
+      stepEdits = [];
+      if (done.length > 0 && mode !== "plan" && !signal.aborted) {
+        await this.runHooks(conversation, done, signal);
+      }
+    };
     const filesTool = this.filesTool(mode);
     // Lot P6c: the calculations of this answer (once refused as busy, never asked again in it).
     const lastAsked = [...conversation.turns].reverse().find((turn) => turn.role === "user");
@@ -7469,7 +7533,12 @@ export class ChatSession {
           );
     return runAgent(
       {
-        send: (step) => {
+        send: async (step) => {
+          // Lot P7l (D-120): the step's hooks run once its calls ended, before the next request,
+          // so that the model reads their line in the result of the step's last edit.
+          if (step > 1) {
+            await hooksAfterStep();
+          }
           // Lot P4d (D-068): the messages queued while the step's tools ran join the answer now,
           // after their results, before the next request (the reference's rule).
           if (step > 1) {
@@ -7776,12 +7845,12 @@ export class ChatSession {
                 round: rounds.length - 1,
                 call: current.indexOf(step),
               };
-              this.keepUndo(
-                undoKey(conversation.id, place.turn, place.round, place.call),
-                records.edits,
-              );
+              const key = undoKey(conversation.id, place.turn, place.round, place.call);
+              this.keepUndo(key, records.edits);
               // Lot P2k: and saved with the conversation, so it survives a reload.
               this.recordCheckpoint(conversation, place, records.edits, records.parts);
+              // Lot P7l: and given to the step's hooks.
+              stepEdits.push({ key, place, edits: records.edits, parts: records.parts, step });
             }
             if (outcome.image !== undefined) {
               // The image goes to the model in a user message after this step's results.
@@ -7802,7 +7871,253 @@ export class ChatSession {
         },
       },
       signal,
+    ).then(async (end) => {
+      // Lot P7l: the edits of a step that was the last one (the step limit) still get their hooks.
+      await hooksAfterStep();
+      return end;
+    });
+  }
+
+  // --- Lot P7l (D-120): hooks, a command of the list that runs after each edit -----------------
+
+  /**
+   * The hooks after one step's applied edits: each marked command of the list, in its order, not
+   * paused for this conversation, judged by the rules of a listed command, run in the terminal and
+   * followed to its end (stopped after `hookLimitMs`). The files the edits touched are read before
+   * and after: a file a hook changed is said to the model, and its change becomes part of the
+   * edit's record, so that Undo and a rewind take back the edit and the hook's change together.
+   * The model reads it all in the result of the step's last edit.
+   */
+  private async runHooks(
+    conversation: Conversation,
+    done: readonly StepEdit[],
+    signal: AbortSignal,
+  ): Promise<void> {
+    const workspace = this.host.workspace;
+    const runner = workspace?.commands;
+    if (workspace === undefined || runner === undefined || this.host.hooksOff?.() === true) {
+      return;
+    }
+    const hooks = hooksOf(this.listed()).filter(
+      (hook) => !this.hookFailures.paused(conversation.id, hook.command),
     );
+    const target = done[done.length - 1]?.step;
+    if (hooks.length === 0 || target === undefined) {
+      return;
+    }
+    // The files as the step's edits left them, and how the panel names them.
+    const names = new Map<string, string>();
+    for (const each of done) {
+      for (const record of each.edits) {
+        if (record.kind !== "delete") {
+          names.set(record.to ?? record.absolute, record.toDisplay ?? record.display ?? "");
+        }
+      }
+    }
+    const afterEdits = new Map<string, string | undefined>();
+    for (const at of names.keys()) {
+      afterEdits.set(at, await this.readNow(at));
+    }
+    const now = new Map(afterEdits);
+    const runs: HookRun[] = [];
+    const shows: ((() => boolean) | undefined)[] = [];
+    for (const hook of hooks) {
+      if (signal.aborted) {
+        break;
+      }
+      const started = this.host.clock();
+      const { run, show } = await this.runHook(hook.command, runner, signal);
+      for (const at of names.keys()) {
+        const text = await this.readNow(at);
+        if (text !== now.get(at)) {
+          run.changed.push(names.get(at) || at);
+          now.set(at, text);
+        }
+      }
+      if (this.hookFailures.note(conversation.id, hook.command, run.end)) {
+        run.paused = true;
+      }
+      runs.push(run);
+      shows.push(show);
+      this.host.log({
+        call: "hook",
+        durationMs: this.host.clock() - started,
+        end: run.end,
+        ...(run.code === undefined ? {} : { exit: run.code }),
+        files: run.changed.length,
+      });
+    }
+    if (runs.length === 0) {
+      return;
+    }
+    // A file the hooks changed: its last record of the step takes the change.
+    for (const [at, before] of afterEdits) {
+      const after = now.get(at);
+      if (before !== undefined && after !== undefined && after !== before) {
+        this.foldHookChange(conversation, done, at, before, after);
+        await this.noteFile(conversation, at);
+      }
+    }
+    target.result = `${target.result ?? ""}\n\n${hookSection(runs)}`;
+    this.hookShows.set(target, shows);
+    for (const old of [...this.hookShows.keys()].slice(0, -MAX_HOOK_SHOWS)) {
+      this.hookShows.delete(old);
+    }
+    this.save(conversation);
+    this.postState();
+  }
+
+  /** One hook: judged, then run in the terminal once no other command of the window runs. */
+  private async runHook(
+    command: string,
+    runner: CommandRunner,
+    signal: AbortSignal,
+  ): Promise<{ run: HookRun; show?: () => boolean }> {
+    const workspace = this.host.workspace;
+    const roots = workspace?.roots() ?? [];
+    const folder = roots[0];
+    const run = (end: HookRun["end"]): { run: HookRun } => ({
+      run: { command, end, changed: [] },
+    });
+    if (
+      workspace === undefined ||
+      folder === undefined ||
+      !runner.available() ||
+      workspace.availability() !== "on"
+    ) {
+      return run("no_terminal");
+    }
+    // The rules of a listed command in Auto: what they ask or refuse, a hook does not run.
+    const { judged } = await this.judge(command, "auto", folder, roots, runner);
+    if (judged.verdict !== "allowed") {
+      return run("refused");
+    }
+    const release = await this.commandTurns.take(signal);
+    if (release === undefined) {
+      return run("stopped");
+    }
+    this.hookRunning = true;
+    this.phase = "tool";
+    this.postState();
+    try {
+      const keeper = new OutputKeeper();
+      let running: RunningCommand | undefined;
+      try {
+        running = await runner.start(command, folder, (piece) => keeper.add(piece), signal);
+      } catch {
+        running = undefined;
+      }
+      if (running === undefined) {
+        return run(signal.aborted ? "stopped" : "no_terminal");
+      }
+      const said = await this.followHook(running, signal);
+      const end =
+        runner.windowsShell?.() === "powershell" ? powershellEnd(said, command, keeper) : said;
+      const hookEnd = hookEndOf(end);
+      return {
+        run: {
+          command,
+          end: hookEnd,
+          ...(end.kind === "exit" ? { code: end.code } : {}),
+          output: keeper,
+          changed: [],
+        },
+        ...(running.show === undefined ? {} : { show: running.show.bind(running) }),
+      };
+    } finally {
+      this.hookRunning = false;
+      release();
+    }
+  }
+
+  /** A hook's end: its own, or a stop when it runs too long or the user stops the answer. */
+  private followHook(running: RunningCommand, signal: AbortSignal): Promise<CommandEnd> {
+    return new Promise((resolve) => {
+      let stopping = false;
+      const stop = (kind: "timeout" | "stopped"): void => {
+        if (stopping) {
+          return;
+        }
+        stopping = true;
+        clearTimeout(timer);
+        signal.removeEventListener("abort", onAbort);
+        void running
+          .stop()
+          .catch(() => false)
+          .then((ended) => resolve({ kind, ended }));
+      };
+      const onAbort = (): void => stop("stopped");
+      const timer = setTimeout(() => stop("timeout"), this.hookLimitMs);
+      signal.addEventListener("abort", onAbort);
+      void running.ended.then((end) => {
+        if (!stopping) {
+          clearTimeout(timer);
+          signal.removeEventListener("abort", onAbort);
+          resolve(end);
+        }
+      });
+      if (signal.aborted) {
+        onAbort();
+      }
+    });
+  }
+
+  /**
+   * The change a hook made to the file at `at` becomes part of the step's last record of that file,
+   * in Undo's memory and in the saved checkpoints; a record that cannot take it is left as it was
+   * (its Undo then says that the file changed since).
+   */
+  private foldHookChange(
+    conversation: Conversation,
+    done: readonly StepEdit[],
+    at: string,
+    afterEdit: string,
+    afterHook: string,
+  ): void {
+    for (const each of [...done].reverse()) {
+      let part = each.edits.length - 1;
+      while (part >= 0 && (each.edits[part]?.to ?? each.edits[part]?.absolute) !== at) {
+        part -= 1;
+      }
+      const record = each.edits[part];
+      if (record === undefined) {
+        continue;
+      }
+      const folded = withHookChange(record, afterEdit, afterHook);
+      if (folded === undefined) {
+        return;
+      }
+      const kept = this.undoable.get(each.key);
+      const index = kept?.indexOf(record) ?? -1;
+      if (kept !== undefined && index >= 0) {
+        kept[index] = folded;
+        this.undoChars += appliedEditChars(folded) - appliedEditChars(record);
+      }
+      each.edits[part] = folded;
+      if (this.checkpoints.id === conversation.id) {
+        const saved = this.checkpoints.edits.findIndex(
+          (edit) =>
+            editKey(conversation.id, edit) === each.key &&
+            (edit.part ?? 0) === (each.parts ? part : 0),
+        );
+        if (saved >= 0) {
+          if (keepable(folded)) {
+            this.checkpoints.edits[saved] = {
+              ...folded,
+              ...each.place,
+              ...(each.parts ? { part } : {}),
+            };
+            this.saveCheckpoints(conversation.id, this.checkpoints.edits);
+          } else {
+            this.dropCheckpoints(
+              conversation,
+              (edit) => editKey(conversation.id, edit) === each.key,
+            );
+          }
+        }
+      }
+      return;
+    }
   }
 
   private upsertSummary(conversation: Conversation): void {
@@ -7946,6 +8261,18 @@ export class ChatSession {
             : COMMAND_PANEL.noTerminal;
       } else if (listed.length > 0) {
         state.commandList = listed;
+        // Lot P7l (D-120): which of them run after each edit, paused, or all off.
+        const hooks = hooksOf(this.listed()).map((entry) => entry.command);
+        if (hooks.length > 0) {
+          state.hooks = hooks;
+          const paused = this.hookFailures.pausedOf(this.current.id, hooks);
+          if (paused.length > 0) {
+            state.hooksPaused = paused;
+          }
+          if (this.host.hooksOff?.() === true) {
+            state.hooksOff = true;
+          }
+        }
       }
     }
     // Lot P7g (D-091): the window's commands that run in the background.
@@ -7954,9 +8281,11 @@ export class ChatSession {
       state.background = background;
     }
     if (this.phase === "tool") {
-      const activity = this.waitingForCommand
-        ? COMMAND_PANEL.commandTurn
-        : activityOf(this.current.turns[this.current.turns.length - 1]);
+      const activity = this.hookRunning
+        ? HOOK_PANEL.hookRunning
+        : this.waitingForCommand
+          ? COMMAND_PANEL.commandTurn
+          : activityOf(this.current.turns[this.current.turns.length - 1]);
       if (activity !== undefined) {
         state.activity = activity;
       }
@@ -8211,6 +8540,19 @@ export class ChatSession {
             call.undo = true;
             undoable += 1;
           }
+          // Lot P7l (D-120): the hooks that ran after this edit, read from its result.
+          if (call.status === "accepted") {
+            const step = stepOfKey(this.current, key);
+            const hooks = hooksInResult(step?.result);
+            if (step !== undefined && hooks.length > 0) {
+              const shows = this.hookShows.get(step);
+              call.hooks = hooks.map((hook, index) => ({
+                text: describeHook(hook),
+                ...hook,
+                ...(shows?.[index] === undefined ? {} : { show: true as const }),
+              }));
+            }
+          }
         });
       });
       if (undoable > 1) {
@@ -8384,6 +8726,18 @@ export class ChatSession {
     return key.startsWith(prefix) ? this.imageData.get(key.slice(prefix.length)) : undefined;
   }
 }
+
+/** Lot P7l (D-120): an edit applied in the open step, as Undo and the checkpoints keep it. */
+interface StepEdit {
+  key: string;
+  place: { turn: number; round: number; call: number };
+  edits: AppliedEdit[];
+  parts: boolean;
+  step: ToolStep;
+}
+
+/** Lot P7l: the steps whose hooks' terminals the panel can still show, the newest kept. */
+const MAX_HOOK_SHOWS = 20;
 
 /**
  * Lot P2t: names an applied edit of a conversation by the places of its answer, step and call
@@ -8775,6 +9129,8 @@ export function labels(): Record<string, string> {
     ...Object.entries(QUESTION_PANEL),
     // Lot P8j (D-105): the headings and the announcements.
     ...Object.entries(ACCESS_PANEL),
+    // Lot P7l (D-120): the hooks' switch and line.
+    ...Object.entries(HOOK_PANEL),
   ]) {
     if (typeof value === "string") {
       out[key] = value;

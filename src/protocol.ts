@@ -5,7 +5,7 @@
  * The messages to the webview are typed only: the extension builds them itself.
  */
 import type { ChangeState } from "./changes";
-import type { CommandState } from "./commands";
+import { MAX_COMMAND_CHARS, MAX_HOOKS, type CommandState, type HookEnd } from "./commands";
 import {
   MAX_TITLE_CHARS,
   type EditorContextKind,
@@ -137,6 +137,13 @@ export type WebviewMessage =
   | { type: CommandClick; ask: number }
   /** Lot P5b: empties the project's list of the commands that run without a question in Auto. */
   | { type: "emptyCommandList" }
+  /**
+   * Lot P7l (D-120): marks a listed command (its exact text) Run After Each Edit, or not; a text
+   * that is not on the list changes nothing.
+   */
+  | { type: "hookSwitch"; command: string; on: boolean }
+  /** Lot P7l: brings into view the terminal of hook `hook` after the edit at this place. */
+  | { type: "hookShow"; turn: number; round: number; call: number; hook: number }
   /** Lot P5b: copy the text of the whole answer at turn `turn`, as the model wrote it. */
   | { type: "copyAnswer"; turn: number }
   /**
@@ -588,6 +595,29 @@ export function parseWebviewMessage(value: unknown): WebviewMessage | undefined 
         ? { type, turn, round, call }
         : undefined;
     }
+    case "hookSwitch": {
+      const command = record["command"];
+      const on = record["on"];
+      return exactKeys(record, ["type", "command", "on"]) &&
+        boundedText(command, 1, MAX_COMMAND_CHARS) &&
+        typeof on === "boolean"
+        ? { type, command, on }
+        : undefined;
+    }
+    case "hookShow": {
+      const turn = record["turn"];
+      const round = record["round"];
+      const call = record["call"];
+      const hook = record["hook"];
+      return exactKeys(record, ["type", "turn", "round", "call", "hook"]) &&
+        isIndex(turn) &&
+        isIndex(round) &&
+        isIndex(call) &&
+        isIndex(hook) &&
+        hook < MAX_HOOKS
+        ? { type, turn, round, call, hook }
+        : undefined;
+    }
     case "undoAll": {
       const turn = record["turn"];
       return exactKeys(record, ["type", "turn"]) && isIndex(turn) ? { type, turn } : undefined;
@@ -750,6 +780,24 @@ export interface ViewCall {
   table?: ViewTable;
   /** Lot P8f: the card of a question (`ask_user`); absent for every other tool. */
   question?: ViewQuestion;
+  /** Lot P7l (D-120): the hooks that ran after this edit, the step's last; absent when none. */
+  hooks?: ViewHook[];
+}
+
+/**
+ * Lot P7l (D-120): a hook's run after a step's edits, as the step's line says it: the command, how
+ * it ended (`commands.HOOK_ENDS`), its exit code, how many files it changed, whether this run
+ * paused it for the conversation, and `show` while its terminal can still be brought into view;
+ * `text`, the line the panel shows (`messages.describeHook`).
+ */
+export interface ViewHook {
+  text: string;
+  command: string;
+  end: HookEnd;
+  code?: number;
+  changed: number;
+  paused?: true;
+  show?: true;
 }
 
 /**
@@ -1139,6 +1187,14 @@ export interface ViewState {
    * them; absent when the list is empty or the window runs no command.
    */
   commandList?: string[];
+  /**
+   * Lot P7l (D-120): those of `commandList` marked Run After Each Edit (at most
+   * `commands.MAX_HOOKS`), those paused for the conversation shown after three failures in a row,
+   * and `true` when the user turned every hook of the project off in Manage > Hooks; absent: none.
+   */
+  hooks?: string[];
+  hooksPaused?: string[];
+  hooksOff?: true;
   /** Lot P5b: why the window runs no command (no shell integration); absent otherwise. */
   commandsNote?: string;
   /** Lot P5c: the files this conversation changed, while nothing runs; absent when none. */

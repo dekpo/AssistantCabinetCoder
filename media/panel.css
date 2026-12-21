@@ -2678,6 +2678,48 @@ body.vscode-reduce-motion .dot {
   margin: 4px 0;
 }
 
+/* Lot P7l (D-120): each listed command with its switch Run After Each Edit. */
+.command-list-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.command-list-row > .command-text {
+  flex: 1 1 12em;
+  min-width: 0;
+}
+
+.hook-switch.on {
+  background: var(--vscode-button-background);
+  color: var(--vscode-button-foreground);
+}
+
+.hook-paused,
+.hooks-off {
+  color: var(--vscode-editorWarning-foreground, var(--vscode-descriptionForeground));
+}
+
+/* Lot P7l: the line of a hook under the edit it followed. */
+.hook-line {
+  flex: 1 0 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 0.9em;
+}
+
+.hook-line.failed,
+.hook-line.timeout,
+.hook-line.refused,
+.hook-line.no_terminal {
+  color: var(--vscode-editorWarning-foreground, var(--vscode-descriptionForeground));
+}
+
 /* Lot P5c (D-075): the changes of an edit that waits; a long list scrolls in its own frame. */
 .changes {
   flex: 1 0 100%;

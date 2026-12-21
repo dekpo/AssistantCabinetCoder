@@ -917,6 +917,8 @@ export interface ListedCommand {
   command: string;
   /** `definitionFile` of the command and the digest it had; absent when no file is known. */
   digest?: string;
+  /** Lot P7l (D-120): marked Run After Each Edit (`hooksOf`); absent on lists saved before. */
+  hook?: true;
 }
 
 export const MAX_LISTED_COMMANDS = 50;
@@ -941,7 +943,12 @@ export function parseListed(value: unknown): ListedCommand[] {
     ) {
       continue;
     }
-    out.push({ command, ...(digest === undefined ? {} : { digest }) });
+    out.push({
+      command,
+      ...(digest === undefined ? {} : { digest }),
+      // Lot P7l: only `true` marks a hook; any other value is no mark.
+      ...(record?.["hook"] === true ? { hook: true as const } : {}),
+    });
   }
   return out;
 }
@@ -969,10 +976,14 @@ export function listedAs(
   });
 }
 
-/** The list with a command added, or its digest renewed; the oldest go when it is full. */
+/**
+ * The list with a command added, or its digest renewed; the oldest go when it is full. Lot P7l: a
+ * command listed again keeps its mark of a hook.
+ */
 export function withListed(list: readonly ListedCommand[], added: ListedCommand): ListedCommand[] {
   const same = listedAs(added.command, list);
-  return [...list.filter((entry) => entry !== same), added].slice(-MAX_LISTED_COMMANDS);
+  const kept: ListedCommand = same?.hook === true ? { ...added, hook: true } : added;
+  return [...list.filter((entry) => entry !== same), kept].slice(-MAX_LISTED_COMMANDS);
 }
 
 /** A command that runs in the editor's terminal. */
@@ -989,6 +1000,8 @@ export interface RunningCommand {
    * another one. Returns the way to bring that terminal into view. Absent: it cannot go there.
    */
   background?(): { show(): void };
+  /** Lot P7l (D-120): brings its terminal into view; `false` once that terminal is closed. */
+  show?(): boolean;
 }
 
 /** The editor's terminal as the session sees it, given by the adapter (or played by a test). */
@@ -1530,3 +1543,289 @@ export function terminalKeeper(): OutputKeeper {
 
 /** What is kept of the last command of one of the user's terminals, from its start and its end. */
 const TERMINAL_KEPT_CHARS = 50_000;
+
+// --- Lot P7l (D-120): hooks, a command of the list that runs after each edit --------------------
+//
+// A hook is a command of the user's list (P5b, per project, on the user's machine) marked "Run
+// After Each Edit": once the edits of one answer step were applied, it runs in the editor's visible
+// terminal under every rule of a listed command (P5a), and the model reads its line in the result
+// of the step's last edit. What follows is the pure part: nothing touches the editor or a file.
+
+/** At most this many hooks per project, run in the list's order. */
+export const MAX_HOOKS = 3;
+
+/** A hook that runs longer is stopped, and said as such. */
+export const HOOK_TIME_LIMIT_MS = 30_000;
+
+/** The end of a failed hook's output the model reads, at most. */
+export const MAX_HOOK_OUTPUT_CHARS = 2_000;
+
+/** A hook that failed this many times in a row in one conversation is paused for it. */
+export const HOOK_PAUSE_AFTER = 3;
+
+/** How a hook ended, as the panel and the log say it. */
+export const HOOK_ENDS = [
+  "passed",
+  "failed",
+  "unknown",
+  "timeout",
+  "stopped",
+  "refused",
+  "no_terminal",
+] as const;
+export type HookEnd = (typeof HOOK_ENDS)[number];
+
+/** The hooks of a list, in its order, at most `MAX_HOOKS`. */
+export function hooksOf(list: readonly ListedCommand[]): ListedCommand[] {
+  return list.filter((entry) => entry.hook === true).slice(0, MAX_HOOKS);
+}
+
+/**
+ * The list with `command` (an entry's exact text) marked or not; `undefined` when it is not on the
+ * list, or when marking it would make more than `MAX_HOOKS` hooks.
+ */
+export function withHook(
+  list: readonly ListedCommand[],
+  command: string,
+  on: boolean,
+): ListedCommand[] | undefined {
+  const entry = list.find((each) => each.command === command);
+  if (entry === undefined) {
+    return undefined;
+  }
+  if (on && entry.hook !== true && hooksOf(list).length >= MAX_HOOKS) {
+    return undefined;
+  }
+  return list.map((each) => {
+    if (each !== entry) {
+      return each;
+    }
+    const copy: ListedCommand = { command: each.command };
+    if (each.digest !== undefined) {
+      copy.digest = each.digest;
+    }
+    if (on) {
+      copy.hook = true;
+    }
+    return copy;
+  });
+}
+
+/**
+ * What the rules of a listed command in Auto say of a hook, for Manage > Hooks (the file that
+ * defines it is not read there: the session checks it before each run).
+ */
+export function hookJudgement(
+  command: string,
+  context: Pick<CommandContext, "roots" | "posixShell" | "windowsShell">,
+): CommandJudgement {
+  return judgeCommand(command, { ...context, mode: "auto", allowList: [command] });
+}
+
+/** How a command's end reads as a hook's end. */
+export function hookEndOf(end: CommandEnd): HookEnd {
+  switch (end.kind) {
+    case "exit":
+      return end.code === 0 ? "passed" : "failed";
+    case "timeout":
+      return "timeout";
+    case "stopped":
+      return "stopped";
+    default:
+      return "unknown";
+  }
+}
+
+/** Whether an end counts toward the pause: the hook ran and did not succeed. */
+export function isHookFailure(end: HookEnd): boolean {
+  return end === "failed" || end === "timeout";
+}
+
+/** One hook's run after a step, as the session saw it. */
+export interface HookRun {
+  command: string;
+  end: HookEnd;
+  /** The exit code, for `passed` and `failed`. */
+  code?: number;
+  /** Its output, given to the model's line only when it did not pass. */
+  output?: OutputKeeper;
+  /** The files it changed, as the panel shows their paths. */
+  changed: string[];
+  /** Whether this run paused it for the conversation (its third failure in a row). */
+  paused?: true;
+}
+
+/** The mark that opens the hooks' part of an edit's result; the parser reads from the last one. */
+export const HOOKS_MARK = "--- after the edit ---";
+const IMITATED_HOOKS_MARK = /^[ \t]*-{2,}[ \t]*after the edit[ \t]*-{2,}[ \t]*$/gim;
+
+/** The sentence after the quoted command, for each end; `{code}` is the exit code. */
+const HOOK_TAILS: Readonly<Record<HookEnd, string>> = {
+  passed: "ran: exit {code}.",
+  failed: "ran: exit {code}. Fix what it reports if your edit caused it.",
+  unknown: "ran, but the terminal gave no exit code: whether it passed is unknown.",
+  timeout: `was stopped after ${HOOK_TIME_LIMIT_MS / 1000} seconds.`,
+  stopped: "was stopped by the user.",
+  refused:
+    "did not run: the rules of commands ask the user about it now (for example the file that defines it changed). Do not run it yourself.",
+  no_terminal: "did not run: the editor's terminal cannot run commands here.",
+};
+
+const HOOK_LINE = /^The hook ("(?:[^"\\]|\\.)*") (.+)$/;
+const HOOK_PAUSED = "It failed three times in a row: it is paused for this conversation.";
+const HOOK_CHANGED = "It changed ";
+
+/** The end of a failed hook's output between two marks a program cannot imitate. */
+function hookOutputBlock(output: OutputKeeper): string | undefined {
+  const parts = output.parts();
+  const whole = cleanOutput(parts.end === "" ? parts.start : `${parts.start}\n${parts.end}`)
+    .replace(IMITATED_MARK, "[mark]")
+    .replace(IMITATED_HOOKS_MARK, "[mark]")
+    .trim();
+  if (whole === "") {
+    return undefined;
+  }
+  const cut = output.dropped > 0 || whole.length > MAX_HOOK_OUTPUT_CHARS;
+  const lead = cut ? `The end of its output follows. ${OUTPUT_LEAD}` : OUTPUT_LEAD;
+  return `${lead}\n${OUTPUT_START}\n${whole.slice(-MAX_HOOK_OUTPUT_CHARS)}\n${OUTPUT_END}`;
+}
+
+/**
+ * The part of the last edit's result that says what the step's hooks did: one line for each, the
+ * files a hook changed (to be read again before an edit), and the end of a failed hook's output.
+ */
+export function hookSection(runs: readonly HookRun[]): string {
+  const lines: string[] = [
+    HOOKS_MARK,
+    "After the edits of this step, the user's hooks ran (commands the user set to run after each edit, in the editor's terminal):",
+  ];
+  for (const run of runs) {
+    const tail = HOOK_TAILS[run.end].replace("{code}", String(run.code ?? ""));
+    lines.push(`The hook ${JSON.stringify(run.command)} ${tail}`);
+    if (run.changed.length > 0) {
+      const names = run.changed.join(", ");
+      lines.push(
+        run.changed.length === 1
+          ? `${HOOK_CHANGED}${names}: read it again before your next edit to it.`
+          : `${HOOK_CHANGED}${names}: read them again before your next edit to them.`,
+      );
+    }
+    if (run.end !== "passed" && run.output !== undefined) {
+      const block = hookOutputBlock(run.output);
+      if (block !== undefined) {
+        lines.push(block);
+      }
+    }
+    if (run.paused === true) {
+      lines.push(HOOK_PAUSED);
+    }
+  }
+  return lines.join("\n");
+}
+
+/** What the panel shows of a hook's run, read back from the result the model got. */
+export interface HookView {
+  command: string;
+  end: HookEnd;
+  code?: number;
+  changed: number;
+  paused?: true;
+}
+
+/**
+ * The hooks' runs written in an edit's result (`hookSection`), read from its last mark; the lines
+ * between an output's marks are never read, so a program's output cannot pass for a hook's line.
+ */
+export function hooksInResult(result: string | undefined): HookView[] {
+  const at = result?.lastIndexOf(`\n${HOOKS_MARK}\n`) ?? -1;
+  if (result === undefined || at < 0) {
+    return [];
+  }
+  const views: HookView[] = [];
+  let inside = false;
+  for (const line of result.slice(at + HOOKS_MARK.length + 2).split("\n")) {
+    if (inside) {
+      inside = !line.startsWith(OUTPUT_END);
+      continue;
+    }
+    if (line === OUTPUT_START) {
+      inside = true;
+      continue;
+    }
+    const last = views[views.length - 1];
+    if (last !== undefined && line.startsWith(HOOK_CHANGED)) {
+      const names = line.slice(HOOK_CHANGED.length, line.lastIndexOf(": read "));
+      last.changed = names.split(", ").length;
+      continue;
+    }
+    if (last !== undefined && line.startsWith(HOOK_PAUSED)) {
+      last.paused = true;
+      continue;
+    }
+    const match = HOOK_LINE.exec(line);
+    let command: unknown;
+    try {
+      command = match === null ? undefined : JSON.parse(match[1] ?? "");
+    } catch {
+      command = undefined;
+    }
+    if (typeof command !== "string") {
+      continue;
+    }
+    const tail = match?.[2] ?? "";
+    const exit = /^ran: exit (-?\d+)\./.exec(tail)?.[1];
+    const end: HookEnd | undefined =
+      exit !== undefined
+        ? Number(exit) === 0
+          ? "passed"
+          : "failed"
+        : HOOK_ENDS.find(
+            (each) => !HOOK_TAILS[each].includes("{code}") && tail.startsWith(HOOK_TAILS[each]),
+          );
+    if (end !== undefined) {
+      views.push({
+        command,
+        end,
+        ...(exit === undefined ? {} : { code: Number(exit) }),
+        changed: 0,
+      });
+    }
+  }
+  return views;
+}
+
+/**
+ * The failures in a row of each hook in each conversation. Kept in memory: a reload forgets a
+ * pause (chosen), as it forgets the tools a conversation allowed (D-115 point 6).
+ */
+export class HookFailures {
+  private readonly counts = new Map<string, number>();
+
+  private static key(conversation: string, command: string): string {
+    return `${conversation}\n${command}`;
+  }
+
+  /** Whether the hook is paused for this conversation. */
+  paused(conversation: string, command: string): boolean {
+    return (this.counts.get(HookFailures.key(conversation, command)) ?? 0) >= HOOK_PAUSE_AFTER;
+  }
+
+  /** Notes a run's end; `true` when this run paused the hook. */
+  note(conversation: string, command: string, end: HookEnd): boolean {
+    const key = HookFailures.key(conversation, command);
+    if (!isHookFailure(end)) {
+      if (end === "passed") {
+        this.counts.delete(key);
+      }
+      return false;
+    }
+    const count = (this.counts.get(key) ?? 0) + 1;
+    this.counts.set(key, count);
+    return count === HOOK_PAUSE_AFTER;
+  }
+
+  /** The hooks paused in this conversation, among `commands`. */
+  pausedOf(conversation: string, commands: readonly string[]): string[] {
+    return commands.filter((command) => this.paused(conversation, command));
+  }
+}
