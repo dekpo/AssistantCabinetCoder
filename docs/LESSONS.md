@@ -933,3 +933,21 @@ Two corrections followed, each measured with 5 runs: refusing an aliased rename 
 21 December 2026, Lot P7i. The first sitting of the completion measure gave 25 of 50 right to the letter, and the corrected one gave 25 again. Only reading the fifty answers showed what the score could not: a tab already typed at a line's start written a second time, and a block of several lines asked above code already written, which repeated the next line or stopped in its middle. The score counts the first line only, so both faults were invisible to it, and the unit tests had been written from the same idea of an answer as the code.
 
 **Rule:** in a measure of what the user will see, print and read every answer as it would be shown, whole, beside what was expected; a fault of what is shown around the right part never moves a score that looks at that part alone.
+
+## 170. A lot file that names a tool's file must be checked against the tool first
+
+21 December 2026, Lot P4b-prep. The lot file asked for a `.vscodeignore`; the repository already had the allow-list `files` in `package.json`, and `@vscode/vsce` refuses a package that has both. Written from the general practice of extensions, the plan never looked at this repository's manifest nor at the pinned tool's code.
+
+**Rule:** before a plan names a configuration file of a tool (`.vscodeignore`, `.npmignore`, an ignore or a config of a linter), read the repository's manifest for the same setting under another form, and the pinned version's own code or help; a plan that conflicts with them is said to the owner and changed, never followed into an error.
+
+## 171. Work left uncommitted on one machine is overtaken in two days
+
+21 December 2026, Lot P4b-prep. The Mac kept a stash of 22 documents written on 19 December (the "short road" to the release). By the 21st, `develop` had moved 52 commits: the order it set was overtaken, and its decision number D-093 had been given to another decision on the PC. What it held of value (a task of P8m, a rule of the README) had to be picked out by hand.
+
+**Rule:** at the end of every session on a machine, documents are committed on a branch and pushed, or thrown away on purpose; never left in a stash or the working folder. A number of decision or lesson is taken only on a branch that is pushed the same day; two machines that work at once each take a reserved range (D-130).
+
+## 172. A publishing plan built on tokens was a month from their end
+
+**What happened.** The lot files of 21 December 2026 planned both stores with personal access tokens typed by the owner. That same evening, the owner pointed out that Azure DevOps retires its global tokens on 27 January 2027, inside the release's window, and that both stores offer Trusted Publishing (D-133).
+
+**Rule.** Before planning how something is published or signed in to, check the service's current method and any dated change announced for it. Do not carry the method of an earlier project forward.
