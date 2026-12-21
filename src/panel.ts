@@ -32,7 +32,12 @@ const TABS_KEY = "assistantCabinetCoder.panelTabs";
  * Lot P5b (D-073): the commands the user put on this project's list, with a digest of the file that
  * defines each: in the editor's storage of this workspace, on this machine, never in the project.
  */
-const COMMANDS_KEY = "assistantCabinetCoder.commandList";
+export const COMMANDS_KEY = "assistantCabinetCoder.commandList";
+/**
+ * Lot P7l (D-120): `true` while the user turned every hook of this project off (Manage > Hooks),
+ * in the same storage of this workspace; absent otherwise.
+ */
+export const HOOKS_OFF_KEY = "assistantCabinetCoder.hooksOff";
 /**
  * Lot P4f (server D-140): a random label of this workstation, made once and kept in the
  * extension's own storage (not synchronised), so that the server's line can tell its requests from
@@ -129,6 +134,7 @@ export function registerChatView(
     commandList: () => context.workspaceState.get<unknown>(COMMANDS_KEY),
     saveCommandList: (list) =>
       void context.workspaceState.update(COMMANDS_KEY, list.length === 0 ? undefined : list),
+    hooksOff: () => context.workspaceState.get<unknown>(HOOKS_OFF_KEY) === true,
     copyText: async (text) => {
       await vscode.env.clipboard.writeText(text);
     },

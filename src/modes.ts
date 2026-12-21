@@ -325,6 +325,54 @@ export function appliedEdit(plan: {
   };
 }
 
+/**
+ * Lot P7l (D-120): an edit's record once a hook (a formatter) rewrote its file: the text after the
+ * hook becomes the edit's "after", so that its Undo, or a rewind, takes back the edit and the
+ * hook's change together. `afterEdit` is the file's text the edit left, read before the hook;
+ * `undefined`: nothing to fold (a deletion or a move, or a file that was not as the edit left it).
+ */
+export function withHookChange(
+  edit: AppliedEdit,
+  afterEdit: string,
+  afterHook: string,
+): AppliedEdit | undefined {
+  if (
+    (edit.kind !== "create" && edit.kind !== "edit") ||
+    !sameText(afterEdit, edit.afterLength, edit.afterDigest) ||
+    afterHook === afterEdit
+  ) {
+    return undefined;
+  }
+  const display = edit.display ?? edit.absolute;
+  if (edit.kind === "create") {
+    return appliedEdit({
+      absolute: edit.absolute,
+      ...(edit.display === undefined ? {} : { display: edit.display }),
+      kind: "create",
+      before: "",
+      after: afterHook,
+      start: 0,
+      end: 0,
+      newText: afterHook,
+    });
+  }
+  const before =
+    afterEdit.slice(0, edit.start) +
+    edit.oldText +
+    afterEdit.slice(edit.start + edit.newText.length);
+  if (edit.beforeDigest !== undefined && !sameText(before, edit.beforeLength, edit.beforeDigest)) {
+    return undefined;
+  }
+  const folded = renamedFile({ absolute: edit.absolute, display, before, after: afterHook });
+  return edit.display === undefined ? omitDisplay(folded) : folded;
+}
+
+function omitDisplay(edit: AppliedEdit): AppliedEdit {
+  const copy = { ...edit };
+  delete copy.display;
+  return copy;
+}
+
 /** The characters an undo record holds, for the bound of what is kept in memory. */
 export function appliedEditChars(edit: AppliedEdit): number {
   return edit.oldText.length + edit.newText.length + edit.absolute.length + (edit.to?.length ?? 0);

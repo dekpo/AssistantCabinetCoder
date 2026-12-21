@@ -122,6 +122,11 @@ export interface ModelsResult {
    * older server, or any other value, which the caller reads as it did before.
    */
   edition?: ServerEdition;
+  /**
+   * Lot P7m (server D-171): the editor's own default model, `default_model` of the list
+   * (`coder-medium` on a server that serves it); absent from an older server, and when empty.
+   */
+  defaultModel?: string;
 }
 
 export type ConnectionState =
@@ -236,6 +241,11 @@ export interface HealthFacts {
    * an empty string while the server has no chat model, server D-102 (4)); absent then.
    */
   defaultModel?: string;
+  /**
+   * Lot P7l (D-119): the server's memory in GB (`recommended_reason.memory_gb` of the server's
+   * `docs/CONTRACT.md`, `null` when it cannot read it); absent then.
+   */
+  memoryGb?: number;
 }
 
 /** `GET /health`: reachable and speaking the expected language. */
@@ -248,9 +258,16 @@ export async function getHealth(
     throw new CabinetError("bad_response");
   }
   const alias = (body as { default_model_alias?: unknown }).default_model_alias;
-  return typeof alias === "string" && alias !== "" && alias.length <= 256
-    ? { defaultModel: alias }
-    : {};
+  const reason = asRecord((body as { recommended_reason?: unknown }).recommended_reason);
+  const memory = reason?.["memory_gb"];
+  return {
+    ...(typeof alias === "string" && alias !== "" && alias.length <= 256
+      ? { defaultModel: alias }
+      : {}),
+    ...(typeof memory === "number" && Number.isFinite(memory) && memory > 0 && memory <= 1_000_000
+      ? { memoryGb: memory }
+      : {}),
+  };
 }
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
@@ -328,11 +345,13 @@ export function parseModels(body: unknown): ModelsResult {
     }
   }
   const edition = record["edition"];
+  const defaultModel = record["default_model"];
   return {
     ideApi: SUPPORTED_IDE_API,
     features: serverFeatures,
     models,
     ...(edition === "server" || edition === "personal" ? { edition } : {}),
+    ...(typeof defaultModel === "string" && defaultModel !== "" ? { defaultModel } : {}),
   };
 }
 

@@ -62,6 +62,9 @@ export const CALL_NAMES = [
   // Lot P7i (D-118): completion while typing, at most one line a minute: counts and durations,
   // never the code, the answer, the file or its language.
   "completion",
+  // Lot P7l (D-120): a hook run after a step's edits (`end=`, `exit=`, `files=` the files it
+  // changed), never its command, a file name or its output.
+  "hook",
 ] as const;
 export type CallName = (typeof CALL_NAMES)[number];
 
@@ -370,6 +373,8 @@ export interface CallRecord {
   failed?: number | undefined;
   paused?: number | undefined;
   slowMs?: number | undefined;
+  /** Lot P7l: on `call=hook`, the exit code the terminal gave. */
+  exit?: number | undefined;
 }
 
 /**
@@ -396,6 +401,20 @@ export const LOG_DICTATION_ENDS = [
   "rate_limited",
   "invalid_message",
   "internal_error",
+] as const;
+
+/**
+ * Lot P7l (D-120): how a hook ended (`call=hook`), the words of `commands.HOOK_ENDS`, kept here so
+ * that the log needs no module of the commands (a test holds the two lists equal).
+ */
+export const LOG_HOOK_ENDS = [
+  "passed",
+  "failed",
+  "unknown",
+  "timeout",
+  "stopped",
+  "refused",
+  "no_terminal",
 ] as const;
 
 /**
@@ -539,6 +558,7 @@ export function formatCallLine(record: CallRecord, now: Date): string {
     ["failed", count(record.failed)],
     ["paused", count(record.paused)],
     ["slow_ms", count(record.slowMs)],
+    ["exit", count(record.exit)],
   ];
   for (const [name, value] of tokens) {
     if (value !== undefined) {
@@ -601,7 +621,9 @@ export function formatCallLine(record: CallRecord, now: Date): string {
                 ? LOG_READ_ENDS
                 : record.call === "mcp"
                   ? MCP_ENDS
-                  : LOG_DICTATION_ENDS,
+                  : record.call === "hook"
+                    ? LOG_HOOK_ENDS
+                    : LOG_DICTATION_ENDS,
           ) ?? "other")
         : undefined,
     ],

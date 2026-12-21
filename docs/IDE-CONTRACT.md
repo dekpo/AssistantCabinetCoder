@@ -22,6 +22,7 @@ Every **chat alias** the gateway serves (`MODEL_ALIASES` minus the embedding ali
   "object": "list",
   "ide_api": 1,
   "edition": "server",
+  "default_model": "coder-medium",
   "features": {
     "agents": false,
     "document_analysis": false,
@@ -55,6 +56,7 @@ Every **chat alias** the gateway serves (`MODEL_ALIASES` minus the embedding ali
 | Field | Meaning |
 | --- | --- |
 | `ide_api` | Integer version. The extension refuses any other value than the one it knows. |
+| `default_model` | From D-171: the alias a conversation request that names no `model` gets, the editor's own default: `IDE_DEFAULT_MODEL_ALIAS` when it names a conversation alias of the editor, else `coder-medium` while it is served, else the desktop's `DEFAULT_MODEL_ALIAS` (`""` on a server without a chat model). Never a model of completion. A client starts on it. Absent on an older server: read `default_model_alias` of `GET /health`. Additive: `ide_api` stays 1. |
 | `edition` | `"server"` or `"personal"`, the edition installed (D-157): the Personal edition is installed in one person's profile, listens on this computer only and runs on the processor. `GET /health` says the same. Absent on an older server: read it as `"server"`. Additive: `ide_api` stays 1. |
 | `features.agents` | `true` from Lot 16 when `GET /ide/v1/agents` is available. |
 | `features.document_analysis` | `true` from Lot 17 when `IDE_DOCUMENT_ANALYSIS=on` and `POST /ide/v1/files/analyze` is mounted. |
@@ -89,7 +91,7 @@ OpenAI Chat Completions shape, with tool calling and images. **No output-languag
 
 | Field | Accepted | Notes |
 | --- | --- | --- |
-| `model` | string | An alias. Absent means `DEFAULT_MODEL_ALIAS`; on a server that has no default model (only code models, D-157) an absent alias is refused like an unknown one, with `data.requested` empty and the names in `data.allowed`. Unknown alias: `model_alias_not_allowed` 400. Embedding alias: refused the same way. |
+| `model` | string | An alias. Absent means the editor's default, `default_model` of the list (section 2; from D-171: before it, `DEFAULT_MODEL_ALIAS`); on a server that has no default model (only code models, D-157) an absent alias is refused like an unknown one, with `data.requested` empty and the names in `data.allowed`. Unknown alias: `model_alias_not_allowed` 400. Embedding alias: refused the same way. |
 | `messages` | non-empty list | Roles `system`, `user`, `assistant`, `tool`. |
 | `messages[].content` | string, `null`, or list of parts | `null` is allowed for an assistant message that only carries `tool_calls`. Parts: `{"type":"text","text":...}` and `{"type":"image_url","image_url":{"url":"data:image/png;base64,..."}}`. Any other part type is `invalid_request` 422 (field name only). |
 | image parts | `user` messages only | Only `data:` URLs with media type `image/png`, `image/jpeg`, `image/webp` or `image/gif` and valid base64. **An `http(s)` URL is refused** (`invalid_request` 422): the server fetches nothing. Limits: `IDE_MAX_IMAGES_PER_REQUEST`, `IDE_MAX_IMAGE_BYTES` per image (`payload_too_large` 413). An image sent to a model whose `capabilities.vision` is false is `provider_capability_unsupported` 400 (with `data.capability: "vision"`). A client that has an image to return from a tool puts it in a following `user` message, as OpenAI requires. |
@@ -305,6 +307,7 @@ All optional, documented in `docs/CONFIGURATION.md` and `docs/USER-GUIDE.md`, ed
 | `IDE_THINK`, `IDE_MODEL_THINK` | unset, empty | 15c | The editor's default reasoning, for every model and per alias (D-052). |
 | `IDE_REASONING_CHOICE` | `on` | 46d | `off` locks each model to the level above: its card publishes that level alone and `reasoning_effort` may name no other (D-133). |
 | `IDE_COMPLETION_ALIASES` | empty | 73 | The models of completion while typing (section 9), `alias,alias`; the first is the one a request that names no model gets. Each must be a chat alias of `MODEL_ALIASES` that is also in `IDE_ONLY_ALIASES` (`config check`: `not_a_chat_alias`, `not_editor_only`). `models remove` and `models rename` carry it along. Empty: the route refuses every request and is not announced. |
+| `IDE_DEFAULT_MODEL_ALIAS` | empty | 73 | The editor's default model (D-171, section 2, `default_model`): a conversation alias of the editor (`config check`: `not_a_chat_alias`, `completion_alias`). Empty: `coder-medium` while it is served, else `DEFAULT_MODEL_ALIAS`. `models remove` clears it and `models rename` carries it. |
 | `IDE_COMPLETION_CONCURRENCY` | `2` | 73 | Completions running at once on the whole server, at least 1; one more is `server_busy` 503 `completion_busy`, never a wait. |
 | `IDE_DOCUMENT_ANALYSIS` | `off` | 17 | `on` mounts `POST /ide/v1/files/analyze`. |
 | `IDE_VISION_ALIAS` | empty | 17 | A chat alias whose weight reports `vision`; used to describe images and scanned pages. |
@@ -366,7 +369,7 @@ Completion while typing (D-163, D-170): the text before the cursor and the text 
 | `temperature` | no, default `0` | From 0 to 2. |
 | `stream` | no | Only `false`: a completion is not streamed. |
 
-Other fields of OpenAI's request are ignored. A field out of its range is `invalid_request` 422 naming it in `data.fields` (`body.max_tokens`...), never quoting its value. The characters of `prompt` and `suffix` together face the guards of section 3: `IDE_MAX_CONTEXT_CHARS`, and the certain overflow of the model's window (`context_too_large` 413 with `data.estimated_tokens` and `data.context_window`). The model's window is small (4 096 tokens for `coder-complete`): the client sends about 2 000 tokens before the cursor and 400 after it, cut by itself.
+Other fields of OpenAI's request are ignored. A field out of its range is `invalid_request` 422 naming it in `data.fields` (`body.max_tokens`...), never quoting its value. The characters of `prompt` and `suffix` together face `IDE_MAX_CONTEXT_CHARS`, then an overflow of the model's window that is certain at 8 characters a token (`context_too_large` 413 with `data.estimated_tokens` and `data.context_window`); code runs about 4 characters a token, so the rest is checked by the runtime itself, which refuses a text longer than the window instead of cutting its beginning (`context_too_large` 413 with `data.context_window`). The model's window is small (4 096 tokens for `coder-complete`): the client sends about 2 000 tokens before the cursor and 400 after it, cut by itself (measured: 7 000 + 1 400 characters of Python are 2 121 tokens).
 
 ### Response
 
