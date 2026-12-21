@@ -60,6 +60,8 @@ export interface WebCall {
   repository?: string;
   /** The text of a command that ran. */
   command?: string;
+  /** Lot P7d: the address of a web page that was read. */
+  page?: string;
 }
 
 /** An address as two spellings of it are compared: no fragment, no final slash, one scheme. */
@@ -81,9 +83,10 @@ export function unopenedAddresses(text: string, calls: readonly WebCall[]): stri
   const copied = calls.flatMap((call) =>
     call.repository === undefined ? [] : [parseRepositoryAddress(call.repository)?.name],
   );
-  const inCommands = calls.flatMap((call) =>
-    [...(call.command ?? "").matchAll(ADDRESS)].map((match) => sameForm(match[0])),
-  );
+  const inCommands = calls.flatMap((call) => [
+    ...[...(call.command ?? "").matchAll(ADDRESS)].map((match) => sameForm(match[0])),
+    ...(call.page === undefined ? [] : [sameForm(call.page)]),
+  ]);
   return webAddresses(text).filter((address) => {
     const form = sameForm(address);
     const found = parseRepositoryAddress(form);
@@ -106,5 +109,8 @@ export function shownAddress(address: string): string {
 /** The sentence added to the system prompt when the conversation holds a web address. */
 export const WEB_PROMPT =
   "The user gave a web address. You cannot open web pages: never describe such a page as if you had read it. Say first that you did not open it; what you then say of it comes from your memory and may be out of date.";
+/** What is said of a repository's address when `open_repository` is offered. */
+export const REPOSITORY_SENTENCE =
+  "Only when the address is a git repository, call open_repository with it, then read its files before you answer.";
 /** The same when `open_repository` is offered. */
-export const WEB_PROMPT_REPOSITORY = `${WEB_PROMPT} Only when the address is a git repository, call open_repository with it, then read its files before you answer.`;
+export const WEB_PROMPT_REPOSITORY = `${WEB_PROMPT} ${REPOSITORY_SENTENCE}`;

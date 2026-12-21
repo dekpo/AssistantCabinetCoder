@@ -41,6 +41,7 @@ import { ChannelError, type Channel } from "./channel";
 import { Dictation } from "./dictation";
 import { platformKind } from "./platform";
 import type { EditorProblem } from "./problems";
+import { ReadAloud, spokenFor, type ReadEvent } from "./readaloud";
 import {
   CONVERSATION_ID_PATTERN,
   parseTabMessage,
@@ -169,6 +170,7 @@ export type SharedHost = Omit<
   | "waitFor"
   | "tabShown"
   | "workEnded"
+  | "readAloud"
   | "line"
   | "commandTurns"
   | "background"
@@ -193,6 +195,11 @@ export interface TabsHost {
   openChannel?(): Promise<Channel>;
   /** Lot P6b: the panel has the keyboard, or not: its keys work only then. */
   focused?(has: boolean): void;
+  /**
+   * Lot P8n (D-113): reading aloud through the desktop application, and where the user's choice
+   * is kept (the editor's global state). Absent: no speaker, nothing read.
+   */
+  readAloud?: { saved(): boolean; save(on: boolean): void };
 }
 
 interface Tab {
@@ -220,6 +227,8 @@ export class ConversationTabs {
   /** Lot P7g (D-091): the window's commands in the background, three at most for every tab. */
   private readonly background = new BackgroundDesk();
   private readonly dictation: Dictation;
+  /** Lot P8n: the window's one voice, for every tab. */
+  private readonly reader: ReadAloud | undefined;
   /** The tab a dictation began in, and whether one was asked before the page was there. */
   private dictatingTab: Tab | undefined;
   private dictateAtReady = false;
@@ -246,6 +255,23 @@ export class ConversationTabs {
       clock: () => host.base.clock(),
       system: system === "macos" ? "macos" : "windows",
     });
+    const kept = host.readAloud;
+    this.reader =
+      kept === undefined
+        ? undefined
+        : new ReadAloud({
+            open: () =>
+              host.openChannel?.() ?? Promise.reject(new ChannelError("channel_no_application")),
+            changed: (view) => {
+              if (this.viewReady) {
+                this.host.post({ type: "readAloud", readAloud: view });
+              }
+            },
+            log: (record) => host.base.log(record),
+            clock: () => host.base.clock(),
+            saved: () => kept.saved(),
+            save: (on) => kept.save(on),
+          });
     // Lot P7g: a command of a conversation no tab holds ends: its end is written in its file.
     this.background.onChange(() => void this.writeEnds());
   }
@@ -341,6 +367,9 @@ export class ConversationTabs {
         this.changed(true);
         await this.active.session.receive(raw);
         this.postDictation();
+        // Lot P8n: the speaker as it stands, then what the application offers, when not known.
+        this.reader?.redraw();
+        void this.reader?.probe();
         if (this.dictateAtReady) {
           this.dictateAtReady = false;
           this.startDictation();
@@ -358,6 +387,12 @@ export class ConversationTabs {
         return;
       case "dictateCancel":
         this.dictation.cancel();
+        return;
+      case "readAloudToggle":
+        await this.reader?.toggle();
+        return;
+      case "readAloudStop":
+        this.reader?.stop();
         return;
       case "newConversation":
         await this.serially(() => this.newTab());
@@ -475,6 +510,8 @@ export class ConversationTabs {
 
   private startDictation(): void {
     if (!this.dictation.running) {
+      // Lot P8n: a voice that reads would be heard by the microphone (the application stops it too).
+      this.reader?.stop();
       this.dictatingTab = this.active;
       void this.dictation.start();
     }
@@ -506,6 +543,7 @@ export class ConversationTabs {
   /** Stops every tab's request (the panel goes away). */
   stop(): void {
     this.dictation.cancel();
+    this.reader?.close();
     for (const tab of this.tabs) {
       tab.session.stop();
     }
@@ -822,9 +860,24 @@ export class ConversationTabs {
         this.changed(false);
         setTimeout(() => this.nextTurn(), 0);
       },
+      readAloud: (event) => this.spoken(tab, event),
     } satisfies Partial<SessionHost>);
     tab.session = this.host.makeSession(host);
     return tab;
+  }
+
+  /**
+   * Lot P8n (D-113): what a tab gives to read aloud: a wait for the user from any tab (never its
+   * title); of an answer's end, its text in the tab shown, a long work's end in another.
+   */
+  private spoken(tab: Tab, event: ReadEvent): void {
+    if (this.reader === undefined) {
+      return;
+    }
+    const item = "alert" in event ? event : spokenFor(event.end, tab === this.active);
+    if (item !== undefined) {
+      void this.reader.read(item);
+    }
   }
 
   /** The one store, told back to the other tabs: a save or a removal shows in their History. */

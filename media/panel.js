@@ -68,6 +68,7 @@
     document.getElementById("image-icons"),
     document.getElementById("mode-icons"),
     document.getElementById("voice-icons"),
+    document.getElementById("speaker-icons"),
   ];
 
   function icon(name) {
@@ -145,7 +146,11 @@
   roleChip.hidden = true;
   // Lot P6b: the dictation's microphone, at the end of the spacer, so beside the send button.
   const micButton = el("button", "mic");
-  spacer.append(fillView, modeChip, roleChip, micButton);
+  // Lot P8n (D-113): the speaker, after the role's chip, shown once the desktop application reads
+  // aloud for this window (or the user turned it on).
+  const speakerButton = el("button", "speaker");
+  speakerButton.hidden = true;
+  spacer.append(fillView, modeChip, roleChip, speakerButton, micButton);
   const sendButton = el("button", "send");
   toolbar.append(attachButton, modelSelect, spacer, sendButton);
   // Lot P2t: the menu of the modes opens above the composer, over the conversation: it takes no
@@ -1700,6 +1705,66 @@
     true,
   );
 
+  // Lot P8n (D-113): the speaker. The desktop application speaks: the page only asks, and draws
+  // what the extension says (its title says the state and what a click does).
+  let readAloud = { state: "absent", title: "" };
+
+  function onReadAloud(next) {
+    readAloud =
+      next && typeof next.state === "string" && typeof next.title === "string"
+        ? next
+        : { state: "absent", title: "" };
+    const kind = readAloud.state;
+    speakerButton.hidden = kind === "absent";
+    const name = kind === "off" ? "speakerOff" : "speaker";
+    if (speakerButton.iconName !== name) {
+      speakerButton.replaceChildren(icon(name));
+      speakerButton.iconName = name;
+    }
+    speakerButton.title = readAloud.title;
+    speakerButton.setAttribute("aria-label", readAloud.title);
+    speakerButton.setAttribute(
+      "aria-pressed",
+      kind === "on" || kind === "speaking" ? "true" : "false",
+    );
+    speakerButton.classList.toggle("speaking", kind === "speaking");
+    speakerButton.classList.toggle("unavailable", kind === "unavailable");
+  }
+
+  speakerButton.addEventListener("mousedown", function (event) {
+    event.preventDefault();
+  });
+  speakerButton.addEventListener("click", function () {
+    post({ type: "readAloudToggle" });
+  });
+  // Escape stops the reading only when nothing else takes it (a menu, an enlarged image, a
+  // dictation, the answer that Escape stops, a card or a field of its own). The window hears every
+  // key first, as the page's other keys: the decision waits until the key went through the page.
+  window.addEventListener(
+    "keydown",
+    function (event) {
+      if (
+        event.key !== "Escape" ||
+        event.isComposing ||
+        readAloud.state !== "speaking" ||
+        dictating() ||
+        viewing !== undefined ||
+        !modeMenu.hidden ||
+        !roleMenu.hidden ||
+        !mentionMenu.hidden ||
+        (busy() && state.escapeStops !== false)
+      ) {
+        return;
+      }
+      setTimeout(function () {
+        if (!event.defaultPrevented && readAloud.state === "speaking") {
+          post({ type: "readAloudStop" });
+        }
+      }, 0);
+    },
+    true,
+  );
+
   // Blocks of an answer, as the extension's renderer built them.
   function appendInline(parent, parts, depth) {
     for (const part of parts || []) {
@@ -2010,8 +2075,19 @@
       }
       const actions = el("div", "command-actions");
       actions.append(
-        commandButton("run", "commandRun", "commandRun", ask),
-        commandButton("reject", "commandReject", "commandReject", ask),
+        // Lot P7d: a web page's card asks for its site.
+        commandButton(
+          "run",
+          command.site === true ? "commandAllowSite" : "commandRun",
+          "commandRun",
+          ask,
+        ),
+        commandButton(
+          "reject",
+          command.site === true ? "commandRefuseSite" : "commandReject",
+          "commandReject",
+          ask,
+        ),
       );
       if (command.list === "offered") {
         actions.append(commandButton("list", "commandList", "commandList", ask));
@@ -4790,6 +4866,8 @@
       onDictation(message.dictation);
     } else if (message.type === "dictated") {
       onDictated(message.text);
+    } else if (message.type === "readAloud") {
+      onReadAloud(message.readAloud);
     } else if (message.type === "focus") {
       // Lot P4d: Focus Input (Lot P4i: an enlarged image closes first, it keeps the composer closed).
       closeViewer();

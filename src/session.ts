@@ -245,6 +245,9 @@ import {
   describeTableDoubts,
   describeTableSource,
   REPOSITORY_PANEL,
+  WEB_NOTES,
+  WEB_PANEL,
+  describePageRead,
   describeEarlierCopy,
   describeUnopened,
   TABLES_MISSING,
@@ -416,7 +419,24 @@ import {
 } from "./skills";
 import { StoreError, type ConversationStore } from "./store";
 import {
+  ADDRESS_RESULTS,
+  READ_WEB_PAGE,
+  REFUSED_SITE_RESULT,
+  WEB_FAILURE_RESULTS,
+  WEB_PROMPT_READ,
+  allowedSites,
+  checkAddress,
+  noSuchPartResult,
+  pageResult,
+  readAddresses,
+  siteOf,
+  writtenByUser,
+  type WebReader,
+} from "./pages";
+import type { ReadEvent } from "./readaloud";
+import {
   MAX_NAMED_ADDRESSES,
+  REPOSITORY_SENTENCE,
   WEB_PROMPT,
   WEB_PROMPT_REPOSITORY,
   shownAddress,
@@ -583,6 +603,11 @@ export interface SessionWorkspace {
    */
   repositories?: RepositoryLibrary;
   /**
+   * Lot P7d: the desktop application's reading of web pages, one for the window. Absent (most
+   * tests, the bench): no `read_web_page`.
+   */
+  web?: WebReader;
+  /**
    * Lot P7g (D-091): the user's own terminals, for `@terminal`. Absent (most tests, the bench): a
    * `@terminal` is plain text.
    */
@@ -610,6 +635,8 @@ interface CommandCard {
   reasons: AskReason[];
   /** Lot P7b: what the card says in place of `reasons` (a repository to copy). */
   about?: readonly string[];
+  /** Lot P7d: the card asks for a web page's site: its buttons are Allow this site and Refuse. */
+  site?: true;
   list?: "offered" | "listed";
   keeper?: OutputKeeper;
   since?: number;
@@ -796,6 +823,11 @@ export interface SessionHost {
   tabShown?(): boolean;
   /** Lot P4e: this session's work (a message, what it sent after, a summary) has just ended. */
   workEnded?(): void;
+  /**
+   * Lot P8n (D-113): something the user may want read aloud: a wait for them (a code), or the end
+   * of an answer (its facts). The tabs decide what is read; absent: nothing is.
+   */
+  readAloud?(event: ReadEvent): void;
   /**
    * Lot P4f: what the tabs of this window share about the server's line; absent: this session's
    * own.
@@ -1090,6 +1122,10 @@ export class ChatSession {
   private answerLanguage: string = DEFAULT_ANSWER_LANGUAGE;
   /** Lot P6c: the language a calculation is asked in; absent: `compute_table` is not offered. */
   private tableLanguage: string | undefined;
+  /** Lot P7d: whether the desktop application reads web pages for the open message's answer. */
+  private webTool = false;
+  /** Lot P7d: the sites allowed on a card in this window, by conversation, before its calls are kept. */
+  private readonly sitesAllowed = new Map<string, Set<string>>();
   private agentsFeature = false;
   private rolesTicket = 0;
   /**
@@ -3928,6 +3964,7 @@ export class ChatSession {
       this.phase = "approval";
       // Lot P4d: a change that waits while the panel is hidden leaves a sign on its icon.
       this.showBadge(true);
+      this.host.readAloud?.({ alert: "edit_waiting" });
       this.postState();
       // Lot P4e: in a tab the panel does not show, the diff opens once the tab is shown.
       if (this.host.tabShown?.() === false) {
@@ -4212,6 +4249,137 @@ export class ChatSession {
     }
   }
 
+  /**
+   * Lot P7d: one `read_web_page` call. The address is checked; a site this conversation has not
+   * allowed is asked on a card in every mode (Auto too), and so is a site the page sent the reading
+   * on to. The page comes back as material, between two marks, never as instructions.
+   */
+  private async readWebPage(
+    call: RawToolCall,
+    url: string,
+    part: number,
+    conversation: Conversation,
+    signal: AbortSignal,
+  ): Promise<ToolOutcome> {
+    const reader = this.host.workspace?.web;
+    if (reader === undefined) {
+      return {
+        status: "failed",
+        result: WEB_FAILURE_RESULTS.closed,
+        note: WEB_NOTES.closed,
+        reason: "not_read",
+      };
+    }
+    const checked = checkAddress(url);
+    if (!checked.ok) {
+      return {
+        status: "failed",
+        result: ADDRESS_RESULTS[checked.reason],
+        note: checked.reason === "too_long" ? WEB_PANEL.tooLong : WEB_PANEL.notAnAddress,
+        reason: "invalid_arguments",
+      };
+    }
+    const calls = conversation.turns
+      .flatMap((turn) => (turn.role === "assistant" ? (turn.steps ?? []) : []))
+      .flatMap((round) => round.calls);
+    const allowed = this.sitesAllowed.get(conversation.id) ?? new Set<string>();
+    this.sitesAllowed.set(conversation.id, allowed);
+    for (const site of allowedSites(calls)) {
+      allowed.add(site);
+    }
+    const stopped: ToolOutcome = {
+      status: "stopped",
+      result: STOPPED_RESULT,
+      note: TOOL_NOTES.stopped,
+    };
+    const refused: ToolOutcome = {
+      status: "rejected",
+      result: REFUSED_SITE_RESULT,
+      note: WEB_PANEL.refused,
+    };
+    /** Asks for a site on a card; `undefined` once it is allowed. */
+    const ask = async (
+      address: string,
+      site: string,
+      redirected: boolean,
+    ): Promise<ToolOutcome | undefined> => {
+      if (allowed.has(site)) {
+        return undefined;
+      }
+      lastAsk += 1;
+      const card: CommandCard = {
+        callId: call.id,
+        ask: lastAsk,
+        command: address,
+        folder: "",
+        state: "turn",
+        reasons: [],
+        site: true,
+        about: [
+          ...(redirected ? [WEB_PANEL.cardRedirected] : []),
+          WEB_PANEL.cardWhat,
+          WEB_PANEL.cardSite,
+          ...(!redirected && !writtenByUser(address, userTexts(conversation))
+            ? [WEB_PANEL.cardNotWritten]
+            : []),
+        ],
+      };
+      try {
+        const answer = await this.askCommand(card, signal);
+        if (answer === "stopped") {
+          return stopped;
+        }
+        if (answer === "rejected") {
+          return refused;
+        }
+        allowed.add(site);
+        return undefined;
+      } finally {
+        if (this.card === card) {
+          this.card = undefined;
+        }
+      }
+    };
+    const first = await ask(checked.url, checked.site, false);
+    if (first !== undefined) {
+      return first;
+    }
+    this.postState();
+    const answer = await reader.read(checked.url, part, signal);
+    if ("failure" in answer) {
+      return answer.failure === "cancelled"
+        ? stopped
+        : {
+            status: "failed",
+            result: WEB_FAILURE_RESULTS[answer.failure],
+            note: WEB_NOTES[answer.failure],
+            reason: "not_read",
+          };
+    }
+    const { page } = answer;
+    // The application followed the redirections: another site is asked for, as any other.
+    const reached = siteOf(page.url);
+    if (reached !== undefined && reached !== checked.site) {
+      const again = await ask(page.url, reached, true);
+      if (again !== undefined) {
+        return again;
+      }
+    }
+    if (part > page.parts) {
+      return {
+        status: "failed",
+        result: noSuchPartResult(page.parts),
+        note: WEB_NOTES.other,
+        reason: "invalid_arguments",
+      };
+    }
+    return {
+      status: "done",
+      result: pageResult(page),
+      note: describePageRead(page.title ?? reached ?? checked.site, page.part, page.parts),
+    };
+  }
+
   /** Lot P7b: whether this window can copy a repository, so that `open_repository` is offered. */
   private repositoriesTool(): boolean {
     const workspace = this.host.workspace;
@@ -4222,10 +4390,17 @@ export class ChatSession {
    * Lot P7a (D-084) and P7b: what the system prompt adds about the web and the copied repositories;
    * empty while the user wrote no web address and opened no repository.
    */
-  private webPart(conversation: Conversation, repositoriesTool: boolean): string {
+  private webPart(conversation: Conversation, repositoriesTool: boolean, webTool = false): string {
     const parts: string[] = [];
     if (userTexts(conversation).some((text) => webAddresses(text).length > 0)) {
-      parts.push(repositoriesTool ? WEB_PROMPT_REPOSITORY : WEB_PROMPT);
+      // Lot P7d: with the reading of pages, the sentence says to read it, not that it cannot be.
+      parts.push(
+        webTool
+          ? `${WEB_PROMPT_READ}${repositoriesTool ? ` ${REPOSITORY_SENTENCE}` : ""}`
+          : repositoriesTool
+            ? WEB_PROMPT_REPOSITORY
+            : WEB_PROMPT,
+      );
     }
     const opened = this.host.workspace?.repositories === undefined ? [] : openedIn(conversation);
     if (opened.length > 0) {
@@ -4260,6 +4435,7 @@ export class ChatSession {
       this.card = card;
       this.phase = "approval";
       this.showBadge(true);
+      this.host.readAloud?.({ alert: "command_waiting" });
       this.postState();
     });
   }
@@ -4335,6 +4511,7 @@ export class ChatSession {
       this.question = card;
       this.phase = "approval";
       this.showBadge(true);
+      this.host.readAloud?.({ alert: "question_waiting" });
       this.postState();
     });
   }
@@ -4733,6 +4910,7 @@ export class ChatSession {
       ...(card.state === "asking" && card.about !== undefined
         ? { reasons: [...card.about], about: true as const }
         : {}),
+      ...(card.site === true ? { site: true as const } : {}),
       ...(card.state === "asking" && card.about === undefined
         ? {
             reasons: card.reasons
@@ -5181,6 +5359,7 @@ export class ChatSession {
             tools.some((tool) => tool.function.name === RENAME_SYMBOL),
             tools.some((tool) => tool.function.name === USE_SKILL),
             tools.some((tool) => tool.function.name === ASK_USER),
+            tools.some((tool) => tool.function.name === READ_WEB_PAGE),
           ),
           this.userRules,
           memory,
@@ -5302,6 +5481,10 @@ export class ChatSession {
     this.tableLanguage = this.toolsFor(model)
       ? await this.host.workspace?.tables?.language()
       : undefined;
+    // Lot P7d: whether the desktop application reads web pages now; the same for the whole answer.
+    this.webTool =
+      this.toolsFor(model) &&
+      (await this.host.workspace?.web?.offered().catch(() => false)) === true;
     const now = this.host.clock();
     // Lot P2f (D-062): the files and folders the message refers to with @, read now; an image
     // among them goes with the message, after the ones of the paper clip.
@@ -5438,6 +5621,8 @@ export class ChatSession {
     }
 
     this.clearTimers();
+    // Lot P8n: the answer that ends, for what is read aloud of it once closed.
+    const ending = pendingAnswer(conversation);
     finishAnswer(
       conversation,
       {
@@ -5469,6 +5654,17 @@ export class ChatSession {
     this.save(conversation);
     // Lot P4d: an answer that ended while the panel was hidden leaves a sign on its icon.
     this.showBadge(false);
+    if (ending !== undefined) {
+      this.host.readAloud?.({
+        end: {
+          outcome,
+          text: ending.text,
+          // Kept only for an answer with steps; one in words alone counts from its start too.
+          workedMs: ending.workedMs ?? Math.max(0, this.host.clock() - ending.at - this.waited),
+          lost: result.code !== undefined && LOST_CONNECTION_CODES.has(result.code),
+        },
+      });
+    }
     this.postState();
     if (result.code === "model_alias_not_allowed") {
       await this.refreshModels();
@@ -5843,6 +6039,8 @@ export class ChatSession {
       this.offeredSkills(),
       // Lot P8f: `ask_user`, in the modes chosen (every mode by default).
       this.questionsTool(mode),
+      // Lot P7d: `read_web_page` when the desktop application reads pages, in every mode.
+      this.webTool,
     );
   }
 
@@ -5953,11 +6151,14 @@ export class ChatSession {
           tools.some((tool) => tool.function.name === USE_SKILL),
           // Lot P8f: the question's sentence only with the tool (the mode chosen).
           tools.some((tool) => tool.function.name === ASK_USER),
+          // Lot P7d: the web page's sentence only with the tool (the application, the role).
+          tools.some((tool) => tool.function.name === READ_WEB_PAGE),
         ) +
           // Lot P7a and P7b: the web and the copied repositories, only once the user named one.
           this.webPart(
             conversation,
             tools.some((tool) => tool.function.name === OPEN_REPOSITORY),
+            tools.some((tool) => tool.function.name === READ_WEB_PAGE),
           ),
         this.userRules,
         memory,
@@ -7132,6 +7333,13 @@ export class ChatSession {
                                 : {}),
                             },
                           }),
+                      // Lot P7d: a web page, once the application read pages for this answer.
+                      ...(this.webTool && workspace.web !== undefined
+                        ? {
+                            readWebPage: (url: string, part: number) =>
+                              this.readWebPage(call, url, part, conversation, signal),
+                          }
+                        : {}),
                       // Lot P8b (D-094): the skills offered, those the conversation used (their
                       // files are read by `skills/<name>/...`), and the bound of a skill's text.
                       ...(this.offeredSkills().length === 0
@@ -8695,6 +8903,9 @@ export function markUnopened(views: ViewTurn[], conversation: Conversation): voi
         calls.push({ repository: target });
       } else if (call.name === RUN_COMMAND && call.command === "passed") {
         calls.push({ command: target });
+      } else if (call.name === READ_WEB_PAGE && call.status === "done") {
+        // Lot P7d: a page read is no longer "not opened".
+        calls.push(...readAddresses([call]).map((page) => ({ page })));
       }
     }
     if (
@@ -8880,6 +9091,13 @@ const TOOL_VIEWS: Record<
     doing: PROGRESS_PANEL.doingRepository,
     group: "groupRepository",
   },
+  // Lot P7d: an existing icon, so the pinned icon sets do not change.
+  [READ_WEB_PAGE]: {
+    icon: "read",
+    label: AGENT_PANEL.toolWebPage,
+    doing: PROGRESS_PANEL.doingWebPage,
+    group: "groupWebPage",
+  },
   // Lot P7g: an existing icon and the commands' words, so the pinned icon sets do not change.
   [COMMAND_OUTPUT]: {
     icon: "tool",
@@ -9057,7 +9275,9 @@ export function viewCall(
   const copying =
     call.name === OPEN_REPOSITORY &&
     (call.status === undefined || (call.command !== undefined && call.command !== "passed"));
-  if (call.name !== RUN_COMMAND && !copying) {
+  // Lot P7d: a web page shows its card only while the user is asked for its site.
+  const reading = call.name === READ_WEB_PAGE && call.status === undefined;
+  if (call.name !== RUN_COMMAND && !copying && !reading) {
     return view;
   }
   // Lot P5b: the card, open or ended: the whole command as it was judged, never cut.

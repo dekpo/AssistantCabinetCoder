@@ -52,6 +52,9 @@ export const CALL_NAMES = [
   "edit_in_place",
   // Lot P8i (D-104): a conversation exported (`insert=1` when written, `chars=` its length).
   "export",
+  // Lot P8n (D-113): a reading aloud by the desktop application (its end, `chars=` the length of
+  // a text read, nothing for an alert), never a word of it.
+  "read_aloud",
 ] as const;
 export type CallName = (typeof CALL_NAMES)[number];
 
@@ -84,6 +87,8 @@ export const LOG_TOOL_NAMES = [
   "use_skill",
   // Lot P8f (D-100): a question with choices; neither the question nor the answer is logged.
   "ask_user",
+  // Lot P7d: a web page read by the desktop application; neither its address nor its text is logged.
+  "read_web_page",
   "other",
 ] as const;
 /**
@@ -140,6 +145,8 @@ export const LOG_TOOL_REASONS = [
   "target_exists",
   "no_rename",
   "name_not_found",
+  // Lot P7d: a web page the desktop application did not read.
+  "not_read",
   // Lot P2e: a document the desktop application did not give (`desktop.DESKTOP_REASONS`).
   "desktop_busy",
   "desktop_outside",
@@ -361,6 +368,29 @@ export const LOG_DICTATION_ENDS = [
 ] as const;
 
 /**
+ * Lot P8n (D-113): how a reading aloud ended: the contract's ends (`finished`, `stopped`,
+ * `replaced`, `window`), skipped for the rate (`limit`), an application that does not offer it
+ * (`not_offered`), or a code of the channel; any other code is `other`. Kept here, as the
+ * dictation's, so that the log needs no module of the panel.
+ */
+export const LOG_READ_ENDS = [
+  "finished",
+  "stopped",
+  "replaced",
+  "window",
+  "limit",
+  "not_offered",
+  ...CHANNEL_REASONS,
+  "busy",
+  "speech_busy",
+  "speech_unavailable",
+  "licence_required",
+  "rate_limited",
+  "invalid_message",
+  "internal_error",
+] as const;
+
+/**
  * Lot P4e: what a `call=tab` line did: a new tab, a tab shown, closed, a conversation opened from
  * History in a tab, retitled, forked into a tab, the tabs put back after a reload, a deletion from
  * History, or an action refused (the ceiling, a working tab).
@@ -518,8 +548,14 @@ export function formatCallLine(record: CallRecord, now: Date): string {
     [
       "end",
       typeof record.end === "string"
-        ? (oneOf(record.end, record.call === "edit_in_place" ? INPLACE_ENDS : LOG_DICTATION_ENDS) ??
-          "other")
+        ? (oneOf(
+            record.end,
+            record.call === "edit_in_place"
+              ? INPLACE_ENDS
+              : record.call === "read_aloud"
+                ? LOG_READ_ENDS
+                : LOG_DICTATION_ENDS,
+          ) ?? "other")
         : undefined,
     ],
   ];

@@ -32,6 +32,17 @@ export interface FakeDesktopOptions {
   computes?: (payload: Record<string, unknown>) => Record<string, unknown> | string | undefined;
   /** The language of its settings (`fr-FR` when absent). */
   language?: string;
+  /**
+   * Lot P7d: answers a `web.read`: its payload, a code (a string), or `undefined` to say nothing
+   * more. Absent: the verb is not supported.
+   */
+  reads?: (payload: Record<string, unknown>) => Record<string, unknown> | string | undefined;
+  /**
+   * Lot P8n: answers a `speech.read`: a code (a string) refuses it; otherwise a first `progress`
+   * comes, then this end payload, or nothing more (`undefined`) until a `cancel` (`stopped`) or a
+   * newer `speech.read` (`replaced`). Absent: the verb is not supported.
+   */
+  speaks?: (payload: Record<string, unknown>) => Record<string, unknown> | string | undefined;
 }
 
 interface Asked {
@@ -73,6 +84,14 @@ function serve(
 ): void {
   const nonce = randomBytes(32).toString("hex");
   let startId: string | undefined;
+  /** Lot P8n: the reading that speaks, until its end. */
+  let readId: string | undefined;
+  const endRead = (end: string): void => {
+    if (readId !== undefined) {
+      send({ id: readId, ok: true, payload: { end } });
+      readId = undefined;
+    }
+  };
   let buffered = "";
   const send = (message: unknown): void => {
     if (!socket.destroyed) {
@@ -163,7 +182,33 @@ function serve(
         return;
       case "cancel":
         send({ id, ok: true, payload: {} });
+        if (readId !== undefined && payload["request_id"] === readId) {
+          endRead("stopped");
+          return;
+        }
         finish({ end: "failed", code: "cancelled" });
+        return;
+      case "speech.read": {
+        if (options.speaks === undefined) {
+          refuse(id, "not_supported");
+          return;
+        }
+        endRead("replaced");
+        const answered = options.speaks(payload);
+        if (typeof answered === "string") {
+          refuse(id, answered);
+          return;
+        }
+        send({ id, event: "progress", seq: 0, payload: { done: 0, total: 1, sentence: 0 } });
+        if (answered === undefined) {
+          readId = id;
+        } else {
+          send({ id, ok: true, payload: answered });
+        }
+        return;
+      }
+      case "app.show":
+        send({ id, ok: true, payload: {} });
         return;
       case "table.compute": {
         if (options.computes === undefined) {
@@ -171,6 +216,19 @@ function serve(
           return;
         }
         const answered = options.computes(payload);
+        if (typeof answered === "string") {
+          refuse(id, answered);
+        } else if (answered !== undefined) {
+          send({ id, ok: true, payload: answered });
+        }
+        return;
+      }
+      case "web.read": {
+        if (options.reads === undefined) {
+          refuse(id, "not_supported");
+          return;
+        }
+        const answered = options.reads(payload);
         if (typeof answered === "string") {
           refuse(id, answered);
         } else if (answered !== undefined) {

@@ -164,6 +164,8 @@ export type WebviewMessage =
    * written out), or drop it (nothing is).
    */
   | { type: DictationClick }
+  /** Lot P8n (D-113): the speaker's click, and Escape while something is read. */
+  | { type: ReadAloudClick }
   | { type: FocusChange }
   /** Lot P7g (D-091): show the terminal of the command in the background `number`, or stop it. */
   | { type: BackgroundClick; number: number };
@@ -173,6 +175,20 @@ export const DICTATION_CLICKS = ["dictateStart", "dictateStop", "dictateCancel"]
 export type DictationClick = (typeof DICTATION_CLICKS)[number];
 
 /** Lot P6b: the page got the keyboard, or lost it: the editor does not say it of a webview view. */
+/** Lot P8n: what the speaker and Escape ask. */
+export const READ_ALOUD_CLICKS = ["readAloudToggle", "readAloudStop"] as const;
+export type ReadAloudClick = (typeof READ_ALOUD_CLICKS)[number];
+
+/**
+ * Lot P8n (D-113): the speaker of the composer. `absent`: no desktop application of this window
+ * reads aloud and the user never turned it on (no button); `off`, `on`; `speaking`: a click or
+ * Escape stops it; `unavailable`: greyed, `title` says why and what to do.
+ */
+export interface ViewReadAloud {
+  state: "absent" | "off" | "on" | "speaking" | "unavailable";
+  title: string;
+}
+
 export const FOCUS_CHANGES = ["panelFocus", "panelBlur"] as const;
 export type FocusChange = (typeof FOCUS_CHANGES)[number];
 
@@ -351,6 +367,7 @@ const NO_FIELDS = new Set([
   "showChanges",
   ...DICTATION_CLICKS,
   ...FOCUS_CHANGES,
+  ...READ_ALOUD_CLICKS,
 ]);
 
 function exactKeys(record: Record<string, unknown>, keys: readonly string[]): boolean {
@@ -823,6 +840,11 @@ export interface ViewCommand {
    * their heading is then `COMMAND_PANEL.commandAbout`.
    */
   about?: true;
+  /**
+   * Lot P7d: the card asks for a web page's site; `text` is the whole address, and its buttons are
+   * `COMMAND_PANEL.commandAllowSite` and `commandRefuseSite`.
+   */
+  site?: true;
   /** Its characters outside plain English text, by their codes. */
   odd?: string[];
   /** Whether it can be put on the list, or is on it now. */
@@ -1190,6 +1212,8 @@ export type HostMessage =
   /** Lot P6b: where the dictation stands, and the text it gave, put at the caret, never sent. */
   | { type: "dictation"; dictation: ViewDictation }
   | { type: "dictated"; text: string }
+  /** Lot P8n: the speaker's state. */
+  | { type: "readAloud"; readAloud: ViewReadAloud }
   /**
    * Lot P4e (D-069): the tab strip, in order, the tab shown, and the conversations open in a tab
    * (History marks them). Posted by the tabs' coordinator, never by a session.

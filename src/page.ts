@@ -80,6 +80,17 @@ export const VOICE_ICONS: Readonly<Record<string, string>> = {
   mic: "M8 1.5a2.2 2.2 0 0 1 2.2 2.2v4a2.2 2.2 0 0 1-4.4 0v-4A2.2 2.2 0 0 1 8 1.5zm0 1.2a1 1 0 0 0-1 1v4a1 1 0 0 0 2 0v-4a1 1 0 0 0-1-1zM3.5 7.4h1.2a3.3 3.3 0 0 0 6.6 0h1.2a4.5 4.5 0 0 1-3.9 4.5v1.5h2v1.2H5.4v-1.2h2v-1.5A4.5 4.5 0 0 1 3.5 7.4z",
 };
 
+/**
+ * The icons of reading aloud (Lot P8n, D-113), in a seventh hidden element: `speaker` a loudspeaker
+ * with its waves (on), `speakerOff` the same with a cross (off).
+ */
+export const SPEAKER_ICONS: Readonly<Record<string, string>> = {
+  speaker:
+    "M2 6h2.5L8 3v10L4.5 10H2zm1.2 1.2v1.6h1.7l1.9 1.6V5.6L4.9 7.2zm7-1.9a3.8 3.8 0 0 1 0 5.4l-.85-.85a2.6 2.6 0 0 0 0-3.7zm1.7-1.7a6.2 6.2 0 0 1 0 8.8l-.85-.85a5 5 0 0 0 0-7.1z",
+  speakerOff:
+    "M2 6h2.5L8 3v10L4.5 10H2zm1.2 1.2v1.6h1.7l1.9 1.6V5.6L4.9 7.2zm7.4-.6.85-.85L13 7.3l1.55-1.55.85.85-1.55 1.55 1.55 1.55-.85.85L13 9l-1.55 1.55-.85-.85 1.55-1.55z",
+};
+
 function iconMarkup(icons: Readonly<Record<string, string>> = ICONS): string {
   return Object.entries(icons)
     .map(
@@ -139,6 +150,7 @@ export function panelHtml(parts: PageParts): string {
     `<div id="image-icons" hidden>${iconMarkup(IMAGE_ICONS)}</div>`,
     `<div id="mode-icons" hidden>${iconMarkup(MODE_ICONS)}</div>`,
     `<div id="voice-icons" hidden>${iconMarkup(VOICE_ICONS)}</div>`,
+    `<div id="speaker-icons" hidden>${iconMarkup(SPEAKER_ICONS)}</div>`,
     '<div id="app"></div>',
     `<script nonce="${attribute(parts.nonce)}" src="${attribute(parts.scriptUri)}"></script>`,
     "</body>",

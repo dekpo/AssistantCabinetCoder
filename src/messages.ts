@@ -15,6 +15,7 @@ import type {
 } from "./commands";
 import { MAX_STEPS } from "./agent";
 import type { NoServerReason } from "./discovery";
+import type { WebFailure } from "./pages";
 import type { ServerEdition } from "./platform";
 import type { ComputedTable, TableDoubt, TableFilter, TableMissing, TableReason } from "./tables";
 import type { ToolReason } from "./tools";
@@ -444,6 +445,8 @@ export const AGENT_PANEL = {
   toolTable: "Calculation",
   // Lot P7b: an outside repository, copied to be read.
   toolRepository: "Repository",
+  // Lot P7d: a web page read by the desktop application.
+  toolWebPage: "Web page",
   // Lot P7f: a file deleted, a file moved or renamed, a name renamed everywhere by the editor.
   toolDelete: "Delete",
   toolMove: "Move",
@@ -854,6 +857,8 @@ const TOOL_REASON_NOTES: Record<ToolReason, string> = {
   target_exists: "the new path already exists",
   no_rename: "no language service could rename it",
   name_not_found: "the name is not on that line",
+  // Lot P7d: a web page the desktop application did not read.
+  not_read: "not read",
   // Lot P3: a tool the conversation's role does not allow.
   role_tool: "not part of this role",
   // Lot P2e: a document the desktop application did not give.
@@ -1052,6 +1057,26 @@ export function describeDictation(code: string, system: "windows" | "macos" = "w
     "The Assistant Cabinet desktop application could not write out this dictation. Try again; if it happens again, close that application and open it again."
   );
 }
+
+/**
+ * Lot P8n (D-113): the composer's speaker. Its title says the state and what a click does; the
+ * words read aloud are the answer's own or the desktop application's, never one of these.
+ */
+export const READ_ALOUD_PANEL = {
+  off: "Read aloud: off. Click to have the finished answer, and what waits for you, read aloud by the Assistant Cabinet desktop application",
+  on: "Read aloud: on. Click to turn it off",
+  speaking: "Reading aloud. Click or press Escape to stop",
+  unavailable: {
+    closed: `Read aloud: the Assistant Cabinet desktop application does not answer. Open it on this computer and check this switch: ${CHANNEL_SWITCH}. Click to turn reading aloud off`,
+    old: "Read aloud: the Assistant Cabinet desktop application on this computer is too old to read aloud for VS Code. Update it. Click to turn reading aloud off",
+    voice:
+      'Read aloud: the Assistant Cabinet desktop application has no voice turned on or installed. See "Settings" > "Voice" there. Click to turn reading aloud off',
+    licence:
+      'Read aloud needs a usable Workstation licence of the Assistant Cabinet desktop application on this computer. See "Settings" > "Licence" there. Click to turn reading aloud off',
+  },
+  unavailableVoiceSettings:
+    "Read aloud: the Assistant Cabinet desktop application has no voice turned on or installed. Click to open its voice settings (reading aloud turns off)",
+} as const;
 
 /**
  * Lot P4e (D-069): the conversation tabs. The strings go to the webview with the other labels; the
@@ -1323,6 +1348,8 @@ export const PROGRESS_PANEL = {
   doingCommand: "Running a command",
   doingTable: "Waiting for the desktop application's calculation",
   doingRepository: "Copying a repository",
+  // Lot P7d.
+  doingWebPage: "Reading a web page through the desktop application",
   doingDelete: "Preparing a deletion",
   doingMove: "Moving a file",
   doingRename: "Asking the editor to rename",
@@ -1345,6 +1372,8 @@ export const PROGRESS_PANEL = {
   groupCommand: "Ran {n} commands",
   groupTable: "Asked for {n} calculations",
   groupRepository: "Opened {n} repositories",
+  // Lot P7d.
+  groupWebPage: "Read {n} web pages",
   groupDelete: "Deleted {n} files",
   groupMove: "Moved {n} files",
   groupRename: "Renamed {n} names",
@@ -1368,6 +1397,9 @@ export const COMMAND_PANEL = {
   commandWhy: "Why it asks",
   // Lot P8e: the heading of the sentences that say what a command does (the copy of a repository).
   commandAbout: "What it does",
+  // Lot P7d: the buttons of a web page's card, which asks for a site.
+  commandAllowSite: "Allow this site",
+  commandRefuseSite: "Refuse",
   commandOdd: "Characters that may look like others",
   commandList: "Add to the list",
   commandListLine:
@@ -1672,6 +1704,53 @@ export const REPOSITORY_PANEL = {
   deleteFailed:
     "The copied repositories were not all deleted: a program may be using one of them. Close it, then try again.",
 } as const;
+
+/**
+ * Lot P7d: a web page read by the desktop application: its card, which asks once for each site and
+ * conversation, and the notes of its call.
+ */
+export const WEB_PANEL = {
+  cardWhat:
+    "The desktop application will read this page for the agent and give it its text. No program of the page is run.",
+  cardSite:
+    "This site learns that this computer asked for this page. Allowed, the agent may read other pages of the same site in this conversation without asking again.",
+  cardNotWritten:
+    "You did not write this address: the agent found it in a page, a file or a result. Check it before you allow it.",
+  cardRedirected: "The page you allowed sent the reading on to this other site.",
+  notAnAddress: "not read: this is not an https:// address",
+  tooLong: "not read: the address is longer than 500 characters",
+  refused: "site refused",
+} as const;
+
+/** Lot P7d: why a page was not read, in the call's note. */
+export const WEB_NOTES: Record<WebFailure, string> = {
+  link_invalid: "not read: not an address",
+  link_scheme_refused: "not read: only https:// addresses are read",
+  link_address_refused: "not read: not a public address",
+  link_unreachable: "not read: the site does not answer",
+  link_timeout: "not read: the site took too long",
+  link_not_found: "not read: the page does not exist",
+  link_needs_account: "not read: the site asks for an account",
+  link_http_status: "not read: the site answered with an error",
+  link_too_many_redirects: "not read: too many redirections",
+  link_type_unsupported: "not read: not a page or a document",
+  link_no_text: "not read: the page is built by a script and has no text without it",
+  link_too_large: "not read: the page is too large",
+  web_read_disabled:
+    "not read: Web pages read for VS Code is off in the desktop application (Settings, Extensions)",
+  licence_required: "not read: the desktop application needs its Workstation licence",
+  busy: "not read: the desktop application is busy",
+  invalid_message: "not read: the desktop application did not understand the request",
+  closed: "not read: the desktop application is closed",
+  old: "not read: the desktop application does not read web pages in this version",
+  cancelled: "stopped",
+  other: "not read",
+};
+
+/** Lot P7d: the note of a page read: its title (or its site), and the part when there are several. */
+export function describePageRead(title: string, part: number, parts: number): string {
+  return parts > 1 ? `${title}, part ${String(part)} of ${String(parts)}` : title;
+}
 
 /** The note of a copy made before: its day says how old it is. */
 export function describeEarlierCopy(day: string): string {

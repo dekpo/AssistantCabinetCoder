@@ -39,6 +39,8 @@ const COMMANDS_KEY = "assistantCabinetCoder.commandList";
  * another's. It names nobody; never logged, never shown.
  */
 const WORKSTATION_KEY = "assistantCabinetCoder.workstationId";
+/** Lot P8n (D-113): whether the panel reads aloud (true or false, nothing else). */
+const READ_ALOUD_KEY = "assistantCabinetCoder.readAloud";
 /** Lot P3: the read-only document that shows a role's instructions (never saved, never logged). */
 const ROLE_SCHEME = "assistant-cabinet-coder-role";
 /** Lot P6b: the condition of the panel's keys in `package.json`: the panel has the keyboard. */
@@ -168,7 +170,16 @@ export function registerChatView(
     // `coder-medium` asked in at most 4 of 15 unclear requests (the rule wanted 10).
     // Lot P8f: questions in Plan only; Lot P8g (D-102): the rules of a file's folder with its result.
     makeSession: (host) => new ChatSession(host, { offerQuestions: "plan", folderRules: true }),
-    ...(deps.openChannel === undefined ? {} : { openChannel: deps.openChannel }),
+    ...(deps.openChannel === undefined
+      ? {}
+      : {
+          openChannel: deps.openChannel,
+          // Lot P8n (D-113): the speaker's on or off, for every window of this computer.
+          readAloud: {
+            saved: () => context.globalState.get<boolean>(READ_ALOUD_KEY) === true,
+            save: (on: boolean) => void context.globalState.update(READ_ALOUD_KEY, on),
+          },
+        }),
     // Lot P6b: the editor's own `focusedView` stays empty for a view like this one (measured on
     // VS Code 1.143.1), so the page says it, and the condition of the panel's key is ours.
     focused: (has) => void vscode.commands.executeCommand("setContext", FOCUS_CONTEXT, has),

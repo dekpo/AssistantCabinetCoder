@@ -15,6 +15,7 @@ import { languageSentence } from "./language";
 import { cutAtLine, memoryLimitChars } from "./memory";
 import { ALIAS_PATTERN, ROLE_ID_PATTERN } from "./protocol";
 import { ASK_USER } from "./questions";
+import { READ_WEB_PAGE } from "./pages";
 import { OPEN_REPOSITORY } from "./repositories";
 import { USE_SKILL } from "./skills";
 import { COMPUTE_TABLE } from "./tables";
@@ -176,6 +177,9 @@ export const ROLE_TOOL_WORDS: Readonly<Record<string, readonly ToolName[]>> = {
   run: [RUN_COMMAND, COMMAND_OUTPUT],
   // Lot P7b: an outside repository, copied and read; only for a role that names it.
   repository: [OPEN_REPOSITORY],
+  // Lot P7d: a web page read by the desktop application; only for a role that names it. Not `web`:
+  // `test/roles.test.ts` (Lot P3) holds that word unknown on purpose.
+  pages: [READ_WEB_PAGE],
 };
 
 const EVERY_TOOL: readonly ToolName[] = [
@@ -188,6 +192,7 @@ const EVERY_TOOL: readonly ToolName[] = [
   COMMAND_OUTPUT,
   ...FILE_TOOLS,
   USE_SKILL,
+  READ_WEB_PAGE,
 ];
 
 export interface RoleTools {
