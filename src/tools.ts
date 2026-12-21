@@ -50,6 +50,7 @@ import {
   type ProblemFilter,
   type ProblemSource,
 } from "./problems";
+import { READ_WEB_PAGE, READ_WEB_PAGE_DEFINITION, READ_WEB_PAGE_PROMPT } from "./pages";
 import {
   DELETED_COPY_RESULT,
   OPEN_REPOSITORY,
@@ -170,7 +171,9 @@ export type ToolName =
   // Lot P8b: offered when at least one skill is, in every mode.
   | typeof USE_SKILL
   // Lot P8f: a question with choices, in every mode, whatever the role.
-  | typeof ASK_USER;
+  | typeof ASK_USER
+  // Lot P7d: a web page read by the desktop application, in every mode, when it reads pages.
+  | typeof READ_WEB_PAGE;
 
 /**
  * Lot P7f (D-093): delete a file, move a file, rename a name in every file. Offered only where the
@@ -299,6 +302,7 @@ export function systemPromptFor(
   renameTool = false,
   skillsTool = false,
   questionsTool = false,
+  webTool = false,
 ): string {
   const start =
     mode === "plan" ? PROMPT_PLAN : appliesAtOnce(mode) ? PROMPT_AT_ONCE : PROMPT_MANUAL;
@@ -317,6 +321,8 @@ export function systemPromptFor(
     ...(skillsTool ? [USE_SKILL_PROMPT] : []),
     // Lot P8f: a question in every mode, Plan included.
     ...(questionsTool ? [ASK_USER_PROMPT] : []),
+    // Lot P7d: a page is read in every mode, Plan included.
+    ...(webTool ? [READ_WEB_PAGE_PROMPT] : []),
   ].join(" ");
 }
 
@@ -688,6 +694,7 @@ export function toolDefinitionsFor(
   rename = false,
   skills: readonly Skill[] = [],
   questions = false,
+  web = false,
 ): readonly ToolDefinition[] {
   const commandsTool = commands !== undefined && mode !== "plan";
   const filesTool = files && mode !== "plan";
@@ -706,7 +713,8 @@ export function toolDefinitionsFor(
     !background &&
     !filesTool &&
     skills.length === 0 &&
-    !questions
+    !questions &&
+    !web
   ) {
     return tools;
   }
@@ -724,6 +732,8 @@ export function toolDefinitionsFor(
     ...(skills.length > 0 ? [useSkillDefinition(skills) as ToolDefinition] : []),
     // Lot P8f (D-100): after every other, so that the fixed tools keep their place.
     ...(questions ? [ASK_USER_DEFINITION as unknown as ToolDefinition] : []),
+    // Lot P7d: the last, so that every other tool keeps its place.
+    ...(web ? [READ_WEB_PAGE_DEFINITION as unknown as ToolDefinition] : []),
   ];
 }
 
@@ -751,7 +761,8 @@ export type ToolRequest =
   | { tool: "move_file"; path: string; to: string }
   | { tool: "rename_symbol"; path: string; line: number; name: string; newName: string }
   | { tool: "use_skill"; name: string }
-  | { tool: "ask_user"; question: Question };
+  | { tool: "ask_user"; question: Question }
+  | { tool: "read_web_page"; url: string; part: number };
 
 /** Why a call was not run, or how it failed: a closed list, so it can be logged. */
 export type ToolReason =
@@ -780,6 +791,8 @@ export type ToolReason =
   | "target_exists"
   | "no_rename"
   | "name_not_found"
+  // Lot P7d: a web page the desktop application did not read.
+  | "not_read"
   | TableReason
   // Lot P2e: a document the desktop application did not give.
   | DesktopReason;
@@ -805,8 +818,10 @@ export function isToolName(
   renameTool = false,
   skillsTool = false,
   questionsTool = false,
+  webTool = false,
 ): name is ToolName {
   return (
+    (webTool && name === READ_WEB_PAGE) ||
     (questionsTool && name === ASK_USER) ||
     (skillsTool && name === USE_SKILL) ||
     (TOOL_NAMES as readonly string[]).includes(name) ||
@@ -888,6 +903,7 @@ export function parseToolCall(
   renameTool = false,
   skillsTool = false,
   questionsTool = false,
+  webTool = false,
 ): ParsedCall {
   if (
     !isToolName(
@@ -902,6 +918,7 @@ export function parseToolCall(
       renameTool,
       skillsTool,
       questionsTool,
+      webTool,
     )
   ) {
     const offered = [
@@ -915,6 +932,7 @@ export function parseToolCall(
       ...(backgroundTool ? [COMMAND_OUTPUT] : []),
       ...(skillsTool ? [USE_SKILL] : []),
       ...(questionsTool ? [ASK_USER] : []),
+      ...(webTool ? [READ_WEB_PAGE] : []),
     ];
     return {
       ok: false,
@@ -1189,6 +1207,17 @@ export function parseToolCall(
       }
       return { ok: true, request: { tool: name, url: url.trim() } };
     }
+    case "read_web_page": {
+      const url = args["url"];
+      const part = lineNumber(args["part"]);
+      if (typeof url !== "string" || url.trim() === "") {
+        return invalid("url must be a non-empty string");
+      }
+      if (part === null) {
+        return invalid("part must be a whole number from 1");
+      }
+      return { ok: true, request: { tool: name, url: url.trim(), part: part ?? 1 } };
+    }
     case "use_skill": {
       const skill = args["name"];
       if (typeof skill !== "string" || skill.trim() === "") {
@@ -1241,6 +1270,7 @@ export function targetOf(name: string, argumentsText: string): string {
     case "run_command":
       return request.command;
     case "open_repository":
+    case "read_web_page":
       return request.url;
     default:
       return request.path.trim() === "" ? "." : request.path.trim();
@@ -1405,6 +1435,12 @@ export interface ToolDeps {
     opened: readonly string[];
     open?(url: string): Promise<ToolOutcome>;
   };
+  /**
+   * Lot P7d: asks the user for the site when the conversation has not allowed it, then reads the
+   * part through the desktop application. Absent (the application does not read pages, most tests):
+   * `read_web_page` is an unknown tool.
+   */
+  readWebPage?(url: string, part: number): Promise<ToolOutcome>;
   /**
    * Lot P7f (D-093): asks the user, or applies at once, a deletion, a move or a rename, as the mode
    * says (a deletion always asks). Absent (the editor cannot, Plan, most tests): the three tools
@@ -2082,6 +2118,7 @@ export async function runToolCall(
     deps.renameTool === true,
     (deps.skills?.offered.length ?? 0) > 0,
     deps.askUser !== undefined,
+    deps.readWebPage !== undefined,
   );
   if (!parsed.ok) {
     return failure(parsed.reason, parsed.result);
@@ -2232,6 +2269,11 @@ async function run(request: ToolRequest, deps: ToolDeps): Promise<ToolOutcome> {
       return (
         (await deps.repositories?.open?.(request.url)) ??
         failure("unknown_tool", "Error: no repository can be copied here.")
+      );
+    case "read_web_page":
+      return (
+        (await deps.readWebPage?.(request.url, request.part)) ??
+        failure("unknown_tool", "Error: no web page can be read here.")
       );
     case "read_file": {
       const document = await fromDesktop(request, deps);

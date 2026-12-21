@@ -189,9 +189,14 @@ export interface RepositoryLibrary {
   prepare(name: string): Promise<void>;
 }
 
-/** The day a copy was made, as the model and the user read it. */
+/**
+ * The day a copy was made, as the model and the user read it: the user's calendar day, never the
+ * UTC one (the day session of 21 December 2026, the fault the morning corrected in `exportDay`).
+ */
 export function copyDay(ms: number): string {
-  return new Date(ms).toISOString().slice(0, 10);
+  const day = new Date(ms);
+  const pad = (value: number): string => String(value).padStart(2, "0");
+  return `${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}`;
 }
 
 /** What the model reads once a copy can be read. `listing` is the text of `list_files` on it. */

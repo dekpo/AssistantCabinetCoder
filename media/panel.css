@@ -995,6 +995,42 @@ body.vscode-light .tok-name {
   opacity: 0.5;
 }
 
+/* Lot P8n (D-113): the speaker, right after the role's chip; the same square as the microphone. */
+.speaker {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  color: var(--vscode-icon-foreground, var(--vscode-foreground));
+  background: transparent;
+  border: none;
+  border-radius: 5px;
+}
+
+.speaker[hidden] {
+  display: none;
+}
+
+.speaker:hover {
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
+.speaker[aria-pressed="true"] {
+  color: var(--vscode-textLink-foreground, var(--vscode-focusBorder));
+}
+
+.speaker.speaking {
+  color: var(--vscode-button-foreground);
+  background: var(--vscode-button-background);
+}
+
+.speaker.unavailable {
+  opacity: 0.5;
+}
+
 .dictation-line {
   flex: none;
   display: flex;

@@ -21,6 +21,7 @@ import {
   type ConnectionState,
 } from "./client";
 import { openChannel, type Channel } from "./channel";
+import { createWebReader } from "./pages";
 import { codeOf } from "./codes";
 import {
   MAX_COMMAND_CHARS,
@@ -2031,6 +2032,9 @@ export function activate(context: vscode.ExtensionContext): void {
     repositories.library,
     { sources: skillSources, off: skillsOff },
   );
+  // Lot P7d: web pages read by the desktop application, on a connection of their own.
+  const webReader = createWebReader({ open: openDesktopChannel });
+  tools.workspace.web = webReader;
   // Lot P8g (D-102): the user's own rules file, made by the editor when it is first opened or
   // written to, and changed only through the editor (its Undo takes a line back).
   const userRulesUri = vscode.Uri.joinPath(context.globalStorageUri, USER_RULES_FILE);
@@ -2697,6 +2701,7 @@ export function activate(context: vscode.ExtensionContext): void {
     ),
     chatView.registration,
     tools.registration,
+    { dispose: () => webReader.close() },
     vscode.workspace.onDidGrantWorkspaceTrust(() => chatView.session.toolsChanged()),
     vscode.workspace.onDidChangeWorkspaceFolders(() => chatView.session.toolsChanged()),
     vscode.commands.registerCommand(COMMANDS.manage, manage),

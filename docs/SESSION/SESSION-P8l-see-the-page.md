@@ -6,6 +6,8 @@
 
 > **Not carried by the night of 20 to 21 December 2026 (aligned at its end):** its measure needs the models that see, and the Mac's server refused every connection all night; a tool kept or not on its measure could not be finished cleanly, so the lot was left out whole (D-101). Its step 1, which needs no model, was made: see **The finding on Windows** below. Baseline when it starts: `develop` with the night merged, version 0.42.0, 2 197 tests (2 187 pass, 10 skipped); next free decision D-106, lesson 147, bench task 47. The night left it a tool it can reuse: `test/bench/real-browser.ts` `openPage(..., focused)` and `test/bench/panel-walk.ts` (a page walked in headless Edge with focus emulated).
 
+> **Closed by the day of 21 December 2026 (`SESSION-P8-day.md`, D-106): the measure says no, so `look_at_page` is not built** (D-109). Edge's picture works from Node (code 0, about 1.6 s); macOS is still to check. Five pages with one visible fault each, five runs each: `coder-large` 20 of 25 without the pictures and 19 of 25 with them (5 requests with pictures ended in an empty answer after two to three minutes), `coder-mini` 9 of 25 and 9 of 25. Not to be launched again as written: a later lot may measure with a faster model that sees, on faults only a picture shows, after the server project looked at the empty answers.
+
 Branch: `feat/p8l-see-the-page`, from `develop`. Version: the next minor one. Estimate: 8 hours, and 15 minutes of test.
 
 ## The finding on Windows (20 December 2026, 23:35, Windows 11, Edge in `C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`)
