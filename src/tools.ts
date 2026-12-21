@@ -793,6 +793,8 @@ export type ToolReason =
   | "name_not_found"
   // Lot P7d: a web page the desktop application did not read.
   | "not_read"
+  // Lot P7j (D-115): a tool of another program that gave no result.
+  | "program_failed"
   | TableReason
   // Lot P2e: a document the desktop application did not give.
   | DesktopReason;

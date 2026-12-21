@@ -12,6 +12,7 @@ import {
 import { CHANNEL_REASONS } from "./channel";
 import { INPLACE_ENDS } from "./inplace";
 import { CHECKPOINT_ACTIONS, EDIT_RISKS, MODES } from "./modes";
+import { MCP_ENDS } from "./programs";
 
 export const CALL_NAMES = [
   "health",
@@ -55,6 +56,9 @@ export const CALL_NAMES = [
   // Lot P8n (D-113): a reading aloud by the desktop application (its end, `chars=` the length of
   // a text read, nothing for an alert), never a word of it.
   "read_aloud",
+  // Lot P7j (D-115): a program the user added (`server=` its place in the list, `tools=` the tools
+  // it listed, `end=`), never its name, a tool's name, an argument, a result or its own output.
+  "mcp",
 ] as const;
 export type CallName = (typeof CALL_NAMES)[number];
 
@@ -147,6 +151,8 @@ export const LOG_TOOL_REASONS = [
   "name_not_found",
   // Lot P7d: a web page the desktop application did not read.
   "not_read",
+  // Lot P7j (D-115): a tool of another program that gave no result.
+  "program_failed",
   // Lot P2e: a document the desktop application did not give (`desktop.DESKTOP_REASONS`).
   "desktop_busy",
   "desktop_outside",
@@ -339,6 +345,12 @@ export interface CallRecord {
    * (the server's section 13.3): not shown, not given back, the step sent again.
    */
   lostCall?: number | undefined;
+  /**
+   * Lot P7j: on `call=mcp`, the program's place in the user's list, from 1 (never its name), and
+   * the tools it listed, written `tools=` on that line.
+   */
+  server?: number | undefined;
+  programTools?: number | undefined;
 }
 
 /**
@@ -499,6 +511,7 @@ export function formatCallLine(record: CallRecord, now: Date): string {
     ["output_ms", count(record.outputMs)],
     ["audio_ms", count(record.audioMs)],
     ["lost_call", count(record.lostCall)],
+    ["server", count(record.server)],
   ];
   for (const [name, value] of tokens) {
     if (value !== undefined) {
@@ -518,7 +531,12 @@ export function formatCallLine(record: CallRecord, now: Date): string {
   if (step !== undefined) {
     parts.push(`step=${step}`);
   }
-  if (Array.isArray(record.tools) && record.tools.length > 0) {
+  if (record.call === "mcp") {
+    const listed = count(record.programTools);
+    if (listed !== undefined) {
+      parts.push(`tools=${listed}`);
+    }
+  } else if (Array.isArray(record.tools) && record.tools.length > 0) {
     const names = record.tools.map((name) => oneOf(name, LOG_TOOL_NAMES) ?? "other");
     parts.push(`tools=${names.join(",")}`);
   }
@@ -554,7 +572,9 @@ export function formatCallLine(record: CallRecord, now: Date): string {
               ? INPLACE_ENDS
               : record.call === "read_aloud"
                 ? LOG_READ_ENDS
-                : LOG_DICTATION_ENDS,
+                : record.call === "mcp"
+                  ? MCP_ENDS
+                  : LOG_DICTATION_ENDS,
           ) ?? "other")
         : undefined,
     ],

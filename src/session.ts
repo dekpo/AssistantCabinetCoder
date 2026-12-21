@@ -247,6 +247,9 @@ import {
   REPOSITORY_PANEL,
   WEB_NOTES,
   WEB_PANEL,
+  PROGRAM_PANEL,
+  describeProgramCall,
+  describeProgramEnd,
   describePageRead,
   describeEarlierCopy,
   describeUnopened,
@@ -433,6 +436,16 @@ import {
   writtenByUser,
   type WebReader,
 } from "./pages";
+import {
+  FOREIGN_ARGUMENTS_RESULT,
+  FOREIGN_TOOLS_PROMPT,
+  REJECTED_FOREIGN_RESULT,
+  foreignFailureResult,
+  foreignResult,
+  isForeignName,
+  type ForeignOffer,
+  type ProgramTools,
+} from "./programs";
 import type { ReadEvent } from "./readaloud";
 import {
   MAX_NAMED_ADDRESSES,
@@ -608,6 +621,11 @@ export interface SessionWorkspace {
    */
   web?: WebReader;
   /**
+   * Lot P7j (D-115): the tools of the programs the user added in Manage, given only in a trusted
+   * folder. Absent (most tests, the bench): no tool of another program is offered.
+   */
+  programs?: ProgramTools;
+  /**
    * Lot P7g (D-091): the user's own terminals, for `@terminal`. Absent (most tests, the bench): a
    * `@terminal` is plain text.
    */
@@ -637,6 +655,11 @@ interface CommandCard {
   about?: readonly string[];
   /** Lot P7d: the card asks for a web page's site: its buttons are Allow this site and Refuse. */
   site?: true;
+  /**
+   * Lot P7j: the card asks for a call to another program's tool (`command` is its arguments); its
+   * third button allows the tool (`name`) for the conversation.
+   */
+  program?: { conversation: string; name: string };
   list?: "offered" | "listed";
   keeper?: OutputKeeper;
   since?: number;
@@ -903,7 +926,16 @@ export interface SessionOptions {
    * the tests pin stay as they were; the panel turns it on.
    */
   folderRules?: boolean;
+  /**
+   * Lot P7j (D-115): whether the tools of the user's programs are offered (`OFFER_PROGRAMS`); off
+   * for a session built without it (lesson 140), so the requests the tests pin stay as they were;
+   * the panel turns it on.
+   */
+  offerPrograms?: boolean;
 }
+
+/** Lot P7j: a session made without the option offers no tool of another program. */
+export const OFFER_PROGRAMS = false;
 
 /** Lot P8g (D-102): the tools whose result may carry the rules of the file's folder. */
 export const FOLDER_RULES_TOOLS: ReadonlySet<string> = new Set(["read_file", "propose_edit"]);
@@ -1126,6 +1158,13 @@ export class ChatSession {
   private webTool = false;
   /** Lot P7d: the sites allowed on a card in this window, by conversation, before its calls are kept. */
   private readonly sitesAllowed = new Map<string, Set<string>>();
+  /**
+   * Lot P7j (D-115): the tools of other programs allowed on a card, by conversation, in memory
+   * only: after a reload each is asked again.
+   */
+  private readonly toolsAllowed = new Map<string, Set<string>>();
+  /** Lot P7j: the tools of other programs the last request offered. */
+  private foreignOffers: ForeignOffer[] = [];
   private agentsFeature = false;
   private rolesTicket = 0;
   /**
@@ -1192,6 +1231,7 @@ export class ChatSession {
   private question: QuestionCard | undefined;
   private readonly offerQuestions: QuestionModes;
   private readonly folderRules: boolean;
+  private readonly offerPrograms: boolean;
   private backgroundTimer: ReturnType<typeof setTimeout> | undefined;
   /**
    * Lot P5b: the digest of each file as the agent last read or wrote it, by conversation and path,
@@ -1217,6 +1257,7 @@ export class ChatSession {
     this.offerRename = options.offerRename ?? OFFER_RENAME;
     this.offerQuestions = options.offerQuestions ?? OFFER_QUESTIONS;
     this.folderRules = options.folderRules === true;
+    this.offerPrograms = options.offerPrograms ?? OFFER_PROGRAMS;
     // A command that went on, or ended: the line above the message box, and the end in its thread.
     this.leaveBackground = this.background.onChange(() => {
       if (!this.closing) {
@@ -4380,6 +4421,99 @@ export class ChatSession {
     };
   }
 
+  /**
+   * Lot P7j (D-114, D-115): a call to a tool of another program. The card shows the program, the
+   * tool and the arguments in full, and asks in every mode (Auto too) unless the user allowed the
+   * tool for this conversation; the result is bounded and given as material.
+   */
+  private async runForeign(
+    call: RawToolCall,
+    offer: ForeignOffer,
+    conversation: Conversation,
+    maxChars: number,
+    signal: AbortSignal,
+  ): Promise<ToolOutcome> {
+    const programs = this.host.workspace?.programs;
+    const args = parseArguments(call.arguments);
+    if (programs === undefined || args === undefined) {
+      return {
+        status: "failed",
+        result: FOREIGN_ARGUMENTS_RESULT,
+        note: TOOL_NOTES.reason("invalid_arguments"),
+        reason: "invalid_arguments",
+      };
+    }
+    const stopped: ToolOutcome = {
+      status: "stopped",
+      result: STOPPED_RESULT,
+      note: TOOL_NOTES.stopped,
+    };
+    if (this.toolsAllowed.get(conversation.id)?.has(offer.name) !== true) {
+      lastAsk += 1;
+      const card: CommandCard = {
+        callId: call.id,
+        ask: lastAsk,
+        command:
+          Object.keys(args).length === 0
+            ? PROGRAM_PANEL.noArguments
+            : JSON.stringify(args, undefined, 2),
+        folder: "",
+        state: "turn",
+        reasons: [],
+        program: { conversation: conversation.id, name: offer.name },
+        about: [PROGRAM_PANEL.cardWhat(offer.program, offer.tool), PROGRAM_PANEL.cardRights],
+      };
+      try {
+        const answer = await this.askCommand(card, signal);
+        if (answer === "stopped") {
+          return stopped;
+        }
+        if (answer === "rejected") {
+          return {
+            status: "rejected",
+            result: REJECTED_FOREIGN_RESULT,
+            note: PROGRAM_PANEL.rejected,
+          };
+        }
+      } finally {
+        if (this.card === card) {
+          this.card = undefined;
+        }
+      }
+    }
+    this.postState();
+    const answer = await programs
+      .call(offer, args, signal)
+      .catch((): { failure: "invalid" } => ({ failure: "invalid" }));
+    if ("failure" in answer) {
+      return answer.failure === "stopped" || signal.aborted
+        ? stopped
+        : {
+            status: "failed",
+            result: foreignFailureResult(answer.failure, offer.program, offer.tool),
+            note: describeProgramEnd(answer.failure),
+            reason: "program_failed",
+          };
+    }
+    const read = foreignResult(offer.program, offer.tool, answer.result, maxChars);
+    if (read === undefined) {
+      return {
+        status: "failed",
+        result: foreignFailureResult("invalid", offer.program, offer.tool),
+        note: describeProgramEnd("invalid"),
+        reason: "program_failed",
+      };
+    }
+    return read.failed
+      ? {
+          status: "failed",
+          result: read.text,
+          note: describeProgramCall(true, read.leftOut),
+          reason: "program_failed",
+        }
+      : { status: "done", result: read.text, note: describeProgramCall(false, read.leftOut) };
+  }
+
   /** Lot P7b: whether this window can copy a repository, so that `open_repository` is offered. */
   private repositoriesTool(): boolean {
     const workspace = this.host.workspace;
@@ -4735,6 +4869,16 @@ export class ChatSession {
         }
         return;
       case "commandList": {
+        // Lot P7j: on a program's card, the button allows the tool for the conversation and runs it.
+        if (card.program !== undefined) {
+          if (card.state === "asking") {
+            const allowed = this.toolsAllowed.get(card.program.conversation) ?? new Set<string>();
+            allowed.add(card.program.name);
+            this.toolsAllowed.set(card.program.conversation, allowed);
+            card.decide?.(true);
+          }
+          return;
+        }
         if (card.state !== "asking" || this.listOffer(card) !== "offered") {
           return;
         }
@@ -4911,6 +5055,7 @@ export class ChatSession {
         ? { reasons: [...card.about], about: true as const }
         : {}),
       ...(card.site === true ? { site: true as const } : {}),
+      ...(card.program === undefined ? {} : { program: true as const }),
       ...(card.state === "asking" && card.about === undefined
         ? {
             reasons: card.reasons
@@ -6044,6 +6189,27 @@ export class ChatSession {
     );
   }
 
+  /**
+   * Lot P7j (D-115): the tools of the user's programs offered to this request: with the option,
+   * where the window gives them, never in Plan nor with a role; at most ten (`offerOf`).
+   */
+  private foreignOffer(conversation: Conversation, mode: Mode): ForeignOffer[] {
+    const programs = this.host.workspace?.programs;
+    if (
+      !this.offerPrograms ||
+      programs === undefined ||
+      mode === "plan" ||
+      this.roleOf(conversation) !== undefined
+    ) {
+      return [];
+    }
+    try {
+      return programs.offer();
+    } catch {
+      return [];
+    }
+  }
+
   /** Lot P8f (D-100): whether the model may ask a question with choices in this message's mode. */
   private questionsTool(mode: Mode): boolean {
     return this.offerQuestions === "all" || (this.offerQuestions === "plan" && mode === "plan");
@@ -6133,6 +6299,12 @@ export class ChatSession {
     const modeTools = this.modeTools(imageTool, mode);
     // Lot P3 (D-060): a role filters the mode's tools and adds its part after the memory.
     const tools = filterTools(modeTools, this.roleAllowed(conversation));
+    // Lot P7j (D-115): the tools of the user's programs, after the panel's own, never in Plan nor
+    // with a role (no role word names them).
+    const foreign = this.foreignOffer(conversation, mode);
+    this.foreignOffers = foreign;
+    const sent: readonly object[] =
+      foreign.length === 0 ? tools : [...tools, ...foreign.map((offer) => offer.definition)];
     const system = withRole(
       // Lot P8g (D-102): the user's rules before the project's, which win.
       withRules(
@@ -6159,7 +6331,8 @@ export class ChatSession {
             conversation,
             tools.some((tool) => tool.function.name === OPEN_REPOSITORY),
             tools.some((tool) => tool.function.name === READ_WEB_PAGE),
-          ),
+          ) +
+          (foreign.length === 0 ? "" : ` ${FOREIGN_TOOLS_PROMPT}`),
         this.userRules,
         memory,
       ),
@@ -6181,7 +6354,7 @@ export class ChatSession {
           conversation,
           model,
           system,
-          tools,
+          sent,
           images,
           {
             before,
@@ -7204,6 +7377,11 @@ export class ChatSession {
           const position = current.filter((step) => step.status !== undefined).length;
           // Lot P2w: a call out of proportion with the window is refused before it runs.
           const bound = this.oversized(model, call);
+          // Lot P7j (D-115): a tool of another program the request offered; any other name so
+          // shaped is an unknown tool.
+          const foreign = isForeignName(call.name)
+            ? this.foreignOffers.find((offer) => offer.name === call.name)
+            : undefined;
           // Lot P5b: what `read_file` reads is noted, so that a file changed since is known.
           const noting = Object.assign(Object.create(workspace.fs) as WorkspaceFs, {
             readFile: async (target: string): Promise<Uint8Array> => {
@@ -7234,164 +7412,177 @@ export class ChatSession {
                       note: TOOL_NOTES.reason("repeated_call"),
                       reason: "repeated_call",
                     }
-                  : await runToolCall(call.name, call.arguments, {
-                      fs: call.name === "read_file" ? noting : workspace.fs,
-                      roots: workspace.roots(),
-                      proposeEdit: async (proposal) => {
-                        const decision = await this.decideEdit(
-                          call.id,
-                          proposal,
-                          signal,
-                          mode,
-                          conversation,
-                          risks,
-                        );
-                        // Lot P5c: after a review, the edit applied is what it left of it.
-                        const edit =
-                          typeof decision === "object"
-                            ? reviewedEdit(proposal, decision.review)
-                            : decision === "applied" || decision === "applied_at_once"
-                              ? proposal
-                              : undefined;
-                        if (edit !== undefined) {
-                          applied.set(call.id, { edits: [appliedEdit(edit)], parts: false });
-                          // Lot P5b: the agent knows the file as its own edit left it.
-                          await this.noteFile(conversation, proposal.absolute);
-                        }
-                        return decision;
-                      },
-                      // Lot P7f (D-093): deleting, moving, renaming; never in Plan.
-                      ...(filesTool
-                        ? {
-                            fileOperation: async (operation: FileOperation) => {
-                              const decision = await this.decideOperation(
-                                call.id,
-                                operation,
-                                signal,
-                                mode,
-                                risks,
-                              );
-                              if (decision === "applied" || decision === "applied_at_once") {
-                                const records = operationRecords(operation);
-                                if (records.length > 0) {
-                                  applied.set(call.id, {
-                                    edits: records,
-                                    parts: operation.kind === "rename",
-                                  });
-                                }
-                                for (const record of records) {
-                                  if (record.kind !== "delete") {
-                                    await this.noteFile(conversation, record.to ?? record.absolute);
-                                  }
-                                }
-                              }
-                              return decision;
-                            },
-                            ...(workspace.renameSymbol === undefined
-                              ? {}
-                              : { renameSymbol: workspace.renameSymbol.bind(workspace) }),
-                            // Not offered by default (D-093): then an unknown tool.
-                            renameTool: this.offerRename,
+                  : foreign !== undefined
+                    ? await this.runForeign(
+                        call,
+                        foreign,
+                        conversation,
+                        this.stepResultLimitChars(model, current.length),
+                        signal,
+                      )
+                    : await runToolCall(call.name, call.arguments, {
+                        fs: call.name === "read_file" ? noting : workspace.fs,
+                        roots: workspace.roots(),
+                        proposeEdit: async (proposal) => {
+                          const decision = await this.decideEdit(
+                            call.id,
+                            proposal,
+                            signal,
+                            mode,
+                            conversation,
+                            risks,
+                          );
+                          // Lot P5c: after a review, the edit applied is what it left of it.
+                          const edit =
+                            typeof decision === "object"
+                              ? reviewedEdit(proposal, decision.review)
+                              : decision === "applied" || decision === "applied_at_once"
+                                ? proposal
+                                : undefined;
+                          if (edit !== undefined) {
+                            applied.set(call.id, { edits: [appliedEdit(edit)], parts: false });
+                            // Lot P5b: the agent knows the file as its own edit left it.
+                            await this.noteFile(conversation, proposal.absolute);
                           }
-                        : {}),
-                      ...(mode === "plan" ? { planMode: true } : {}),
-                      ...(roleAllowed === undefined ? {} : { roleTools: roleAllowed }),
-                      imageTool: this.visionModels.has(model),
-                      maxResultChars: this.stepResultLimitChars(model, current.length),
-                      ...(workspace.language === undefined ? {} : { language: workspace.language }),
-                      ...(workspace.desktop === undefined ? {} : { desktop: workspace.desktop }),
-                      ...(workspace.problems === undefined
-                        ? {}
-                        : { problems: workspace.problems, signal }),
-                      // Lot P6c: given even when the tool was not offered (the application was
-                      // closed), so that a call made anyway reads the true reason.
-                      ...(computeTable === undefined
-                        ? {}
-                        : { computeTable, tableTool: this.tableLanguage !== undefined, signal }),
-                      // Lot P7b: the copies this conversation opened, and the way to open one.
-                      ...(workspace.repositories === undefined
-                        ? {}
-                        : {
-                            repositories: {
-                              folder: workspace.repositories.folder,
-                              opened: openedIn(conversation),
-                              ...(this.repositoriesTool()
-                                ? {
-                                    open: (url: string) =>
-                                      this.openRepository(
-                                        call,
-                                        current.find(
-                                          (each) =>
-                                            each.id === call.id && each.status === undefined,
-                                        ),
-                                        url,
+                          return decision;
+                        },
+                        // Lot P7f (D-093): deleting, moving, renaming; never in Plan.
+                        ...(filesTool
+                          ? {
+                              fileOperation: async (operation: FileOperation) => {
+                                const decision = await this.decideOperation(
+                                  call.id,
+                                  operation,
+                                  signal,
+                                  mode,
+                                  risks,
+                                );
+                                if (decision === "applied" || decision === "applied_at_once") {
+                                  const records = operationRecords(operation);
+                                  if (records.length > 0) {
+                                    applied.set(call.id, {
+                                      edits: records,
+                                      parts: operation.kind === "rename",
+                                    });
+                                  }
+                                  for (const record of records) {
+                                    if (record.kind !== "delete") {
+                                      await this.noteFile(
                                         conversation,
-                                        this.stepResultLimitChars(model, current.length),
-                                        signal,
-                                      ),
+                                        record.to ?? record.absolute,
+                                      );
+                                    }
                                   }
-                                : {}),
-                            },
-                          }),
-                      // Lot P7d: a web page, once the application read pages for this answer.
-                      ...(this.webTool && workspace.web !== undefined
-                        ? {
-                            readWebPage: (url: string, part: number) =>
-                              this.readWebPage(call, url, part, conversation, signal),
-                          }
-                        : {}),
-                      // Lot P8b (D-094): the skills offered, those the conversation used (their
-                      // files are read by `skills/<name>/...`), and the bound of a skill's text.
-                      ...(this.offeredSkills().length === 0
-                        ? {}
-                        : {
-                            skills: {
-                              offered: this.offeredSkills(),
-                              opened: skillsUsedIn(conversation, this.offeredSkills()),
-                              maxChars: memoryLimitChars(
-                                this.windowOf(model),
-                                GUARD_CHARS_PER_TOKEN,
-                              ),
-                            },
-                          }),
-                      // Lot P5b: only where the terminal can run commands; otherwise the tool is
-                      // unknown, as it was before.
-                      ...(workspace.commands?.available() === true
-                        ? {
-                            runCommand: (command: string, background?: true) =>
-                              this.runCommand(
-                                call,
-                                current.find(
-                                  (each) => each.id === call.id && each.status === undefined,
+                                }
+                                return decision;
+                              },
+                              ...(workspace.renameSymbol === undefined
+                                ? {}
+                                : { renameSymbol: workspace.renameSymbol.bind(workspace) }),
+                              // Not offered by default (D-093): then an unknown tool.
+                              renameTool: this.offerRename,
+                            }
+                          : {}),
+                        ...(mode === "plan" ? { planMode: true } : {}),
+                        ...(roleAllowed === undefined ? {} : { roleTools: roleAllowed }),
+                        imageTool: this.visionModels.has(model),
+                        maxResultChars: this.stepResultLimitChars(model, current.length),
+                        ...(workspace.language === undefined
+                          ? {}
+                          : { language: workspace.language }),
+                        ...(workspace.desktop === undefined ? {} : { desktop: workspace.desktop }),
+                        ...(workspace.problems === undefined
+                          ? {}
+                          : { problems: workspace.problems, signal }),
+                        // Lot P6c: given even when the tool was not offered (the application was
+                        // closed), so that a call made anyway reads the true reason.
+                        ...(computeTable === undefined
+                          ? {}
+                          : { computeTable, tableTool: this.tableLanguage !== undefined, signal }),
+                        // Lot P7b: the copies this conversation opened, and the way to open one.
+                        ...(workspace.repositories === undefined
+                          ? {}
+                          : {
+                              repositories: {
+                                folder: workspace.repositories.folder,
+                                opened: openedIn(conversation),
+                                ...(this.repositoriesTool()
+                                  ? {
+                                      open: (url: string) =>
+                                        this.openRepository(
+                                          call,
+                                          current.find(
+                                            (each) =>
+                                              each.id === call.id && each.status === undefined,
+                                          ),
+                                          url,
+                                          conversation,
+                                          this.stepResultLimitChars(model, current.length),
+                                          signal,
+                                        ),
+                                    }
+                                  : {}),
+                              },
+                            }),
+                        // Lot P7d: a web page, once the application read pages for this answer.
+                        ...(this.webTool && workspace.web !== undefined
+                          ? {
+                              readWebPage: (url: string, part: number) =>
+                                this.readWebPage(call, url, part, conversation, signal),
+                            }
+                          : {}),
+                        // Lot P8b (D-094): the skills offered, those the conversation used (their
+                        // files are read by `skills/<name>/...`), and the bound of a skill's text.
+                        ...(this.offeredSkills().length === 0
+                          ? {}
+                          : {
+                              skills: {
+                                offered: this.offeredSkills(),
+                                opened: skillsUsedIn(conversation, this.offeredSkills()),
+                                maxChars: memoryLimitChars(
+                                  this.windowOf(model),
+                                  GUARD_CHARS_PER_TOKEN,
                                 ),
-                                command,
-                                mode,
-                                conversation,
-                                this.stepResultLimitChars(model, current.length),
-                                signal,
-                                background,
-                              ),
-                          }
-                        : {}),
-                      // Lot P7g: once a command of this conversation went to the background.
-                      ...(this.background.of(conversation.id).length > 0
-                        ? {
-                            commandOutput: (number: number) =>
-                              this.commandOutput(
-                                conversation,
-                                number,
-                                this.stepResultLimitChars(model, current.length),
-                              ),
-                          }
-                        : {}),
-                      // Lot P8f (D-100): a question with choices, in the modes chosen.
-                      ...(this.questionsTool(mode)
-                        ? {
-                            askUser: (question: Question) =>
-                              this.askUser(call.id, question, answer, current, signal),
-                          }
-                        : {}),
-                    });
+                              },
+                            }),
+                        // Lot P5b: only where the terminal can run commands; otherwise the tool is
+                        // unknown, as it was before.
+                        ...(workspace.commands?.available() === true
+                          ? {
+                              runCommand: (command: string, background?: true) =>
+                                this.runCommand(
+                                  call,
+                                  current.find(
+                                    (each) => each.id === call.id && each.status === undefined,
+                                  ),
+                                  command,
+                                  mode,
+                                  conversation,
+                                  this.stepResultLimitChars(model, current.length),
+                                  signal,
+                                  background,
+                                ),
+                            }
+                          : {}),
+                        // Lot P7g: once a command of this conversation went to the background.
+                        ...(this.background.of(conversation.id).length > 0
+                          ? {
+                              commandOutput: (number: number) =>
+                                this.commandOutput(
+                                  conversation,
+                                  number,
+                                  this.stepResultLimitChars(model, current.length),
+                                ),
+                            }
+                          : {}),
+                        // Lot P8f (D-100): a question with choices, in the modes chosen.
+                        ...(this.questionsTool(mode)
+                          ? {
+                              askUser: (question: Question) =>
+                                this.askUser(call.id, question, answer, current, signal),
+                            }
+                          : {}),
+                      });
           // Lot P8g (D-102): the rules of the folder of a file read or changed go with the result,
           // once while they are in sight of the model.
           if (
@@ -9258,6 +9449,19 @@ export function viewCall(
     const question = parseArguments(call.arguments)?.["question"];
     if (typeof question === "string") {
       view.table = viewTable(question, view.target, call.table);
+    }
+    return view;
+  }
+  // Lot P7j (D-115): another program's tool reads "program: tool"; its card shows while it asks.
+  if (isForeignName(call.name)) {
+    const split = call.name.indexOf("__");
+    view.label = PROGRAM_PANEL.toolLabel;
+    view.target = `${call.name.slice(0, split)}: ${call.name.slice(split + 2)}`;
+    if (card !== undefined && call.status === undefined) {
+      view.command = card;
+      if (card.state === "asking") {
+        view.status = "awaiting";
+      }
     }
     return view;
   }

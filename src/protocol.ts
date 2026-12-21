@@ -845,6 +845,12 @@ export interface ViewCommand {
    * `COMMAND_PANEL.commandAllowSite` and `commandRefuseSite`.
    */
   site?: true;
+  /**
+   * Lot P7j (D-115): the card asks for a call to another program's tool; `text` is its arguments in
+   * full, and its buttons are Run, Reject and `COMMAND_PANEL.commandAllowTool` (a `commandList`
+   * click), which allows the tool for the conversation.
+   */
+  program?: true;
   /** Its characters outside plain English text, by their codes. */
   odd?: string[];
   /** Whether it can be put on the list, or is on it now. */

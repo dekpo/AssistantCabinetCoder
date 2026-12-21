@@ -60,6 +60,9 @@ describe("no-network and no-risk guard", () => {
   // Lot P6b (D-081, the owner, 16 December 2026): the desktop application's local pipe or socket, in
   // one named module, which is no network; test/channel.test.ts proves what that module opens.
   const CHANNEL = "src/channel.ts";
+  // Lot P7j (D-114, D-115, the owner's yes of D-090): the programs the user added in Manage are
+  // started, without a shell, by one named module; test/mcp.test.ts proves how it starts them.
+  const PROGRAMS = "src/mcp.ts";
   const DOCUMENTATION_LINK = "https://github.com/dekpo/AssistantCabinetCoder";
 
   function importsOf(text: string): string[] {
@@ -78,7 +81,8 @@ describe("no-network and no-risk guard", () => {
           specifier.startsWith("./") ||
           specifier === "vscode" ||
           ALLOWED_NODE_MODULES.has(specifier) ||
-          (file === CHANNEL && specifier === "node:net");
+          (file === CHANNEL && specifier === "node:net") ||
+          (file === PROGRAMS && specifier === "node:child_process");
         assert.ok(allowed, `${file} imports "${specifier}"`);
       }
     }
@@ -126,6 +130,9 @@ describe("no-network and no-risk guard", () => {
       const text = file === "src/extension.ts" ? read.replace(MOVE_ON_DISK, "") : read;
       for (const [label, pattern] of forbidden) {
         if (file === WRITER && label === "file or folder writing") {
+          continue;
+        }
+        if (file === PROGRAMS && label === "child process") {
           continue;
         }
         assert.equal(pattern.test(text), false, `${file}: ${label}`);

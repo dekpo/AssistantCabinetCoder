@@ -61,11 +61,38 @@ import {
   CODE_PANEL,
   INPLACE_PANEL,
   MEMORY_PANEL,
+  PROGRAM_COMMAND_REFUSALS,
+  PROGRAM_MANAGE,
   REPOSITORY_PANEL,
   SKILL_PANEL,
   TERMINAL_NAME,
   UI,
 } from "./messages";
+import { McpFailure, ProgramBook, ProgramDesk, programTools } from "./mcp";
+import {
+  MAX_PROGRAMS,
+  PROPOSING_FILES,
+  checkLaunch,
+  commandLine,
+  cutDescription,
+  freeName,
+  isListed,
+  isProgramName,
+  knownTools,
+  parseEnvironment,
+  parseProposals,
+  proposalDigest,
+  splitCommandLine,
+  switched,
+  ticksLeft,
+  unusable,
+  withTicks,
+  without,
+  type ListedTool,
+  type ProgramEntry,
+  type ProposedProgram,
+} from "./programs";
+import { FileStore } from "./store";
 import {
   MAX_INPLACE_CHARS,
   continueText,
@@ -170,6 +197,13 @@ async function pickImages(): Promise<PickedImage[]> {
 const PREFIX = "assistantCabinetCoder";
 /** Lot P8b (D-094): the skills switched off in Manage, for this workspace (names only). */
 const SKILLS_OFF_KEY = `${PREFIX}.skillsOff`;
+/**
+ * Lot P7j (D-114): the versions of a project's proposing files already said, for this workspace
+ * (digests only, the last 20).
+ */
+const PROPOSALS_KEY = `${PREFIX}.programProposals`;
+/** Lot P7j: a proposing file larger than this is not read. */
+const MAX_PROPOSAL_BYTES = 1024 * 1024;
 /**
  * Lot P8g (D-102): the user's own rules, for every project, in the extension's global storage: no
  * other assistant shares a place for them (read 20 December 2026: Codex `~/.codex/AGENTS.md`, VS
@@ -2035,6 +2069,34 @@ export function activate(context: vscode.ExtensionContext): void {
   // Lot P7d: web pages read by the desktop application, on a connection of their own.
   const webReader = createWebReader({ open: openDesktopChannel });
   tools.workspace.web = webReader;
+  // Lot P7j (D-114, D-115): the user's programs. Their list lives in the extension's global
+  // storage, changed only in Manage; a program starts from Manage or at a call the user allowed,
+  // only in a trusted folder, and stops unused, switched off, removed, or with the window.
+  const programBook = new ProgramBook(new FileStore(context.globalStorageUri.fsPath));
+  void programBook.load();
+  const firstFolder = (): vscode.WorkspaceFolder | undefined =>
+    (vscode.workspace.workspaceFolders ?? []).find((folder) => folder.uri.scheme === "file");
+  const programDesk = new ProgramDesk({
+    version: String((context.extension.packageJSON as { version?: unknown }).version ?? "0"),
+    cwd: () => firstFolder()?.uri.fsPath,
+    log: (record) =>
+      log.record({
+        call: "mcp",
+        server: record.server,
+        durationMs: record.durationMs,
+        end: record.end,
+        ...(record.listed === undefined ? {} : { programTools: record.listed }),
+      }),
+  });
+  const ownPrograms = programTools(programBook, programDesk);
+  tools.workspace.programs = {
+    offer: () => (vscode.workspace.isTrusted ? ownPrograms.offer() : []),
+    call: (offer, args, signal) =>
+      vscode.workspace.isTrusted
+        ? ownPrograms.call(offer, args, signal)
+        : Promise.resolve({ failure: "off" as const }),
+  };
+  context.subscriptions.push({ dispose: () => programDesk.stopAll() });
   // Lot P8g (D-102): the user's own rules file, made by the editor when it is first opened or
   // written to, and changed only through the editor (its Undo takes a line back).
   const userRulesUri = vscode.Uri.joinPath(context.globalStorageUri, USER_RULES_FILE);
@@ -2440,6 +2502,314 @@ export function activate(context: vscode.ExtensionContext): void {
     chatView.session.toolsChanged();
   }
 
+  // --- Lot P7j (D-114, D-115): Manage > Tools of Other Programs -------------------------------
+
+  /** Starts a program if needed and reads its tools, a notification showing; `undefined` failed. */
+  async function listProgram(
+    entry: ProgramEntry,
+    place: number,
+  ): Promise<ListedTool[] | undefined> {
+    try {
+      return await vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Notification, title: PROGRAM_MANAGE.listing },
+        () => programDesk.tools(entry, place),
+      );
+    } catch (error) {
+      const end = error instanceof McpFailure ? error.end : "invalid";
+      void vscode.window.showWarningMessage(PROGRAM_MANAGE.startFailed(entry.name, end));
+      return undefined;
+    }
+  }
+
+  /** The program's tools, ticked as the user chooses, ten at most over the whole list. */
+  async function chooseProgramTools(name: string, listed: readonly ListedTool[]): Promise<void> {
+    const entry = programBook.entries().find((each) => each.name === name);
+    if (entry === undefined) {
+      return;
+    }
+    const merged = knownTools(listed, entry.tools);
+    if (merged.length === 0) {
+      void vscode.window.showInformationMessage(PROGRAM_MANAGE.noTools(name));
+      return;
+    }
+    const usable = merged.filter((tool) => unusable(name, tool) === undefined);
+    if (usable.length < merged.length) {
+      void vscode.window.showInformationMessage(
+        PROGRAM_MANAGE.unusable(merged.length - usable.length),
+      );
+    }
+    const items: (vscode.QuickPickItem & { name: string })[] = usable.map((tool) => {
+      const old = entry.tools.find((each) => each.name === tool.name);
+      const changed =
+        old !== undefined &&
+        old.ticked &&
+        (old.changed === true || old.fingerprint !== tool.fingerprint);
+      return {
+        label: tool.name,
+        name: tool.name,
+        ...(changed ? { description: PROGRAM_MANAGE.changedMark } : {}),
+        detail: cutDescription(tool.description),
+        picked: tool.ticked,
+      };
+    });
+    for (;;) {
+      const picked = await vscode.window.showQuickPick(items, {
+        title: PROGRAM_MANAGE.pickTitle(name),
+        placeHolder: PROGRAM_MANAGE.pickPlaceholder(ticksLeft(programBook.entries(), name)),
+        canPickMany: true,
+        matchOnDetail: true,
+      });
+      if (picked === undefined) {
+        return;
+      }
+      const chosen = new Set(picked.map((item) => item.name));
+      const next = withTicks(programBook.entries(), name, listed, chosen);
+      if (next === undefined) {
+        await vscode.window.showWarningMessage(PROGRAM_MANAGE.tooMany, { modal: true });
+        for (const item of items) {
+          item.picked = chosen.has(item.name);
+        }
+        continue;
+      }
+      await programBook.save(next);
+      void vscode.window.showInformationMessage(PROGRAM_MANAGE.saved(name, chosen.size));
+      chatView.session.toolsChanged();
+      return;
+    }
+  }
+
+  /**
+   * Adds a program: its name, its command and its values (or a project's proposal, shown as it is
+   * written), the whole command shown before the first start, then its tools to tick.
+   */
+  async function addProgram(proposed?: ProposedProgram): Promise<void> {
+    const entries = programBook.entries();
+    if (entries.length >= MAX_PROGRAMS) {
+      void vscode.window.showWarningMessage(PROGRAM_MANAGE.full);
+      return;
+    }
+    const typed = await vscode.window.showInputBox({
+      title: PROGRAM_MANAGE.title,
+      prompt: PROGRAM_MANAGE.namePrompt,
+      value: proposed === undefined ? "" : freeName(entries, proposed.name),
+      validateInput: (value) =>
+        !isProgramName(value.trim())
+          ? PROGRAM_MANAGE.nameInvalid
+          : entries.some((entry) => entry.name === value.trim())
+            ? PROGRAM_MANAGE.nameTaken
+            : undefined,
+    });
+    if (typed === undefined) {
+      return;
+    }
+    const name = typed.trim();
+    let command: string;
+    let args: string[];
+    let env: Record<string, string>;
+    if (proposed === undefined) {
+      const refusal = (line: string): string | undefined => {
+        const parts = splitCommandLine(line);
+        const refused = checkLaunch(parts[0] ?? "", parts.slice(1));
+        return refused === undefined ? undefined : PROGRAM_COMMAND_REFUSALS[refused];
+      };
+      const line = await vscode.window.showInputBox({
+        title: PROGRAM_MANAGE.title,
+        prompt: PROGRAM_MANAGE.commandPrompt,
+        placeHolder: PROGRAM_MANAGE.commandPlaceholder,
+        validateInput: refusal,
+      });
+      if (line === undefined || refusal(line) !== undefined) {
+        return;
+      }
+      const parts = splitCommandLine(line);
+      command = parts[0] ?? "";
+      args = parts.slice(1);
+      const values = await vscode.window.showInputBox({
+        title: PROGRAM_MANAGE.title,
+        prompt: PROGRAM_MANAGE.environmentPrompt,
+        validateInput: (value) =>
+          parseEnvironment(value) === undefined ? PROGRAM_MANAGE.environmentInvalid : undefined,
+      });
+      if (values === undefined) {
+        return;
+      }
+      env = parseEnvironment(values) ?? {};
+    } else {
+      command = proposed.command;
+      args = [...proposed.args];
+      env = { ...proposed.env };
+    }
+    const go = await vscode.window.showWarningMessage(
+      PROGRAM_MANAGE.confirmTitle(name),
+      {
+        modal: true,
+        detail: PROGRAM_MANAGE.confirmDetail(commandLine(command, args), Object.keys(env)),
+      },
+      PROGRAM_MANAGE.confirmButton,
+    );
+    if (go !== PROGRAM_MANAGE.confirmButton) {
+      return;
+    }
+    const entry: ProgramEntry = { name, command, args, env, on: true, tools: [] };
+    const listed = await listProgram(entry, entries.length + 1);
+    if (listed === undefined) {
+      programDesk.stop(name);
+      return;
+    }
+    await programBook.save([...programBook.entries(), entry]);
+    await chooseProgramTools(name, listed);
+  }
+
+  /** What the user can do with one program of the list. */
+  async function programActions(name: string): Promise<void> {
+    const entries = programBook.entries();
+    const place = entries.findIndex((entry) => entry.name === name);
+    const entry = entries[place];
+    if (entry === undefined) {
+      return;
+    }
+    const actions = [
+      PROGRAM_MANAGE.chooseTools,
+      entry.on ? PROGRAM_MANAGE.switchOff : PROGRAM_MANAGE.switchOn,
+      PROGRAM_MANAGE.showCommand,
+      PROGRAM_MANAGE.remove,
+    ];
+    const action = await vscode.window.showQuickPick(
+      actions.map((label) => ({ label })),
+      { title: name },
+    );
+    switch (action?.label) {
+      case PROGRAM_MANAGE.chooseTools: {
+        const listed = await listProgram(entry, place + 1);
+        if (listed !== undefined) {
+          await chooseProgramTools(name, listed);
+        }
+        return;
+      }
+      case PROGRAM_MANAGE.switchOff:
+      case PROGRAM_MANAGE.switchOn:
+        await programBook.save(switched(entries, name, !entry.on));
+        if (entry.on) {
+          programDesk.stop(name, "off");
+        }
+        chatView.session.toolsChanged();
+        return;
+      case PROGRAM_MANAGE.showCommand:
+        await vscode.window.showInformationMessage(PROGRAM_MANAGE.commandTitle(name), {
+          modal: true,
+          detail: PROGRAM_MANAGE.commandDetail(
+            commandLine(entry.command, entry.args),
+            Object.keys(entry.env),
+          ),
+        });
+        return;
+      case PROGRAM_MANAGE.remove: {
+        const sure = await vscode.window.showWarningMessage(
+          PROGRAM_MANAGE.removeConfirm(name),
+          { modal: true },
+          PROGRAM_MANAGE.remove,
+        );
+        if (sure === PROGRAM_MANAGE.remove) {
+          await programBook.save(without(programBook.entries(), name));
+          programDesk.stop(name, "off");
+          chatView.session.toolsChanged();
+        }
+        return;
+      }
+      default:
+        return;
+    }
+  }
+
+  /** Manage > Tools of Other Programs: the list, Add a Program, and each program's actions. */
+  async function managePrograms(): Promise<void> {
+    if (!vscode.workspace.isTrusted) {
+      void vscode.window.showWarningMessage(PROGRAM_MANAGE.untrusted);
+      return;
+    }
+    await programBook.load();
+    const items: (vscode.QuickPickItem & { name?: string })[] = [
+      { label: PROGRAM_MANAGE.add, detail: PROGRAM_MANAGE.addDetail },
+      ...programBook.entries().map((entry) => ({
+        label: entry.name,
+        name: entry.name,
+        description: PROGRAM_MANAGE.describe(
+          entry.on,
+          entry.tools.filter((tool) => tool.ticked).length,
+          entry.tools.length,
+        ),
+        detail: commandLine(entry.command, entry.args),
+      })),
+    ];
+    const picked = await vscode.window.showQuickPick(items, {
+      title: PROGRAM_MANAGE.title,
+      matchOnDetail: true,
+    });
+    if (picked === undefined) {
+      return;
+    }
+    await (picked.name === undefined ? addProgram() : programActions(picked.name));
+  }
+
+  /**
+   * A project's `.vscode/mcp.json` or `mcp.json` proposes programs: said once for each version of
+   * the file, in a trusted folder; nothing starts unless the user adds one in Manage's way.
+   */
+  async function proposePrograms(): Promise<void> {
+    const root = firstFolder();
+    if (!vscode.workspace.isTrusted || root === undefined) {
+      return;
+    }
+    for (const file of PROPOSING_FILES) {
+      const bytes = await vscode.workspace.fs.readFile(vscode.Uri.joinPath(root.uri, file)).then(
+        (read) => read,
+        () => undefined,
+      );
+      if (bytes === undefined || bytes.length > MAX_PROPOSAL_BYTES) {
+        continue;
+      }
+      const text = new TextDecoder().decode(bytes);
+      const digest = proposalDigest(text);
+      const seen = context.workspaceState.get<unknown>(PROPOSALS_KEY);
+      const known = Array.isArray(seen) ? seen.filter((each) => typeof each === "string") : [];
+      if (known.includes(digest)) {
+        continue;
+      }
+      await context.workspaceState.update(PROPOSALS_KEY, [...known, digest].slice(-20));
+      const proposals = parseProposals(text);
+      await programBook.load();
+      const fresh = (proposals?.programs ?? []).filter(
+        (program) => !isListed(programBook.entries(), program),
+      );
+      if (fresh.length === 0) {
+        continue;
+      }
+      const choice = await vscode.window.showInformationMessage(
+        PROGRAM_MANAGE.proposal(file, fresh.length, proposals?.network ?? 0),
+        PROGRAM_MANAGE.look,
+      );
+      if (choice !== PROGRAM_MANAGE.look) {
+        return;
+      }
+      const picked = await vscode.window.showQuickPick(
+        fresh.map((program) => ({
+          label: program.name,
+          detail: commandLine(program.command, program.args),
+          program,
+        })),
+        {
+          title: PROGRAM_MANAGE.proposalTitle,
+          placeHolder: PROGRAM_MANAGE.proposalPlaceholder,
+          matchOnDetail: true,
+        },
+      );
+      if (picked !== undefined) {
+        await addProgram(picked.program);
+      }
+      return;
+    }
+  }
+
   async function manage(): Promise<void> {
     const items = [
       { label: UI.manageItems.setKey, command: COMMANDS.setKey },
@@ -2451,6 +2821,8 @@ export function activate(context: vscode.ExtensionContext): void {
       { label: SKILL_PANEL.manageItem, command: undefined },
       // Lot P8g (D-102): the user's own rules for every project, opened (made when missing).
       { label: MEMORY_PANEL.manageItem, command: undefined, detail: MEMORY_PANEL.manageDetail },
+      // Lot P7j (D-114): the programs whose tools the agent may use, each call asked first.
+      { label: PROGRAM_MANAGE.item, command: undefined, detail: PROGRAM_MANAGE.itemDetail },
       // Lot P7b: not a command of the palette; the copies are the extension's own files.
       { label: REPOSITORY_PANEL.deleteAll, command: undefined },
     ];
@@ -2465,6 +2837,8 @@ export function activate(context: vscode.ExtensionContext): void {
       await manageSkills();
     } else if (picked.label === MEMORY_PANEL.manageItem) {
       await showUserRules();
+    } else if (picked.label === PROGRAM_MANAGE.item) {
+      await managePrograms();
     } else if (picked.command !== undefined) {
       await vscode.commands.executeCommand(picked.command);
     } else if (await repositories.empty()) {
@@ -2702,7 +3076,10 @@ export function activate(context: vscode.ExtensionContext): void {
     chatView.registration,
     tools.registration,
     { dispose: () => webReader.close() },
-    vscode.workspace.onDidGrantWorkspaceTrust(() => chatView.session.toolsChanged()),
+    vscode.workspace.onDidGrantWorkspaceTrust(() => {
+      chatView.session.toolsChanged();
+      void proposePrograms().catch(() => undefined);
+    }),
     vscode.workspace.onDidChangeWorkspaceFolders(() => chatView.session.toolsChanged()),
     vscode.commands.registerCommand(COMMANDS.manage, manage),
     vscode.commands.registerCommand(COMMANDS.setKey, setKey),
@@ -2777,6 +3154,8 @@ export function activate(context: vscode.ExtensionContext): void {
     { dispose: closeAgents },
   );
   void refreshStatus();
+  // Lot P7j (D-114): a project's file that proposes programs is said once; nothing starts.
+  void proposePrograms().catch(() => undefined);
 }
 
 export function deactivate(): void {

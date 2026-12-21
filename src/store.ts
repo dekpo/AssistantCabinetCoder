@@ -23,6 +23,10 @@ import {
   type ConversationSummary,
 } from "./history";
 import { CHECKPOINT_DAYS, type SavedEdit } from "./modes";
+import { PROGRAM_LIST_FILE } from "./programs";
+
+/** Lot P7j: the user's list of programs is not read above this size. */
+export const MAX_PROGRAM_LIST_BYTES = 4 * 1024 * 1024;
 
 /** A conversation file larger than this is not read (it is reported unreadable). */
 export const MAX_FILE_BYTES = 64 * 1024 * 1024;
@@ -331,6 +335,33 @@ export class FileStore implements ConversationStore {
           }
         }
       });
+    }
+  }
+
+  /**
+   * Lot P7j (D-115): the user's list of the programs whose tools the panel offers,
+   * `mcp-servers.json`, in this store's folder (the extension's global storage, a store of its
+   * own: no conversation is kept there). Written as a conversation is: whole, then renamed.
+   */
+  async saveProgramList(text: string): Promise<void> {
+    try {
+      await this.enqueue(PROGRAM_LIST_FILE, () => this.writeAtomic(PROGRAM_LIST_FILE, text));
+    } catch (error) {
+      throw storeError(error);
+    }
+  }
+
+  /** The list's text; `undefined` when it is missing, too large, a link or unreadable. */
+  async loadProgramList(): Promise<string | undefined> {
+    const file = path.join(this.root, PROGRAM_LIST_FILE);
+    try {
+      const info = await fs.lstat(file);
+      if (!info.isFile() || info.size > MAX_PROGRAM_LIST_BYTES) {
+        return undefined;
+      }
+      return await fs.readFile(file, "utf8");
+    } catch {
+      return undefined;
     }
   }
 
