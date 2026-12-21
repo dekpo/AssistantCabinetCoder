@@ -1,7 +1,7 @@
 {
   "name": "assistant-cabinet-coder",
   "displayName": "Assistant Cabinet Coder",
-  "description": "A chat panel with a coding agent for the models of an Assistant Cabinet server.",
+  "description": "A coding agent in a chat panel for the models of your own Assistant Cabinet server. Needs that server and its licence; sends your code to no other host.",
   "version": "0.48.0",
   "publisher": "assistantcabinet",
   "icon": "images/icon.png",
@@ -11,6 +11,10 @@
     "type": "git",
     "url": "https://github.com/dekpo/AssistantCabinetCoder.git"
   },
+  "bugs": {
+    "url": "https://github.com/dekpo/AssistantCabinetCoder/issues"
+  },
+  "homepage": "https://github.com/dekpo/AssistantCabinetCoder#readme",
   "engines": {
     "vscode": "^1.140.0",
     "node": ">=22"
@@ -19,6 +23,19 @@
     "AI",
     "Chat"
   ],
+  "keywords": [
+    "coding agent",
+    "local AI",
+    "self-hosted",
+    "Assistant Cabinet",
+    "chat",
+    "code review",
+    "privacy"
+  ],
+  "galleryBanner": {
+    "color": "#1E1E1E",
+    "theme": "dark"
+  },
   "extensionKind": [
     "ui"
   ],
@@ -37,7 +54,7 @@
     "test": "npm run build && node --test \"out/test/**/*.test.js\"",
     "lint": "eslint .",
     "format": "prettier --write .",
-    "package": "npm run build && vsce package --no-dependencies --allow-missing-repository",
+    "package": "npm run build && vsce package --no-dependencies",
     "stub": "npm run build && node out/test/stub-gateway/run.js"
   },
   "devDependencies": {
@@ -46,6 +63,7 @@
     "@types/vscode": "1.140.0",
     "@vscode/vsce": "4.0.0",
     "eslint": "10.13.0",
+    "ovsx": "1.5.0",
     "prettier": "3.9.10",
     "typescript": "6.0.3",
     "typescript-eslint": "8.72.1"
