@@ -2081,7 +2081,8 @@ export class ChatSession {
         this.edition = result.edition;
       }
       // Lot P4a (D-064): the tested range first; a model the menu leaves out is not offered.
-      const menu = modelMenu(result.models);
+      // Lot P7i (server D-170): a model of completion while typing is never a conversation's.
+      const menu = modelMenu(result.models.filter((model) => model.completion !== true));
       let serverDefault: string | undefined;
       if (menu.range.length > 0 && this.needsStartModel(menu.order)) {
         serverDefault = await this.serverDefaultModel(resolved.options);

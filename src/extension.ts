@@ -16,13 +16,22 @@ import {
 import {
   checkConnection,
   getModels,
+  postCompletion,
   stateFromCode,
   type ClientOptions,
   type ConnectionState,
+  type ModelsResult,
 } from "./client";
 import { openChannel, type Channel } from "./channel";
 import { createWebReader } from "./pages";
-import { codeOf } from "./codes";
+import { CabinetError, codeOf } from "./codes";
+import {
+  CompletionDesk,
+  isLanguageOn,
+  isSecretName,
+  whyNotAsk,
+  type CompletionModel,
+} from "./completion";
 import {
   MAX_COMMAND_CHARS,
   terminalKeeper,
@@ -43,7 +52,7 @@ import {
   type EditorFacts,
 } from "./editorcontext";
 import type { SafePattern } from "./patterns";
-import { MENU_EXCLUDE_GLOB } from "./fileindex";
+import { MENU_EXCLUDE_GLOB, isGitIgnored } from "./fileindex";
 import { readKey, removeKey, saveKey } from "./keys";
 import { answerLanguageOf, parseDesktopLocale } from "./language";
 import { CallLog, type CallRecord } from "./log";
@@ -59,6 +68,7 @@ import {
   STATUS_LABELS,
   STATUS_TOOLTIP,
   CODE_PANEL,
+  COMPLETION_STATUS,
   INPLACE_PANEL,
   MEMORY_PANEL,
   PROGRAM_COMMAND_REFUSALS,
@@ -247,6 +257,8 @@ const COMMANDS = {
   exportConversation: `${PREFIX}.exportConversation`,
   // Lot P8j: the keyboard to the heading of the last answer.
   goToLastAnswer: `${PREFIX}.goToLastAnswer`,
+  // Lot P7i: the click on the status bar's mark of completion while typing.
+  toggleCompletion: `${PREFIX}.toggleCompletion`,
 } as const;
 
 /** Lot P8i (D-104): VS Code's own extension that draws a `mermaid` block (1.104 and later). */
@@ -1994,6 +2006,231 @@ function editorWorkspace(
   };
 }
 
+/**
+ * Lot P7i (D-118): completion while typing. The provider is registered only while the setting is
+ * on, the server announces `features.completion`, the folder is trusted and the user has not paused
+ * it; it is never registered otherwise, so nothing is sent. Another extension's completions (Copilot)
+ * are left as they are: the editor shows the providers' answers side by side.
+ */
+function completionFeature(
+  log: CallLog,
+  excluded: (relative: string) => boolean,
+): {
+  update(server: { options: ClientOptions; model: CompletionModel } | undefined): void;
+  disposables: vscode.Disposable[];
+} {
+  let options: ClientOptions | undefined;
+  let paused = false;
+  let registration: vscode.Disposable | undefined;
+  const allowed = new Map<string, Promise<boolean>>();
+  const lastEdits = new Map<string, "insert" | "delete">();
+  const desk = new CompletionDesk({
+    request: (body, signal) =>
+      options === undefined
+        ? Promise.reject(new CabinetError("server_not_configured"))
+        : postCompletion(options, body, signal),
+    wait: (ms, signal) =>
+      new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, ms);
+        signal.addEventListener(
+          "abort",
+          () => {
+            clearTimeout(timer);
+            resolve();
+          },
+          { once: true },
+        );
+      }),
+    now: () => Date.now(),
+    log: (record) =>
+      log.record({
+        call: "completion",
+        // No answer in the minute: no median, and `ms=` is left out (a negative count is dropped).
+        durationMs: record.medianMs ?? -1,
+        asked: record.asked,
+        shown: record.shown,
+        cached: record.cached,
+        cancelled: record.cancelled,
+        busy: record.busy,
+        failed: record.failed,
+        paused: record.paused,
+        slowMs: record.slowMs,
+        code: record.code,
+      }),
+  });
+  const item = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 89);
+  item.command = COMMANDS.toggleCompletion;
+
+  const settings = (): vscode.WorkspaceConfiguration => vscode.workspace.getConfiguration(PREFIX);
+  /** The file may be completed: not a secret's, not left out by the editor's or Git's rules. */
+  const fileAllowed = async (document: vscode.TextDocument): Promise<boolean> => {
+    if (document.uri.scheme !== "file") {
+      return true;
+    }
+    if (isSecretName(document.uri.path.split("/").pop() ?? "")) {
+      return false;
+    }
+    const folder = vscode.workspace.getWorkspaceFolder(document.uri);
+    if (folder === undefined) {
+      return true;
+    }
+    const relative = vscode.workspace.asRelativePath(document.uri, false);
+    if (excluded(relative)) {
+      return false;
+    }
+    return !(await isGitIgnored(editorFs, folder.uri.fsPath, relative).catch(() => false));
+  };
+  const provider: vscode.InlineCompletionItemProvider = {
+    provideInlineCompletionItems: async (document, position, context, token) => {
+      const languages = settings().get<unknown>("completionLanguages", []);
+      if (
+        !isLanguageOn(
+          document.languageId,
+          Array.isArray(languages)
+            ? languages.filter((entry): entry is string => typeof entry === "string")
+            : [],
+        )
+      ) {
+        return undefined;
+      }
+      const key = document.uri.toString();
+      let check = allowed.get(key);
+      if (check === undefined) {
+        check = fileAllowed(document);
+        allowed.set(key, check);
+      }
+      if (!(await check) || token.isCancellationRequested) {
+        return undefined;
+      }
+      const editor = vscode.window.activeTextEditor;
+      const text = document.lineAt(position.line).text;
+      const explicit = context.triggerKind === vscode.InlineCompletionTriggerKind.Invoke;
+      const lineBefore = text.slice(0, position.character);
+      const lineAfter = text.slice(position.character);
+      const skip = whyNotAsk({
+        explicit,
+        selectionEmpty:
+          editor?.document !== document ||
+          (editor.selections.length === 1 && editor.selection.isEmpty),
+        suggestOpen: context.selectedCompletionInfo !== undefined,
+        lineBefore,
+        lineAfter,
+        lastEdit: lastEdits.get(key),
+        documentChars: document.offsetAt(document.lineAt(document.lineCount - 1).range.end),
+      });
+      if (skip !== undefined) {
+        return undefined;
+      }
+      const budget = desk.budget();
+      const offset = document.offsetAt(position);
+      // One character more than the budget on each side, so that the cut knows a line was cut.
+      const before = document.getText(
+        new vscode.Range(document.positionAt(Math.max(0, offset - budget.before - 1)), position),
+      );
+      const after = document.getText(
+        new vscode.Range(position, document.positionAt(offset + budget.after + 1)),
+      );
+      const controller = new AbortController();
+      const cancelled = token.onCancellationRequested(() => controller.abort());
+      try {
+        const shown = await desk.complete(
+          { before, after, lineBefore, lineAfter, language: document.languageId, explicit },
+          controller.signal,
+        );
+        if (shown === undefined || token.isCancellationRequested) {
+          return undefined;
+        }
+        return [new vscode.InlineCompletionItem(shown, new vscode.Range(position, position))];
+      } finally {
+        cancelled.dispose();
+      }
+    },
+  };
+
+  const apply = (): void => {
+    const wanted =
+      settings().get<boolean>("completion", false) &&
+      options !== undefined &&
+      vscode.workspace.isTrusted;
+    if (wanted && !paused && registration === undefined) {
+      registration = vscode.languages.registerInlineCompletionItemProvider(
+        [{ scheme: "file" }, { scheme: "untitled" }],
+        provider,
+      );
+    } else if ((!wanted || paused) && registration !== undefined) {
+      registration.dispose();
+      registration = undefined;
+      desk.cancel();
+      desk.flush();
+    }
+    if (wanted) {
+      item.text = paused ? COMPLETION_STATUS.paused : COMPLETION_STATUS.on;
+      item.tooltip = paused ? COMPLETION_STATUS.pausedTooltip : COMPLETION_STATUS.onTooltip;
+      item.show();
+    } else {
+      item.hide();
+    }
+  };
+
+  return {
+    update: (server) => {
+      options = server?.options;
+      if (server !== undefined) {
+        desk.setModel(server.model);
+      }
+      apply();
+    },
+    disposables: [
+      item,
+      { dispose: () => registration?.dispose() },
+      { dispose: () => desk.cancel() },
+      vscode.commands.registerCommand(COMMANDS.toggleCompletion, () => {
+        paused = !paused;
+        apply();
+      }),
+      vscode.workspace.onDidGrantWorkspaceTrust(() => apply()),
+      vscode.workspace.onDidChangeConfiguration((event) => {
+        if (
+          event.affectsConfiguration(`${PREFIX}.completion`) ||
+          event.affectsConfiguration(`${PREFIX}.completionLanguages`) ||
+          event.affectsConfiguration("files.exclude") ||
+          event.affectsConfiguration("search.exclude")
+        ) {
+          allowed.clear();
+          apply();
+        }
+      }),
+      vscode.workspace.onDidChangeTextDocument((event) => {
+        if (event.contentChanges.length === 0) {
+          return;
+        }
+        const deleted = event.contentChanges.every(
+          (change) => change.text === "" && change.rangeLength > 0,
+        );
+        lastEdits.set(event.document.uri.toString(), deleted ? "delete" : "insert");
+      }),
+      vscode.workspace.onDidSaveTextDocument((document) => {
+        if (document.uri.path.endsWith("/.gitignore")) {
+          allowed.clear();
+        }
+      }),
+      vscode.workspace.onDidCloseTextDocument((document) => {
+        allowed.delete(document.uri.toString());
+        lastEdits.delete(document.uri.toString());
+      }),
+    ],
+  };
+}
+
+/** Lot P7i: the server's model of completion, from its list (the card that says `completion`). */
+function completionModelOf(result: ModelsResult): CompletionModel | undefined {
+  if (result.features.completion !== true) {
+    return undefined;
+  }
+  const card = result.models.find((model) => model.completion === true);
+  return { id: card?.id, window: card?.contextWindow };
+}
+
 export function activate(context: vscode.ExtensionContext): void {
   const output = vscode.window.createOutputChannel(UI.outputChannelName);
   const log = new CallLog((line) => output.appendLine(line));
@@ -2029,6 +2266,9 @@ export function activate(context: vscode.ExtensionContext): void {
   // Lot P2g: the editor's exclude settings, read again when they change.
   let excludes = readExcludes();
   const excluded = (relative: string): boolean => isExcludedPath(excludes, relative);
+  // Lot P7i (D-118): completion while typing, off until the setting and the server say so.
+  const completion = completionFeature(log, excluded);
+  context.subscriptions.push(...completion.disposables);
   // Lot P6b (D-081): the application's local channel, its two files read at each connection; for a
   // dictation and (Lot P6c, D-082) for a calculation, each on a connection of its own.
   const openDesktopChannel = (openMs?: number): Promise<Channel> =>
@@ -2344,6 +2584,7 @@ export function activate(context: vscode.ExtensionContext): void {
     }
     if (!resolved.ok) {
       void chatView.session.refreshModels();
+      completion.update(undefined);
       if (resolved.reason === "invalid_server_url") {
         showState("error");
       } else {
@@ -2356,9 +2597,16 @@ export function activate(context: vscode.ExtensionContext): void {
     const models = getModels(resolved.options);
     void chatView.session.refreshModels(models);
     try {
-      await models;
+      const result = await models;
+      if (ticket === refreshCounter) {
+        const model = completionModelOf(result);
+        completion.update(model === undefined ? undefined : { options: resolved.options, model });
+      }
     } catch (error) {
       state = stateFromCode(codeOf(error));
+      if (ticket === refreshCounter) {
+        completion.update(undefined);
+      }
     }
     if (ticket === refreshCounter) {
       showState(state);

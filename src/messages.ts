@@ -219,6 +219,19 @@ export const STATUS_LABELS: Record<ConnectionState, string> = {
 
 export const STATUS_TOOLTIP = "Assistant Cabinet Coder. Click to manage the connection.";
 
+/**
+ * Lot P7i (D-118): the mark of completion while typing in the status bar, shown while the setting
+ * is on and the server offers it. The icons are the editor's own.
+ */
+export const COMPLETION_STATUS = {
+  on: "$(sparkle) Complete",
+  paused: "$(circle-slash) Complete",
+  onTooltip:
+    "Assistant Cabinet Coder completes while you type: the code around the cursor is sent to the server at each pause. Click to pause.",
+  pausedTooltip:
+    "Completion while typing is paused: nothing is sent. Click to resume. It resumes by itself when the window reloads.",
+};
+
 export const UI = {
   outputChannelName: "Assistant Cabinet Coder",
   manageTitle: "Assistant Cabinet Coder",
