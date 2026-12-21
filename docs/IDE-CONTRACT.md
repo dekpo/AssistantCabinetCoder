@@ -31,7 +31,8 @@ Every **chat alias** the gateway serves (`MODEL_ALIASES` minus the embedding ali
     "caller_fairness": true,
     "queue_status": true,
     "phases": true,
-    "licence": true
+    "licence": true,
+    "completion": false
   },
   "data": [
     {
@@ -44,6 +45,7 @@ Every **chat alias** the gateway serves (`MODEL_ALIASES` minus the embedding ali
       "max_context_window": 262144,
       "capabilities": { "tools": true, "vision": false },
       "coding_range": { "profile_gb": 16, "rank": 1 },
+      "completion": false,
       "reasoning": { "levels": ["low", "medium", "high"], "default": "medium", "measured": true }
     }
   ]
@@ -62,20 +64,22 @@ Every **chat alias** the gateway serves (`MODEL_ALIASES` minus the embedding ali
 | `features.queue_status` | Always `true` from lot 61 (D-140): `GET /ide/v1/status` exists (section 8) and `server_busy` carries the counts of the line (section 3, **Errors**). |
 | `features.phases` | Always `true` from lot 46e (D-141): a streamed request may ask for the phases of its processing with `stream_options.include_phases` (section 3, **Phases**). A server without the flag ignores that option and streams as before. |
 | `features.licence` | Always `true` from lot 69 (D-154): this server checks its licence, and answers `licence_required` 402 without a usable one (section 3, **Errors**). It says nothing of the licence itself: `GET /health` does (`licence`, `docs/CONTRACT.md`). |
+| `features.completion` | From lot 73 (D-170): `true` when `POST /ide/v1/completions` has a model to run, that is when an alias of `IDE_COMPLETION_ALIASES` is served and the runtime holds its model; asked again at each call of this route. `false` otherwise, and on a server without the route (absent there: read it as `false`). Additive: `ide_api` stays 1. |
 | `features.stop_at_every_stage` | Always `true` from Lot 45 (D-101): the server stops a request whose client closes the connection, at every stage (waiting for a slot, prompt evaluation, answer, streamed or not; section 3, **Stop**, D-100). A server without the flag may keep a request it no longer needs until its first token. |
 | `data[].id` | The alias, sorted ascending. |
 | `data[].context_window` | Tokens one request may hold (prompt + answer): `min(configured window, the model's own maximum)` (`effective_context_window`). The gateway sends exactly this value to the runtime as `num_ctx` on every request and **never varies it for an alias**, because a runtime reloads a model whose context size changes between requests. |
 | `data[].max_output_tokens` | `min(IDE_MAX_OUTPUT_TOKENS, context_window // 2)`. |
 | `data[].max_context_window` | From Lot 45 (D-101): the model's own maximum, in tokens, as the runtime reports it from the weight's metadata (cached per model), or `null` when the runtime cannot say (down, or no such metadata). Information only: the gateway never sends more than `context_window`; a larger window is the administrator's choice (`cabinet models context`). Asked in the same parallel round as the capabilities. |
-| `data[].capabilities.tools` | `true` when the runtime reports the `tools` capability for the weight behind the alias (model metadata, cached per model); `false` when it does not, or cannot say. Never an error. |
+| `data[].capabilities.tools` | `true` when the runtime reports the `tools` capability for the weight behind the alias (model metadata, cached per model); `false` when it does not, or cannot say, and always `false` for a model of completion (`completion: true`). Never an error. |
 | `data[].capabilities.vision` | `true` when the runtime reports the `vision` capability for the weight; `false` otherwise. |
 | `data[].coding_range` | `{"profile_gb": 8 \| 16 \| 32 \| 128, "rank": 1 \| 2}` for an alias of the tested range of code models (D-122), `null` for every other alias. `profile_gb` is the machine the model is meant for, `rank` 1 the first choice of a profile: a client lists the marked aliases first, by profile then rank. An alias is marked only while the runtime serves exactly the tested files for it and its `context_window` is at least 32 768; so also `null` while the runtime is down (and an unmarked `cabinet-...` alias is then absent). Additive: `ide_api` stays 1. |
 
+| `data[].completion` | From lot 73 (D-170): `true` for a model of completion while typing (an alias of `IDE_COMPLETION_ALIASES`), served on `POST /ide/v1/completions` only (section 9): a client leaves it out of its conversation picker, and `POST /ide/v1/chat/completions` refuses it (`invalid_request` 422, `data.fields` `["body.model"]`). `false` for every other alias. Absent on an older server: read it as `false`. Additive: `ide_api` stays 1. |
 | `data[].reasoning` | From D-133, only for a model that can reason: `levels`, the reasoning levels a request may choose in `reasoning_effort` (section 3), from the least reasoning to the most, in the words `"off"`, `"low"`, `"medium"`, `"high"`, `"on"`; `default`, the level a request that names none gets (`IDE_MODEL_THINK`, `IDE_THINK`, else the engine's own default; `"default"` when it cannot be told); `measured`, `true` when the levels were measured on the engine by us (every `coder-*` and the qualified `cabinet-small` and `cabinet-xxl`), `false` when they are what the model declares, which the engine may not honour. A model without a switch has two levels (`["off", "on"]`), a `gpt-oss` model three (`["low", "medium", "high"]`, it cannot turn its reasoning off). With `IDE_REASONING_CHOICE=off` the administrator has locked the choice: `levels` holds the default alone. Absent: the model cannot reason, or the runtime is down. A client shows a level picker filled from `levels` only. **An empty `levels` offers no choice, like an absent `reasoning`; the one difference is that such a model may still reason by itself, so a `reasoning` field can arrive with its answers** (a model of Ollama's library that reports the capability and declares no value, `measured: false`; any `reasoning_effort` sent to it is refused 422 with `data.levels: []`). **The words are open for a model with `measured: false`**: it carries the words the model itself declares (`xhigh`, `max`...), in the model's order; the five words above are those of our measured models. A client shows any word as it comes, in the order given. Additive: `ide_api` stays 1. |
 
 Errors: the usual envelope (`unauthorized` 401, `rate_limited` 429). If the runtime is down the list is still returned (aliases come from configuration) with `tools: false`, `vision: false`, the configured window and `max_context_window: null` and `coding_range: null`.
 
-A client reads only the fields it knows: Lot 45 added `max_context_window` and `features.stop_at_every_stage`, lot 61 `features.caller_fairness` and `features.queue_status`, lot 46e `features.phases`, lot 69 `features.licence`, and an older extension ignores them.
+A client reads only the fields it knows: Lot 45 added `max_context_window` and `features.stop_at_every_stage`, lot 61 `features.caller_fairness` and `features.queue_status`, lot 46e `features.phases`, lot 69 `features.licence`, lot 73 `features.completion` and `data[].completion`, and an older extension ignores them.
 
 ## 3. `POST /ide/v1/chat/completions` (Lot 15)
 
@@ -137,6 +141,7 @@ Limits (on top of the existing ones, only for `/ide/`): body at most `IDE_MAX_RE
 - `reasoning` (from lot 46c, D-126): the reasoning the model wrote before this answer, a string, absent when it wrote none. The name is the one Ollama's own OpenAI door uses. **Keep it with the message and give it back** on that assistant message in the next requests of the same task: measured on `gpt-oss:20b`, long tool work fails in 12.5 % of requests without it and 0.4 % with it, and every reasoning model of the tested range answers better (`docs/CODE-MODELS.md` section 9). Show it if you wish; the server keeps only its length.
 - `finish_reason`: `"tool_calls"` when at least one call was returned; `"length"` when the runtime stopped on the output ceiling; otherwise `"stop"`.
 - `arguments` is always a JSON **string** (the runtime's object, serialised, non-ASCII kept). `id` is `call_` + 24 hex digits, generated by the gateway when the runtime gives none.
+- `name` (from D-162): a token of the model's template that the runtime left in it (`open_file<|channel|>commentary`, seen on `gpt-oss`) is cut at its first `<|` when what is left is the name of a tool the request offered; any other name is passed as the runtime gave it, and the client refuses it as an unknown tool. The same in a stream.
 - No text **and** no tool call is `empty_answer` 502 (existing code). Only tool calls is a success. The weight name never appears: `model` is the alias.
 
 ### Response, `stream: true` (`text/event-stream`)
@@ -190,7 +195,7 @@ What `data` says of a refusal of the gate (from lot 61, D-140), numbers only, ne
 - `server_busy` 503: `data.reason` (`queue_full` or `queue_timeout`), and the line as it stands at the refusal, the refused request left out: `data.running` (requests running), `data.waiting` (requests waiting) and `data.limit` (the gate's size, `IDE_MAX_CONCURRENT_GENERATIONS`). A client that resends waits for a random pause first: after `queue_timeout` 1 to 3 seconds, three times at most; after `queue_full` 15, then 30, then 60 seconds, each with a random part.
 - `user_busy` 429: `data.limit`, the workstation's `IDE_PER_CALLER_QUEUE`; this workstation already has that many requests waiting. Resend once one of its own requests has ended.
 
-What `data` says of `licence_required` 402 (from lot 69, D-154), on `POST /ide/v1/chat/completions` and `POST /ide/v1/files/analyze` only: `data.reason` is `missing`, `ended`, `released`, `invalid` or `this_computer_only` (the server's licence has no shared server, and this request comes from another computer); an unknown word is read as the general case. `data.valid_until` (Unix seconds, UTC) is there whenever the server holds a verified licence, so also with `this_computer_only`, where it is in the future. It always comes before any stream opens, never inside one. 402 and not 401: no key mends it. Nothing is gained by sending the request again before a person has acted. `GET /ide/v1/models`, `/status` and `/agents` stay open.
+What `data` says of `licence_required` 402 (from lot 69, D-154), on `POST /ide/v1/chat/completions`, `POST /ide/v1/files/analyze` and `POST /ide/v1/completions` (from lot 73) only: `data.reason` is `missing`, `ended`, `released`, `invalid` or `this_computer_only` (the server's licence has no shared server, and this request comes from another computer); an unknown word is read as the general case. `data.valid_until` (Unix seconds, UTC) is there whenever the server holds a verified licence, so also with `this_computer_only`, where it is in the future. It always comes before any stream opens, never inside one. 402 and not 401: no key mends it. Nothing is gained by sending the request again before a person has acted. `GET /ide/v1/models`, `/status` and `/agents` stay open.
 
 What `data` says of a failure of the runtime (from lot 46c, D-127 and D-128), machine words only, never a text of the runtime or of the model:
 
@@ -276,7 +281,7 @@ These fix what the text above leaves open. Nothing here adds an error code.
 
 ## 6. What the surface deliberately does not do
 
-Fetch URLs; store anything; the Ollama native API (`/api/*`); embeddings (the desktop `/v1/embeddings` stays the only route); inline (fill-in-the-middle) completion; force a tool call; read, create or write files on a client machine (that is done by the editor and the extension, with the user's approval). Adding any of these later is a new, additive version of this file. (Lot 46c removed "expose the runtime's own hidden reasoning" from this list: the reasoning is now returned and taken back, never stored, D-126.)
+Fetch URLs; store anything; the Ollama native API (`/api/*`); embeddings (the desktop `/v1/embeddings` stays the only route); a streamed completion while typing; force a tool call; read, create or write files on a client machine (that is done by the editor and the extension, with the user's approval). Adding any of these later is a new, additive version of this file. (Lot 46c removed "expose the runtime's own hidden reasoning" from this list: the reasoning is now returned and taken back, never stored, D-126. Lot 73 removed "inline (fill-in-the-middle) completion": section 9, D-170.)
 
 ## 7. Settings
 
@@ -299,6 +304,8 @@ All optional, documented in `docs/CONFIGURATION.md` and `docs/USER-GUIDE.md`, ed
 | `IDE_REQUEST_TIMEOUT_SECONDS` | `900` | 15 | Runtime time limit for IDE generations. |
 | `IDE_THINK`, `IDE_MODEL_THINK` | unset, empty | 15c | The editor's default reasoning, for every model and per alias (D-052). |
 | `IDE_REASONING_CHOICE` | `on` | 46d | `off` locks each model to the level above: its card publishes that level alone and `reasoning_effort` may name no other (D-133). |
+| `IDE_COMPLETION_ALIASES` | empty | 73 | The models of completion while typing (section 9), `alias,alias`; the first is the one a request that names no model gets. Each must be a chat alias of `MODEL_ALIASES` that is also in `IDE_ONLY_ALIASES` (`config check`: `not_a_chat_alias`, `not_editor_only`). `models remove` and `models rename` carry it along. Empty: the route refuses every request and is not announced. |
+| `IDE_COMPLETION_CONCURRENCY` | `2` | 73 | Completions running at once on the whole server, at least 1; one more is `server_busy` 503 `completion_busy`, never a wait. |
 | `IDE_DOCUMENT_ANALYSIS` | `off` | 17 | `on` mounts `POST /ide/v1/files/analyze`. |
 | `IDE_VISION_ALIAS` | empty | 17 | A chat alias whose weight reports `vision`; used to describe images and scanned pages. |
 | `IDE_MAX_FILE_BYTES` | `20971520` | 17 | |
@@ -329,3 +336,68 @@ The editor gate's line, read from the gateway's memory: the runtime is not asked
 | `caller` | The workstation that asks (section 3, **What identifies a workstation**): `running` and `waiting` are its own requests; `concurrency` and `queue` are its two limits (`IDE_PER_CALLER_CONCURRENCY` as applied, `IDE_PER_CALLER_QUEUE`). |
 
 Numbers only: never a model, a label, an address or a text. A client reads it while one of its requests waits, at most every 5 seconds, not in a loop of its own: each read counts against `RATE_LIMIT_PER_MINUTE` when that limit is on. The live place of one request inside a waiting stream is another feature (server lot 46e).
+
+## 9. `POST /ide/v1/completions` (lot 73)
+
+Completion while typing (D-163, D-170): the text before the cursor and the text after it, and the reply is the text to insert there. Announced by `features.completion` (section 2); the model is the one whose card says `completion: true`. The route depends on no model: a better model of completion replaces the present one through `IDE_COMPLETION_ALIASES`, with nothing to change on the client's side. Same transport, key and rate limit as the other `/ide/v1` routes (section 1); absent with `IDE_ENABLED=off` like them. The shape is that of OpenAI's legacy completions, which carry a text after the cursor (`suffix`).
+
+### Request
+
+```json
+{
+  "model": "coder-complete",
+  "prompt": "def total(items):\n    ",
+  "suffix": "\n\nprint(total([1, 2]))\n",
+  "language": "python",
+  "max_tokens": 32,
+  "stop": ["\n\n"],
+  "temperature": 0
+}
+```
+
+| Field | Required | Meaning |
+| --- | --- | --- |
+| `prompt` | yes | The text before the cursor, without any marker. |
+| `suffix` | no, default `""` | The text after the cursor, without any marker. The model's own markers (each family writes "before" and "after" in its own words) are written by the server's side. |
+| `model` | no | A completion alias (`completion: true`). Absent: the first of `IDE_COMPLETION_ALIASES`. Any other alias, or any request while none is set: `invalid_request` 422 with `data.fields` `["body.model"]`. |
+| `language` | no | The editor's language identifier (`python`, `typescript`...), at most 64 characters. Accepted and not sent to the model today. |
+| `max_tokens` | no, default `32` | From 1 to 64. |
+| `stop` | no | One string or a list of at most 4, each from 1 to 64 characters: the answer ends before the first one. |
+| `temperature` | no, default `0` | From 0 to 2. |
+| `stream` | no | Only `false`: a completion is not streamed. |
+
+Other fields of OpenAI's request are ignored. A field out of its range is `invalid_request` 422 naming it in `data.fields` (`body.max_tokens`...), never quoting its value. The characters of `prompt` and `suffix` together face the guards of section 3: `IDE_MAX_CONTEXT_CHARS`, and the certain overflow of the model's window (`context_too_large` 413 with `data.estimated_tokens` and `data.context_window`). The model's window is small (4 096 tokens for `coder-complete`): the client sends about 2 000 tokens before the cursor and 400 after it, cut by itself.
+
+### Response
+
+```json
+{
+  "id": "cmpl-...",
+  "object": "text_completion",
+  "created": 1766300000,
+  "model": "coder-complete",
+  "choices": [{ "index": 0, "text": "return sum(items)", "logprobs": null, "finish_reason": "stop" }],
+  "usage": { "prompt_tokens": 2410, "completion_tokens": 6, "total_tokens": 2416 }
+}
+```
+
+`model` is the alias, never a weight name. `text` is inserted at the cursor as it is; it may be empty (the model had nothing to add), which is an answer, not an error. `finish_reason` is `length` when `max_tokens` ended it, `stop` otherwise.
+
+### Never a wait
+
+A completion is worth nothing after a second, so it never waits in a line:
+
+- **One at a time per workstation** (section 3, **What identifies a workstation**): a second one while the first still runs is `user_busy` 429 at once, `data.limit` 1. The client closes the previous request at each key, which frees its place at once (below).
+- **`IDE_COMPLETION_CONCURRENCY` on the whole server** (default 2): one more is `server_busy` 503 at once, `data.reason` `completion_busy`, with `data.running` and `data.limit`.
+- **Never a swap of models:** when the model of completion is not in the runtime's memory and a request of the server (the desktop's or the editor's) is running, the completion is refused at once with `server_busy` 503, `data.reason` `completion_not_loaded`: loading it could put aside the model answering (17 s measured on a card of 8 GB, D-163 (9)). When nothing runs, it is loaded and served (1 s on the Mac Studio, 6 s on the Tower), and the runtime keeps it for the next ones.
+- Completions take no place in the editor gate nor in the desktop's: a conversation is never refused because of them, nor the reverse.
+
+After any of these refusals the client shows nothing and asks again at the next key; it never resends the same request. `completion_busy` and `completion_not_loaded` are new reasons of `server_busy`, a code of the desktop door; no error code is new.
+
+### Stop
+
+A client that closes the connection stops the runtime at once (D-100): the request is given up at the next key most of the time, so its place and the runtime are free for the next one. The register records it as `client_closed`.
+
+### Errors and what is kept
+
+Errors: those of section 3 (**Errors**), with `licence_required` 402 as on `POST /ide/v1/chat/completions` (its `data` as there) and `unauthorized` 401 without a key when `AUTH_MODE=required`. Nothing is stored: the register entry `ide_completion` holds the alias, the characters before and after the cursor, the characters given back, the tokens, the outcome and the duration; never a text, not even its hash, and never the language.
