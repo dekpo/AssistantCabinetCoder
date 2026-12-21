@@ -6,6 +6,8 @@
 
 > **Aligned at the end of the day of 21 December 2026 (D-106):** still waiting for the server (the coordinating agent's message of 10:15 confirms it). Baseline when it starts: version 0.45.0 (P7d web pages D-112, P8n read aloud D-113, merged from `feat/p8-day`), 2 247 tests (2 236 pass, 10 skipped, 1 fail: the French words of `docs/handoffs/DESKTOP.md`, not a lot's); next free decision D-114, lesson 152, bench task 47. The lessons of the day that touch this lot: 150 (search the tests before naming a word of a closed list) and 151 (the webview tests hold the page's shape: run them all before the full suite).
 
+> **Aligned again after Lot P7j (21 December 2026, D-115):** the tools of other programs (MCP) built on `feat/p7j-mcp`, version 0.46.0. Baseline once that branch is merged into `develop`: version 0.46.0, **2 294 tests (2 284 pass, 10 skipped, 0 fail)**; next free decision **D-116**, **lesson 153**, bench task 47. Lesson 152 touches this lot: a test that waits on a real process states its order and bounds its start apart from its request.
+
 Branch: `feat/p7i-completion`, from `develop`. Version: the next minor one. Estimate: 8 hours, and 20 minutes of test.
 
 ## Goal and why
