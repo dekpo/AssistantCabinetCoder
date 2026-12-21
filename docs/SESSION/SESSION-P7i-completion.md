@@ -8,6 +8,8 @@
 
 > **Aligned again after Lot P7j (21 December 2026, D-115):** the tools of other programs (MCP) built on `feat/p7j-mcp`, version 0.46.0. Baseline once that branch is merged into `develop`: version 0.46.0, **2 294 tests (2 284 pass, 10 skipped, 0 fail)**; next free decision **D-117** (D-116: web pages and reading aloud tested with the real desktop, no code changed), **lesson 153**, bench task 47. Lesson 152 touches this lot: a test that waits on a real process states its order and bounds its start apart from its request.
 
+> **Aligned again after Lot P7k (21 December 2026, D-117):** searching known sites built on `feat/p7k-web-search`, version 0.47.0. Baseline once that branch is merged into `develop`: version 0.47.0, **2 316 tests (2 306 pass, 10 skipped, 0 fail)**; next free decision **D-118**, lesson **154**, bench task **48**. Lesson 153 touches this lot: in a measure, read each answer itself, not its status.
+
 Branch: `feat/p7i-completion`, from `develop`. Version: the next minor one. Estimate: 8 hours, and 20 minutes of test.
 
 ## Goal and why

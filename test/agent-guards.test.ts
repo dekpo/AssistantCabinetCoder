@@ -115,6 +115,7 @@ describe("the log's closed lists", () => {
         "use_skill",
         "ask_user",
         "read_web_page",
+        "search_web",
       ],
     );
     const tools = readText("src/tools.ts");
