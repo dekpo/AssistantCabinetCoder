@@ -419,6 +419,12 @@ export interface StubOptions {
   agents?: unknown | (() => unknown);
   /** Lot P7i: how long `[stub:completion-slow]` waits before its answer (default 2000). */
   completionMs?: number;
+  /**
+   * Lot P7l (D-119): the memory `GET /health` names in `recommended_reason.memory_gb` (mode
+   * `range-server` only); absent by default, as `recommended_reason` is `null` on a server that
+   * cannot read its memory.
+   */
+  memoryGb?: number;
 }
 
 /** Lot P7i: the model of completion of mode `completion-server`, the server's own card's shape. */
@@ -1881,11 +1887,24 @@ async function handle(
     // Lot P4a: the server's default model (the server's `docs/CONTRACT.md`), an empty string when
     // it has no chat model (server D-102 (4)).
     const health =
-      mode === "range-server" || mode === "queue-server" || mode === "status-server"
-        ? { status: "ok", default_model_alias: STUB_RANGE_DEFAULT }
-        : mode === "no-models"
-          ? { status: "ok", default_model_alias: "" }
-          : { status: "ok" };
+      mode === "range-server" && options.memoryGb !== undefined
+        ? {
+            status: "ok",
+            default_model_alias: STUB_RANGE_DEFAULT,
+            recommended_alias: STUB_RANGE_DEFAULT,
+            recommended_reason: {
+              code: "kind_default",
+              tier: "T4",
+              kind: "stub",
+              memory_gb: options.memoryGb,
+              instead_of: null,
+            },
+          }
+        : mode === "range-server" || mode === "queue-server" || mode === "status-server"
+          ? { status: "ok", default_model_alias: STUB_RANGE_DEFAULT }
+          : mode === "no-models"
+            ? { status: "ok", default_model_alias: "" }
+            : { status: "ok" };
     sendJson(res, 200, JSON.stringify(health));
     return;
   }

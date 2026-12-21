@@ -159,12 +159,35 @@ export function runtimeLooksDown(models: readonly CardFacts[]): boolean {
 }
 
 /**
- * The model a new profile starts with (D-045 (6), D-064 (1)): the server's default model when it is
- * of the range, else the first of the range in the menu's order, else the first model listed.
+ * The model a new profile starts with (D-119, the owner's yes to D-107 point 2): the best code
+ * model of the machine, never a `cabinet-*` alias (D-035). Among the range's entries that are not
+ * `cabinet-*`: those whose profile fits the server's memory (`memoryGb`, `GET /health`), the
+ * largest profile, then the lowest rank. Without the memory, or when none fits it: the entry of
+ * rank 1 at the profile of the server's default when that default is of the range, else the
+ * first such entry. Without any: as before (D-064 (1)), the server's default when it is of the
+ * range, else the first of the range, else the first model listed.
  */
-export function startModel(menu: ModelMenu, serverDefault: string | undefined): string | undefined {
-  if (serverDefault !== undefined && menu.range.some((entry) => entry.id === serverDefault)) {
-    return serverDefault;
+export function startModel(
+  menu: ModelMenu,
+  serverDefault: string | undefined,
+  memoryGb?: number,
+): string | undefined {
+  const coders = menu.range.filter((entry) => !entry.id.startsWith(DESKTOP_ALIAS_PREFIX));
+  const fitting =
+    memoryGb === undefined ? [] : coders.filter((entry) => entry.profileGb <= memoryGb);
+  // `sort` is stable: a tie keeps the menu's order.
+  const best = [...fitting].sort((a, b) => b.profileGb - a.profileGb || a.rank - b.rank)[0];
+  if (best !== undefined) {
+    return best.id;
   }
-  return menu.range[0]?.id ?? menu.order[0];
+  const defaultEntry = menu.range.find((entry) => entry.id === serverDefault);
+  const atDefault =
+    defaultEntry === undefined
+      ? undefined
+      : coders.find((entry) => entry.profileGb === defaultEntry.profileGb && entry.rank === 1);
+  const coder = atDefault ?? coders[0];
+  if (coder !== undefined) {
+    return coder.id;
+  }
+  return defaultEntry?.id ?? menu.range[0]?.id ?? menu.order[0];
 }

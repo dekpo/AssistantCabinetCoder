@@ -6,12 +6,15 @@
 import type { ConnectionReport, ConnectionState } from "./client";
 import type { FailureReason, LicenceFacts, LicenceReason, MachineCode } from "./codes";
 import type { OverflowNumbers } from "./codes";
-import type {
-  AskReason,
-  BackgroundEnd,
-  BackgroundEndState,
-  CommandEnd,
-  RefusedReason,
+import {
+  HOOK_TIME_LIMIT_MS,
+  MAX_HOOKS,
+  type AskReason,
+  type BackgroundEnd,
+  type BackgroundEndState,
+  type CommandEnd,
+  type HookEnd,
+  type RefusedReason,
 } from "./commands";
 import { MAX_STEPS } from "./agent";
 import type { NoServerReason } from "./discovery";
@@ -2255,3 +2258,102 @@ export const PROGRAM_MANAGE = {
   proposalTitle: "Programs this project proposes",
   proposalPlaceholder: "Choose one to add: its command is shown before it starts",
 } as const;
+
+// --- Lot P7l (D-120): hooks, a command of the list that runs after each edit -----------------------
+
+/**
+ * The page's words for hooks: the switch on the list's line and the step's line. The sentences
+ * that hold a number of `commands` are getters: `commands` may still be loading when this module
+ * is (a cycle through `modes`), and a sentence computed then would say "undefined".
+ */
+export const HOOK_PANEL = {
+  hookSwitch: "Run After Each Edit",
+  get hookSwitchTitle(): string {
+    return `Runs this command in the terminal after each edit the agent applies, without a question, with your rights (at most ${MAX_HOOKS})`;
+  },
+  get hookFull(): string {
+    return `At most ${MAX_HOOKS} commands run after each edit: turn one off first.`;
+  },
+  hooksOff: "Hooks are off for this project (Manage > Hooks).",
+  hookPausedMark: "paused for this conversation after three failures in a row",
+  hookLead: "Hook",
+  hookShow: "Show",
+  hookShowTitle: "Show the hook's terminal",
+  hookClosed: "The hook's terminal is closed: its end is in the line under the edit.",
+  hookRunning: "Running the hook after the edit",
+} as const;
+
+/** The end of a hook as the step's line says it. */
+export function describeHookEnd(end: HookEnd, code: number | undefined): string {
+  switch (end) {
+    case "passed":
+    case "failed":
+      return `exit ${code ?? "?"}`;
+    case "unknown":
+      return "ended without an exit code";
+    case "timeout":
+      return `stopped after ${HOOK_TIME_LIMIT_MS / 1000} seconds`;
+    case "stopped":
+      return "stopped";
+    case "refused":
+      return "not run: the rules of commands ask you about it now (Manage > Hooks)";
+    case "no_terminal":
+      return "not run: the terminal cannot run commands";
+  }
+}
+
+/** The step's line of one hook: "Hook npm run format: exit 0, changed 1 file". */
+export function describeHook(hook: {
+  command: string;
+  end: HookEnd;
+  code?: number;
+  changed: number;
+  paused?: true;
+}): string {
+  const parts = [describeHookEnd(hook.end, hook.code)];
+  if (hook.changed > 0) {
+    parts.push(hook.changed === 1 ? "changed 1 file" : `changed ${hook.changed} files`);
+  }
+  if (hook.paused === true) {
+    parts.push(HOOK_PANEL.hookPausedMark);
+  }
+  return `${HOOK_PANEL.hookLead} ${hook.command}: ${parts.join(", ")}`;
+}
+
+/** Manage > Hooks. */
+export const HOOK_MANAGE = {
+  item: "Hooks",
+  itemDetail: "Commands of your list that run after each edit the agent applies",
+  title: "Cabinet Coder: Hooks",
+  // Getters, as in `HOOK_PANEL`.
+  get placeholder(): string {
+    return `Pick a command to turn it on or off (at most ${MAX_HOOKS})`;
+  },
+  allOff: "Turn All Hooks Off",
+  allOffDetail: "No hook runs in this project until you turn them on again",
+  allOn: "Turn All Hooks On",
+  allOnDetail: "The commands marked below run again after each edit",
+  on: "runs after each edit",
+  onButOff: "marked, but all hooks are off",
+  off: "off",
+  refused: (why: string): string => `refused by the rules of commands: ${why}`,
+  none: "Your list of commands is empty. A command goes on the list from its card (Add to the list); then it can run after each edit.",
+  get full(): string {
+    return `At most ${MAX_HOOKS} commands run after each edit: turn one off first.`;
+  },
+} as const;
+
+/** Why the rules of commands would not let a hook run, in plain words; `undefined`: they would. */
+export function describeHookRefusal(
+  judged:
+    | { verdict: "allowed" }
+    | { verdict: "ask"; reasons: readonly AskReason[] }
+    | { verdict: "refused"; reason: RefusedReason },
+): string | undefined {
+  if (judged.verdict === "allowed") {
+    return undefined;
+  }
+  return judged.verdict === "refused"
+    ? COMMAND_REFUSED_NOTES[judged.reason]
+    : judged.reasons.map((reason) => COMMAND_ASK_NOTES[reason]).join(" ");
+}

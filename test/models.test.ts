@@ -158,11 +158,42 @@ describe("the model menu", () => {
       { id: "coder-compact", codingRange: { profileGb: 8, rank: 1 } },
       { id: "other", codingRange: null },
     ]);
-    assert.equal(startModel(menu, "cabinet-small"), "cabinet-small");
+    assert.equal(startModel(menu, "cabinet-small"), "coder-compact");
     assert.equal(startModel(menu, "other"), "coder-compact", "a default outside the range");
     assert.equal(startModel(menu, undefined), "coder-compact");
     assert.equal(startModel(modelMenu([{ id: "x" }, { id: "y" }]), "y"), "x", "no range");
     assert.equal(startModel(modelMenu([]), undefined), undefined);
+  });
+
+  it("starts on the machine's best coder model, never on a cabinet alias (D-119)", () => {
+    // The Mac's server of 21 December 2026: 128 GB, its default `cabinet-small` at 16 GB rank 2.
+    const mac = modelMenu([
+      { id: "cabinet-small", codingRange: { profileGb: 16, rank: 2 } },
+      { id: "cabinet-xxl", codingRange: { profileGb: 128, rank: 1 } },
+      { id: "coder-large", codingRange: { profileGb: 32, rank: 1 } },
+      { id: "coder-large-2", codingRange: { profileGb: 32, rank: 2 } },
+      { id: "coder-medium", codingRange: { profileGb: 16, rank: 1 } },
+      { id: "coder-mini", codingRange: { profileGb: 8, rank: 1 } },
+    ]);
+    assert.equal(startModel(mac, "cabinet-small", 128), "coder-large");
+    assert.equal(startModel(mac, "cabinet-small", 24), "coder-medium", "the largest that fits");
+    assert.equal(startModel(mac, "cabinet-small", 4), "coder-medium", "none fits: the default's");
+    assert.equal(startModel(mac, "cabinet-small"), "coder-medium", "no memory: the default's");
+    assert.equal(startModel(mac, "cabinet-xxl"), "coder-mini", "no coder at the default's profile");
+    // The Windows PC's server: only `coder-mini`.
+    const pc = modelMenu([
+      { id: "cabinet-mini", codingRange: { profileGb: 8, rank: 2 } },
+      { id: "coder-mini", codingRange: { profileGb: 8, rank: 1 } },
+    ]);
+    assert.equal(startModel(pc, "cabinet-mini", 24), "coder-mini");
+    assert.equal(startModel(pc, "cabinet-mini"), "coder-mini");
+    // Only cabinet aliases in the range: as before.
+    const desk = modelMenu([
+      { id: "cabinet-a", codingRange: { profileGb: 8, rank: 1 } },
+      { id: "cabinet-b", codingRange: { profileGb: 16, rank: 1 } },
+    ]);
+    assert.equal(startModel(desk, "cabinet-b", 64), "cabinet-b");
+    assert.equal(startModel(desk, undefined, 64), "cabinet-a");
   });
 
   it("tells an engine that is down from a list of models without tools", () => {
@@ -409,10 +440,17 @@ let counter = 0;
 
 async function setup(
   mode: StubMode,
-  options: { preferred?: string; send?: (body: ChatBody) => ChatResult | undefined } = {},
+  options: {
+    preferred?: string;
+    send?: (body: ChatBody) => ChatResult | undefined;
+    memoryGb?: number;
+  } = {},
 ): Promise<Setup> {
   counter += 1;
-  const stub = await startStub({ mode });
+  const stub = await startStub({
+    mode,
+    ...(options.memoryGb === undefined ? {} : { memoryGb: options.memoryGb }),
+  });
   stubs.push(stub);
   const project = path.join(parent, `project-${counter}`);
   await fs.mkdir(path.join(project, "src"), { recursive: true });
@@ -450,7 +488,7 @@ describe("the panel's model menu against a server that marks its range", () => {
       { id: "coder-mid", profileGb: 16, rank: 1 },
       { id: "cabinet-tested", profileGb: 16, rank: 2 },
     ]);
-    assert.equal(state.model, STUB_RANGE_DEFAULT);
+    assert.equal(state.model, "coder-mid");
     assert.ok(
       host.logs.some((record) => record.call === "health"),
       "the default was read",
@@ -472,7 +510,30 @@ describe("the panel's model menu against a server that marks its range", () => {
     const second = new ChatSession(host);
     sessions.push(second);
     second.shareFrom(session);
-    assert.equal(host.lastState().model, STUB_RANGE_DEFAULT);
+    assert.equal(host.lastState().model, "coder-mid");
+  });
+
+  it("starts on the largest coder model the server's memory holds (D-119)", async () => {
+    const { host } = await setup("range-server", { memoryGb: 128 });
+    assert.equal(host.lastState().model, "coder-mid");
+    const small = await setup("range-server", { memoryGb: 8 });
+    assert.equal(small.host.lastState().model, "coder-small");
+    const tiny = await setup("range-server", { memoryGb: 4 });
+    assert.equal(tiny.host.lastState().model, "coder-mid", "none fits: the default's profile");
+  });
+
+  it("reads the server's memory from its health, and nothing from a bad value (D-119)", async () => {
+    const stub = await startStub({ mode: "range-server", memoryGb: 128 });
+    stubs.push(stub);
+    assert.deepEqual(await getHealth({ baseUrl: stub.url, timeoutSeconds: 10 }), {
+      defaultModel: STUB_RANGE_DEFAULT,
+      memoryGb: 128,
+    });
+    const bad = await startStub({ mode: "range-server", memoryGb: -1 });
+    stubs.push(bad);
+    assert.deepEqual(await getHealth({ baseUrl: bad.url, timeoutSeconds: 10 }), {
+      defaultModel: STUB_RANGE_DEFAULT,
+    });
   });
 
   it("draws nothing new for a server that marks no range", async () => {
