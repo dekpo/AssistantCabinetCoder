@@ -425,6 +425,11 @@ export interface StubOptions {
    * cannot read its memory.
    */
   memoryGb?: number;
+  /**
+   * Lot P7m (server D-171): the `default_model` the model list names (the editor's default);
+   * absent by default, as from a server older than its lot 73.
+   */
+  defaultModel?: string;
 }
 
 /** Lot P7i: the model of completion of mode `completion-server`, the server's own card's shape. */
@@ -1944,7 +1949,15 @@ async function handle(
       res.end('"}');
       return;
     }
-    sendJson(res, 200, modelsBody(mode, options.agents !== undefined));
+    const listBody = modelsBody(mode, options.agents !== undefined);
+    if (options.defaultModel === undefined) {
+      sendJson(res, 200, listBody);
+    } else {
+      // Lot P7m (server D-171): the editor's default, a top-level field of the list.
+      const named = JSON.parse(listBody) as Record<string, unknown>;
+      named["default_model"] = options.defaultModel;
+      sendJson(res, 200, JSON.stringify(named));
+    }
     return;
   }
   if (path === "/ide/v1/agents" && req.method === "GET" && options.agents !== undefined) {

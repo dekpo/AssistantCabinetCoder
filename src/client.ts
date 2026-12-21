@@ -122,6 +122,11 @@ export interface ModelsResult {
    * older server, or any other value, which the caller reads as it did before.
    */
   edition?: ServerEdition;
+  /**
+   * Lot P7m (server D-171): the editor's own default model, `default_model` of the list
+   * (`coder-medium` on a server that serves it); absent from an older server, and when empty.
+   */
+  defaultModel?: string;
 }
 
 export type ConnectionState =
@@ -340,11 +345,13 @@ export function parseModels(body: unknown): ModelsResult {
     }
   }
   const edition = record["edition"];
+  const defaultModel = record["default_model"];
   return {
     ideApi: SUPPORTED_IDE_API,
     features: serverFeatures,
     models,
     ...(edition === "server" || edition === "personal" ? { edition } : {}),
+    ...(typeof defaultModel === "string" && defaultModel !== "" ? { defaultModel } : {}),
   };
 }
 

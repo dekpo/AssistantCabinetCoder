@@ -159,6 +159,21 @@ export function runtimeLooksDown(models: readonly CardFacts[]): boolean {
 }
 
 /**
+ * Lot P7m (D-121, server D-171): the editor's default the model list names (`default_model`,
+ * `coder-medium`), when the menu offers it and it is not a desktop's `cabinet-*` alias (D-035,
+ * D-119); `undefined` otherwise, and `startModel` decides as before (an older server).
+ */
+export function listedStartModel(
+  menu: ModelMenu,
+  listDefault: string | undefined,
+): string | undefined {
+  if (listDefault === undefined || listDefault.startsWith(DESKTOP_ALIAS_PREFIX)) {
+    return undefined;
+  }
+  return menu.order.includes(listDefault) ? listDefault : undefined;
+}
+
+/**
  * The model a new profile starts with (D-119, the owner's yes to D-107 point 2): the best code
  * model of the machine, never a `cabinet-*` alias (D-035). Among the range's entries that are not
  * `cabinet-*`: those whose profile fits the server's memory (`memoryGb`, `GET /health`), the

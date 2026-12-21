@@ -153,7 +153,7 @@ async function main(): Promise<void> {
       openChannel({
         places: desktopChannelPlaces(process.platform, process.env),
         platform: process.platform,
-        extensionVersion: "0.49.0",
+        extensionVersion: "0.49.1",
         readText: (file) => fs.readFile(file, "utf8").catch(() => undefined),
         ...(openMs === undefined ? {} : { openMs }),
       }),
