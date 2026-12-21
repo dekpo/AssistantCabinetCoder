@@ -260,6 +260,11 @@ export const UI = {
   actionSetKey: "Set API Key",
   actionSelectCaFile: "Select CA File",
   actionOpenSettings: "Open Settings",
+  // Lot P8m (D-122): said once, at the first start after the installation, because beside the
+  // editor's own Chat the panel's tab may sit behind the right side bar's overflow menu.
+  firstStart:
+    "Assistant Cabinet Coder is installed. Its chat panel, Cabinet Coder, is in the side bar on the right of the window.",
+  firstStartOpen: "Open the Panel",
 } as const;
 
 function yesNo(value: boolean): string {
@@ -406,7 +411,9 @@ export const PANEL = {
     "The model of this conversation is no longer offered by the server. Choose another one.",
   noModels: "The server offers no model. Ask the administrator to add one.",
   /** Lot P6d: the same on a Personal edition, whose own models are kept for the desktop application. */
-  noModelsPersonal: `The server of this computer has no model for code yet. ${PERSONAL_HOW}: cabinet models install coder-mini (3.3 GB to download), and confirm. Then send your message again.`,
+  // Lot P8m (server's answer to our section 28): the memory is said before the 3.3 GB download,
+  // which a computer of 8 to 15 GB would make for nothing.
+  noModelsPersonal: `The server of this computer has no model for code yet; the smallest one needs a computer with 16 GB of memory or more. ${PERSONAL_HOW}: cabinet models install coder-mini (3.3 GB to download), and confirm. Then send your message again.`,
   /** Lot P4a: the model list says the server's engine is down (every model without its facts). */
   runtimeDown:
     "The server is running but its model engine is not, so no model can answer or use tools now. Ask the administrator to start the server again; the panel checks again at your next message.",
@@ -498,7 +505,8 @@ export const AGENT_PANEL = {
   circles:
     "The model went round in circles: its last steps only repeated calls it had already made, so the task was ended. Send another message to guide it.",
   // Lot P2r: the phase while the panel waits before sending a failed request again.
-  pausing: "Waiting for the model engine before trying again",
+  // Lot P8m: said of a lost connection too, so it names no cause.
+  pausing: "Waiting a moment before trying again",
   // Lot P2d: the button under an answer stopped at the step limit.
   continueTask: "Continue",
   // Lot P2d: the phase while the model writes the summary of the earlier messages.

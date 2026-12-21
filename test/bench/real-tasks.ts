@@ -101,7 +101,25 @@ export function writeRealProject(task: RealTask, overlay: Overlay = {}): RealPro
   writeFiles(folder, task.project);
   writeFiles(folder, overlay);
   mkdirSync(path.join(parent, "home"));
-  return { folder, remove: () => rmSync(parent, { recursive: true, force: true }) };
+  return { folder, remove: () => removeProject(parent) };
+}
+
+/**
+ * Lot P8m: on Windows a browser that task 38's scorer started may still hold its profile folder
+ * for a moment after it was closed (`EPERM`, lesson 118): the removal is tried again, and a
+ * folder still held after that is left in the temporary folder rather than ending the sitting.
+ */
+export function removeProject(parent: string, remove: typeof rmSync = rmSync): boolean {
+  try {
+    remove(parent, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+    return true;
+  } catch (error) {
+    const code = (error as { code?: unknown }).code;
+    if (code === "EPERM" || code === "EBUSY" || code === "ENOTEMPTY") {
+      return false;
+    }
+    throw error;
+  }
 }
 
 /** Writes files into a folder; `null` removes one. */
