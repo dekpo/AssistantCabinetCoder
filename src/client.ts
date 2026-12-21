@@ -153,7 +153,12 @@ export function failureFromResponse(
   surface: "ide" | "other",
 ): CabinetError {
   if (status === 404 && surface === "ide") {
-    return new CabinetError("ide_surface_off", { status });
+    // Lot P8m: the server's own `404` is its framework's JSON (contract section 1); a page of
+    // another web program, at a wrong address or port, is not "the editor surface is off", which
+    // would send the user to an administrator for nothing.
+    return new CabinetError(isJsonObject(bodyText) ? "ide_surface_off" : "unexpected_response", {
+      status,
+    });
   }
   if (status === 401) {
     return new CabinetError("key_needed", { status });
@@ -184,6 +189,16 @@ export function failureFromResponse(
     return new CabinetError("server_error", { status });
   }
   return new CabinetError("unexpected_response", { status });
+}
+
+/** Lot P8m: whether a body is a JSON object (the server's own answers all are). */
+function isJsonObject(bodyText: string): boolean {
+  try {
+    const parsed: unknown = JSON.parse(bodyText);
+    return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed);
+  } catch {
+    return false;
+  }
 }
 
 /** The `code` and `data` of an error envelope; the `message` is never read. */

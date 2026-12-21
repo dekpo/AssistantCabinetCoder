@@ -2244,6 +2244,9 @@ function completionModelOf(result: ModelsResult): CompletionModel | undefined {
   return { id: card?.id, window: card?.contextWindow };
 }
 
+/** Lot P8m (D-122): set once the first start's notice was shown, in the editor's global state. */
+const FIRST_START_KEY = "assistantCabinetCoder.firstStartShown";
+
 export function activate(context: vscode.ExtensionContext): void {
   const output = vscode.window.createOutputChannel(UI.outputChannelName);
   const log = new CallLog((line) => output.appendLine(line));
@@ -3480,6 +3483,15 @@ export function activate(context: vscode.ExtensionContext): void {
   void refreshStatus();
   // Lot P7j (D-114): a project's file that proposes programs is said once; nothing starts.
   void proposePrograms().catch(() => undefined);
+  // Lot P8m (D-122): once per installation, where the panel is, with a button that shows it.
+  if (context.globalState.get<boolean>(FIRST_START_KEY) !== true) {
+    void context.globalState.update(FIRST_START_KEY, true);
+    void vscode.window.showInformationMessage(UI.firstStart, UI.firstStartOpen).then((choice) => {
+      if (choice === UI.firstStartOpen) {
+        chatView.session.focusInput();
+      }
+    });
+  }
 }
 
 export function deactivate(): void {

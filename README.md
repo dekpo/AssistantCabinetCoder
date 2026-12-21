@@ -6,7 +6,7 @@ A coding agent for VS Code that works with the models of your own **Assistant Ca
 
 **From the Extensions view** (the usual way): open the Extensions view (**Ctrl+Shift+X**, **Cmd+Shift+X** on macOS), search for **Assistant Cabinet Coder**, and choose **Install**. VS Code finds it in the **Visual Studio Marketplace**; Cursor, VSCodium, Windsurf and the other editors built on VS Code find it in **Open VSX**. The publisher is `assistantcabinet`, in both.
 
-**Without a store**, from the package file: in the Extensions view open the `...` menu, choose **Install from VSIX...** and pick `assistant-cabinet-coder-0.49.1.vsix`. To build that file yourself from this repository:
+**Without a store**, from the package file: in the Extensions view open the `...` menu, choose **Install from VSIX...** and pick `assistant-cabinet-coder-0.50.0.vsix`. To build that file yourself from this repository:
 
 ```bash
 npm ci
@@ -15,18 +15,25 @@ npm run package
 
 Then open the panel **Cabinet Coder** in the right side bar (see **The chat panel**), and connect it to your server (next section).
 
+**The first minutes, as seen on a new VS Code** (1.151.1, December 2026):
+
+1. VS Code may first show its own welcome, which offers a sign-in to Copilot: choose **Continue without Signing In**, then **Get Started**. The extension needs no account.
+2. Once installed, the extension says once where its panel is: **Open the Panel** shows it. Beside VS Code's own **Chat**, the panel's tab may sit behind the `...` at the top of the right side bar: click it, then **Cabinet Coder**. **Alt+Y** (**Cmd+Esc** on macOS) shows the panel too.
+3. Open your project folder (**File > Open Folder...**). A folder VS Code opens in **Restricted Mode** keeps the panel's tools off: click **Manage** in the banner at the top of the editor (or **Restricted Mode** at the left of the status bar), then **Trust**.
+4. Type a question in the box at the bottom of the panel, for example "What does this project do?", and press **Enter**. The status bar says **Cabinet: connected** once the server answers; when something is missing (no server at that address, no key, no model), the panel says so in one sentence, with what to do.
+
 ## Connect to your server
 
 On the computer that runs the server nothing needs to be typed except the key, when the server demands one: the extension reads the server's settings file and uses `http://127.0.0.1:<port>`, which the server always opens in plain HTTP, even when HTTPS is on for the network and even when the network address changes or the cable is unplugged. Only a server set to listen on all addresses (`0.0.0.0`) with HTTPS on is reached over HTTPS, on the first name of its certificate, with its own `ca.pem`. From another computer, set `assistantCabinetCoder.serverUrl`.
 
 What it needs:
 
-- VS Code 1.140.0 or newer (the panel is measured on VS Code 1.147.0). In a folder that is not **trusted** (VS Code's Restricted Mode) the panel only chats: its tools stay off.
+- VS Code 1.140.0 or newer (the panel is measured on VS Code 1.147.0 to 1.151.1). In a folder that is not **trusted** (VS Code's Restricted Mode) the panel only chats: its tools stay off.
 - No GitHub sign-in and no Copilot plan.
 - An Assistant Cabinet server whose administrator has run `cabinet config set IDE_ENABLED=on` and `cabinet restart` (on macOS both are run with `sudo`). Without it the extension says so and offers no model. With the Personal edition you do it yourself (see **Without administrator rights**).
 - On the computer that runs the server, a server that always listens on `127.0.0.1` (server Lot 27 or newer: the macOS package 0.1.11 and the Windows installer 0.1.28 or newer have it). An older server listens only on its network address, which discovery no longer uses: set `assistantCabinetCoder.serverUrl` for it.
 - A key, when the server asks for one (the **Set API Key** command).
-- For the model's tools, a model that reports **tool calling** and calls tools the standard way. On the Mac's server of 23 November 2026, `gpt-oss:20b` did the panel's three tasks (read, search, edit) with every call valid; `qwen2.5-coder:14b` wrote its calls as plain text and so never used a tool. A model without tool calling still chats.
+- For the model's tools, a model that reports **tool calling** and calls tools the standard way: the server's code models, `coder-mini` to `coder-large`, all do. A model without tool calling still chats.
 
 What it does with the server:
 
@@ -68,8 +75,8 @@ What each part of the extension needs, and what was seen working. Nothing is wri
 
 | Part                                                   | What it needs                                                                                           | Seen working on                                                                                                                                |
 | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| The extension itself                                   | VS Code 1.140.0 or newer; no GitHub sign-in, no Copilot plan                                            | VS Code 1.147.0 and later on macOS; 1.143.1 and later on Windows 11                                                                            |
-| Chat, the agent and its tools                          | An Assistant Cabinet server with the editor surface on (`ide_api` 1), a model that reports tool calling | The server's macOS package 0.1.19 and later; on Windows 11, the Personal edition's files 0.1.47, unpacked (an installed edition was not tried) |
+| The extension itself                                   | VS Code 1.140.0 or newer; no GitHub sign-in, no Copilot plan                                            | VS Code 1.147.0 and later on macOS; 1.143.1 to 1.151.1 on Windows 11 (1.151.1 from a new profile, December 2026)                               |
+| Chat, the agent and its tools                          | An Assistant Cabinet server with the editor surface on (`ide_api` 1), a model that reports tool calling | The server's macOS package 0.1.19 to 0.1.21; on Windows 11, the Personal edition's files 0.1.47, unpacked (an installed edition was not tried) |
 | Stop at every stage, a model's largest window          | Server package 0.1.14 or newer                                                                          | macOS                                                                                                                                          |
 | The model's reasoning given back                       | Server package 0.1.15 or newer                                                                          | macOS                                                                                                                                          |
 | The code models first in the list, the Effort row      | Server package 0.1.17 or newer                                                                          | macOS                                                                                                                                          |
@@ -82,7 +89,7 @@ What each part of the extension needs, and what was seen working. Nothing is wri
 
 ## The chat panel
 
-**Open it** with the tab **Cabinet Coder** (its short name since 0.11.0) in VS Code's **secondary side bar**, on the right of the window, beside VS Code's own **Chat** tab; show that side bar with **View > Appearance > Secondary Side Bar** if it is hidden. If your VS Code shows its icon (a speech bubble with angle brackets) in the left activity bar instead, drag it to the right side bar; VS Code remembers where you put it.
+**Open it** with the tab **Cabinet Coder** (its short name since 0.11.0) in VS Code's **secondary side bar**, on the right of the window, beside VS Code's own **Chat** tab (where, on VS Code 1.151.1, it may sit behind the `...` at the top of that side bar); show that side bar with **View > Appearance > Secondary Side Bar** if it is hidden. If your VS Code shows its icon (a speech bubble with angle brackets) in the left activity bar instead, drag it to the right side bar; VS Code remembers where you put it.
 
 What it does:
 
@@ -548,7 +555,7 @@ All settings are **machine-scoped**: a repository's `.vscode/settings.json` cann
 
 | Setting                                               | Default | Meaning                                                                                                                                                                                                                                                                                        |
 | ----------------------------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `assistantCabinetCoder.serverUrl`                     | empty   | Address of the server, for example `http://192.168.1.83:8090`. Empty: use the server installed on this computer, if any.                                                                                                                                                                       |
+| `assistantCabinetCoder.serverUrl`                     | empty   | Address of the server, for example `http://192.168.1.20:1975`. Empty: use the server installed on this computer, if any.                                                                                                                                                                       |
 | `assistantCabinetCoder.caFile`                        | empty   | The public authority file, used for an HTTPS address only. Empty: for a server installed on this computer and reached over HTTPS, its own `ca.pem`; otherwise the authorities your system already trusts.                                                                                      |
 | `assistantCabinetCoder.autoDiscover`                  | `true`  | Read the settings file (`server.env`, which holds no secret) of a server installed on this computer to find its address.                                                                                                                                                                       |
 | `assistantCabinetCoder.requestTimeoutSeconds`         | `900`   | How long to wait with no byte received before a request is abandoned (since 0.23.0, a server that says its phases is allowed only 15 seconds of silence, as it speaks every 5). A long prompt delays the first byte, so the default is generous.                                               |
@@ -586,7 +593,7 @@ All settings are **machine-scoped**: a repository's `.vscode/settings.json` cann
 - **Completion while typing** (0.48.0), once you turned it on, sends the text around the cursor of the file you type in to your server at each pause, never a file left out by `.gitignore`, `files.exclude` or `search.exclude`, a file whose name says it holds secrets, or a file of a folder you did not trust; the log keeps counts and durations only (see **Completion while typing**).
 - The extension changes only its own settings and never disables another extension.
 - VS Code itself has telemetry settings (`telemetry.telemetryLevel` and four others): review them in VS Code; this extension does not change them.
-- **Plain HTTP.** An Assistant Cabinet server speaks plain HTTP unless its administrator turned HTTPS on, and the tower runs with no authentication. Once the editor surface is on, anyone who can reach the server's port can use it, and your source code crosses the network in clear text. On any shared network, ask the administrator for HTTPS (then use **Select CA File** with the `ca.pem` file) and for a key.
+- **Plain HTTP.** An Assistant Cabinet server speaks plain HTTP unless its administrator turned HTTPS on, and asks for no key unless its administrator made one. Once the editor surface is on, anyone who can reach the server's port can use it, and your source code crosses the network in clear text. On any shared network, ask the administrator for HTTPS (then use **Select CA File** with the `ca.pem` file) and for a key.
 
 ## Known limits
 
@@ -595,8 +602,8 @@ All settings are **machine-scoped**: a repository's `.vscode/settings.json` cann
 - **Completion while typing** (0.48.0) needs a server that offers it (its lot 73 and later, with the model `coder-complete` loaded); on another server nothing of it shows. The server's administrator installs `coder-complete` from the server's own site like the other `coder-*` models (`cabinet models install coder-complete`, 2.0 GB, macOS and Windows; in the server's packages that go with the desktop 0.3.0). Its quality is measured in `docs/DECISIONS.md`, D-118. It suggests at the cursor only, never a change elsewhere in the file.
 - **No semantic search**: the server has no route for it yet.
 - **Not in VS Code's own chat any more.** Versions 0.2.x offered the server's models in VS Code's chat (Ask, Agent, Plan); there the editor's own prompt took two thirds of a 32768-token window, retried every failure five times and did not pass the stop button on to the extension (measured on VS Code 1.147.0). Since 0.5.0 that part is removed: use the panel.
-- **The quality of the agent depends on the model.** A small model may loop, call tools badly or write its calls as plain text (then it never uses a tool). The panel's requests are small (585 to 1 387 prompt tokens in the measured tasks), so a 32768-token window is enough for small and medium tasks.
-- **The chat panel's placement is measured on VS Code 1.147.0 only**; older versions may not know the right side bar for extensions and are untested.
+- **The quality of the agent depends on the model.** A small model may loop, call tools badly or write its calls as plain text (then it never uses a tool). The panel's own instructions and the descriptions of its tools take about 9 400 characters (some 2 300 tokens) with the usual tools, and up to 15 000 (some 3 800 tokens) with every tool on (measured on 0.50.0), so a 32768-token window is enough for small and medium tasks.
+- **The chat panel's placement is measured on VS Code 1.147.0 to 1.151.1 only** (on 1.151.1, beside VS Code's own **Chat**, its tab may sit behind the `...` of the right side bar); older versions may not know the right side bar for extensions and are untested.
 - **Remote windows are untested.** The extension runs on the machine where VS Code's window is (`extensionKind` is `ui`), so the key and the local network stay there. SSH and WSL windows have not been tried.
 - **macOS and Windows: the panel is measured there** (VS Code 1.147.0 and later on macOS, 1.143.1 on Windows 11, December 2026). On Windows, a project on a network drive (`\\server\share`) and paths of more than 260 characters have not been tried. Discovery uses the folder the server's macOS layout names; on Linux (since 0.19.0) it reads `/etc/assistant-cabinet-server`, which is tested only by the extension's own tests: the extension has not been tried on a Linux machine, and `assistantCabinetCoder.serverUrl` still works there. The desktop application's documents are not offered on Linux.
 - **File references** (0.17.0) read a file as it is on disk (not the editor's unsaved text), do not follow a path outside the project folder, and in a project of thousands of files the menu depends on the editor's file search: when it could not look at every file the menu says so (Escape closes it; the message can still be sent). The first reference may not fit a small window: it is then named with its size and read in parts.

@@ -952,6 +952,24 @@ Two corrections followed, each measured with 5 runs: refusing an aliased rename 
 
 **Rule:** a scripted model that edits reads the file first, as a real one must; run a new session test file alone with `node --test --test-timeout=15000` before the full suite, and when one hangs print the posted state before changing the code.
 
+## 158. The agent's test editor shares the owner's installation, so it can close her editor
+
+21 December 2026, Lot P8m. For the walk from nothing the agent started VS Code with a profile of its own (`--user-data-dir` and `--extensions-dir` in the scratchpad, driven through the DevTools port, lesson 147). At 21:52:42 the owner's own VS Code, open since 21:32, quit cleanly (its extension host exited with code 0), and the agent's window quit twelve seconds later, a few seconds after the agent had run **Test Connection** from the Command Palette of its own window. No signal was sent to either; the keys went to the agent's page only. The cause was not found; the likely one is the installation they share: a pending update of VS Code (an updater waiting since 12 December was found among the processes) acts on every window of that installation, whatever its profile. Her unsaved files come back with VS Code's hot exit. The agent then stopped its turn to report it while its bench ran, and the owner lost time coming back twice to say "continue".
+
+**Rule:** the agent's walks run on a copy of VS Code of their own (the portable archive, unpacked in the scratchpad, with a `data` folder), never on the owner's installation; when the owner's editor closes during a lot, the agent says so in one line and goes on working; it never ends its turn while a lot asked "to the end" is unfinished.
+
+## 159. A bench that removes its temporary folders must survive a folder Windows still holds
+
+21 December 2026, Lot P8m. P8c's whole bench, started for three hours, stopped at the fourth run of its first model: task 38's scorer had started a browser whose profile folder, inside the task's temporary folder, Windows still held when the bench removed it (`EPERM`). On macOS a held file does not stop a removal, so the fault had never shown. The bench now retries the removal and, if Windows still holds the folder, leaves it and goes on (`real-tasks.removeProject`); the leftovers are removed at the end of the lot.
+
+**Rule:** on Windows a removal of a folder that a started program may still hold retries and then tolerates `EPERM`, `EBUSY` and `ENOTEMPTY`; a long sitting is first run for one run of every task on the system it will run on.
+
+## 160. A stub that always answers like the server cannot show what a wrong address gives
+
+21 December 2026, Lot P8m. The newcomer's mistakes were tried against the stub and against a plain web server: the stub's `404` is the server's own JSON, so every test read a `404` as "the editor surface is off, ask the administrator", and that was right. Another web program at the address the user typed by mistake also answers `404`, with a page of HTML, and the panel then sent the user to an administrator for a fault of their own typing. Only a real other program showed it. The rule is now that a `404` is the surface off only when its body is a JSON object (`client.failureFromResponse`), else an unexpected answer, whose sentence asks to check the address.
+
+**Rule:** each mistake a newcomer can make is tried once against the real thing that makes it (another program on the port, a real wrong key, a cut cable), not only against the stub, whose answers are always the server's shape.
+
 ## 170. A lot file that names a tool's file must be checked against the tool first
 
 21 December 2026, Lot P4b-prep. The lot file asked for a `.vscodeignore`; the repository already had the allow-list `files` in `package.json`, and `@vscode/vsce` refuses a package that has both. Written from the general practice of extensions, the plan never looked at this repository's manifest nor at the pinned tool's code.
