@@ -492,6 +492,131 @@ export function describeMemory(file: string, cut: boolean, chars: number): strin
     : `Project instructions: ${file}.`;
 }
 
+/** Lot P8g (D-102): the line that says the user's own rules go with every request, and if cut. */
+export function describeUserRules(cut: boolean): string {
+  return cut
+    ? "Your rules: their start only, to fit this model's window (Manage > Your Rules opens them)."
+    : "Your rules.";
+}
+
+/** Lot P8g (D-102): the texts of Remember this and of the user's rules file. */
+export const MEMORY_PANEL = {
+  /** The item of a message's menu. */
+  remember: "Remember this",
+  rememberLine: "Keep this as a rule the agent reads in every request",
+  /** The box that shows the sentence to keep, for the user to correct. */
+  rememberTitle: "Remember this",
+  rememberPrompt:
+    "The sentence the agent will read in every request. Correct it, then press Enter (at most 300 characters).",
+  /** The places to keep it, and No. */
+  placeTitle: "Where should it be kept?",
+  placeProject: "Save in the project",
+  placeProjectDetail:
+    "Added to AGENTS.md at the project's root, in its section Remembered for the agent: the team sees it in git.",
+  placeUser: "Save for me",
+  placeUserDetail: "Added to your own rules, read in every project on this computer.",
+  placeNo: "No",
+  /** What was done. */
+  savedProject: "Kept in AGENTS.md. Undo in that file takes it back.",
+  savedUser: "Kept in your rules. Undo in that file takes it back.",
+  notSaved: "Nothing was kept: the file could not be changed.",
+  /** A secret is never kept. */
+  secret:
+    "Not kept: the sentence looks like a password, a key or a token. Write such a thing where secrets belong, never in a rules file.",
+  /** Manage. */
+  manageItem: "Your Rules",
+  manageDetail:
+    "Your own rules for every project, read with each request (a file on this computer).",
+  /** The text of a new rules file. */
+  newFile:
+    "# My rules\n\nWrite here what the agent should follow in every project: the way you like code written, the tools you use. The project's own AGENTS.md wins where it says otherwise.\n",
+} as const;
+
+/** Lot P8i (D-104): the buttons of a code block, and the export of a conversation. */
+export const CODE_PANEL = {
+  insertCode: "Insert",
+  insertCodeTitle: "Insert at the cursor of the editor in front (the editor's Undo takes it back)",
+  newCodeFile: "New File",
+  newCodeFileTitle: "Open in a new untitled file, not saved",
+  openDiagram: "Open the Diagram",
+  openDiagramTitle: "Draw this diagram in VS Code's Markdown preview",
+  noEditor:
+    "Open a file in the editor and put the cursor where the code should go, then try again.",
+  /** History. */
+  exportConversation: "Export",
+  exportConversationTitle: "Save this conversation as a Markdown file",
+  nothingToExport: "This conversation has nothing to export yet.",
+  /** The editor's boxes of an export. */
+  exportChoiceTitle: "Export the conversation",
+  exportWithout: "Without the tools' results",
+  exportWithoutDetail:
+    "The questions, the answers, the files changed and the commands with their exit codes.",
+  exportWith: "With the tools' results",
+  exportWithDetail:
+    "Adds what each tool returned: the project's code the agent read. Share it only where that code may go.",
+  exportSaveLabel: "Export",
+  exported: "Conversation exported.",
+  exportFailed: "The conversation could not be written there: nothing was saved.",
+} as const;
+
+/**
+ * Lot P8j (D-105): what a screen reader hears and finds: the headings of the messages and the
+ * brief announcements at the end of an answer (the phases keep their own words).
+ */
+export const ACCESS_PANEL = {
+  /** The heading of a message the user sent. */
+  headingYou: "You",
+  /** The heading of an answer, followed by the model's name. */
+  headingAnswer: "Answer from",
+  /** Said once when an answer ends well. */
+  announceFinished: "Answer finished.",
+  /** Said once when an answer ends with a failure, before the failure's sentence. */
+  announceFailed: "The answer stopped.",
+  /** The conversation's list of messages, for a screen reader. */
+  turnsLabel: "Conversation",
+} as const;
+
+/** Lot P8h (D-103): the texts of Edit Selection, the edit in place. */
+export const INPLACE_PANEL = {
+  /** The box at the top of the editor. */
+  title: (from: number, to: number): string =>
+    from === to ? `Edit line ${from}` : `Edit lines ${from} to ${to}`,
+  prompt:
+    "What should change in these lines? The change is shown for review before anything is written. Escape closes this box.",
+  placeholder: "For example: make it async, add the missing checks",
+  /** While the model writes. */
+  writing: "Cabinet Coder is writing the change (Escape stops it)",
+  waiting: "Cabinet Coder is waiting for its turn on the server (Escape stops it)",
+  /** The result, shown for review. */
+  shown:
+    "The change is in the diff: keep or refuse each part, correct it if you like, then Accept or Reject in its title.",
+  continueButton: "Continue in the Panel",
+  applied: "Changed. The editor's Undo takes it back.",
+  /** Why nothing was sent or nothing is shown, in plain words. */
+  ends: {
+    no_editor: "Open a file and select the lines to change first.",
+    not_file: "This editor does not hold a file of the computer: nothing was sent.",
+    untrusted:
+      "This folder is not trusted, so nothing of it is sent. Trust the folder (Manage Workspace Trust) to edit in place.",
+    excluded:
+      "This file is excluded by the files.exclude or search.exclude settings: nothing was sent.",
+    too_large:
+      "These lines are too many for an edit in place: nothing was sent. Continue in the panel, where the agent reads the file as it needs.",
+    no_function: "No function around the cursor: select the lines to change first, then try again.",
+    no_model: "No model is ready: open the Cabinet Coder panel to choose one, then try again.",
+    no_server: "The server cannot be reached: nothing was sent. Test Connection says why.",
+    stopped: "Stopped: nothing was changed.",
+    failed:
+      "The server did not finish the change: nothing was changed. Try again, or continue in the panel.",
+    empty: "The model's answer was empty: nothing was changed.",
+    not_code:
+      "The model answered with words, not with the code alone: nothing was changed. Continue in the panel to talk it through.",
+    unchanged: "The model left these lines as they were: nothing to review.",
+    changed:
+      "The file changed while the change was written, or before it was accepted: nothing was applied. Try again on the file as it is now.",
+  },
+} as const;
+
 /**
  * Lot P8b (D-094): the line under the conversation that says which skills the model may choose, and
  * how many were left out to fit the window (never in silence).

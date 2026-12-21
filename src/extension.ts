@@ -45,7 +45,7 @@ import type { SafePattern } from "./patterns";
 import { MENU_EXCLUDE_GLOB } from "./fileindex";
 import { readKey, removeKey, saveKey } from "./keys";
 import { answerLanguageOf, parseDesktopLocale } from "./language";
-import { CallLog } from "./log";
+import { CallLog, type CallRecord } from "./log";
 import {
   describeCode,
   describeNoServer,
@@ -57,11 +57,30 @@ import {
   REVIEW_EDITOR,
   STATUS_LABELS,
   STATUS_TOOLTIP,
+  CODE_PANEL,
+  INPLACE_PANEL,
+  MEMORY_PANEL,
   REPOSITORY_PANEL,
   SKILL_PANEL,
   TERMINAL_NAME,
   UI,
 } from "./messages";
+import {
+  MAX_INPLACE_CHARS,
+  continueText,
+  fenceFor,
+  functionAround,
+  inPlaceDesk,
+  inPlaceProposal,
+  instructionOf,
+  readInPlaceAnswer,
+  wholeLines,
+  type InPlaceEnd,
+  type InPlacePart,
+  type OutlineEntry,
+} from "./inplace";
+import { referencesFor, workingPath } from "./mentions";
+import { MAX_REMEMBERED_CHARS, withRemembered, type RememberPlace } from "./memory";
 import {
   EXTENSION_SKILLS_FOLDER,
   PROJECT_SKILL_FOLDERS,
@@ -80,7 +99,12 @@ import {
   userSkillsFolder,
 } from "./platform";
 import { isProgressDisplay } from "./protocol";
-import type { LanguageService, ServiceLocation, ServiceSymbol } from "./navigation";
+import {
+  SYMBOL_KINDS,
+  type LanguageService,
+  type ServiceLocation,
+  type ServiceSymbol,
+} from "./navigation";
 import { registerChatView } from "./panel";
 import {
   PROBLEM_SEVERITIES,
@@ -145,6 +169,14 @@ async function pickImages(): Promise<PickedImage[]> {
 const PREFIX = "assistantCabinetCoder";
 /** Lot P8b (D-094): the skills switched off in Manage, for this workspace (names only). */
 const SKILLS_OFF_KEY = `${PREFIX}.skillsOff`;
+/**
+ * Lot P8g (D-102): the user's own rules, for every project, in the extension's global storage: no
+ * other assistant shares a place for them (read 20 December 2026: Codex `~/.codex/AGENTS.md`, VS
+ * Code's Copilot `~/.copilot/`, VS Code's own in its profile).
+ */
+const USER_RULES_FILE = "my-rules.md";
+/** Lot P8g: the most of the user's rules file read (the memory's own bound is smaller). */
+const MAX_USER_RULES_BYTES = 262_144;
 /** The settings `resolve` reads: a change of one of them asks the server's model list again. */
 const SERVER_SETTINGS = ["serverUrl", "caFile", "autoDiscover", "requestTimeoutSeconds"];
 /** Lot P2g: the settings of the editor's context; a change draws the pill again. */
@@ -173,7 +205,57 @@ const COMMANDS = {
   // Lot P8f: a comment put on a line of a plan's document, and its removal.
   planComment: `${PREFIX}.planComment`,
   planCommentDelete: `${PREFIX}.planCommentDelete`,
+  // Lot P8h: the edit in place, and Escape while it is written.
+  editSelection: `${PREFIX}.editSelection`,
+  stopEdit: `${PREFIX}.stopEdit`,
+  // Lot P8i: the conversation of the shown tab as a Markdown file.
+  exportConversation: `${PREFIX}.exportConversation`,
+  // Lot P8j: the keyboard to the heading of the last answer.
+  goToLastAnswer: `${PREFIX}.goToLastAnswer`,
 } as const;
+
+/** Lot P8i (D-104): VS Code's own extension that draws a `mermaid` block (1.104 and later). */
+const MERMAID_EXTENSION = "vscode.mermaid-markdown-features";
+
+/** Lot P8i: the fences' short words that are not the editor's language ids. */
+const FENCE_LANGUAGES: Readonly<Record<string, string>> = {
+  js: "javascript",
+  ts: "typescript",
+  py: "python",
+  sh: "shellscript",
+  bash: "shellscript",
+  zsh: "shellscript",
+  shell: "shellscript",
+  ps1: "powershell",
+  pwsh: "powershell",
+  cs: "csharp",
+  "c#": "csharp",
+  rs: "rust",
+  yml: "yaml",
+  md: "markdown",
+  golang: "go",
+};
+
+/** Lot P8i: the editor's language for a fence's word, plain text when it knows none. */
+async function editorLanguageId(fence: string): Promise<string> {
+  const word = fence.toLowerCase();
+  const id = FENCE_LANGUAGES[word] ?? word;
+  const known = await vscode.languages.getLanguages();
+  return id !== "" && known.includes(id) ? id : "plaintext";
+}
+
+/** Lot P8h: the editor's severities in words, for the problems of an edit in place. */
+const SEVERITY_WORDS: readonly string[] = ["error", "warning", "information", "hint"];
+
+/** Lot P8h: the editor's outline as `inplace.functionAround` reads it. */
+function outlineOf(symbols: readonly ServiceSymbol[]): OutlineEntry[] {
+  return symbols.map((symbol) => ({
+    kind: SYMBOL_KINDS[symbol.kind] ?? "symbol",
+    startLine: symbol.startLine,
+    endLine: symbol.endLine,
+    children: outlineOf(symbol.children ?? []),
+  }));
+}
 
 /**
  * Lot P2g: the patterns of the editor's `files.exclude` and `search.exclude`, read only (the
@@ -1949,7 +2031,187 @@ export function activate(context: vscode.ExtensionContext): void {
     repositories.library,
     { sources: skillSources, off: skillsOff },
   );
+  // Lot P8g (D-102): the user's own rules file, made by the editor when it is first opened or
+  // written to, and changed only through the editor (its Undo takes a line back).
+  const userRulesUri = vscode.Uri.joinPath(context.globalStorageUri, USER_RULES_FILE);
+  const openUserRules = async (): Promise<vscode.TextDocument | undefined> => {
+    try {
+      await vscode.workspace.fs.createDirectory(context.globalStorageUri);
+      const exists = await vscode.workspace.fs.stat(userRulesUri).then(
+        () => true,
+        () => false,
+      );
+      if (!exists) {
+        const edit = new vscode.WorkspaceEdit();
+        edit.createFile(userRulesUri, {
+          contents: new TextEncoder().encode(MEMORY_PANEL.newFile),
+        });
+        if (!(await vscode.workspace.applyEdit(edit))) {
+          return undefined;
+        }
+      }
+      return await vscode.workspace.openTextDocument(userRulesUri);
+    } catch {
+      return undefined;
+    }
+  };
+  const showUserRules = async (): Promise<void> => {
+    const document = await openUserRules();
+    if (document === undefined) {
+      void vscode.window.showWarningMessage(MEMORY_PANEL.notSaved);
+      return;
+    }
+    await vscode.window.showTextDocument(document, { preview: false });
+  };
+  // The file a line was remembered in, shown at its last line (where the line went), the panel
+  // keeping the focus.
+  const showRemembered = async (uri: vscode.Uri): Promise<void> => {
+    const document = await vscode.workspace.openTextDocument(uri);
+    const last = document.lineAt(Math.max(0, document.lineCount - 1)).range;
+    const line =
+      last.isEmpty && document.lineCount > 1 ? document.lineAt(document.lineCount - 2).range : last;
+    await vscode.window.showTextDocument(document, {
+      preview: true,
+      preserveFocus: true,
+      selection: new vscode.Range(line.start, line.start),
+    });
+  };
+  const rememberForUser = async (fileLine: string): Promise<boolean> => {
+    const document = await openUserRules();
+    if (document === undefined || document.isDirty) {
+      return false;
+    }
+    const before = document.getText();
+    const after = withRemembered(before, fileLine);
+    const edit = new vscode.WorkspaceEdit();
+    edit.replace(
+      userRulesUri,
+      new vscode.Range(document.positionAt(0), document.positionAt(before.length)),
+      after,
+    );
+    if (!(await vscode.workspace.applyEdit(edit))) {
+      return false;
+    }
+    await document.save();
+    await vscode.window.showTextDocument(document, { preview: true, preserveFocus: true });
+    return true;
+  };
+  const askRemember = async (
+    text: string,
+    places: readonly RememberPlace[],
+  ): Promise<{ text: string; place: RememberPlace } | undefined> => {
+    const sentence = await vscode.window.showInputBox({
+      title: MEMORY_PANEL.rememberTitle,
+      prompt: MEMORY_PANEL.rememberPrompt,
+      value: text,
+      validateInput: (value) =>
+        value.trim().length > MAX_REMEMBERED_CHARS ? MEMORY_PANEL.rememberPrompt : undefined,
+    });
+    if (sentence === undefined || sentence.trim() === "") {
+      return undefined;
+    }
+    const items: (vscode.QuickPickItem & { place?: RememberPlace })[] = [
+      ...places.map((place) =>
+        place === "project"
+          ? {
+              label: MEMORY_PANEL.placeProject,
+              detail: MEMORY_PANEL.placeProjectDetail,
+              place,
+            }
+          : { label: MEMORY_PANEL.placeUser, detail: MEMORY_PANEL.placeUserDetail, place },
+      ),
+      { label: MEMORY_PANEL.placeNo },
+    ];
+    const picked = await vscode.window.showQuickPick(items, { title: MEMORY_PANEL.placeTitle });
+    return picked?.place === undefined ? undefined : { text: sentence, place: picked.place };
+  };
   const chatView = registerChatView(context, {
+    userRules: () => readTextFile(userRulesUri.fsPath, MAX_USER_RULES_BYTES),
+    askRemember,
+    rememberForUser,
+    // The user's own click on Save in the project: the editor's path of an edit, then the file
+    // shown at its new line, so that its Undo is one key away (the morning's human test of P8g:
+    // the file was written but not shown).
+    rememberInProject: async (proposal) => {
+      if (
+        tools.workspace === undefined ||
+        (await tools.workspace.applyProposal(proposal).catch(() => "not_applied")) !== "applied"
+      ) {
+        return false;
+      }
+      await showRemembered(vscode.Uri.file(proposal.absolute)).catch(() => undefined);
+      return true;
+    },
+    // Lot P8i (D-104): a code block to the editor, by the user's click; the editor's Undo takes it.
+    insertCode: async (text) => {
+      const editor = vscode.window.activeTextEditor ?? vscode.window.visibleTextEditors[0];
+      if (editor === undefined) {
+        return false;
+      }
+      return editor.edit((builder) => {
+        for (const selection of editor.selections) {
+          builder.replace(selection, text);
+        }
+      });
+    },
+    openUntitled: async (text, language) => {
+      const document = await vscode.workspace.openTextDocument({
+        content: text,
+        language: await editorLanguageId(language),
+      });
+      await vscode.window.showTextDocument(document, { preview: false });
+    },
+    ...(vscode.extensions.getExtension(MERMAID_EXTENSION) === undefined
+      ? {}
+      : {
+          openDiagram: async (text: string) => {
+            const fence = fenceFor(text);
+            const document = await vscode.workspace.openTextDocument({
+              content: `${fence}mermaid\n${text}\n${fence}\n`,
+              language: "markdown",
+            });
+            await vscode.window.showTextDocument(document, { preview: true });
+            await vscode.commands.executeCommand("markdown.showPreview", document.uri);
+          },
+        }),
+    saveExport: async (fileName, build) => {
+      const picked = await vscode.window.showQuickPick(
+        [
+          {
+            label: CODE_PANEL.exportWithout,
+            detail: CODE_PANEL.exportWithoutDetail,
+            results: false,
+          },
+          { label: CODE_PANEL.exportWith, detail: CODE_PANEL.exportWithDetail, results: true },
+        ],
+        { title: CODE_PANEL.exportChoiceTitle },
+      );
+      if (picked === undefined) {
+        return false;
+      }
+      const root = vscode.workspace.workspaceFolders?.find(
+        (folder) => folder.uri.scheme === "file",
+      );
+      const target = await vscode.window.showSaveDialog({
+        title: CODE_PANEL.exportChoiceTitle,
+        saveLabel: CODE_PANEL.exportSaveLabel,
+        filters: { Markdown: ["md"] },
+        ...(root === undefined ? {} : { defaultUri: vscode.Uri.joinPath(root.uri, fileName) }),
+      });
+      if (target === undefined) {
+        return false;
+      }
+      const edit = new vscode.WorkspaceEdit();
+      edit.createFile(target, {
+        overwrite: true,
+        contents: new TextEncoder().encode(build(picked.results)),
+      });
+      const written = await vscode.workspace.applyEdit(edit);
+      void (written
+        ? vscode.window.showInformationMessage(CODE_PANEL.exported)
+        : vscode.window.showWarningMessage(CODE_PANEL.exportFailed));
+      return written;
+    },
     editor: editorSource(excluded),
     platform: process.platform,
     notify: (kind, text) => {
@@ -2183,6 +2445,8 @@ export function activate(context: vscode.ExtensionContext): void {
       { label: UI.manageItems.showOutput, command: COMMANDS.showOutput },
       // Lot P8b (D-094): which skills the model may choose in this workspace.
       { label: SKILL_PANEL.manageItem, command: undefined },
+      // Lot P8g (D-102): the user's own rules for every project, opened (made when missing).
+      { label: MEMORY_PANEL.manageItem, command: undefined, detail: MEMORY_PANEL.manageDetail },
       // Lot P7b: not a command of the palette; the copies are the extension's own files.
       { label: REPOSITORY_PANEL.deleteAll, command: undefined },
     ];
@@ -2195,6 +2459,8 @@ export function activate(context: vscode.ExtensionContext): void {
     }
     if (picked.label === SKILL_PANEL.manageItem) {
       await manageSkills();
+    } else if (picked.label === MEMORY_PANEL.manageItem) {
+      await showUserRules();
     } else if (picked.command !== undefined) {
       await vscode.commands.executeCommand(picked.command);
     } else if (await repositories.empty()) {
@@ -2204,9 +2470,231 @@ export function activate(context: vscode.ExtensionContext): void {
     }
   }
 
+  // --- Lot P8h (D-103): Edit Selection, the edit in place ---------------------------------------
+
+  let editing: AbortController | undefined;
+
+  /** Escape, or the notification's Cancel: the request ends, nothing is changed. */
+  function stopEdit(): void {
+    editing?.abort();
+  }
+
+  /** The part's reference and the words in a new conversation of the panel, not sent. */
+  function continueWith(text: string): void {
+    void chatView.session.continueInPanel(text).catch(() => undefined);
+  }
+
+  async function editSelection(): Promise<void> {
+    const started = Date.now();
+    const finish = (end: InPlaceEnd, counts: Partial<CallRecord> = {}): void => {
+      log.record({ call: "edit_in_place", durationMs: Date.now() - started, end, ...counts });
+    };
+    /** Why nothing was sent or shown, in plain words; Continue in the Panel when it may help. */
+    const refuse = (end: Exclude<InPlaceEnd, "shown">, carry?: string): void => {
+      finish(end);
+      if (end === "stopped" || end === "no_instruction") {
+        if (end === "stopped") {
+          vscode.window.setStatusBarMessage(INPLACE_PANEL.ends.stopped, 5000);
+        }
+        return;
+      }
+      const text = INPLACE_PANEL.ends[end];
+      if (carry === undefined) {
+        void vscode.window.showWarningMessage(text);
+        return;
+      }
+      void vscode.window
+        .showWarningMessage(text, INPLACE_PANEL.continueButton)
+        .then((picked) => (picked === undefined ? undefined : continueWith(carry)));
+    };
+    if (editing !== undefined) {
+      vscode.window.setStatusBarMessage(INPLACE_PANEL.writing, 5000);
+      return;
+    }
+    const editor = vscode.window.activeTextEditor;
+    if (editor === undefined) {
+      refuse("no_editor");
+      return;
+    }
+    const document = editor.document;
+    if (document.uri.scheme !== "file") {
+      refuse("not_file");
+      return;
+    }
+    if (!vscode.workspace.isTrusted) {
+      refuse("untrusted");
+      return;
+    }
+    const absolute = document.uri.fsPath;
+    const display = vscode.workspace.asRelativePath(document.uri, false).replace(/\\/g, "/");
+    if (excluded(display)) {
+      refuse("excluded");
+      return;
+    }
+    const text = document.getText();
+    let part: InPlacePart;
+    if (editor.selection.isEmpty) {
+      // Without a selection: the function around the cursor, selected before anything is asked.
+      const symbols = await tools.workspace.language?.documentSymbols(absolute).catch(() => []);
+      const around = functionAround(outlineOf(symbols ?? []), editor.selection.active.line);
+      if (around === undefined) {
+        refuse("no_function");
+        return;
+      }
+      part = wholeLines(
+        text,
+        document.offsetAt(new vscode.Position(around.startLine, 0)),
+        document.offsetAt(
+          document.lineAt(Math.min(around.endLine, document.lineCount - 1)).range.end,
+        ),
+      );
+      const range = new vscode.Range(
+        document.positionAt(part.start),
+        document.positionAt(part.end),
+      );
+      editor.selection = new vscode.Selection(range.start, range.end);
+      editor.revealRange(range, vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+    } else {
+      part = wholeLines(
+        text,
+        document.offsetAt(editor.selection.start),
+        document.offsetAt(editor.selection.end),
+      );
+    }
+    const roots = tools.workspace.roots();
+    const reference = referencesFor([workingPath(absolute, roots, process.platform)], {
+      from: part.fromLine,
+      to: part.toLine,
+    }).texts[0];
+    if (part.end - part.start > MAX_INPLACE_CHARS) {
+      refuse("too_large", continueText(reference, ""));
+      return;
+    }
+    const instruction = instructionOf(
+      await vscode.window.showInputBox({
+        title: INPLACE_PANEL.title(part.fromLine, part.toLine),
+        prompt: INPLACE_PANEL.prompt,
+        placeHolder: INPLACE_PANEL.placeholder,
+      }),
+    );
+    if (instruction === undefined) {
+      refuse("no_instruction");
+      return;
+    }
+    const carry = continueText(reference, instruction);
+    const version = document.version;
+    const problems = vscode.languages
+      .getDiagnostics(document.uri)
+      .filter(
+        (diagnostic) =>
+          diagnostic.range.start.line + 1 >= part.fromLine &&
+          diagnostic.range.start.line + 1 <= part.toLine,
+      )
+      .map((diagnostic) => ({
+        line: diagnostic.range.start.line + 1,
+        severity: SEVERITY_WORDS[diagnostic.severity] ?? "problem",
+        message: diagnostic.message,
+      }));
+    const request = {
+      display,
+      language: document.languageId,
+      text,
+      part,
+      instruction,
+      problems,
+    };
+    const controller = new AbortController();
+    editing = controller;
+    void vscode.commands.executeCommand("setContext", `${PREFIX}.editingInPlace`, true);
+    const asked = Date.now();
+    let firstMs: number | undefined;
+    let outcome: Awaited<ReturnType<typeof chatView.session.editInPlace>>;
+    try {
+      outcome = await vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Notification, cancellable: true },
+        async (progress, token) => {
+          token.onCancellationRequested(() => controller.abort());
+          progress.report({ message: INPLACE_PANEL.waiting });
+          return chatView.session.editInPlace(request, controller.signal, () => {
+            firstMs = Date.now() - asked;
+            progress.report({ message: INPLACE_PANEL.writing });
+          });
+        },
+      );
+    } finally {
+      editing = undefined;
+      void vscode.commands.executeCommand("setContext", `${PREFIX}.editingInPlace`, false);
+    }
+    if (!outcome.ok) {
+      refuse(outcome.end, outcome.end === "failed" ? carry : undefined);
+      return;
+    }
+    const read = readInPlaceAnswer(outcome.answer, request);
+    if (!read.ok) {
+      refuse(read.end, read.end === "not_code" ? carry : undefined);
+      return;
+    }
+    if (document.isClosed || document.version !== version) {
+      refuse("changed");
+      return;
+    }
+    const proposal = inPlaceProposal(absolute, display, text, part, read.text);
+    const workspace = tools.workspace;
+    const desk = inPlaceDesk(proposal, {
+      changed: () => void workspace.updateProposal?.(proposal).catch(() => undefined),
+      settle: (edit) => {
+        void (async () => {
+          await workspace.closeProposal(proposal).catch(() => undefined);
+          if (edit === undefined) {
+            return;
+          }
+          // Applied in the open document, unsaved as the user left it; the editor's Undo takes it back.
+          if (
+            document.isClosed ||
+            document.version !== version ||
+            document.getText() !== edit.before
+          ) {
+            void vscode.window.showWarningMessage(INPLACE_PANEL.ends.changed);
+            return;
+          }
+          const change = new vscode.WorkspaceEdit();
+          change.replace(
+            document.uri,
+            new vscode.Range(document.positionAt(edit.start), document.positionAt(edit.end)),
+            edit.newText,
+          );
+          if (await vscode.workspace.applyEdit(change)) {
+            vscode.window.setStatusBarMessage(INPLACE_PANEL.applied, 5000);
+          } else {
+            void vscode.window.showWarningMessage(INPLACE_PANEL.ends.changed);
+          }
+        })().catch(() => undefined);
+      },
+    });
+    await workspace.showProposal(proposal, desk).catch(() => undefined);
+    finish("shown", {
+      firstMs,
+      changes: desk.review.changes.length,
+      problems: problems.length,
+      chars: part.end - part.start,
+    });
+    void vscode.window
+      .showInformationMessage(INPLACE_PANEL.shown, INPLACE_PANEL.continueButton)
+      .then((picked) => (picked === undefined ? undefined : continueWith(carry)));
+  }
+
   context.subscriptions.push(
     output,
     status,
+    vscode.commands.registerCommand(COMMANDS.editSelection, () =>
+      editSelection().catch(() => {
+        editing = undefined;
+      }),
+    ),
+    vscode.commands.registerCommand(COMMANDS.stopEdit, stopEdit),
+    vscode.commands.registerCommand(COMMANDS.exportConversation, () =>
+      chatView.session.exportShown().catch(() => undefined),
+    ),
     chatView.registration,
     tools.registration,
     vscode.workspace.onDidGrantWorkspaceTrust(() => chatView.session.toolsChanged()),
@@ -2236,6 +2724,10 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     // Lot P4d: Focus Input, and the new conversation's key (its binding asks for the setting).
     vscode.commands.registerCommand(COMMANDS.focusInput, () => chatView.session.focusInput()),
+    // Lot P8j (D-105): the heading of the last answer, for a screen reader to read on from.
+    vscode.commands.registerCommand(COMMANDS.goToLastAnswer, () =>
+      chatView.session.focusLastAnswer(),
+    ),
     vscode.commands.registerCommand(COMMANDS.dictate, () => chatView.session.dictate()),
     vscode.commands.registerCommand(COMMANDS.newConversation, () =>
       chatView.session.newConversationKey(),

@@ -2,7 +2,7 @@
   "name": "assistant-cabinet-coder",
   "displayName": "Assistant Cabinet Coder",
   "description": "A chat panel with a coding agent for the models of an Assistant Cabinet server.",
-  "version": "0.38.0",
+  "version": "0.42.0",
   "publisher": "assistantcabinet",
   "icon": "images/icon.png",
   "license": "MIT",
@@ -121,6 +121,11 @@
         "category": "Assistant Cabinet Coder"
       },
       {
+        "command": "assistantCabinetCoder.goToLastAnswer",
+        "title": "Go to the Last Answer",
+        "category": "Assistant Cabinet Coder"
+      },
+      {
         "command": "assistantCabinetCoder.newConversation",
         "title": "New Conversation",
         "category": "Assistant Cabinet Coder"
@@ -169,6 +174,21 @@
         "title": "Delete Comment",
         "category": "Assistant Cabinet Coder",
         "icon": "$(trash)"
+      },
+      {
+        "command": "assistantCabinetCoder.editSelection",
+        "title": "Edit Selection",
+        "category": "Assistant Cabinet Coder"
+      },
+      {
+        "command": "assistantCabinetCoder.stopEdit",
+        "title": "Stop the Edit in Place",
+        "category": "Assistant Cabinet Coder"
+      },
+      {
+        "command": "assistantCabinetCoder.exportConversation",
+        "title": "Export Conversation",
+        "category": "Assistant Cabinet Coder"
       }
     ],
     "keybindings": [
@@ -195,6 +215,18 @@
         "key": "alt+d",
         "mac": "alt+d",
         "when": "assistantCabinetCoder.panelFocused"
+      },
+      {
+        "command": "assistantCabinetCoder.editSelection",
+        "key": "ctrl+alt+k",
+        "mac": "cmd+alt+k",
+        "when": "editorTextFocus && !editorReadonly && !inSearchEditor && resourceScheme == file"
+      },
+      {
+        "command": "assistantCabinetCoder.stopEdit",
+        "key": "escape",
+        "mac": "escape",
+        "when": "assistantCabinetCoder.editingInPlace && editorTextFocus"
       }
     ],
     "menus": {
@@ -244,6 +276,10 @@
         {
           "command": "assistantCabinetCoder.planCommentDelete",
           "when": "false"
+        },
+        {
+          "command": "assistantCabinetCoder.stopEdit",
+          "when": "assistantCabinetCoder.editingInPlace"
         }
       ],
       "comments/commentThread/context": [

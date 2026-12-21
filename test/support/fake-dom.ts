@@ -147,6 +147,11 @@ export class FakeElement {
     );
   }
 
+  /** As the DOM's: this element itself or one below it (Lot P8j). */
+  contains(node: unknown): boolean {
+    return node === this || this.descendants().includes(node as FakeElement);
+  }
+
   find(predicate: (element: FakeElement) => boolean): FakeElement | undefined {
     return this.descendants().find(predicate);
   }

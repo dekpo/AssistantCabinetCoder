@@ -740,6 +740,20 @@ describe("the manifest's commands, key and menus (Lot P2g)", () => {
         mac: "alt+d",
         when: "assistantCabinetCoder.panelFocused",
       },
+      // Lot P8h (D-101, the night's named inventories: the list lengthened, never weakened): Edit
+      // Selection, and Escape while an edit in place is written.
+      {
+        command: "assistantCabinetCoder.editSelection",
+        key: "ctrl+alt+k",
+        mac: "cmd+alt+k",
+        when: "editorTextFocus && !editorReadonly && !inSearchEditor && resourceScheme == file",
+      },
+      {
+        command: "assistantCabinetCoder.stopEdit",
+        key: "escape",
+        mac: "escape",
+        when: "assistantCabinetCoder.editingInPlace && editorTextFocus",
+      },
     ]);
     const titles = Object.fromEntries(
       manifest.contributes.commands.map((command) => [command.command, command.title]),
@@ -780,6 +794,8 @@ describe("the manifest's commands, key and menus (Lot P2g)", () => {
       // Lot P8f (the owner's go of 20 December 2026: the list lengthened, never weakened).
       { command: "assistantCabinetCoder.planComment", when: "false" },
       { command: "assistantCabinetCoder.planCommentDelete", when: "false" },
+      // Lot P8h (D-101, the night's named inventories): Stop only while an edit is written.
+      { command: "assistantCabinetCoder.stopEdit", when: "assistantCabinetCoder.editingInPlace" },
     ]);
   });
 

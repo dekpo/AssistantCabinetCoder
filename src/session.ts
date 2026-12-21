@@ -231,6 +231,10 @@ import {
   describeFailure,
   describeLicence,
   describeMemory,
+  describeUserRules,
+  CODE_PANEL,
+  ACCESS_PANEL,
+  MEMORY_PANEL,
   describePlanDocument,
   describeSkills,
   describeNoModels,
@@ -258,7 +262,21 @@ import {
   languageSentence,
 } from "./language";
 import type { ServerEdition } from "./platform";
-import { memoryLimitChars, readProjectMemory, withMemory, type ProjectMemory } from "./memory";
+import {
+  MEMORY_FILES,
+  looksSecret,
+  memoryLimitChars,
+  readProjectMemory,
+  rememberedLine,
+  rememberedText,
+  userRulesLimitChars,
+  userRulesOf,
+  withRemembered,
+  withRules,
+  type ProjectMemory,
+  type RememberPlace,
+  type UserRules,
+} from "./memory";
 import {
   EMPTY_CATALOGUE,
   filterTools,
@@ -339,6 +357,8 @@ import {
 } from "./protocol";
 import type { LanguageService } from "./navigation";
 import { fixComposerText, problemToFix, type EditorProblem, type ProblemSource } from "./problems";
+import { conversationMarkdown, exportDay, exportFileName } from "./export";
+import { colouredBlocks } from "./highlight";
 import { renderBlocks } from "./render";
 import {
   answerReport,
@@ -382,6 +402,7 @@ import {
   type Question,
   type QuestionAnswer,
 } from "./questions";
+import { INPLACE_PROMPT, inPlaceMessages, type InPlaceEnd, type InPlaceRequest } from "./inplace";
 import { slashMenu, slashRecord } from "./slash";
 import {
   PROJECT_SKILL_FOLDERS,
@@ -443,6 +464,7 @@ import {
 } from "./tools";
 import {
   MAX_IMAGE_BYTES,
+  WorkspaceError,
   imageTypeOf,
   listFolder,
   readWorkspaceText,
@@ -682,6 +704,41 @@ export interface SessionHost {
   workspace?: SessionWorkspace;
   /** Puts a text in the system clipboard (Lot P1, the copy icon of code blocks). */
   copyText?(text: string): Promise<void>;
+  /** Lot P8i (D-104): a code block put at the cursor of the editor in front; false without one. */
+  insertCode?(text: string): Promise<boolean>;
+  /** Lot P8i: a code block in a new untitled document of its language; nothing is saved. */
+  openUntitled?(text: string, language: string): Promise<void>;
+  /**
+   * Lot P8i: a `mermaid` block drawn by VS Code's own Markdown preview; present only when VS Code
+   * has its built-in Mermaid Markdown Features.
+   */
+  openDiagram?(text: string): Promise<void>;
+  /**
+   * Lot P8i: a conversation exported: the editor asks whether the tools' results go with it and
+   * where to save, then writes `build(results)`; false when the user stopped or nothing was written.
+   */
+  saveExport?(fileName: string, build: (results: boolean) => string): Promise<boolean>;
+  /**
+   * Lot P8g (D-102): the text of the user's own rules file, for every project, read again at every
+   * request; `undefined` when there is none. Absent: no user rules, the requests of before.
+   */
+  userRules?(): Promise<string | undefined>;
+  /**
+   * Lot P8g: Remember this: shows the sentence for the user to correct, then the places it may be
+   * kept in; `undefined` when the user said No or closed the box. Nothing is kept without it.
+   */
+  askRemember?(
+    text: string,
+    places: readonly RememberPlace[],
+  ): Promise<{ text: string; place: RememberPlace } | undefined>;
+  /** Lot P8g: adds a line to the user's rules file (made when missing) and shows it; false: failed. */
+  rememberForUser?(fileLine: string): Promise<boolean>;
+  /**
+   * Lot P8g: writes the project's memory file as the session prepared it (the new line only), by
+   * the editor, which shows it and can undo it; true once written. The user's own click on Save in
+   * the project, never a change the model proposed.
+   */
+  rememberInProject?(proposal: EditProposal): Promise<boolean>;
   /**
    * Opens the editor's file dialog for images and reads the chosen files (Lot P2a, the attach
    * button). The extension, never the webview, reads them; the session checks every byte again.
@@ -808,7 +865,18 @@ export interface SessionOptions {
   offerRename?: boolean;
   /** Lot P8f: in which modes `ask_user` is offered to the model (`OFFER_QUESTIONS`). */
   offerQuestions?: QuestionModes;
+  /**
+   * Lot P8g (D-102): whether the rules of a folder (its own `AGENTS.md`, else `CLAUDE.md`) go with
+   * the result of a file read or changed in it; off for a session built without it, so the results
+   * the tests pin stay as they were; the panel turns it on.
+   */
+  folderRules?: boolean;
 }
+
+/** Lot P8g (D-102): the tools whose result may carry the rules of the file's folder. */
+export const FOLDER_RULES_TOOLS: ReadonlySet<string> = new Set(["read_file", "propose_edit"]);
+/** Lot P8g: the rules of the folders of one result take at most this part of the memory's share. */
+export const FOLDER_RULES_SHARE = 2;
 
 /**
  * Lot P8f (D-100): the modes where the model may ask a question with choices: every mode (Auto
@@ -982,6 +1050,8 @@ export class ChatSession {
   private fill: { conversationId: string; percent: number } | undefined;
   /** The project memory file read last (Lot P2d), for the line that names it. */
   private memory: ProjectMemory | undefined;
+  /** Lot P8g (D-102): the user's own rules read with the memory, bounded; absent without them. */
+  private userRules: UserRules | undefined;
   /** Lot P8b: the skills of the last request, read again at every request as the memory is. */
   private skills: SkillOffer | undefined;
   /** Lot P2t: the mode the next message is sent with. */
@@ -1060,6 +1130,8 @@ export class ChatSession {
   private pendingInserts: string[] = [];
   /** Lot P4d: Focus Input was asked while the composer was hidden or loading. */
   private pendingFocus = false;
+  /** Lot P8j (D-105): Go to the Last Answer was asked while the view was hidden or loading. */
+  private pendingAnswerFocus = false;
   private lastDropHint = Number.NEGATIVE_INFINITY;
   /**
    * Lot P4e (D-069): the messages being sent (from the first check of a message to the end of its
@@ -1083,6 +1155,7 @@ export class ChatSession {
   /** Lot P8f: the question that waits for the user's answer, if one does. */
   private question: QuestionCard | undefined;
   private readonly offerQuestions: QuestionModes;
+  private readonly folderRules: boolean;
   private backgroundTimer: ReturnType<typeof setTimeout> | undefined;
   /**
    * Lot P5b: the digest of each file as the agent last read or wrote it, by conversation and path,
@@ -1107,6 +1180,7 @@ export class ChatSession {
     this.backgroundAfterMs = options.backgroundAfterMs ?? BACKGROUND_AFTER_MS;
     this.offerRename = options.offerRename ?? OFFER_RENAME;
     this.offerQuestions = options.offerQuestions ?? OFFER_QUESTIONS;
+    this.folderRules = options.folderRules === true;
     // A command that went on, or ended: the line above the message box, and the end in its thread.
     this.leaveBackground = this.background.onChange(() => {
       if (!this.closing) {
@@ -1547,6 +1621,19 @@ export class ChatSession {
   }
 
   /**
+   * Lot P8j (D-105), Go to the Last Answer: the view is revealed and the heading of the last
+   * answer takes the focus, so that a screen reader reads on from there.
+   */
+  focusLastAnswer(): void {
+    if (this.viewReady) {
+      this.host.post({ type: "focusAnswer" });
+    } else {
+      this.pendingAnswerFocus = true;
+    }
+    this.host.revealView?.();
+  }
+
+  /**
    * Lot P4d: the opt-in key for a new conversation (Cmd+N, Ctrl+N), as the panel's button does;
    * nothing while an answer runs.
    */
@@ -1656,6 +1743,105 @@ export class ChatSession {
       problems: problems.length,
       errors: problems.filter((problem) => problem.severity === "error").length,
     });
+  }
+
+  /**
+   * Lot P8i (D-104): a conversation as Markdown, saved where the user says: a saved one of History
+   * by its id, or the one shown. The editor asks whether the tools' results go with it (they hold
+   * the project's code). The log has the length only.
+   */
+  async exportConversation(id?: string): Promise<void> {
+    const started = this.host.clock();
+    let conversation: Conversation | undefined;
+    if (id === undefined || id === this.current.id) {
+      conversation = this.current.turns.length > 0 ? this.current : undefined;
+    } else {
+      const loaded = await this.host.store.load(id).catch(() => undefined);
+      conversation = typeof loaded === "object" ? loaded : undefined;
+    }
+    const save = this.host.saveExport;
+    if (conversation === undefined || save === undefined) {
+      if (conversation === undefined) {
+        this.host.notify?.("warning", CODE_PANEL.nothingToExport);
+      }
+      return;
+    }
+    const chosen = conversation;
+    const day = exportDay(this.host.clock());
+    let chars = 0;
+    const saved = await save
+      .call(this.host, exportFileName(chosen.title), (results) => {
+        const text = conversationMarkdown(chosen, { results, day });
+        chars = text.length;
+        return text;
+      })
+      .catch(() => false);
+    this.host.log({
+      call: "export",
+      durationMs: Math.max(0, this.host.clock() - started),
+      insert: saved ? 1 : 0,
+      chars,
+    });
+  }
+
+  /**
+   * Lot P8h (D-103): the one request of an edit in place, with this tab's model at its least
+   * reasoning level, the user's and the project's rules, no tool and no conversation; it waits in
+   * the server's line as any request of this window (`sendInLine`). Never throws; nothing of it is
+   * saved, and the log has durations and counts only.
+   */
+  async editInPlace(
+    request: InPlaceRequest,
+    signal: AbortSignal,
+    onFirst: () => void,
+  ): Promise<{ ok: true; answer: string } | { ok: false; end: Exclude<InPlaceEnd, "shown"> }> {
+    if (this.model === undefined) {
+      await this.fetchModels().catch(() => undefined);
+    }
+    const model = this.model;
+    if (model === undefined || this.runtimeDown) {
+      return { ok: false, end: "no_model" };
+    }
+    const resolved = await this.resolveServer().catch(() => undefined);
+    if (resolved === undefined || !resolved.ok) {
+      return { ok: false, end: "no_server" };
+    }
+    const memory = await this.readMemory(model);
+    const levels = choosableLevels(this.reasoningCards.get(model));
+    const body: ChatBody = {
+      model,
+      messages: inPlaceMessages(request, withRules(INPLACE_PROMPT, this.userRules, memory)),
+      stream: true,
+      stream_options: { include_usage: true },
+      ...(levels === undefined ? {} : { reasoning_effort: levels[0] as string }),
+    };
+    let answer = "";
+    let result: ChatResult;
+    try {
+      result = await this.send(
+        resolved.options,
+        body,
+        {
+          onFirstEvent: onFirst,
+          onText: (delta) => {
+            answer += delta;
+          },
+        },
+        signal,
+        (record) => this.host.log(record),
+        () => this.host.clock(),
+      );
+    } catch {
+      return { ok: false, end: signal.aborted ? "stopped" : "failed" };
+    }
+    if (signal.aborted || result.outcome === "stopped") {
+      return { ok: false, end: "stopped" };
+    }
+    // An answer cut by its length would be half a change: it is not shown.
+    if (result.outcome !== "complete" || result.finish === "length") {
+      return { ok: false, end: "failed" };
+    }
+    return { ok: true, answer };
   }
 
   /**
@@ -1969,6 +2155,10 @@ export class ChatSession {
           this.pendingFocus = false;
           this.host.post({ type: "focus" });
         }
+        if (this.pendingAnswerFocus) {
+          this.pendingAnswerFocus = false;
+          this.host.post({ type: "focusAnswer" });
+        }
         // Lot P4e: the change that waited in a tab not shown opens its diff now.
         if (this.diffLater) {
           this.diffLater = false;
@@ -2102,6 +2292,39 @@ export class ChatSession {
         }
         return;
       }
+      case "insertCode":
+      case "newCodeFile":
+      case "openDiagram": {
+        // Lot P8i (D-104): the block's text from the extension's own copy, never the page's.
+        const turn = this.current.turns[message.turn];
+        const text = turn === undefined ? undefined : codeBlocksOf(turn)[message.block];
+        if (text === undefined) {
+          return;
+        }
+        const language = turn === undefined ? "" : (codeLanguagesOf(turn)[message.block] ?? "");
+        try {
+          if (message.type === "insertCode") {
+            const put = (await this.host.insertCode?.(text)) ?? false;
+            if (!put) {
+              this.host.notify?.("warning", CODE_PANEL.noEditor);
+            }
+          } else if (message.type === "newCodeFile") {
+            await this.host.openUntitled?.(text, language);
+          } else if (language.toLowerCase() === "mermaid") {
+            await this.host.openDiagram?.(text);
+          }
+        } catch {
+          // The editor refused: nothing to say beyond what it showed.
+        }
+        return;
+      }
+      case "exportConversation":
+        await this.exportConversation(message.id);
+        return;
+      case "remember":
+        // Lot P8g (D-102): a user's message kept as a rule, only by the user's choice of a place.
+        await this.remember(message.turn);
+        return;
       case "copyAnswer": {
         // Lot P5b: the ended answer's own text, as the model wrote it, from the extension's copy.
         const turn = this.current.turns[message.turn];
@@ -4946,7 +5169,7 @@ export class ChatSession {
         this.roleAllowed(conversation),
       );
       fixed =
-        withMemory(
+        withRules(
           systemPromptFor(
             this.visionModels.has(model),
             mode,
@@ -4959,6 +5182,7 @@ export class ChatSession {
             tools.some((tool) => tool.function.name === USE_SKILL),
             tools.some((tool) => tool.function.name === ASK_USER),
           ),
+          this.userRules,
           memory,
         ).length +
         (this.rolePartOf(conversation, model, undefined)?.length ?? 0) +
@@ -5316,18 +5540,216 @@ export class ChatSession {
   }
 
   /**
+   * Lot P8g (D-102): Remember this on the user's message at `index`: the user corrects the
+   * sentence and picks a place (the project's memory file, or their own rules); a secret is never
+   * kept. Each place is offered only where it can be written: the project's in a trusted folder.
+   */
+  private async remember(index: number): Promise<void> {
+    const turn = this.current.turns[index];
+    const ask = this.host.askRemember;
+    if (turn?.role !== "user" || ask === undefined) {
+      return;
+    }
+    const workspace = this.host.workspace;
+    const places: RememberPlace[] = [];
+    if (
+      this.host.rememberInProject !== undefined &&
+      workspace !== undefined &&
+      workspace.availability() === "on" &&
+      workspace.roots().length > 0
+    ) {
+      places.push("project");
+    }
+    if (this.host.rememberForUser !== undefined) {
+      places.push("user");
+    }
+    if (places.length === 0) {
+      return;
+    }
+    const started = this.host.clock();
+    const done = (kept: boolean): void => {
+      this.host.log({
+        call: "remember",
+        durationMs: this.host.clock() - started,
+        insert: kept ? 1 : 0,
+      });
+    };
+    const chosen = await ask
+      .call(this.host, rememberedText(turn.text) ?? "", places)
+      .catch(() => undefined);
+    const text = chosen === undefined ? undefined : rememberedText(chosen.text);
+    if (chosen === undefined || text === undefined || !places.includes(chosen.place)) {
+      done(false);
+      return;
+    }
+    if (looksSecret(text)) {
+      this.host.notify?.("warning", MEMORY_PANEL.secret);
+      done(false);
+      return;
+    }
+    const line = rememberedLine(text, new Date(Date.now()));
+    const kept =
+      chosen.place === "user"
+        ? await (this.host.rememberForUser?.(line) ?? Promise.resolve(false)).catch(() => false)
+        : await this.rememberInProject(line);
+    this.host.notify?.(
+      kept ? "information" : "warning",
+      kept
+        ? chosen.place === "user"
+          ? MEMORY_PANEL.savedUser
+          : MEMORY_PANEL.savedProject
+        : MEMORY_PANEL.notSaved,
+    );
+    done(kept);
+  }
+
+  /**
+   * Lot P8g: adds `line` to the section `REMEMBERED_HEADING` of the project's memory file (the one
+   * the agent reads: `AGENTS.md`, else `CLAUDE.md`; a new `AGENTS.md` when neither exists), as an
+   * ordinary edit the editor shows and can undo. False when it could not be applied.
+   */
+  private async rememberInProject(line: string): Promise<boolean> {
+    const workspace = this.host.workspace;
+    if (workspace === undefined || workspace.availability() !== "on") {
+      return false;
+    }
+    const roots = workspace.roots();
+    let target: { absolute: string; display: string } | undefined;
+    let exists = false;
+    let before = "";
+    let encoding: EditProposal["encoding"];
+    for (const name of MEMORY_FILES) {
+      try {
+        const resolved = await resolvePath(workspace.fs, roots.slice(0, 1), name, true);
+        try {
+          const read = await readWorkspaceText(workspace.fs, resolved.absolute);
+          target = resolved;
+          exists = true;
+          before = read.text;
+          if (read.encoding !== "utf8" && read.encoding !== "utf8bom") {
+            encoding = read.encoding;
+          }
+          break;
+        } catch (error) {
+          if (error instanceof WorkspaceError && error.reason === "not_found") {
+            // A new file is the first name: AGENTS.md.
+            target ??= resolved;
+            continue;
+          }
+          return false;
+        }
+      } catch {
+        return false;
+      }
+    }
+    if (target === undefined) {
+      return false;
+    }
+    const after = withRemembered(before, line);
+    // The edit is the inserted part only, so that the editor's Undo takes back just that.
+    let start = 0;
+    while (start < before.length && before[start] === after[start]) {
+      start += 1;
+    }
+    let tail = 0;
+    while (
+      tail < before.length - start &&
+      before[before.length - 1 - tail] === after[after.length - 1 - tail]
+    ) {
+      tail += 1;
+    }
+    const proposal: EditProposal = {
+      absolute: target.absolute,
+      display: target.display,
+      kind: exists ? "edit" : "create",
+      before,
+      after,
+      start,
+      end: before.length - tail,
+      newText: after.slice(start, after.length - tail),
+      ...(encoding === undefined ? {} : { encoding }),
+    };
+    // Not the model's edit path (`applyProposal`, after Accept): the user's own click on a place,
+    // written by the editor's side.
+    const write = this.host.rememberInProject;
+    return write === undefined ? false : write.call(this.host, proposal).catch(() => false);
+  }
+
+  /**
+   * Lot P8g (D-102): the rules of the folders above the file a call names (below the root, whose
+   * file is the memory), each only when no result still in sight of the model holds it: given once
+   * in a conversation, and again after a summary took the earlier ones away. Bounded to half the
+   * memory's share. Empty when there is none.
+   */
+  private async folderRulesOf(
+    conversation: Conversation,
+    args: string,
+    model: string,
+    current: readonly ToolStep[],
+  ): Promise<string> {
+    const workspace = this.host.workspace;
+    const named = parseArguments(args)?.["path"];
+    if (workspace === undefined || typeof named !== "string") {
+      return "";
+    }
+    let display: string;
+    try {
+      display = (await resolvePath(workspace.fs, workspace.roots().slice(0, 1), named)).display;
+    } catch {
+      return "";
+    }
+    const room = Math.floor(
+      memoryLimitChars(this.windowOf(model), GUARD_CHARS_PER_TOKEN) / FOLDER_RULES_SHARE,
+    );
+    let records: MentionRecord[];
+    try {
+      records = await instructionRecords(
+        workspace.fs,
+        workspace.roots(),
+        [{ display, folder: false }],
+        room,
+      );
+    } catch {
+      return "";
+    }
+    if (records.length === 0) {
+      return "";
+    }
+    const seen = resultsInSight(conversation, current);
+    return records
+      .filter((record) => !seen.some((result) => result.includes(record.header)))
+      .map((record) => `${record.header}\n${record.body ?? ""}`)
+      .join("\n\n");
+  }
+
+  /**
    * The project memory file of the first workspace folder (Lot P2d), bounded to its share of the
    * model's window; read again at every request, so a change to the file is seen at the next one.
+   * Lot P8g (D-102): the user's own rules are read with it, first, within the same share.
    */
   async readMemory(model: string): Promise<ProjectMemory | undefined> {
     const workspace = this.host.workspace;
     if (workspace === undefined || workspace.availability() !== "on") {
+      this.userRules = undefined;
       return undefined;
     }
     const limit = memoryLimitChars(this.windowOf(model), GUARD_CHARS_PER_TOKEN);
+    // Lot P8g (D-102): the user's rules first, a quarter of the share at most; the project's file
+    // has what they leave.
+    let rules: UserRules | undefined;
+    try {
+      rules = userRulesOf(await this.host.userRules?.(), userRulesLimitChars(limit));
+    } catch {
+      rules = undefined;
+    }
+    this.userRules = rules;
     let memory: ProjectMemory | undefined;
     try {
-      memory = await readProjectMemory(workspace.fs, workspace.roots(), limit);
+      memory = await readProjectMemory(
+        workspace.fs,
+        workspace.roots(),
+        rules === undefined ? limit : Math.max(limit - rules.text.length, 0),
+      );
     } catch {
       memory = undefined;
     }
@@ -5514,7 +5936,8 @@ export class ChatSession {
     // Lot P3 (D-060): a role filters the mode's tools and adds its part after the memory.
     const tools = filterTools(modeTools, this.roleAllowed(conversation));
     const system = withRole(
-      withMemory(
+      // Lot P8g (D-102): the user's rules before the project's, which win.
+      withRules(
         systemPromptFor(
           imageTool,
           mode,
@@ -5536,6 +5959,7 @@ export class ChatSession {
             conversation,
             tools.some((tool) => tool.function.name === OPEN_REPOSITORY),
           ),
+        this.userRules,
         memory,
       ),
       this.rolePartOf(
@@ -6760,6 +7184,18 @@ export class ChatSession {
                           }
                         : {}),
                     });
+          // Lot P8g (D-102): the rules of the folder of a file read or changed go with the result,
+          // once while they are in sight of the model.
+          if (
+            this.folderRules &&
+            FOLDER_RULES_TOOLS.has(call.name) &&
+            (outcome.status === "done" || outcome.status === "accepted")
+          ) {
+            const rules = await this.folderRulesOf(conversation, call.arguments, model, current);
+            if (rules !== "") {
+              outcome.result = `${outcome.result}\n\n${rules}`;
+            }
+          }
           // Lot P2s: the tool's time (without the user's wait) joins its step's time.
           addRoundTime(conversation, this.host.clock() - started - (this.waited - waitedBefore));
           this.host.log({
@@ -7023,6 +7459,11 @@ export class ChatSession {
     if (this.memory !== undefined && this.model !== undefined && this.toolsFor(this.model)) {
       state.memoryNote = describeMemory(this.memory.file, this.memory.cut, this.memory.text.length);
     }
+    // Lot P8g (D-102): the user's own rules, and whether they were cut to fit.
+    if (this.userRules !== undefined && this.model !== undefined && this.toolsFor(this.model)) {
+      const line = describeUserRules(this.userRules.cut);
+      state.memoryNote = state.memoryNote === undefined ? line : `${line} ${state.memoryNote}`;
+    }
     // Lot P8b (D-094): the skills the model may choose, and those left out, on the same line.
     const skills = this.skills;
     if (
@@ -7085,6 +7526,10 @@ export class ChatSession {
     }
     if (this.host.escapeStops?.() === false) {
       state.escapeStops = false;
+    }
+    // Lot P8i: VS Code draws a `mermaid` block itself; the page offers Open the Diagram.
+    if (this.host.openDiagram !== undefined) {
+      state.diagrams = true;
     }
     // Lot P5c: the files this conversation changed.
     if (this.files.length > 0) {
@@ -7363,6 +7808,8 @@ export class ChatSession {
           ...(newestEdit > index ? { code: true as const } : {}),
           ...(commandRanAfter(conversation, index) ? { commands: true as const } : {}),
           ...(this.canSummarize(conversation, index) ? { summarize: true as const } : {}),
+          // Lot P8g (D-102): Remember this, where the editor can show its box.
+          ...(this.host.askRemember === undefined ? {} : { remember: true as const }),
         };
       }
     });
@@ -7798,10 +8245,28 @@ export function labels(): Record<string, string> {
     ...Object.entries(CHANGE_PANEL),
     ...Object.entries(DICTATION_PANEL),
     ...Object.entries(QUESTION_PANEL),
+    // Lot P8j (D-105): the headings and the announcements.
+    ...Object.entries(ACCESS_PANEL),
   ]) {
     if (typeof value === "string") {
       out[key] = value;
     }
+  }
+  // Lot P8g (D-102): the one entry of the message's menu that is no step back.
+  out["rememberThis"] = MEMORY_PANEL.remember;
+  out["rememberThisLine"] = MEMORY_PANEL.rememberLine;
+  // Lot P8i (D-104): the words of a code block's buttons and of History's export.
+  for (const key of [
+    "insertCode",
+    "insertCodeTitle",
+    "newCodeFile",
+    "newCodeFileTitle",
+    "openDiagram",
+    "openDiagramTitle",
+    "exportConversation",
+    "exportConversationTitle",
+  ] as const) {
+    out[key] = CODE_PANEL[key];
   }
   return out;
 }
@@ -7918,7 +8383,7 @@ export function viewTurn(turn: Turn, awaitingCallId?: string, context: ViewConte
   const view: ViewTurn = {
     role: "assistant",
     model: turn.model,
-    blocks: renderBlocks(turn.text),
+    blocks: colouredBlocks(turn.text),
     pending: turn.state === "pending",
     // A server that ends a closed request at every stage frees its place at once: the sentence
     // about an older server would be wrong there, so the note is the plain "Stopped.".
@@ -7948,7 +8413,7 @@ export function viewTurn(turn: Turn, awaitingCallId?: string, context: ViewConte
   if (turn.summary !== undefined) {
     view.summary = {
       title: describeSummary(turn.summary.turns),
-      blocks: renderBlocks(turn.summary.text),
+      blocks: colouredBlocks(turn.summary.text),
     };
   }
   if (turn.steps !== undefined && turn.steps.length > 0) {
@@ -7972,7 +8437,7 @@ export function viewTurn(turn: Turn, awaitingCallId?: string, context: ViewConte
         : undefined;
     view.steps = turn.steps.map((round, index) => {
       const shown: ViewRound = {
-        blocks: renderBlocks(round.text),
+        blocks: colouredBlocks(round.text),
         calls: round.calls.map((call) =>
           viewCall(
             call,
@@ -8011,6 +8476,15 @@ export function viewTurn(turn: Turn, awaitingCallId?: string, context: ViewConte
         (turn.summary === undefined ? 0 : 1) + (turn.stepsSummary === undefined || fresh ? 0 : 1),
         fresh,
       );
+      // Lot P8g (step 0, D-102): a question the user answered stays in sight, below that line.
+      const answered = view.steps.flatMap((round) => round.calls.filter(isAnsweredQuestion));
+      if (answered.length > 0) {
+        view.answered = answered;
+        view.steps = view.steps.map((round) => ({
+          ...round,
+          calls: round.calls.filter((call) => !isAnsweredQuestion(call)),
+        }));
+      }
     }
   }
   // Lot P2s: the reasoning before the final text, or the lines of the one that is coming.
@@ -8062,6 +8536,51 @@ export function viewTurn(turn: Turn, awaitingCallId?: string, context: ViewConte
     };
   }
   return view;
+}
+
+/**
+ * Lot P8g (D-102): the tool results the model still reads: those of the answers from the last
+ * summary on, without the steps a hand-over or a summary of steps took away, and the open step's.
+ */
+function resultsInSight(conversation: Conversation, current: readonly ToolStep[]): string[] {
+  const turns = conversation.turns;
+  let from = 0;
+  turns.forEach((turn, index) => {
+    if (turn.role === "assistant" && turn.summary !== undefined) {
+      from = index;
+    }
+  });
+  const out: string[] = [];
+  for (const turn of turns.slice(from)) {
+    if (turn.role !== "assistant") {
+      continue;
+    }
+    const steps = turn.steps ?? [];
+    const covered = Math.min(turn.stepsSummary?.rounds ?? 0, steps.length);
+    for (const round of steps.slice(covered)) {
+      for (const call of round.calls) {
+        if (call.result !== undefined) {
+          out.push(call.result);
+        }
+      }
+    }
+  }
+  for (const call of current) {
+    if (call.result !== undefined) {
+      out.push(call.result);
+    }
+  }
+  return out;
+}
+
+/** Lot P8g (step 0, D-102): the card of a question that has its answer: a choice, words or Skip. */
+function isAnsweredQuestion(call: ViewCall): boolean {
+  const question = call.question;
+  return (
+    question !== undefined &&
+    question.ask === undefined &&
+    (question.chosen !== undefined || question.text !== undefined || question.skipped === true)
+  );
 }
 
 /**
@@ -8262,6 +8781,17 @@ export function codeBlocksOf(turn: Turn): string[] {
   const texts = [...(turn.steps ?? []).map((round) => round.text), turn.text];
   return texts.flatMap((text) =>
     renderBlocks(text).flatMap((block) => (block.kind === "code" ? [block.text] : [])),
+  );
+}
+
+/** Lot P8i: the fences' languages of an answer's code blocks, in the order of `codeBlocksOf`. */
+export function codeLanguagesOf(turn: Turn): string[] {
+  if (turn.role === "user") {
+    return [];
+  }
+  const texts = [...(turn.steps ?? []).map((round) => round.text), turn.text];
+  return texts.flatMap((text) =>
+    renderBlocks(text).flatMap((block) => (block.kind === "code" ? [block.language] : [])),
   );
 }
 

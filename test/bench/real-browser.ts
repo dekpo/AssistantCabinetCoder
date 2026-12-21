@@ -82,6 +82,8 @@ export async function openPage(
   profile: string,
   file: string,
   script: string,
+  /** Lot P8j: the page behaves as the focused window (`:focus-visible` matches, as in an editor). */
+  focused = false,
 ): Promise<PageReport> {
   mkdirSync(profile, { recursive: true });
   const browser = spawn(
@@ -150,6 +152,9 @@ export async function openPage(
     await send("Runtime.enable");
     await send("Log.enable");
     await send("Page.enable");
+    if (focused) {
+      await send("Emulation.setFocusEmulationEnabled", { enabled: true });
+    }
     const load = new Promise<void>((resolve) => loaded.push(resolve));
     await send("Page.navigate", { url: pathToFileURL(file).href });
     await Promise.race([load, wait(LOAD_MS)]);

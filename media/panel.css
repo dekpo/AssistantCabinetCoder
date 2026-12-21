@@ -294,6 +294,27 @@ svg {
   visibility: visible;
 }
 
+/* Lot P8i: Export, a word shown on hover and on focus, as the bin. */
+
+.entry-export {
+  visibility: hidden;
+  padding: 1px 6px;
+  font-size: 0.85em;
+  color: var(--vscode-textLink-foreground);
+  background: transparent;
+  border: none;
+  border-radius: 3px;
+}
+
+.entry:hover .entry-export,
+.entry-export:focus-visible {
+  visibility: visible;
+}
+
+.entry-export:hover {
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
 .entry-title {
   max-width: 100%;
   overflow: hidden;
@@ -428,14 +449,20 @@ svg {
 
 .code-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   min-height: 24px;
   padding: 0 2px 0 10px;
   border-bottom: 1px solid var(--vscode-widget-border, transparent);
 }
 
+/*
+ * The language and the words are never cut inside a word (the morning's human test of P8i: in a
+ * narrow panel "mermaid" was drawn "merma / id"); the words go to a second line instead.
+ */
 .code-language {
   flex: 1;
+  white-space: nowrap;
   font-size: 0.85em;
   color: var(--vscode-descriptionForeground);
 }
@@ -444,6 +471,73 @@ svg {
   margin-left: auto;
   width: 22px;
   height: 22px;
+}
+
+/* Lot P8i (D-104): the words of a code block's bar, before the copy icon. */
+
+.code-action {
+  white-space: nowrap;
+  padding: 1px 6px;
+  font-size: 0.85em;
+  color: var(--vscode-textLink-foreground);
+  background: transparent;
+  border: none;
+  border-radius: 3px;
+}
+
+.code-action:hover {
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
+.code-action + .copy-code {
+  margin-left: 2px;
+}
+
+.code-language + .code-action,
+.code-bar > .code-action:first-child {
+  margin-left: auto;
+}
+
+/*
+ * Lot P8i: the colours of the code, the theme's own (the debugger's colours of values, which every
+ * theme gives): 4.5 to 1 or more on a code block in Dark Modern, Light Modern and both high contrast
+ * themes, measured from VS Code 1.151.1's defaults; three are darker in the light themes, where the
+ * defaults are below it (numbers 3.9, comments 4.2, names 4.6).
+ */
+
+.tok-comment {
+  color: var(--vscode-descriptionForeground);
+  font-style: italic;
+}
+
+.tok-string {
+  color: var(--vscode-debugTokenExpression-string);
+}
+
+.tok-number {
+  color: var(--vscode-debugTokenExpression-number);
+}
+
+.tok-keyword {
+  color: var(--vscode-debugTokenExpression-boolean);
+}
+
+.tok-name {
+  color: var(--vscode-debugTokenExpression-name);
+}
+
+body.vscode-light .tok-comment,
+body.vscode-high-contrast-light .tok-comment {
+  color: #5c5c5c;
+}
+
+body.vscode-light .tok-number,
+body.vscode-high-contrast-light .tok-number {
+  color: #0a6b45;
+}
+
+body.vscode-light .tok-name {
+  color: #8b3ea0;
 }
 
 /* Tables (Lot P1): a frame that scrolls sideways when the table is wider than the panel. */
@@ -1123,10 +1217,15 @@ button.mention-mark:hover {
   padding: 2px 0;
 }
 
+/*
+ * Its border and padding count within its width (the morning's human test of P8j: a long file name
+ * made it 12 pixels wider than the panel, and the whole page scrolled both ways).
+ */
 .context-pill {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  box-sizing: border-box;
   max-width: 100%;
   padding: 0 2px 0 8px;
   border: 1px solid var(--vscode-widget-border, var(--vscode-input-border, transparent));
@@ -1137,6 +1236,7 @@ button.mention-mark:hover {
 }
 
 .context-name {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2633,4 +2733,43 @@ button.file-name:hover {
 
 .changed-files-title .line-counts {
   margin-left: 8px;
+}
+
+/*
+ * Lot P8j (D-105): the heading of each message, for a screen reader alone (it has no text of its
+ * own, its name is its label); when Go to the Last Answer gives it the focus, the answer is framed.
+ */
+.turn-heading {
+  height: 0;
+  overflow: hidden;
+}
+
+.turn-heading:focus {
+  outline: none;
+}
+
+.turn:has(> .turn-heading:focus) {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: 2px;
+}
+
+/*
+ * Lot P8j: every control the keyboard reaches shows where it is, whatever drew it; with no weight
+ * (`:where`), so that a control with its own focus style (the composer, a menu's row) keeps it.
+ */
+:where(input, textarea, summary, a, [tabindex]):where(:focus-visible) {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: 1px;
+}
+
+/* Lot P8j: with less motion asked by the system, nothing moves, whatever a later lot adds. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

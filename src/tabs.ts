@@ -428,6 +428,34 @@ export class ConversationTabs {
     this.active.session.focusInput();
   }
 
+  /** Lot P8j (D-105): Go to the Last Answer, in the tab shown. */
+  focusLastAnswer(): void {
+    this.active.session.focusLastAnswer();
+  }
+
+  /** Lot P8i (D-104): the command Export Conversation exports the conversation of the shown tab. */
+  exportShown(): Promise<void> {
+    return this.active.session.exportConversation();
+  }
+
+  /** Lot P8h (D-103): an edit in place goes with the shown tab's model, in this window's line. */
+  editInPlace(
+    ...request: Parameters<ChatSession["editInPlace"]>
+  ): ReturnType<ChatSession["editInPlace"]> {
+    return this.active.session.editInPlace(...request);
+  }
+
+  /**
+   * Lot P8h, Continue in the panel: a new conversation with the part's reference and the same
+   * words in its composer, not sent; the shown tab is that conversation when it is still empty.
+   */
+  continueInPanel(text: string): Promise<void> {
+    return this.serially(async () => {
+      await this.newTab();
+      this.active.session.insertIntoComposer([text]);
+    });
+  }
+
   /**
    * Lot P6b, the command Dictate and its key: the panel is shown with the cursor in its box, and
    * the dictation starts; the same key finishes it.
