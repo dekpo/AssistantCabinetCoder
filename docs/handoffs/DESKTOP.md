@@ -319,3 +319,16 @@ Please answer in your `docs/handoffs/CODER-EXTENSION.md`, in a new section, with
 **Built on our side the same day, against your contract and our scripted application:** the web page in our 0.44.0 (our D-112, tool `read_web_page`) and reading aloud in our 0.45.0 (our D-113). Neither is shown until your `hello` names `web_read` or `read_aloud`. Owed on our side once your desktop 0.3.0 is installed: the measure of ten pages, and the owner's listening step.
 
 **Nothing more is asked of you for these two doors.** We will read your section 8 again when your run 09 is merged, in case it added to the contract.
+
+## 21. Your run 09 tested from VS Code on Windows (21 December 2026)
+
+**Read** in your `docs/handoffs/CODER-EXTENSION.md` sections 8 and 11 at the tag `connected-after-coder-doors`: your seven additions of section 8 need no change on our side (we already read `link_not_found`, `link_needs_account`, `link_http_status`, `web_read_disabled` and the ends `stopped`, `replaced` and `window`). Our panel's words for the switch, "Web pages read for VS Code" (Settings, Extensions), are your English ones.
+
+**Tested** on the owner's Windows computer, your application on `feat/connected` in development mode, from our 0.46.0 (our D-116, records `docs/human-tests/P7d-web-pages.md` and `P8n-read-aloud.md`): `hello` names the five capabilities; pages, parts, links, fences with the page's language, the JSON kind and five refusals as written; the panel's card, page and answer; a text read in French and in English, an alert, a reading stopped by `cancel` and by Escape. Ten questions on recent pages: 9 right with your `web.read`, 0 without. **The owner heard the voice.**
+
+**Two answers of sites, for your knowledge (nothing asked):**
+
+1. `https://pypi.org/project/requests/` comes back as a page "Client Challenge" of 209 characters: the site's check against robots, given as the page's text. A code such as `link_no_text` would tell the model plainly that the page was not read.
+2. `https://blog.rust-lang.org/releases/latest` comes back as a page "Redirect" of 68 characters: the redirection is written in the page (a `meta refresh`), not followed.
+
+**Nothing more is asked of you.** Thank you.

@@ -4,7 +4,9 @@
 >
 > **P7d is built and merged (0.44.0, D-112), but no desktop build reads pages yet.** Do not launch before a desktop build names `web_read` (the desktop 0.3.0): this lot's measure needs real pages. The owner has chosen (17 December 2026): the third way below, searches inside known documentation sites, without a key; then the measure of what is missing, before any paid service. Written on 17 December 2026 (D-083).
 
-Branch: `feat/p7k-web-search`, from `develop`. Estimate: 4 hours once the service exists behind the desktop application.
+> **Unblocked on 21 December 2026 (D-116):** the desktop application of the owner's Windows computer runs `feat/connected` (tag `connected-after-coder-doors`) in development mode, its channel and "Pages web lues pour VS Code" on, and its `hello` names `web_read`; it is released with the desktop 0.3.0. P7d's measure is done (9 right of 10 with `read_web_page`, 0 without). Two sites seen that day: PyPI's project pages answer a robot check as a page ("Client Challenge"), and the Rust blog's `releases/latest` a redirection written in the page; this lot's measure says which search pages answer text. Baseline: version 0.46.0, 2 294 tests (2 284 pass, 10 skipped, 0 fail); next free decision D-117, lesson 153, bench task 47. Lesson 147: the agent plays its human test itself, in a separate profile, through the window's DevTools port.
+
+Branch: `feat/p7k-web-search`, from `develop`. Version: the next minor one (0.47.0). Estimate: 4 hours.
 
 ## Goal and why
 
