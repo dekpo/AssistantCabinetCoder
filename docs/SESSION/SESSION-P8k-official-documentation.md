@@ -6,6 +6,8 @@
 
 > **Not carried by the night of 20 to 21 December 2026 (aligned at its end):** its first task is the measure of need on `coder-medium`, and the Mac's server refused every connection all night; with no measure, neither "no gain, no lot" nor the lot itself could be decided, so it was left out whole (D-101). Nothing of it was started. Baseline when it starts: `develop` with the night merged, version 0.42.0, 2 197 tests (2 187 pass, 10 skipped); next free decision D-106, lesson 147, bench task 47.
 
+> **Closed by the day of 21 December 2026 (`SESSION-P8-day.md`, D-106): the measure says no, so there is no lot** (D-108, lesson 149). The need is real (without the documentation `coder-medium` was right 0 times in 30 on six real libraries changed in 2025 and 2026), but the official documentation copied beside the project did not help it (1 of 30; opened in 11 runs). Not to be launched again as written: a later lot may try a larger model, or the documentation's own search page through the desktop's `web.read` (P7d, P7k). D-108 keeps the facts of a sparse copy of a documentation repository for that day.
+
 Branch: `feat/p8k-official-documentation`, from `develop`. Version: the next minor one. Estimate: 6 hours, and 15 minutes of test.
 
 ## Goal and why

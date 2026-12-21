@@ -891,3 +891,27 @@ Two corrections followed, each measured with 5 runs: refusing an aliased rename 
 21 December 2026, the morning of the night's lots. The owner asked for the morning to run to the end without a question. The agent started the test profile's VS Code with its DevTools port and played the four human tests itself: real key presses and clicks (`Input.dispatchKeyEvent`, `Input.dispatchMouseEvent`, in CSS pixels, the screen being at 125 %), the panel's page read inside its two frames, a screenshot read after each step. It found five faults the night's fake document could not show (a file written but not shown, a UTC day, a word cut in a narrow bar, the focus lost after a command, a pill wider than the panel) and two test steps that could not be played as written. What it could not do: a native save box (the profile used VS Code's own, `files.simpleDialog.enable`), and the Narrator's voice, which no protocol carries.
 
 **Rule:** before a human test goes to the owner, the agent plays it in the real editor through the test window's DevTools port (the test profile only, never the owner's own editor) and corrects what it finds; the owner's part is then what needs a person: a voice, a feeling, a judgement of taste. A step the agent played is recorded as played by the agent, never as the owner's.
+
+## 148. A step written against a behaviour that a test pins on purpose
+
+21 December 2026, step 0 of the day session. The morning wrote "a fresh profile starts on a `coder-*` model, the server's default when it is one, else the first of the coding range", with "a new test; no existing test edited". The change was made in a few lines, and before running anything `grep -rn startModel test` and a look at the stub's `range-server` showed that `test/models.test.ts` pins the opposite on purpose: a server's default that the server puts in its coding range, `cabinet-tested` in the stub, is the start model (D-064). The real server does exactly that with `cabinet-small`. The two cannot both hold, so the part was left out whole and the change taken back.
+
+**Rule:** a step that changes a behaviour is written after searching the tests for the function and the stub's data it touches (`grep -rn <name> test`); when a test pins the behaviour on purpose, the step says so and names the decision it would reopen, so that the owner decides it, not the night.
+
+## 149. A measure of need run on a ground that cannot show the need
+
+21 December 2026, Lot P8k. The lot's file asked for its measure on "task 7 of P8c (a call that changed)", that is task 44, whose library `quickcsv` is invented and sits in the project's `node_modules`. No model can know an invented library, and the right documentation is already in the project: the task measures reading, not what a model's training missed. Run as written, it would have said "no need" or "no gain" for a reason that has nothing to do with official documentation.
+
+**Rule:** before a measure runs, ask whether its ground can show what the lot is for; a measure of what a model does not know is made on real things changed after its training (here six real libraries in versions of 2025 and 2026, their documentation copied from their makers), and the decision says why the named ground was replaced.
+
+## 150. A word an old test uses as "unknown" is taken
+
+21 December 2026, Lot P7d. The lot's file named the role word `web` for the new tool. The full suite then failed in `test/roles.test.ts` (Lot P3), which writes `roleTools(["read", "web", "mcp:x"])` and expects two unknown words: `web` was chosen there, in December, as an example of a word no tool had. The test was right to hold it, and it is not changed to make it pass; the tool took the word `pages`, and the decision says so for the owner.
+
+**Rule:** before naming a new word of a closed list (a role word, a code, a tool name), search the tests for it as a string (`grep -rn '"web"' test`): a test that uses it as the example of an unknown word has reserved it. Choose another word, or name the test in the decision for the owner to allow.
+
+## 151. The page's old tests hold its shape, not only its behaviour
+
+21 December 2026, Lot P8n. The speaker's two icons were first put beside the microphone's, and its Escape in a plain window listener that runs after the page's own. The targeted tests passed; the full suite then failed in 28 places of two old files: `test/webview-dictation.test.ts` holds the hidden element `voice-icons` to the microphone alone, and `test/webview-viewer.test.ts` asserts that every `keydown` listener of the window is added in the capture phase, "before every element's own listener" (Lot P4i), and its harness throws otherwise, so every test of that file fell. Neither test was wrong. The icons took a hidden element of their own, and the Escape listener stayed in the capture phase and decides a moment later, once the key went through the page (its `defaultPrevented` then says whether an element took it).
+
+**Rule:** before adding to the page's script or its hidden elements, search the webview tests for the shape they hold (`grep -rn "addEventListener\|icons" test/webview-*.ts`), and run the whole set of `test/webview-*.test.js` before the full suite: a rule of the page's shape is held there, not written in the code.

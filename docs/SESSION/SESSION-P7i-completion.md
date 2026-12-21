@@ -2,6 +2,8 @@
 
 > **Do not launch before the server project has answered** `docs/handoffs/SERVER.md` section 29 with a route, a flag and its measure. Written on 17 December 2026 (D-083). If its first completion takes more than about one second, this lot is not launched: say so to the owner.
 
+> **Aligned at the end of the day of 21 December 2026 (D-106):** still waiting for the server (the coordinating agent's message of 10:15 confirms it). Baseline when it starts: version 0.45.0 (P7d web pages D-112, P8n read aloud D-113, merged from `feat/p8-day`), 2 247 tests (2 236 pass, 10 skipped, 1 fail: the French words of `docs/handoffs/DESKTOP.md`, not a lot's); next free decision D-114, lesson 152, bench task 47. The lessons of the day that touch this lot: 150 (search the tests before naming a word of a closed list) and 151 (the webview tests hold the page's shape: run them all before the full suite).
+
 Branch: `feat/p7i-completion`, from `develop`. Version: the next minor one. Estimate: 8 hours, and 20 minutes of test.
 
 ## Goal and why
