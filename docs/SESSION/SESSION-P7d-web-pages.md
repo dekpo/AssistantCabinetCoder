@@ -1,6 +1,6 @@
 # Lot P7d: read a web page through the desktop application
 
-> **Do not launch before the desktop project has answered** `docs/handoffs/DESKTOP.md` section 18 in its `docs/handoffs/CODER-EXTENSION.md`, and a build of it offers the verb. Written on 17 December 2026 (D-083). The contract it writes wins over this file.
+> **Built on 21 December 2026 by the day session: version 0.44.0, decision D-112, human test `docs/human-tests/P7d-web-pages.md` (played with the scripted application).** The desktop answered on 21 December 2026 (its `docs/handoffs/CODER-EXTENSION.md` section 11.1, branch `feat/connected`; our `docs/handoffs/DESKTOP.md` section 20). **Still owed, once a desktop build names `web_read` (the desktop 0.3.0, its run 09):** the measure below, and the step of the human test with the real application; then check the switch's English words ("Web pages read for VS Code") against the desktop run's record. This file is kept as the lot's record; do not launch it again. Written on 17 December 2026 (D-083).
 
 Branch: `feat/p7d-web-pages`, from `develop` with P7 merged. Version: the next minor one. Estimate: 5 hours, and 15 minutes of test.
 

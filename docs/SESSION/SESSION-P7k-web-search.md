@@ -1,6 +1,8 @@
 # Lot P7k: search the web
 
-> **Do not launch before P7d is merged.** The owner has chosen (17 December 2026): the third way below, searches inside known documentation sites, without a key; then the measure of what is missing, before any paid service. Written on 17 December 2026 (D-083).
+> **The desktop answered on 21 December 2026** (its `docs/handoffs/CODER-EXTENSION.md` section 11.1, question 4; our `docs/handoffs/DESKTOP.md` section 20): **no search service is planned on its side.** A search inside a documentation site goes through P7d's `web.read` on the site's own search page (`https://docs.example.org/search?q=...`), under that site's consent: no key, no service, no new consent. This is the third way below, the owner's choice. A search page built by a script answers `link_no_text`: the measure says which sites this way serves. A search across the web stays the owner's choice, not in the desktop 0.3.0.
+>
+> **P7d is built and merged (0.44.0, D-112), but no desktop build reads pages yet.** Do not launch before a desktop build names `web_read` (the desktop 0.3.0): this lot's measure needs real pages. The owner has chosen (17 December 2026): the third way below, searches inside known documentation sites, without a key; then the measure of what is missing, before any paid service. Written on 17 December 2026 (D-083).
 
 Branch: `feat/p7k-web-search`, from `develop`. Estimate: 4 hours once the service exists behind the desktop application.
 

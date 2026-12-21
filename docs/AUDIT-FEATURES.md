@@ -769,30 +769,30 @@ Read on 16 December 2026, in whole or in part. Claude Code: `code.claude.com/doc
 
 The owner's brief of that day, set beside this inventory. "Brief" gives its section. About one lot a day, a guess from the lots already done.
 
-| Order | Lot | What                                                          | Line here      | Brief    | Waits for                                       | Prompt file                             |
-| ----- | --- | ------------------------------------------------------------- | -------------- | -------- | ----------------------------------------------- | --------------------------------------- |
-| 1     | P7g | Commands in the background, `@terminal`                       | S2, C2         | 7, 9     | nothing                                         | `SESSION-P7g-background.md`             |
-| 2     | P8a | What was checked, said by the panel; a lost tool call         | new            | 7        | nothing                                         | `SESSION-P8a-verification-report.md`    |
-| 3     | P7f | Files deleted and moved, a symbol renamed                     | G1, G2         | 8, 9     | nothing                                         | `SESSION-P7f-files-and-symbols.md`      |
-| 4     | P8b | Skills chosen by the model                                    | U2             | 5.A, 6   | nothing                                         | `SESSION-P8b-skills-by-the-model.md`    |
-| 5     | P8c | A bench of real tasks                                         | new            | 9, 12    | the Mac for half a day                          | `SESSION-P8c-real-tasks-bench.md`       |
-| 6     | P8d | Our first five skills, measured                               | new            | 4, 13.F  | P8b, P8c; the Mac for half a day                | `SESSION-P8d-skills-library.md`         |
-| 7     | P8e | The small faults; P7's last point                             | -              | 14       | the desktop's work in progress                  | `SESSION-P8e-finish.md`                 |
-| 8     | P8f | A question with choices; a plan one can comment               | S4, C4         | 7        | nothing                                         | `SESSION-P8f-questions-and-plan.md`     |
-| 9     | P8g | The user's rules, a folder's rules, a memory saved by a click | U3, U4         | 5.D      | nothing                                         | `SESSION-P8g-rules-and-memory.md`       |
-| 10    | P8h | A selection changed in place                                  | I2             | 9        | nothing                                         | `SESSION-P8h-edit-in-place.md`          |
-| 11    | P8i | Colours, diagrams, export                                     | C5, C3         | 9        | nothing                                         | `SESSION-P8i-display-and-export.md`     |
-| 12    | P8j | Keyboard and screen readers                                   | C6             | 4.4      | the lots that draw                              | `SESSION-P8j-accessibility.md`          |
-| 13    | P7h | A reading sub-agent, a task list: measured                    | S1, S3         | 8, 9     | the Mac for half a day                          | `SESSION-P7h-sub-agent.md`              |
-| when  | P8n | Reading aloud: answers and alerts, with the desktop's voices  | new            | -        | the desktop's answer, then its build; after P8j | `SESSION-P8n-read-aloud.md`             |
-| when  | P7d | A web page                                                    | W2             | 5.C, 9   | the desktop's answer, then its build            | `SESSION-P7d-web-pages.md`              |
-| when  | P7i | Completion while typing                                       | I1             | 9        | the server's measure, then its route            | `SESSION-P7i-completion.md`             |
-| when  | P7j | MCP servers, then hooks                                       | U5, U6         | 9, 11    | nothing: the owner answered (D-090)             | `SESSION-P7j-mcp.md`                    |
-| when  | P7k | A web search                                                  | W3             | 5.C, 9   | P7d                                             | `SESSION-P7k-web-search.md`             |
-| maybe | P8k | The official documentation, copied from its maker             | new            | 4.2, 5.C | P8d; time                                       | `SESSION-P8k-official-documentation.md` |
-| maybe | P8l | The agent sees the page it made                               | W5, first step | 4.4, 9   | P7g, P8d; time                                  | `SESSION-P8l-see-the-page.md`           |
-| last  | P8m | The dress rehearsal                                           | -              | 12, 15   | every lot above that the owner wants            | `SESSION-P8m-dress-rehearsal.md`        |
-| then  | P4b | The release                                                   | -              | 11       | P8m                                             | `SESSION-P4b-release.md`                |
+| Order | Lot | What                                                          | Line here      | Brief    | Waits for                                        | Prompt file                             |
+| ----- | --- | ------------------------------------------------------------- | -------------- | -------- | ------------------------------------------------ | --------------------------------------- |
+| 1     | P7g | Commands in the background, `@terminal`                       | S2, C2         | 7, 9     | nothing                                          | `SESSION-P7g-background.md`             |
+| 2     | P8a | What was checked, said by the panel; a lost tool call         | new            | 7        | nothing                                          | `SESSION-P8a-verification-report.md`    |
+| 3     | P7f | Files deleted and moved, a symbol renamed                     | G1, G2         | 8, 9     | nothing                                          | `SESSION-P7f-files-and-symbols.md`      |
+| 4     | P8b | Skills chosen by the model                                    | U2             | 5.A, 6   | nothing                                          | `SESSION-P8b-skills-by-the-model.md`    |
+| 5     | P8c | A bench of real tasks                                         | new            | 9, 12    | the Mac for half a day                           | `SESSION-P8c-real-tasks-bench.md`       |
+| 6     | P8d | Our first five skills, measured                               | new            | 4, 13.F  | P8b, P8c; the Mac for half a day                 | `SESSION-P8d-skills-library.md`         |
+| 7     | P8e | The small faults; P7's last point                             | -              | 14       | the desktop's work in progress                   | `SESSION-P8e-finish.md`                 |
+| 8     | P8f | A question with choices; a plan one can comment               | S4, C4         | 7        | nothing                                          | `SESSION-P8f-questions-and-plan.md`     |
+| 9     | P8g | The user's rules, a folder's rules, a memory saved by a click | U3, U4         | 5.D      | nothing                                          | `SESSION-P8g-rules-and-memory.md`       |
+| 10    | P8h | A selection changed in place                                  | I2             | 9        | nothing                                          | `SESSION-P8h-edit-in-place.md`          |
+| 11    | P8i | Colours, diagrams, export                                     | C5, C3         | 9        | nothing                                          | `SESSION-P8i-display-and-export.md`     |
+| 12    | P8j | Keyboard and screen readers                                   | C6             | 4.4      | the lots that draw                               | `SESSION-P8j-accessibility.md`          |
+| 13    | P7h | A reading sub-agent, a task list: measured                    | S1, S3         | 8, 9     | the Mac for half a day                           | `SESSION-P7h-sub-agent.md`              |
+| when  | P8n | Reading aloud: answers and alerts, with the desktop's voices  | new            | -        | built 0.45.0 (D-113); listening at desktop 0.3.0 | `SESSION-P8n-read-aloud.md`             |
+| when  | P7d | A web page                                                    | W2             | 5.C, 9   | built 0.44.0 (D-112); measure at desktop 0.3.0   | `SESSION-P7d-web-pages.md`              |
+| when  | P7i | Completion while typing                                       | I1             | 9        | the server's measure, then its route             | `SESSION-P7i-completion.md`             |
+| when  | P7j | MCP servers, then hooks                                       | U5, U6         | 9, 11    | nothing: the owner answered (D-090)              | `SESSION-P7j-mcp.md`                    |
+| when  | P7k | A web search                                                  | W3             | 5.C, 9   | a desktop that reads pages (0.3.0)               | `SESSION-P7k-web-search.md`             |
+| maybe | P8k | The official documentation, copied from its maker             | new            | 4.2, 5.C | P8d; time                                        | `SESSION-P8k-official-documentation.md` |
+| maybe | P8l | The agent sees the page it made                               | W5, first step | 4.4, 9   | P7g, P8d; time                                   | `SESSION-P8l-see-the-page.md`           |
+| last  | P8m | The dress rehearsal                                           | -              | 12, 15   | every lot above that the owner wants             | `SESSION-P8m-dress-rehearsal.md`        |
+| then  | P4b | The release                                                   | -              | 11       | P8m                                              | `SESSION-P4b-release.md`                |
 
 **Since then:** P7g is built (0.32.0, 17 December 2026, D-091): lines S2 and C2 here, E14 and C7 of section 2, are done; its human test is `docs/human-tests/P7g-background.md`. The next lot is P8a.
 
