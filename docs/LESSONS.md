@@ -933,3 +933,21 @@ Two corrections followed, each measured with 5 runs: refusing an aliased rename 
 21 December 2026, Lot P7i. The first sitting of the completion measure gave 25 of 50 right to the letter, and the corrected one gave 25 again. Only reading the fifty answers showed what the score could not: a tab already typed at a line's start written a second time, and a block of several lines asked above code already written, which repeated the next line or stopped in its middle. The score counts the first line only, so both faults were invisible to it, and the unit tests had been written from the same idea of an answer as the code.
 
 **Rule:** in a measure of what the user will see, print and read every answer as it would be shown, whole, beside what was expected; a fault of what is shown around the right part never moves a score that looks at that part alone.
+
+## 155. The branch named in the prompt is the owner's to create, and a tracked file is never written by the shell
+
+21 December 2026, Lot P7l. Two slips of the binding rules at the start of the lot, both caught at once. The prompt's first line names the branch, `feat/p7l-hooks`; the agent read it as a step and ran `git checkout -b feat/p7l-hooks`. Git is the owner's alone (`AGENTS.md`, D-033): the agent switched back to `develop` and deleted the empty branch before any change, and said so. Then the first decision, D-119, was appended to `docs/DECISIONS.md` with a shell `cat >> ... <<EOF`, which lessons 125 and 142 forbid for a tracked file; its diff showed eight lines added and nothing else, and every later change went through the editing tool.
+
+**Rule:** a branch, a commit subject or a git step named in a prompt is text for the final report, never a command to run; before the first change of a lot, `git status` must still show the owner's branch. A tracked file is changed with the editing tool only, even for an append; the shell writes in the scratchpad.
+
+## 156. A sentence built when its module loads can read a number that does not exist yet
+
+21 December 2026, Lot P7l. The hooks' sentences in `src/messages.ts` hold the limit of `src/commands.ts` (`at most ${MAX_HOOKS}`). Until this lot `messages.ts` imported only types from `commands.ts`; the new value import closed a cycle (`commands` imports `modes`, which imports `messages`). In the editor `commands` loads first, so when `messages` built its object the constant was not defined yet, and the switch's tooltip said "at most undefined". Every test passed: a test that compares `HOOK_PANEL.hookFull` with the panel's notice compares the same wrong sentence with itself. Only the agent's run of the human test in the real editor showed it, on the first hover. The sentences became getters, read when they are shown, and a test now checks that no sentence of the hooks says `undefined`.
+
+**Rule:** a sentence of `messages.ts` that holds a value of another module is a function or a getter, never a template computed at load; and a test of a text compares it with words written in the test, never with the same constant.
+
+## 157. A fake model must read before it edits, and a session test needs a timeout of its own
+
+21 December 2026, Lot P7l. The first hooks tests with a scripted model hung for 15 seconds each and then failed: in **Accept edits** and **Auto** an edit of a file the agent has not read in the conversation waits for the user (D-054), and the fake model edited without reading, so the answer waited for a click no test gave. The manual mode's test passed because it clicked. The default runner would have waited without end; `--test-timeout` showed which tests hung, and a print of the panel's state (`approval`, "the agent did not read this file first") gave the reason in one run.
+
+**Rule:** a scripted model that edits reads the file first, as a real one must; run a new session test file alone with `node --test --test-timeout=15000` before the full suite, and when one hangs print the posted state before changing the code.
