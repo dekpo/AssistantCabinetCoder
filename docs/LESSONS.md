@@ -951,3 +951,21 @@ Two corrections followed, each measured with 5 runs: refusing an aliased rename 
 21 December 2026, Lot P7l. The first hooks tests with a scripted model hung for 15 seconds each and then failed: in **Accept edits** and **Auto** an edit of a file the agent has not read in the conversation waits for the user (D-054), and the fake model edited without reading, so the answer waited for a click no test gave. The manual mode's test passed because it clicked. The default runner would have waited without end; `--test-timeout` showed which tests hung, and a print of the panel's state (`approval`, "the agent did not read this file first") gave the reason in one run.
 
 **Rule:** a scripted model that edits reads the file first, as a real one must; run a new session test file alone with `node --test --test-timeout=15000` before the full suite, and when one hangs print the posted state before changing the code.
+
+## 170. A lot file that names a tool's file must be checked against the tool first
+
+21 December 2026, Lot P4b-prep. The lot file asked for a `.vscodeignore`; the repository already had the allow-list `files` in `package.json`, and `@vscode/vsce` refuses a package that has both. Written from the general practice of extensions, the plan never looked at this repository's manifest nor at the pinned tool's code.
+
+**Rule:** before a plan names a configuration file of a tool (`.vscodeignore`, `.npmignore`, an ignore or a config of a linter), read the repository's manifest for the same setting under another form, and the pinned version's own code or help; a plan that conflicts with them is said to the owner and changed, never followed into an error.
+
+## 171. Work left uncommitted on one machine is overtaken in two days
+
+21 December 2026, Lot P4b-prep. The Mac kept a stash of 22 documents written on 19 December (the "short road" to the release). By the 21st, `develop` had moved 52 commits: the order it set was overtaken, and its decision number D-093 had been given to another decision on the PC. What it held of value (a task of P8m, a rule of the README) had to be picked out by hand.
+
+**Rule:** at the end of every session on a machine, documents are committed on a branch and pushed, or thrown away on purpose; never left in a stash or the working folder. A number of decision or lesson is taken only on a branch that is pushed the same day; two machines that work at once each take a reserved range (D-130).
+
+## 172. A publishing plan built on tokens was a month from their end
+
+**What happened.** The lot files of 21 December 2026 planned both stores with personal access tokens typed by the owner. That same evening, the owner pointed out that Azure DevOps retires its global tokens on 27 January 2027, inside the release's window, and that both stores offer Trusted Publishing (D-133).
+
+**Rule.** Before planning how something is published or signed in to, check the service's current method and any dated change announced for it. Do not carry the method of an earlier project forward.
