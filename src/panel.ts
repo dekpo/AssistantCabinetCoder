@@ -169,7 +169,9 @@ export function registerChatView(
     // Lot P8f (D-100): the question with choices is offered in Plan only: in the other modes
     // `coder-medium` asked in at most 4 of 15 unclear requests (the rule wanted 10).
     // Lot P8f: questions in Plan only; Lot P8g (D-102): the rules of a file's folder with its result.
-    makeSession: (host) => new ChatSession(host, { offerQuestions: "plan", folderRules: true }),
+    // Lot P7j (D-115): the tools of the user's programs, which `extension` gives in a trusted folder.
+    makeSession: (host) =>
+      new ChatSession(host, { offerQuestions: "plan", folderRules: true, offerPrograms: true }),
     ...(deps.openChannel === undefined
       ? {}
       : {

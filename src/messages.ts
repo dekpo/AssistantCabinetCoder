@@ -16,6 +16,13 @@ import type {
 import { MAX_STEPS } from "./agent";
 import type { NoServerReason } from "./discovery";
 import type { WebFailure } from "./pages";
+import {
+  MAX_FOREIGN_TOOLS,
+  MAX_PROGRAMS,
+  MCP_REQUEST_SECONDS,
+  type CommandRefusal,
+  type McpEnd,
+} from "./programs";
 import type { ServerEdition } from "./platform";
 import type { ComputedTable, TableDoubt, TableFilter, TableMissing, TableReason } from "./tables";
 import type { ToolReason } from "./tools";
@@ -859,6 +866,8 @@ const TOOL_REASON_NOTES: Record<ToolReason, string> = {
   name_not_found: "the name is not on that line",
   // Lot P7d: a web page the desktop application did not read.
   not_read: "not read",
+  // Lot P7j: the note of such a call names its own end (`PROGRAM_NOTES`).
+  program_failed: "the program gave no result",
   // Lot P3: a tool the conversation's role does not allow.
   role_tool: "not part of this role",
   // Lot P2e: a document the desktop application did not give.
@@ -1400,6 +1409,8 @@ export const COMMAND_PANEL = {
   // Lot P7d: the buttons of a web page's card, which asks for a site.
   commandAllowSite: "Allow this site",
   commandRefuseSite: "Refuse",
+  // Lot P7j: the third button of the card of another program's tool.
+  commandAllowTool: "Allow this tool for this conversation",
   commandOdd: "Characters that may look like others",
   commandList: "Add to the list",
   commandListLine:
@@ -2079,3 +2090,123 @@ export function describePlanDocument(changed: boolean, comments: number): string
     ? sent
     : `${sent} The comments are kept only while this window is open: closing it loses them.`;
 }
+
+/**
+ * Lot P7j (D-114, D-115): the card of a call to a tool of another program (an MCP server the user
+ * added in Manage) and its line in the thread. The card shows the arguments in full.
+ */
+export const PROGRAM_PANEL = {
+  toolLabel: "Tool of another program",
+  cardWhat: (program: string, tool: string): string =>
+    `The agent wants to use the tool ${tool} of the program ${program}, with the arguments shown on this card.`,
+  cardRights:
+    "That program runs on this computer with your rights: what its tool does is outside the agent's rules. Allowed for this conversation, this tool is not asked again until the window is closed.",
+  noArguments: "(no arguments)",
+  rejected: "rejected",
+} as const;
+
+/** Lot P7j: the note of a call to another program's tool, once it ended. */
+export function describeProgramCall(failed: boolean, leftOut: number): string {
+  const base = failed ? "the program said the call failed" : "done";
+  return leftOut === 0
+    ? base
+    : `${base}; ${leftOut === 1 ? "1 part" : `${leftOut} parts`} that were not text left out (the agent reads only text)`;
+}
+
+/** Lot P7j: why a call to another program's tool has no result, in its note. */
+export function describeProgramEnd(end: McpEnd): string {
+  switch (end) {
+    case "changed":
+      return "not run: the program describes this tool otherwise now; look at it again in Manage > Tools of Other Programs";
+    case "missing":
+      return "not run: the program no longer has this tool";
+    case "off":
+      return "not run: switched off in Manage > Tools of Other Programs";
+    case "timeout":
+      return `no answer within ${MCP_REQUEST_SECONDS} seconds: the program was stopped`;
+    case "not_started":
+      return "the program could not be started: check its command in Manage > Tools of Other Programs";
+    case "failed":
+      return "the program refused the call";
+    case "stopped":
+      return "stopped";
+    default:
+      return "the program stopped or answered in a way the panel cannot read";
+  }
+}
+
+/** Lot P7j: why a command cannot be added in Manage. */
+export const PROGRAM_COMMAND_REFUSALS: Record<CommandRefusal, string> = {
+  empty: "Type the command that starts the program.",
+  too_long: "This command is too long.",
+  address:
+    "This is a network address: the panel starts only programs of this computer and never connects to a server of tools.",
+  too_many: "This command has too many arguments.",
+};
+
+/** Lot P7j: a program's command as Manage shows it, with the names of its values (never these). */
+function programCommand(line: string, values: readonly string[]): string {
+  return values.length === 0 ? line : `${line}\n\nWith the values of: ${values.join(", ")}`;
+}
+
+/** Lot P7j: the texts of Manage > Tools of Other Programs. */
+export const PROGRAM_MANAGE = {
+  item: "Tools of Other Programs",
+  itemDetail:
+    "Programs of this computer (MCP servers) whose tools the agent may use, each call shown to you first",
+  title: "Cabinet Coder: Tools of Other Programs",
+  add: "Add a Program...",
+  addDetail: "A program of this computer that offers tools (an MCP server started by a command)",
+  untrusted:
+    "Tools of other programs are not available while this folder is not trusted (Restricted Mode).",
+  describe: (on: boolean, ticked: number, known: number): string =>
+    `${on ? "on" : "off"}, ${ticked} of ${known} ${known === 1 ? "tool" : "tools"} offered to the agent`,
+  namePrompt:
+    "A short name for this program: letters, figures, - and _. The agent sees its tools as name__tool.",
+  nameInvalid: "Use letters, figures, - and _ only, 30 characters at most, without __.",
+  nameTaken: "A program of the list already has this name.",
+  commandPrompt:
+    "The command that starts it, with its arguments, as you would type it. Nothing in it is expanded and no shell runs it; use double quotes around a part with spaces.",
+  commandPlaceholder: "node /path/to/server.js --stdio",
+  environmentPrompt:
+    "Values the program needs, if any, as NAME=value; OTHER=value. They are kept in the extension's own list on this computer, never sent to the server. Leave empty for none.",
+  environmentInvalid:
+    "Write NAME=value pairs separated by ; (a name is letters, figures and _, not starting with a figure).",
+  confirmTitle: (name: string): string => `Start the program ${name}?`,
+  confirmDetail: (line: string, values: readonly string[]): string =>
+    `${programCommand(line, values)}\n\nThis program runs on this computer with your rights: it can read and change your files and reach the network, outside the agent's rules. Add it only if you trust where it comes from. Each call of its tools is still shown to you before it runs.`,
+  commandTitle: (name: string): string => `The command of ${name}`,
+  commandDetail: (line: string, values: readonly string[]): string => programCommand(line, values),
+  full: `The list holds ${MAX_PROGRAMS} programs, the most it can: remove one first.`,
+  confirmButton: "Start and List Its Tools",
+  listing: "Starting the program and listing its tools...",
+  startFailed: (name: string, end: McpEnd): string =>
+    `The program ${name} could not list its tools: ${describeProgramEnd(end)}.`,
+  noTools: (name: string): string => `The program ${name} offers no tool.`,
+  pickTitle: (name: string): string => `Tools of ${name}`,
+  pickPlaceholder: (left: number): string =>
+    `Tick up to ${left} tools for the agent (${MAX_FOREIGN_TOOLS} at most over all programs)`,
+  tooMany: `At most ${MAX_FOREIGN_TOOLS} tools can be offered over all programs: untick some first.`,
+  changedMark: "changed since you ticked it: look at it again",
+  unusable: (count: number): string =>
+    `${count === 1 ? "1 tool" : `${count} tools`} of this program cannot be offered (a name or parameters the model cannot read).`,
+  chooseTools: "Choose Its Tools...",
+  switchOff: "Switch Off",
+  switchOn: "Switch On",
+  showCommand: "Show Its Command",
+  remove: "Remove",
+  removeConfirm: (name: string): string =>
+    `Remove the program ${name} from the list? It is stopped and its tools are no longer offered.`,
+  saved: (name: string, ticked: number): string =>
+    `${name}: ${ticked === 1 ? "1 tool" : `${ticked} tools`} offered to the agent.`,
+  // A quick pick's placeholder is cut at about 90 characters (seen in the human test): short.
+  proposal: (file: string, count: number, network: number): string =>
+    `This project's file ${file} proposes ${count === 1 ? "a program" : `${count} programs`} whose tools the agent could use. Nothing was started.${
+      network === 0
+        ? ""
+        : ` ${network === 1 ? "1 other entry names" : `${network} other entries name`} a network address: the panel never connects to one.`
+    }`,
+  look: "Look",
+  proposalTitle: "Programs this project proposes",
+  proposalPlaceholder: "Choose one to add: its command is shown before it starts",
+} as const;

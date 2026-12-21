@@ -2092,6 +2092,10 @@
       if (command.list === "offered") {
         actions.append(commandButton("list", "commandList", "commandList", ask));
       }
+      // Lot P7j: another program's tool may be allowed for the conversation.
+      if (command.program === true) {
+        actions.append(commandButton("list", "commandAllowTool", "commandList", ask));
+      }
       node.append(actions);
       if (command.list === "offered") {
         node.append(el("div", "command-list-line", label("commandListLine")));
