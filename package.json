@@ -2,7 +2,7 @@
   "name": "assistant-cabinet-coder",
   "displayName": "Assistant Cabinet Coder",
   "description": "A chat panel with a coding agent for the models of an Assistant Cabinet server.",
-  "version": "0.47.0",
+  "version": "0.48.0",
   "publisher": "assistantcabinet",
   "icon": "images/icon.png",
   "license": "MIT",
@@ -123,6 +123,11 @@
       {
         "command": "assistantCabinetCoder.goToLastAnswer",
         "title": "Go to the Last Answer",
+        "category": "Assistant Cabinet Coder"
+      },
+      {
+        "command": "assistantCabinetCoder.toggleCompletion",
+        "title": "Pause or Resume Completion While Typing",
         "category": "Assistant Cabinet Coder"
       },
       {
@@ -409,6 +414,21 @@
           "default": true,
           "scope": "machine",
           "markdownDescription": "Send the text you select in the editor with each message of the chat panel, under a line that names the file and the lines. When off, you can still add a selection as a reference with Alt+K (Option+K on macOS)."
+        },
+        "assistantCabinetCoder.completion": {
+          "type": "boolean",
+          "default": false,
+          "scope": "machine",
+          "markdownDescription": "Complete code while you type: grey text you accept with `Tab`, from the server's model of completion. **Off by default: when on, the code around the cursor is sent to the server at each pause of the typing.** Used only when the server offers it, in a trusted folder, and never in a file that `.gitignore`, `files.exclude` or `search.exclude` leaves out, nor in `.env` and its like. Takes effect at once."
+        },
+        "assistantCabinetCoder.completionLanguages": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "scope": "machine",
+          "markdownDescription": "The languages completed while typing, by the editor's language identifier (`python`, `typescript`, `go`...). Empty: every language. Takes effect at once."
         },
         "assistantCabinetCoder.showFixActions": {
           "type": "boolean",

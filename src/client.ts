@@ -15,6 +15,7 @@ import {
   reasonFrom,
   type MachineCode,
 } from "./codes";
+import type { CompletionBody } from "./completion";
 import { parseCodingRange, parseReasoning, type CodingRange, type ReasoningCard } from "./models";
 import type { ServerEdition } from "./platform";
 import { parseRoles, type RoleCatalogue } from "./roles";
@@ -63,6 +64,12 @@ export interface ModelInfo {
    * model cannot reason, the runtime is down, or the list is empty or unreadable.
    */
   reasoning?: ReasoningCard;
+  /**
+   * Lot P7i (server D-170, `data[].completion`): `true` for a model of completion while typing,
+   * served on `POST /ide/v1/completions` only and never offered in the conversation picker. Absent
+   * when the server does not send the field (read it as `false`).
+   */
+  completion?: boolean;
 }
 
 export interface ServerFeatures {
@@ -89,6 +96,11 @@ export interface ServerFeatures {
   callerFairness?: boolean;
   queueStatus?: boolean;
   phases?: boolean;
+  /**
+   * Lot P7i (server D-170, `features.completion`): `POST /ide/v1/completions` has a model to run.
+   * Absent when the server does not say: then nothing is ever sent there.
+   */
+  completion?: boolean;
 }
 
 /** Lot P4f: what the panel keeps of `GET /ide/v1/status`: the editor's line, numbers only. */
@@ -286,6 +298,9 @@ export function parseModels(body: unknown): ModelsResult {
     if (reasoning !== undefined) {
       model.reasoning = reasoning;
     }
+    if ("completion" in entry) {
+      model.completion = entry["completion"] === true;
+    }
     models.push(model);
   }
   const serverFeatures: ServerFeatures = {
@@ -305,6 +320,7 @@ export function parseModels(body: unknown): ModelsResult {
     ["caller_fairness", "callerFairness"],
     ["queue_status", "queueStatus"],
     ["phases", "phases"],
+    ["completion", "completion"],
   ] as const) {
     const flag = features[field];
     if (typeof flag === "boolean") {
@@ -364,6 +380,60 @@ export async function getAgents(
   signal?: AbortSignal,
 ): Promise<RoleCatalogue> {
   return parseRoles(await getJson(options, "agents", "/ide/v1/agents", "ide", signal));
+}
+
+/**
+ * Lot P7i: the limit with no byte received of a completion: an answer later than this is worth
+ * nothing to someone who types.
+ */
+export const COMPLETION_TIMEOUT_SECONDS = 10;
+
+/**
+ * Lot P7i: the text of a completion's reply (contract section 9): the first choice's `text`, which
+ * may be empty (the model had nothing to add). Anything else is `bad_response`.
+ */
+export function parseCompletion(body: unknown): string {
+  const choices = asRecord(body)?.["choices"];
+  const first = Array.isArray(choices) ? asRecord(choices[0]) : undefined;
+  const text = first?.["text"];
+  if (typeof text !== "string") {
+    throw new CabinetError("bad_response");
+  }
+  return text;
+}
+
+/**
+ * Lot P7i (D-118): `POST /ide/v1/completions`, sent once: never through the conversations' line,
+ * never sent again; a refusal (`user_busy`, `server_busy`, a size, a licence) is a `CabinetError`
+ * for the caller to drop. Its own short limit; closing the signal closes the connection, which
+ * stops the server's engine at once. Not logged here: the caller writes one line a minute.
+ */
+export async function postCompletion(
+  options: ClientOptions,
+  body: CompletionBody,
+  signal?: AbortSignal,
+): Promise<string> {
+  const spec: RequestSpec = {
+    method: "POST",
+    path: "/ide/v1/completions",
+    body: JSON.stringify(body),
+    signal,
+  };
+  const reply = await open(
+    { ...options, timeoutSeconds: COMPLETION_TIMEOUT_SECONDS, silenceSeconds: undefined },
+    spec,
+  );
+  const text = await reply.text();
+  if (reply.status < 200 || reply.status >= 300) {
+    throw failureFromResponse(reply.status, text, "ide");
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text) as unknown;
+  } catch {
+    throw new CabinetError("bad_response", { status: reply.status });
+  }
+  return parseCompletion(parsed);
 }
 
 /** What `Test Connection` shows: the health call, then the model list. Never throws. */

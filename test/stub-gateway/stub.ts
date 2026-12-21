@@ -69,6 +69,14 @@
  * `data.reason` and the date `STUB_LICENCE_VALID_UNTIL`; `ended` when none; `-no-date` after the
  * word leaves the date out; `general` sends no `data`) and the agent scenario `agent-licence`
  * (`STUB_LICENCE_STEPS` reads, each after `loopStepMs`, then the 402 of `ended`).
+ * Lot P7i adds the mode `completion-server` (the range of `range-server`, plus
+ * `features.completion` and the card `STUB_COMPLETION_MODEL`, `completion: true`) and its route
+ * `POST /ide/v1/completions` (contract section 9), absent in every other mode (404). It checks the
+ * fields as the server does (`invalid_request` 422), then answers by a marker in the prompt:
+ * `[stub:completion-busy]` (`server_busy` 503, `completion_busy`), `[stub:completion-user-busy]`
+ * (`user_busy` 429), `[stub:completion-licence]` (402), `[stub:completion-fail]` (500),
+ * `[stub:completion-empty]` (an empty text), `[stub:completion-slow]` (the text after
+ * `completionMs`, or nothing once the client closed); else `STUB_COMPLETION_TEXT` at once.
  */
 import * as http from "node:http";
 import * as https from "node:https";
@@ -87,7 +95,8 @@ export type StubMode =
   | "runtime-down"
   | "no-models"
   | "queue-server"
-  | "status-server";
+  | "status-server"
+  | "completion-server";
 
 export const STUB_MODES: readonly StubMode[] = [
   "ok",
@@ -104,6 +113,7 @@ export const STUB_MODES: readonly StubMode[] = [
   "no-models",
   "queue-server",
   "status-server",
+  "completion-server",
 ];
 
 /** Lot P4f: the longest wait in the line `GET /ide/v1/status` names. */
@@ -407,7 +417,25 @@ export interface StubOptions {
    * says `features.agents: true`; when absent the route answers `404`, as a server before Lot 16.
    */
   agents?: unknown | (() => unknown);
+  /** Lot P7i: how long `[stub:completion-slow]` waits before its answer (default 2000). */
+  completionMs?: number;
 }
+
+/** Lot P7i: the model of completion of mode `completion-server`, the server's own card's shape. */
+export const STUB_COMPLETION_MODEL = {
+  id: "coder-complete",
+  object: "model",
+  owned_by: "assistant-cabinet",
+  context_window: 4096,
+  max_output_tokens: 2048,
+  max_context_window: 4096,
+  capabilities: { tools: false, vision: false },
+  coding_range: null,
+  completion: true,
+};
+
+/** Lot P7i: the answer of the route of completion. */
+export const STUB_COMPLETION_TEXT = "return a + b";
 
 /** Lot P3: the stub's catalogue of roles (a reviewer with no edit tool, a writer with a model). */
 export const STUB_AGENTS = {
@@ -1736,6 +1764,28 @@ function modelsBody(mode: StubMode, agents = false): string {
     body.features["agents"] = true;
     return JSON.stringify(body);
   }
+  // Lot P7i: a server with a model of completion while typing (contract section 9).
+  if (mode === "completion-server") {
+    return JSON.stringify({
+      object: "list",
+      ide_api: 1,
+      features: {
+        agents: false,
+        document_analysis: false,
+        image_description: false,
+        stop_at_every_stage: true,
+        reasoning_round_trip: true,
+        caller_fairness: true,
+        queue_status: true,
+        phases: true,
+        completion: true,
+      },
+      data: [
+        ...STUB_RANGE_MODELS.map((model) => ({ ...model, completion: false })),
+        STUB_COMPLETION_MODEL,
+      ],
+    });
+  }
   // Lot P4f: a server that shares its line between workstations, with or without the phases.
   if (mode === "queue-server" || mode === "status-server") {
     return JSON.stringify({
@@ -1905,7 +1955,106 @@ async function handle(
     await chat(req, res, options, line);
     return;
   }
+  if (path === "/ide/v1/completions" && req.method === "POST" && mode === "completion-server") {
+    await complete(req, res, options);
+    return;
+  }
   sendJson(res, 404, JSON.stringify({ detail: "Not Found" }));
+}
+
+/** Lot P7i: the fields of a completion out of their range, as the server names them. */
+function completionFieldErrors(body: Record<string, unknown>): string[] {
+  const wrong: string[] = [];
+  if (typeof body["prompt"] !== "string") {
+    wrong.push("body.prompt");
+  }
+  if ("suffix" in body && typeof body["suffix"] !== "string") {
+    wrong.push("body.suffix");
+  }
+  const tokens = body["max_tokens"];
+  if (
+    tokens !== undefined &&
+    (!Number.isInteger(tokens) || Number(tokens) < 1 || Number(tokens) > 64)
+  ) {
+    wrong.push("body.max_tokens");
+  }
+  const stop = body["stop"];
+  const stops = typeof stop === "string" ? [stop] : stop;
+  if (
+    stop !== undefined &&
+    (!Array.isArray(stops) ||
+      stops.length > 4 ||
+      stops.some((word) => typeof word !== "string" || word.length < 1 || word.length > 64))
+  ) {
+    wrong.push("body.stop");
+  }
+  const temperature = body["temperature"];
+  if (
+    temperature !== undefined &&
+    (typeof temperature !== "number" || temperature < 0 || temperature > 2)
+  ) {
+    wrong.push("body.temperature");
+  }
+  if (body["model"] !== undefined && body["model"] !== STUB_COMPLETION_MODEL.id) {
+    wrong.push("body.model");
+  }
+  return wrong;
+}
+
+/** Lot P7i: `POST /ide/v1/completions`, scripted by a marker in the prompt. */
+async function complete(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  options: StubOptions,
+): Promise<void> {
+  let body: Record<string, unknown>;
+  try {
+    body = JSON.parse(await readBody(req)) as Record<string, unknown>;
+  } catch {
+    sendJson(res, 422, envelope("invalid_request", { fields: ["body"] }));
+    return;
+  }
+  const wrong = completionFieldErrors(body);
+  if (wrong.length > 0) {
+    sendJson(res, 422, envelope("invalid_request", { fields: wrong }));
+    return;
+  }
+  const prompt = String(body["prompt"]);
+  const answer = (text: string): void =>
+    sendJson(
+      res,
+      200,
+      JSON.stringify({
+        id: "cmpl-stub",
+        object: "text_completion",
+        created: 1766300000,
+        model: STUB_COMPLETION_MODEL.id,
+        choices: [{ index: 0, text, logprobs: null, finish_reason: "stop" }],
+        usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+      }),
+    );
+  if (prompt.includes("[stub:completion-busy]")) {
+    sendJson(
+      res,
+      503,
+      envelope("server_busy", { reason: "completion_busy", running: 2, limit: 2 }),
+    );
+  } else if (prompt.includes("[stub:completion-user-busy]")) {
+    sendJson(res, 429, envelope("user_busy", { limit: 1 }));
+  } else if (prompt.includes("[stub:completion-licence]")) {
+    sendJson(res, 402, envelope("licence_required", { reason: "ended" }));
+  } else if (prompt.includes("[stub:completion-fail]")) {
+    sendJson(res, 500, envelope("provider_error", { reason: "runtime_error" }));
+  } else if (prompt.includes("[stub:completion-empty]")) {
+    answer("");
+  } else if (prompt.includes("[stub:completion-slow]")) {
+    await sleep(options.completionMs ?? 2000);
+    if (!res.destroyed) {
+      answer(STUB_COMPLETION_TEXT);
+    }
+  } else {
+    answer(STUB_COMPLETION_TEXT);
+  }
 }
 
 export async function startStub(options: StubOptions = {}, port = 0): Promise<Stub> {

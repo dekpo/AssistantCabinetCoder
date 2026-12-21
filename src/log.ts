@@ -59,6 +59,9 @@ export const CALL_NAMES = [
   // Lot P7j (D-115): a program the user added (`server=` its place in the list, `tools=` the tools
   // it listed, `end=`), never its name, a tool's name, an argument, a result or its own output.
   "mcp",
+  // Lot P7i (D-118): completion while typing, at most one line a minute: counts and durations,
+  // never the code, the answer, the file or its language.
+  "completion",
 ] as const;
 export type CallName = (typeof CALL_NAMES)[number];
 
@@ -353,6 +356,20 @@ export interface CallRecord {
    */
   server?: number | undefined;
   programTools?: number | undefined;
+  /**
+   * Lot P7i: on `call=completion`, for the minute it covers: requests sent, answers shown,
+   * answers found in memory, requests given up at the next key, refused as busy, failed, 1 when
+   * three failures paused the asking, and the slowest tenth of the answers in milliseconds (`ms=`
+   * is their median).
+   */
+  asked?: number | undefined;
+  shown?: number | undefined;
+  cached?: number | undefined;
+  cancelled?: number | undefined;
+  busy?: number | undefined;
+  failed?: number | undefined;
+  paused?: number | undefined;
+  slowMs?: number | undefined;
 }
 
 /**
@@ -514,6 +531,14 @@ export function formatCallLine(record: CallRecord, now: Date): string {
     ["audio_ms", count(record.audioMs)],
     ["lost_call", count(record.lostCall)],
     ["server", count(record.server)],
+    ["asked", count(record.asked)],
+    ["shown", count(record.shown)],
+    ["cached", count(record.cached)],
+    ["cancelled", count(record.cancelled)],
+    ["busy", count(record.busy)],
+    ["failed", count(record.failed)],
+    ["paused", count(record.paused)],
+    ["slow_ms", count(record.slowMs)],
   ];
   for (const [name, value] of tokens) {
     if (value !== undefined) {

@@ -34,7 +34,7 @@ describe("manifest", () => {
     assert.equal(manifest.name, "assistant-cabinet-coder");
     assert.equal(manifest.displayName, "Assistant Cabinet Coder");
     assert.equal(manifest.publisher, "assistantcabinet");
-    assert.equal(manifest.version, "0.47.0");
+    assert.equal(manifest.version, "0.48.0");
     assert.equal(manifest.main, "./out/src/extension.js");
     assert.deepEqual(manifest.categories, ["AI", "Chat"]);
   });
@@ -81,6 +81,8 @@ describe("manifest", () => {
         "assistantCabinetCoder.exportConversation",
         // Lot P8j (D-101, the night's named inventories: the list lengthened, never weakened).
         "assistantCabinetCoder.goToLastAnswer",
+        // Lot P7i (the owner's go of 21 December 2026: the list lengthened, never weakened).
+        "assistantCabinetCoder.toggleCompletion",
       ].sort(),
     );
     for (const command of manifest.contributes.commands) {
@@ -97,6 +99,9 @@ describe("manifest", () => {
       "assistantCabinetCoder.attachSelection",
       "assistantCabinetCoder.autoDiscover",
       "assistantCabinetCoder.caFile",
+      // Lot P7i (the owner's go of 21 December 2026: the list lengthened, never weakened).
+      "assistantCabinetCoder.completion",
+      "assistantCabinetCoder.completionLanguages",
       // Lot P4d (the owner's go of 8 December 2026: the list lengthened, never weakened).
       "assistantCabinetCoder.enableNewConversationShortcut",
       "assistantCabinetCoder.escapeStops",
@@ -121,6 +126,9 @@ describe("manifest", () => {
     // Lot P4d: the reference's defaults (Escape stops; the new conversation's key is opt-in).
     assert.equal(properties["assistantCabinetCoder.escapeStops"]?.default, true);
     assert.equal(properties["assistantCabinetCoder.enableNewConversationShortcut"]?.default, false);
+    // Lot P7i (the owner's choice of 21 December 2026): completion while typing is off by default.
+    assert.equal(properties["assistantCabinetCoder.completion"]?.default, false);
+    assert.deepEqual(properties["assistantCabinetCoder.completionLanguages"]?.default, []);
   });
 
   it("never activates on everything, and has no tool or agent contribution yet", () => {
