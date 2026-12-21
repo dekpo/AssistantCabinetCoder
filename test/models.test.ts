@@ -29,6 +29,7 @@ import {
   choosableLevels,
   modelMenu,
   parseCodingRange,
+  listedStartModel,
   parseReasoning,
   runtimeLooksDown,
   startModel,
@@ -194,6 +195,20 @@ describe("the model menu", () => {
     ]);
     assert.equal(startModel(desk, "cabinet-b", 64), "cabinet-b");
     assert.equal(startModel(desk, undefined, 64), "cabinet-a");
+  });
+
+  it("starts on the editor's default the list names, never on a cabinet alias (D-121)", () => {
+    const mac = modelMenu([
+      { id: "cabinet-small", codingRange: { profileGb: 16, rank: 2 } },
+      { id: "coder-large", codingRange: { profileGb: 32, rank: 1 } },
+      { id: "coder-medium", codingRange: { profileGb: 16, rank: 1 } },
+      { id: "other", codingRange: null },
+    ]);
+    assert.equal(listedStartModel(mac, "coder-medium"), "coder-medium");
+    assert.equal(listedStartModel(mac, "other"), "other", "an administrator's choice");
+    assert.equal(listedStartModel(mac, "cabinet-small"), undefined, "a desktop's alias");
+    assert.equal(listedStartModel(mac, "coder-gone"), undefined, "not in the menu");
+    assert.equal(listedStartModel(mac, undefined), undefined, "an older server");
   });
 
   it("tells an engine that is down from a list of models without tools", () => {
@@ -444,12 +459,14 @@ async function setup(
     preferred?: string;
     send?: (body: ChatBody) => ChatResult | undefined;
     memoryGb?: number;
+    defaultModel?: string;
   } = {},
 ): Promise<Setup> {
   counter += 1;
   const stub = await startStub({
     mode,
     ...(options.memoryGb === undefined ? {} : { memoryGb: options.memoryGb }),
+    ...(options.defaultModel === undefined ? {} : { defaultModel: options.defaultModel }),
   });
   stubs.push(stub);
   const project = path.join(parent, `project-${counter}`);
@@ -520,6 +537,42 @@ describe("the panel's model menu against a server that marks its range", () => {
     assert.equal(small.host.lastState().model, "coder-small");
     const tiny = await setup("range-server", { memoryGb: 4 });
     assert.equal(tiny.host.lastState().model, "coder-mid", "none fits: the default's profile");
+  });
+
+  it("starts on the list's default_model without reading the health (D-121)", async () => {
+    const { host, session } = await setup("range-server", {
+      defaultModel: "coder-small",
+      memoryGb: 128,
+    });
+    assert.equal(host.lastState().model, "coder-small", "the list wins over the memory");
+    assert.equal(
+      host.logs.some((record) => record.call === "health"),
+      false,
+    );
+    const second = new ChatSession(host);
+    sessions.push(second);
+    second.shareFrom(session);
+    assert.equal(host.lastState().model, "coder-small", "a new tab as well");
+    const picked = await setup("range-server", {
+      defaultModel: "coder-small",
+      preferred: "coder-mid",
+    });
+    assert.equal(picked.host.lastState().model, "coder-mid", "the user's pick wins");
+    const desk = await setup("range-server", { defaultModel: "cabinet-tested", memoryGb: 128 });
+    assert.equal(desk.host.lastState().model, "coder-mid", "a cabinet default: D-119 decides");
+    const gone = await setup("range-server", { defaultModel: "coder-gone" });
+    assert.equal(gone.host.lastState().model, "coder-mid", "a default outside the menu");
+  });
+
+  it("reads default_model from the list, and nothing from an empty or odd value (D-121)", () => {
+    const base = { ide_api: 1, features: {}, data: [{ id: "coder-medium" }] };
+    assert.equal(
+      parseModels({ ...base, default_model: "coder-medium" }).defaultModel,
+      "coder-medium",
+    );
+    assert.equal("defaultModel" in parseModels({ ...base, default_model: "" }), false);
+    assert.equal("defaultModel" in parseModels({ ...base, default_model: 3 }), false);
+    assert.equal("defaultModel" in parseModels(base), false);
   });
 
   it("reads the server's memory from its health, and nothing from a bad value (D-119)", async () => {

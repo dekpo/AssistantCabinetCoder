@@ -40,6 +40,7 @@ import {
   choosableLevels,
   modelMenu,
   runtimeLooksDown,
+  listedStartModel,
   startModel,
   type RangeEntry,
   type ReasoningCard,
@@ -2112,8 +2113,11 @@ export class ChatSession {
       // Lot P4a (D-064): the tested range first; a model the menu leaves out is not offered.
       // Lot P7i (server D-170): a model of completion while typing is never a conversation's.
       const menu = modelMenu(result.models.filter((model) => model.completion !== true));
+      // Lot P7m (D-121, server D-171): the editor's default the list names comes first, and then
+      // the health is not read; an older server's list names none, and D-119 decides.
+      const listed = listedStartModel(menu, result.defaultModel);
       let health: HealthFacts = {};
-      if (menu.range.length > 0 && this.needsStartModel(menu.order)) {
+      if (listed === undefined && menu.range.length > 0 && this.needsStartModel(menu.order)) {
         health = await this.serverHealth(resolved.options);
         if (ticket !== this.modelTicket) {
           return;
@@ -2162,7 +2166,7 @@ export class ChatSession {
         : menu.order.length === 0
           ? describeNoModels(this.edition)
           : undefined;
-      this.firstModel = startModel(menu, health.defaultModel, health.memoryGb);
+      this.firstModel = listed ?? startModel(menu, health.defaultModel, health.memoryGb);
       this.chooseModel(this.model, this.firstModel);
       // Lot P3: the catalogue of roles, when the server says it has one.
       this.agentsFeature = result.features.agents;
