@@ -4,6 +4,8 @@
 >
 > **Launched if time allows before the release** (group D of D-090), once P8d is merged into `develop`. It waits for no other project. Written on 17 December 2026.
 
+> **Not carried by the night of 20 to 21 December 2026 (aligned at its end):** its first task is the measure of need on `coder-medium`, and the Mac's server refused every connection all night; with no measure, neither "no gain, no lot" nor the lot itself could be decided, so it was left out whole (D-101). Nothing of it was started. Baseline when it starts: `develop` with the night merged, version 0.42.0, 2 197 tests (2 187 pass, 10 skipped); next free decision D-106, lesson 147, bench task 47.
+
 Branch: `feat/p8k-official-documentation`, from `develop`. Version: the next minor one. Estimate: 6 hours, and 15 minutes of test.
 
 ## Goal and why

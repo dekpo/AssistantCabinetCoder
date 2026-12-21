@@ -1535,9 +1535,15 @@
    */
   const COMPOSER_FOCUS_MS = 1000;
   let composerWanted = 0;
+  // Go to the Last Answer has the same moment to cross (the morning's human test of P8j): the
+  // heading it focused, given the focus again when the page gets it back.
+  let headingWanted = 0;
+  let wantedHeading = null;
 
   function focusComposer() {
     composerWanted = Date.now() + COMPOSER_FOCUS_MS;
+    headingWanted = 0;
+    wantedHeading = null;
     input.focus();
   }
 
@@ -1547,6 +1553,8 @@
     post({ type: "panelFocus" });
     if (Date.now() < composerWanted) {
       input.focus();
+    } else if (Date.now() < headingWanted && wantedHeading !== null) {
+      wantedHeading.focus({ preventScroll: true });
     }
   });
   window.addEventListener("blur", function () {
@@ -1755,6 +1763,67 @@
     return button;
   }
 
+  /** Lot P8i: the classes of the pieces of a coloured block, by `highlight.TOKEN_KINDS`. */
+  const TOKEN_CLASSES = [
+    undefined,
+    "tok-comment",
+    "tok-string",
+    "tok-number",
+    "tok-keyword",
+    "tok-name",
+  ];
+
+  /**
+   * Lot P8i: the code of a block, in coloured pieces when the extension sent them and they cover
+   * the text exactly; plain otherwise. Each piece is text, never markup.
+   */
+  function codeNode(block) {
+    const node = el("code");
+    const text = String(block.text);
+    const spans = block.spans;
+    let covered = 0;
+    let usable = Array.isArray(spans) && spans.length % 2 === 0;
+    if (usable) {
+      for (let index = 0; index < spans.length; index += 2) {
+        const kind = spans[index];
+        const length = spans[index + 1];
+        if (!Number.isInteger(kind) || kind < 0 || kind >= TOKEN_CLASSES.length) {
+          usable = false;
+          break;
+        }
+        if (!Number.isInteger(length) || length <= 0) {
+          usable = false;
+          break;
+        }
+        covered += length;
+      }
+    }
+    if (!usable || covered !== text.length) {
+      node.textContent = text;
+      return node;
+    }
+    let at = 0;
+    for (let index = 0; index < spans.length; index += 2) {
+      const piece = text.slice(at, at + spans[index + 1]);
+      at += spans[index + 1];
+      const kind = TOKEN_CLASSES[spans[index]];
+      node.append(kind === undefined ? document.createTextNode(piece) : el("span", kind, piece));
+    }
+    return node;
+  }
+
+  /** Lot P8i: a word button of a code block's bar, naming the block as the copy icon does. */
+  function codeAction(className, labelKey, titleKey, type, place) {
+    const button = el("button", "code-action " + className, label(labelKey));
+    button.title = label(titleKey);
+    const turn = place.turn;
+    const code = place.code;
+    button.addEventListener("click", function () {
+      post({ type: type, turn: turn, block: code });
+    });
+    return button;
+  }
+
   /** `place` counts the code blocks of one answer: `{ turn, code }`. */
   function blockNode(block, place) {
     if (block.kind === "table") {
@@ -1786,12 +1855,22 @@
         bar.append(el("span", "code-language", block.language));
       }
       if (place && Number.isInteger(place.turn)) {
+        // Lot P8i: the block's text goes to the editor; the extension takes it from its own copy.
+        bar.append(codeAction("insert-code", "insertCode", "insertCodeTitle", "insertCode", place));
+        bar.append(
+          codeAction("new-code-file", "newCodeFile", "newCodeFileTitle", "newCodeFile", place),
+        );
+        if (state.diagrams === true && String(block.language).toLowerCase() === "mermaid") {
+          bar.append(
+            codeAction("open-diagram", "openDiagram", "openDiagramTitle", "openDiagram", place),
+          );
+        }
         bar.append(copyButton(place.turn, place.code));
         place.code += 1;
       }
       wrapper.append(bar);
       const pre = el("pre");
-      pre.append(el("code", undefined, block.text));
+      pre.append(codeNode(block));
       wrapper.append(pre);
       return wrapper;
     }
@@ -2778,6 +2857,28 @@
       });
       menu.append(item);
     }
+    // Lot P8g (D-102): keep the message as a rule, where the editor can show its box.
+    if (turn.menu && turn.menu.remember === true) {
+      menu.append(el("div", "message-menu-separator"));
+      const item = el("button", "message-menu-item remember");
+      item.setAttribute("role", "menuitem");
+      item.setAttribute("data-action", "remember");
+      item.setAttribute("aria-disabled", "false");
+      const text = el("span", "message-menu-text");
+      text.append(
+        el("span", "message-menu-name", label("rememberThis")),
+        el("span", "message-menu-line", label("rememberThisLine")),
+      );
+      item.append(text);
+      item.addEventListener("click", function () {
+        closeMessageMenu(false);
+        post({ type: "remember", turn: index });
+      });
+      item.addEventListener("keydown", function (event) {
+        onMessageMenuKey(event, menu, button);
+      });
+      menu.append(item);
+    }
     // Lot P5b: a command ran after this message: going back does not undo what it did.
     if (turn.menu && turn.menu.commands === true) {
       menu.append(el("div", "message-menu-note", label("commandsAfter")));
@@ -2847,6 +2948,89 @@
     }
   }
 
+  /** Lot P8j: the elements below `root`, depth first (texts left out). */
+  function elementsOf(root) {
+    const out = [];
+    for (const child of Array.from(root.children)) {
+      if (child.nodeType === 1) {
+        out.push(child, ...elementsOf(child));
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Lot P8j (D-105): where the keyboard is in the conversation, said so that it survives a redraw:
+   * the message, and the element's kind and rank among its kind in that message. `undefined` when
+   * the focus is elsewhere (the composer, a menu): a redraw then never moves it.
+   */
+  function focusPlace() {
+    const active = document.activeElement;
+    if (!active || !turnsView.contains(active)) {
+      return undefined;
+    }
+    const turn = turnNodes.findIndex(function (node) {
+      return node === active || node.contains(active);
+    });
+    if (turn < 0) {
+      return undefined;
+    }
+    const same = elementsOf(turnNodes[turn]).filter(function (node) {
+      return node.tagName === active.tagName && node.className === active.className;
+    });
+    return {
+      turn: turn,
+      tag: active.tagName,
+      kind: active.className,
+      rank: same.indexOf(active),
+    };
+  }
+
+  /**
+   * Lot P8j: the keyboard back on the same element of the same message, or on the message's
+   * heading when that element is gone (a card answered), never lost to the page's body. Nothing
+   * when the focus is already in the conversation (a restorer of a lot before put it there).
+   */
+  function restoreFocus(place) {
+    if (place === undefined) {
+      return;
+    }
+    const now = document.activeElement;
+    if (now && turnsView.contains(now)) {
+      return;
+    }
+    const node = turnNodes[place.turn];
+    if (node === undefined) {
+      return;
+    }
+    const elements = elementsOf(node);
+    const same = elements.filter(function (element) {
+      return element.tagName === place.tag && element.className === place.kind;
+    });
+    const target =
+      place.rank >= 0 && same[place.rank] !== undefined
+        ? same[place.rank]
+        : elements.find(function (element) {
+            return element.className === "turn-heading";
+          });
+    if (target !== undefined) {
+      target.focus({ preventScroll: true });
+    }
+  }
+
+  /**
+   * Lot P8j (D-105): a message's heading, for a screen reader alone: no text of its own (what the
+   * message says stays its text), its name is its label; Go to the Last Answer focuses it.
+   */
+  function turnHeading(name) {
+    const heading = el("div", "turn-heading");
+    heading.setAttribute("role", "heading");
+    heading.setAttribute("aria-level", "2");
+    heading.setAttribute("aria-label", name);
+    heading.tabIndex = -1;
+    return heading;
+  }
+
   /** One turn; `index` is its place in the conversation, which names its code blocks. */
   function turnNode(turn, index) {
     if (turn.role === "user") {
@@ -2854,6 +3038,9 @@
       if (Array.isArray(turn.images) && turn.images.length > 0) {
         node.append(userImages(turn.images, index));
       }
+      // Lot P8j (D-105): the heading a screen reader jumps to; after the images, which stay the
+      // message's first part (they sit above its text).
+      node.append(turnHeading(label("headingYou")));
       node.append(el("div", "user-text", turn.text));
       // Lot P2f: the files and folders the message referred to, as small marks.
       if (Array.isArray(turn.mentions) && turn.mentions.length > 0) {
@@ -2871,6 +3058,12 @@
     }
     const node = el("div", "turn assistant" + (turn.pending ? " pending" : ""));
     node.title = turn.model;
+    // Lot P8j (D-105): the answer's heading names the model that wrote it.
+    node.append(
+      turnHeading(
+        label("headingAnswer") + (typeof turn.model === "string" ? " " + turn.model : ""),
+      ),
+    );
     // Lot P2d: the summary of the earlier messages, folded, above the answer it was written for.
     if (turn.summary && typeof turn.summary.title === "string") {
       const fold = el("details", "summary");
@@ -2922,6 +3115,17 @@
       }
       work.append(inner);
       node.append(work);
+      // Lot P8g (step 0, D-102): the questions the user answered stay in sight, below the line.
+      if (Array.isArray(turn.answered) && turn.answered.length > 0) {
+        const answered = el("div", "answered-questions");
+        for (const call of turn.answered) {
+          if (call && call.question && typeof call.question.question === "string") {
+            const status = CALL_STATUSES.indexOf(call.status) >= 0 ? call.status : "done";
+            answered.append(questionNode(call, status));
+          }
+        }
+        node.append(answered);
+      }
     } else {
       appendSteps(body, steps, index, place);
       // Lot P2s: the reasoning that came before the final text, folded, above it.
@@ -3085,6 +3289,8 @@
 
   function drawTurns() {
     const follow = nearBottom();
+    // Lot P8j (D-105): where the keyboard was in the conversation, if it was there at all.
+    const keyboardPlace = focusPlace();
     // Lot P4i: each line of images keeps its scroll position through the redraw, and an image that
     // had the focus keeps it.
     const scrolled = [];
@@ -3146,6 +3352,8 @@
         row.scrollLeft = place.left;
       }
     }
+    // Lot P8j: the keyboard goes back where it was; the restorers below, more precise, come after.
+    restoreFocus(keyboardPlace);
     if (focused !== undefined && thumbButtons.get(focused) !== document.activeElement) {
       thumbButtons.get(focused).focus({ preventScroll: true });
     }
@@ -3488,7 +3696,13 @@
       remove.addEventListener("click", function () {
         post({ type: "deleteConversation", id: entry.id });
       });
-      row.append(open, remove);
+      // Lot P8i (D-104): the conversation as a Markdown file, saved where the user says.
+      const exported = el("button", "entry-export", label("exportConversation"));
+      exported.title = label("exportConversationTitle");
+      exported.addEventListener("click", function () {
+        post({ type: "exportConversation", id: entry.id });
+      });
+      row.append(open, exported, remove);
       historyView.append(row);
       historyRows.push({ row: row, title: folded(entry.title || label("untitled")) });
     }
@@ -3599,6 +3813,28 @@
     if (announced !== word) {
       announced = word;
       statusView.textContent = word;
+    }
+  }
+
+  /**
+   * Lot P8j (D-105): once, when an answer of the conversation shown ends, a screen reader hears
+   * how: finished, its note (stopped, cut, at the step limit) or its failure's sentence. Nothing on
+   * a tab change (the other conversation did not just end) nor while the work goes on.
+   */
+  function announceEnd(wasBusy, sameConversation) {
+    if (!wasBusy || busy() || !sameConversation) {
+      return;
+    }
+    const last = state.turns[state.turns.length - 1];
+    if (!last || last.role !== "assistant") {
+      return;
+    }
+    if (typeof last.failure === "string" && last.failure !== "") {
+      announce(label("announceFailed") + " " + last.failure);
+    } else if (NOTES[last.note]) {
+      announce(label(NOTES[last.note]));
+    } else {
+      announce(label("announceFinished"));
     }
   }
 
@@ -4218,6 +4454,14 @@
   }
 
   function onState(next) {
+    // Lot P8j (D-105): the end of an answer is said only for the conversation that was shown (a
+    // new one gets its id when first saved).
+    const before = state;
+    const wasBusy = busy();
+    const sameConversation =
+      before !== undefined &&
+      !tabEntered &&
+      (before.conversationId === undefined || before.conversationId === next.conversationId);
     state = next;
     pruneImages();
     if (typeof next.draft === "string") {
@@ -4226,6 +4470,7 @@
     }
     drawAll();
     syncViewer();
+    announceEnd(wasBusy, sameConversation);
     // Lot P4e: a tab just entered is shown from its end.
     if (tabEntered) {
       tabEntered = false;
@@ -4238,6 +4483,7 @@
     if (state === undefined) {
       return;
     }
+    const wasBusy = busy();
     state.turns[message.index] = message.turn;
     // Lot P4f: the server's sentence was for the phase that has just ended.
     if (state.phase !== message.phase) {
@@ -4249,16 +4495,20 @@
     if (message.index === state.turns.length - 1) {
       liveCommand = undefined;
     }
+    // Lot P8j (D-105): the keyboard keeps its place when the answer it is in is drawn again.
+    const keyboardPlace = focusPlace();
     const node = turnNode(message.turn, message.index);
     const old = turnNodes[message.index];
     if (old) {
       old.replaceWith(node);
       turnNodes[message.index] = node;
+      restoreFocus(keyboardPlace);
       showNewestOutput();
     } else {
       drawTurns();
     }
     drawControls();
+    announceEnd(wasBusy, true);
     // After the controls: the phase line gets its text there, and the lines below their size.
     if (follow) {
       scrollToEnd();
@@ -4516,6 +4766,9 @@
       maxImageBytes = Number(message.maxImageBytes) || 0;
       tooLongSentence = String(message.tooLong || "");
       attachmentsDrawn = undefined;
+      // Lot P8j (D-105): the conversation is a region a screen reader can name and jump to.
+      turnsView.setAttribute("role", "region");
+      turnsView.setAttribute("aria-label", label("turnsLabel"));
       drawTabs();
       drawAll();
     } else if (message.type === "tabs") {
@@ -4541,8 +4794,41 @@
       // Lot P4d: Focus Input (Lot P4i: an enlarged image closes first, it keeps the composer closed).
       closeViewer();
       focusComposer();
+    } else if (message.type === "focusAnswer") {
+      // Lot P8j (D-105): Go to the Last Answer.
+      closeViewer();
+      focusLastAnswer();
     }
   });
+
+  /**
+   * Lot P8j (D-105): the heading of the conversation's last answer takes the focus, the answer is
+   * brought into view; with no answer yet, the composer takes it.
+   */
+  function focusLastAnswer() {
+    for (let index = turnNodes.length - 1; index >= 0; index--) {
+      const node = turnNodes[index];
+      if (node && node.className.split(" ").includes("assistant")) {
+        const heading = elementsOf(node).find(function (element) {
+          return element.className === "turn-heading";
+        });
+        if (heading !== undefined) {
+          // Only the list of messages scrolls: the page itself never moves (the morning's human
+          // test of P8j: the browser's scroll into view moved the whole page and cut its top bar).
+          if (typeof node.getBoundingClientRect === "function") {
+            turnsView.scrollTop +=
+              node.getBoundingClientRect().top - turnsView.getBoundingClientRect().top;
+          }
+          composerWanted = 0;
+          headingWanted = Date.now() + COMPOSER_FOCUS_MS;
+          wantedHeading = heading;
+          heading.focus({ preventScroll: true });
+          return;
+        }
+      }
+    }
+    focusComposer();
+  }
 
   showLocalError("");
   notice.hidden = true;

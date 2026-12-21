@@ -44,6 +44,15 @@ export type WebviewMessage =
   | { type: "showDiff" }
   /** Lot P1: copy a code block, named by its turn and its rank among that answer's code blocks. */
   | { type: "copyCode"; turn: number; block: number }
+  /**
+   * Lot P8i: a code block put at the editor's cursor, in a new untitled file, or (a `mermaid`
+   * block) drawn by VS Code's Markdown preview; named as `copyCode` names it.
+   */
+  | { type: "insertCode"; turn: number; block: number }
+  | { type: "newCodeFile"; turn: number; block: number }
+  | { type: "openDiagram"; turn: number; block: number }
+  /** Lot P8i: a saved conversation exported as Markdown, from History. */
+  | { type: "exportConversation"; id: string }
   /** Lot P2a: an image pasted in the composer, as base64 text (checked again by the extension). */
   | { type: "attachImage"; mediaType: ImageMediaType; data: string }
   /** Lot P2a: the attach button; the extension opens the editor's file dialog. */
@@ -130,6 +139,11 @@ export type WebviewMessage =
   | { type: "emptyCommandList" }
   /** Lot P5b: copy the text of the whole answer at turn `turn`, as the model wrote it. */
   | { type: "copyAnswer"; turn: number }
+  /**
+   * Lot P8g (D-102): **Remember this** in the menu of the user's message at turn `turn`: the user
+   * corrects the sentence and chooses where it is kept; nothing is kept without that choice.
+   */
+  | { type: "remember"; turn: number }
   /**
    * Lot P8a (D-092): **Check now** under the answer at turn `turn`, whose change was not checked:
    * sends `/fix-tests` as the user's own message. Nothing is sent unless that answer is still the
@@ -420,6 +434,7 @@ export function parseWebviewMessage(value: unknown): WebviewMessage | undefined 
         : undefined;
     }
     case "openConversation":
+    case "exportConversation":
     case "deleteConversation": {
       const id = record["id"];
       return exactKeys(record, ["type", "id"]) &&
@@ -436,7 +451,10 @@ export function parseWebviewMessage(value: unknown): WebviewMessage | undefined 
         ? { type, model }
         : undefined;
     }
-    case "copyCode": {
+    case "copyCode":
+    case "insertCode":
+    case "newCodeFile":
+    case "openDiagram": {
       const turn = record["turn"];
       const block = record["block"];
       return exactKeys(record, ["type", "turn", "block"]) && isIndex(turn) && isIndex(block)
@@ -444,6 +462,7 @@ export function parseWebviewMessage(value: unknown): WebviewMessage | undefined 
         : undefined;
     }
     case "copyAnswer":
+    case "remember":
     case "checkNow": {
       const turn = record["turn"];
       return exactKeys(record, ["type", "turn"]) && isIndex(turn) ? { type, turn } : undefined;
@@ -861,7 +880,7 @@ export type ViewTurn =
        * `summarize` when the messages before it can be summarised; absent while an answer comes.
        * Lot P5b: `commands` when a command ran after the message (its changes are not undone).
        */
-      menu?: { code?: true; summarize?: true; commands?: true };
+      menu?: { code?: true; summarize?: true; commands?: true; remember?: true };
       /** Lot P2k: the messages before this one were summarised at the user's request. */
       summarized?: true;
       /** Lot P2f: the references of the message (`@`), as small marks under it. */
@@ -910,6 +929,12 @@ export type ViewTurn =
        * line that closes it ("Worked 2 min 14 s, 18 steps"), which folds its steps.
        */
       worked?: string;
+      /**
+       * Lot P8g (step 0 of the night, D-102): the cards of the questions the user answered in an
+       * answer whose steps are folded, drawn below its closing line, out of the fold; absent
+       * otherwise. Those calls are then not in `steps`.
+       */
+      answered?: ViewCall[];
       /**
        * Lot P4f: where the answer's time went, as the server measured it (a sentence from
        * `messages.ts`), once the answer has ended; absent when the server sends no durations.
@@ -1068,6 +1093,11 @@ export interface ViewState {
    * sentence with its figures (never a name or a text); absent when nothing is held.
    */
   held?: string;
+  /**
+   * Lot P8i: `true` when VS Code itself draws a `mermaid` block (its built-in Mermaid Markdown
+   * Features), so the page offers **Open the Diagram**; absent: the block stays code.
+   */
+  diagrams?: true;
   /** Lot P4d: `false` when the setting `escapeStops` is off (absent: Escape stops the answer). */
   escapeStops?: false;
   /**
@@ -1152,6 +1182,11 @@ export type HostMessage =
   | { type: "insert"; texts: string[]; attachFiles?: true }
   /** Lot P4d: Focus Input, the composer takes the focus. */
   | { type: "focus" }
+  /**
+   * Lot P8j (D-105): Go to the Last Answer, the heading of the conversation's last answer takes
+   * the focus (the composer's when there is none yet).
+   */
+  | { type: "focusAnswer" }
   /** Lot P6b: where the dictation stands, and the text it gave, put at the caret, never sent. */
   | { type: "dictation"; dictation: ViewDictation }
   | { type: "dictated"; text: string }

@@ -867,3 +867,27 @@ Two corrections followed, each measured with 5 runs: refusing an aliased rename 
 20 December 2026, the human test of Lot P8f. Steps 1 and 2 pasted a request the bench had seen draw a card 3 times in 5, and asked the owner to try again up to three times when no card came. In the real panel, answering in French, it drew one in five. The owner did not know a try had failed, took the plan's buttons for the card, and pasted the same text again and again; one try went out in the wrong mode; the one card she answered was folded out of sight; and after the reload seven conversations had the same title. She found the test disordered, rightly. The steps were rewritten so that the text asks the model to ask, and each conversation begins with its own words; all six steps then passed at the first try.
 
 **Rule:** a human test checks what the product does with a behaviour, not how often a model shows it (that is the bench's measure). A step that needs the model to do something gives a text that asks for it plainly; every conversation of a test has a title of its own; and the agent checks after each step, before the next, that what the step needs really happened, and says so to the owner in one line.
+
+## 144. A user's gesture written through the model's edit path
+
+20 December 2026, the night of P8g. **Remember this** first wrote the project's `AGENTS.md` by calling `applyProposal` from the session, the path of the model's edits after Accept. The full suite failed on the guard of `test/agent-guards.test.ts` that counts those calls (two: Accept and the safe Auto). The guard was right to fail: it holds that nothing reaches the files by that path without the review of an edit the model proposed. The same night, the message menu's new entry would have broken two tests that pin its six entries; it was made to show only where the host can show its box, as **Open the plan** was in P8f.
+
+**Rule:** a change of a file that the user asks for by a gesture of the panel gets a host capability of its own, named for that gesture, never the model's edit path; before adding to a drawn list (a menu, a row of buttons), search the tests for its count (`grep -rn "message-menu-item" test`) and add the entry only where a new host field says it can act.
+
+## 145. A key that is free is free on the user's keyboard, and a shell is not an editing tool
+
+20 December 2026, the night of P8h. The night's rule took the first free key of three. VS Code's bundle showed `ctrl+alt+e` free, but on Windows Ctrl+Alt is AltGr, and AltGr+E is the euro sign of the owner's French keyboard: the binding would have taken a character from her typing in every file. The same night, a `sed -i` meant as a quick change of two import lines ran on a tracked source file, which lessons 125 and 142 forbid; it did no harm, read at once in the diff, but only by luck. And the editor's context menu, asked by the lot, was refused by a test of P5c that pins that menu to the review's commands.
+
+**Rule:** a key is chosen free in VS Code's own bindings (its bundle, read on the day) **and** on the keyboards of the users: no `ctrl+alt+<letter>` that AltGr turns into a character on a French or German layout. A tracked file is changed with the editing tool, even for one line; a shell command that writes is never typed for a source file. Before adding to a menu of the manifest, search the tests for that menu's name (`grep -rn "editor/context" test`).
+
+## 146. A headless browser is a window that never has the focus
+
+20 December 2026, the night of P8j. The agent's walk of the panel in headless Edge first found eleven buttons that showed no focus at all. The page was right: a headless page is never the focused window, so `:focus-visible` (and `:focus`) never match there, whatever the script focuses. The measure, not the panel, was blind; read as it stood, it would have sent the night into restyling buttons that were fine, or worse, into a test that passes on a style the user never sees.
+
+**Rule:** a check of focus in a headless browser first turns on the DevTools protocol's `Emulation.setFocusEmulationEnabled` (the bench's `openPage(..., focused)`), and a measure that finds a fault everywhere at once is suspected before the code is.
+
+## 147. The agent can play a human test in the real editor, and still not hear it
+
+21 December 2026, the morning of the night's lots. The owner asked for the morning to run to the end without a question. The agent started the test profile's VS Code with its DevTools port and played the four human tests itself: real key presses and clicks (`Input.dispatchKeyEvent`, `Input.dispatchMouseEvent`, in CSS pixels, the screen being at 125 %), the panel's page read inside its two frames, a screenshot read after each step. It found five faults the night's fake document could not show (a file written but not shown, a UTC day, a word cut in a narrow bar, the focus lost after a command, a pill wider than the panel) and two test steps that could not be played as written. What it could not do: a native save box (the profile used VS Code's own, `files.simpleDialog.enable`), and the Narrator's voice, which no protocol carries.
+
+**Rule:** before a human test goes to the owner, the agent plays it in the real editor through the test window's DevTools port (the test profile only, never the owner's own editor) and corrects what it finds; the owner's part is then what needs a person: a voice, a feeling, a judgement of taste. A step the agent played is recorded as played by the agent, never as the owner's.

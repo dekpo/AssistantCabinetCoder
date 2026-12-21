@@ -10,6 +10,7 @@ import {
   type MachineCode,
 } from "./codes";
 import { CHANNEL_REASONS } from "./channel";
+import { INPLACE_ENDS } from "./inplace";
 import { CHECKPOINT_ACTIONS, EDIT_RISKS, MODES } from "./modes";
 
 export const CALL_NAMES = [
@@ -45,6 +46,12 @@ export const CALL_NAMES = [
   "status",
   // Lot P6b: a dictation through the desktop application (its end and its length, never its text).
   "dictation",
+  // Lot P8g (D-102): Remember this (`insert=1` when a line was kept, 0 otherwise), never the text.
+  "remember",
+  // Lot P8h (D-103): an edit in place, how it ended (`end=`) and its counts, never a text.
+  "edit_in_place",
+  // Lot P8i (D-104): a conversation exported (`insert=1` when written, `chars=` its length).
+  "export",
 ] as const;
 export type CallName = (typeof CALL_NAMES)[number];
 
@@ -314,7 +321,10 @@ export interface CallRecord {
   promptMs?: number | undefined;
   thinkMs?: number | undefined;
   outputMs?: number | undefined;
-  /** Lot P6b: on `call=dictation`, how it ended (`LOG_DICTATION_ENDS`) and how long it listened. */
+  /**
+   * Lot P6b: on `call=dictation`, how it ended (`LOG_DICTATION_ENDS`) and how long it listened;
+   * Lot P8h: on `call=edit_in_place`, how it ended (`inplace.INPLACE_ENDS`).
+   */
   end?: string | undefined;
   audioMs?: number | undefined;
   /**
@@ -508,7 +518,8 @@ export function formatCallLine(record: CallRecord, now: Date): string {
     [
       "end",
       typeof record.end === "string"
-        ? (oneOf(record.end, LOG_DICTATION_ENDS) ?? "other")
+        ? (oneOf(record.end, record.call === "edit_in_place" ? INPLACE_ENDS : LOG_DICTATION_ENDS) ??
+          "other")
         : undefined,
     ],
   ];

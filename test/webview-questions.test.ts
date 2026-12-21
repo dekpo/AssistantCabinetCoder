@@ -144,6 +144,69 @@ describe("the card of a question", () => {
   });
 });
 
+describe("a question answered in a folded answer (the night's step 0)", () => {
+  const answeredCall = (question: ViewQuestion): Record<string, unknown> => ({
+    icon: "tool",
+    label: AGENT_PANEL.toolQuestion,
+    target: question.question,
+    status: "done",
+    note: "answered",
+    group: "groupQuestion",
+    question,
+  });
+  const read = {
+    icon: "read",
+    label: "Read",
+    target: "src/a.js",
+    status: "done",
+    note: "1 line",
+    group: "groupRead",
+  };
+  const folded = (question: ViewQuestion): FakeWindow => {
+    const window = page();
+    draw(window, {
+      role: "assistant",
+      model: "cabinet-code",
+      blocks: [],
+      pending: false,
+      note: undefined,
+      failure: undefined,
+      worked: "Worked 2 s, 3 steps",
+      steps: [
+        { blocks: [], calls: [read] },
+        { blocks: [], calls: [] },
+        { blocks: [], calls: [read] },
+      ],
+      answered: [answeredCall(question)],
+    });
+    return window;
+  };
+  const done: ViewQuestion = { question: "Which store?", choices: ASKED.choices };
+
+  it("draws the card below the line that closes the answer, out of the fold", () => {
+    const window = folded({ ...done, chosen: 1 });
+    const card = one(window, "question-call");
+    assert.equal(one(window, "work").byClass("question-call").length, 0);
+    assert.equal(card.parent?.className, "answered-questions");
+    assert.equal(one(window, "question-text").textContent, "Which store?");
+    const buttons = window.app.byClass("question-choice");
+    assert.equal(buttons[1]?.className.includes("chosen"), true);
+    // The rest of the work stays folded behind its line.
+    assert.equal(one(window, "work").byClass("tool-call").length > 0, true);
+  });
+
+  it("shows the words given, or that the user let the agent decide", () => {
+    const words = folded({ ...done, text: "IndexedDB" });
+    assert.equal(
+      one(words, "question-answer").textContent,
+      `${QUESTION_PANEL.questionYouAnswered}IndexedDB`,
+    );
+    const skipped = folded({ ...done, skipped: true });
+    assert.equal(one(skipped, "question-answer").textContent, QUESTION_PANEL.questionSkipped);
+    assert.equal(one(skipped, "work").byClass("question-call").length, 0);
+  });
+});
+
 describe("the plan's buttons", () => {
   const plan = (more: Record<string, unknown>): FakeWindow => {
     const window = page();

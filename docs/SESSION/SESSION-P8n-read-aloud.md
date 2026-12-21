@@ -2,6 +2,8 @@
 
 > **Do not launch before the desktop project has answered** `docs/handoffs/DESKTOP.md` section 19 in its `docs/handoffs/CODER-EXTENSION.md`, and a build of it offers the verb. Written on 20 December 2026, at the owner's wish, after P8e. The contract it writes wins over this file. Its place in `docs/AUDIT-FEATURES.md` section 10.10: after P8j (the keyboard and screen readers), whose announcements it reuses.
 
+> **Aligned at the end of the night of 20 to 21 December 2026:** P8j is done (0.42.0, D-105), on `feat/p8-night` until the morning's merge. What this lot reuses from it: in `media/panel.js`, `announce(word)` (the live region, said only when the word changes) and `announceEnd(wasBusy, sameConversation)` (once at the end of an answer of the conversation shown: finished, its note, or its failure; nothing on a tab change); the texts in `messages.ACCESS_PANEL`. The alerts read aloud should follow the same events (the phase `approval` for a card waiting, the end of an answer), on the extension's side rather than the page's, since a tab not shown is read too. Baseline: version 0.42.0, 2 197 tests (2 187 pass, 10 skipped); next free decision D-106, lesson 147, bench task 47.
+
 Branch: `feat/p8n-read-aloud`, from `develop`. Version: the next one. Estimate: one day, and 20 minutes of test.
 
 ## Goal and why

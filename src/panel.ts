@@ -17,6 +17,7 @@ import {
   ChatSession,
   type EditorSource,
   type PickedImage,
+  type SessionHost,
   type SessionResolution,
   type SessionWorkspace,
 } from "./session";
@@ -65,6 +66,19 @@ export interface PanelDeps {
   escapeStops?(): boolean | undefined;
   /** Lot P6b: opens the desktop application's channel, for a dictation. */
   openChannel?(): Promise<Channel>;
+  /** Lot P8g (D-102): the user's own rules file, read by `extension`. */
+  userRules?(): Promise<string | undefined>;
+  /** Lot P8g: Remember this: the editor's box and its list of places, in `extension`. */
+  askRemember?: SessionHost["askRemember"];
+  /** Lot P8g: a line added to the user's own rules file, in `extension`. */
+  rememberForUser?(fileLine: string): Promise<boolean>;
+  /** Lot P8g: the project's memory file written at the user's click, in `extension`. */
+  rememberInProject?: SessionHost["rememberInProject"];
+  /** Lot P8i (D-104): a code block to the editor, a diagram drawn, an export saved, in `extension`. */
+  insertCode?: SessionHost["insertCode"];
+  openUntitled?: SessionHost["openUntitled"];
+  openDiagram?: SessionHost["openDiagram"];
+  saveExport?: SessionHost["saveExport"];
 }
 
 /** Where the conversations of this window are saved: the workspace's private storage. */
@@ -125,6 +139,14 @@ export function registerChatView(
     ...(deps.notify === undefined ? {} : { notify: deps.notify }),
     ...(deps.platform === undefined ? {} : { platform: deps.platform }),
     ...(deps.escapeStops === undefined ? {} : { escapeStops: deps.escapeStops }),
+    ...(deps.userRules === undefined ? {} : { userRules: deps.userRules }),
+    ...(deps.askRemember === undefined ? {} : { askRemember: deps.askRemember }),
+    ...(deps.rememberForUser === undefined ? {} : { rememberForUser: deps.rememberForUser }),
+    ...(deps.rememberInProject === undefined ? {} : { rememberInProject: deps.rememberInProject }),
+    ...(deps.insertCode === undefined ? {} : { insertCode: deps.insertCode }),
+    ...(deps.openUntitled === undefined ? {} : { openUntitled: deps.openUntitled }),
+    ...(deps.openDiagram === undefined ? {} : { openDiagram: deps.openDiagram }),
+    ...(deps.saveExport === undefined ? {} : { saveExport: deps.saveExport }),
     // Lot P2g: shows the view (its composer gets the references Alt+K and Add to Chat put in).
     revealView: () => {
       void vscode.commands.executeCommand(`${VIEW_ID}.focus`);
@@ -144,7 +166,8 @@ export function registerChatView(
     },
     // Lot P8f (D-100): the question with choices is offered in Plan only: in the other modes
     // `coder-medium` asked in at most 4 of 15 unclear requests (the rule wanted 10).
-    makeSession: (host) => new ChatSession(host, { offerQuestions: "plan" }),
+    // Lot P8f: questions in Plan only; Lot P8g (D-102): the rules of a file's folder with its result.
+    makeSession: (host) => new ChatSession(host, { offerQuestions: "plan", folderRules: true }),
     ...(deps.openChannel === undefined ? {} : { openChannel: deps.openChannel }),
     // Lot P6b: the editor's own `focusedView` stays empty for a view like this one (measured on
     // VS Code 1.143.1), so the page says it, and the condition of the panel's key is ours.

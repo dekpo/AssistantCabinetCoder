@@ -424,6 +424,53 @@ describe("the question with choices in the panel", () => {
     assert.equal(resultsOf(run.bodies[4]).at(-1), TOO_MANY_QUESTIONS_RESULT);
   });
 
+  it("keeps an answered card out of the fold of a long answer (the night's step 0)", async () => {
+    const read: Call = { name: "read_file", args: { path: "src/a.js" } };
+    const run = await setup([[read], [ASK], [read], { text: "Done with the server." }], "plan");
+    const sent = run.session.receive({ type: "send", text: "add a cart" });
+    const ask = await waitForCard(run.host);
+    await run.session.receive({ type: "questionAnswer", ask, choice: 1 });
+    await sent;
+    const turn = run.host.state().turns.at(-1);
+    assert.ok(turn?.role === "assistant");
+    assert.equal(typeof turn.worked, "string");
+    // The card stands below the line, whole with its choice; the fold holds the rest only.
+    assert.equal(turn.answered?.length, 1);
+    assert.equal(turn.answered?.[0]?.question?.chosen, 1);
+    assert.equal(turn.answered?.[0]?.question?.question, QUESTION.question);
+    const folded = (turn.steps ?? []).flatMap((round) => round.calls);
+    assert.equal(
+      folded.some((call) => call.question !== undefined),
+      false,
+    );
+    assert.equal(folded.length, 2);
+  });
+
+  it("leaves a stopped question and a short answer as they were drawn", async () => {
+    const short = await setup([[ASK], { text: "OK." }], "plan");
+    const sent = short.session.receive({ type: "send", text: "add a cart" });
+    const ask = await waitForCard(short.host);
+    await short.session.receive({ type: "questionAnswer", ask, skip: true });
+    await sent;
+    const turn = short.host.state().turns.at(-1);
+    assert.ok(turn?.role === "assistant");
+    // Two steps: nothing is folded, the card stays in its step.
+    assert.equal(turn.worked, undefined);
+    assert.equal(turn.answered, undefined);
+    assert.equal(callsOf(short.host.state())[0]?.question?.skipped, true);
+
+    const read: Call = { name: "read_file", args: { path: "src/a.js" } };
+    const stopped = await setup([[read], [read], [ASK]], "plan");
+    const going = stopped.session.receive({ type: "send", text: "add a cart" });
+    await waitForCard(stopped.host);
+    await stopped.session.receive({ type: "stop" });
+    await going;
+    const ended = stopped.host.state().turns.at(-1);
+    assert.ok(ended?.role === "assistant");
+    // A card that has no answer is folded with the rest.
+    assert.equal(ended.answered, undefined);
+  });
+
   it("keeps the answer with the conversation, read back strictly", async () => {
     const run = await setup([[ASK], { text: "OK." }], "manual");
     const sent = run.session.receive({ type: "send", text: "add a cart" });

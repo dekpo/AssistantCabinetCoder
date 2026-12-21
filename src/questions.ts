@@ -138,9 +138,12 @@ export function answerResult(question: Question, answer: QuestionAnswer): string
   }
 }
 
-/** Skip: the model decides, says what it chose, and goes on. */
+/**
+ * Skip: the model decides, says what it chose, and goes on; since the night of P8g (D-102) it first
+ * reads what the work needs, as a model that plans after a Skip without reading was seen to do.
+ */
 export const SKIPPED_RESULT =
-  "The user left the choice to you: decide yourself, say in your answer what you chose and why, and go on.";
+  "The user left the choice to you: decide yourself, say in your answer what you chose and why, and go on. Before you plan or change anything, read in the project the files the work needs.";
 /** A fourth question in one answer. */
 export const TOO_MANY_QUESTIONS_RESULT = `Not asked: you already asked ${MAX_QUESTIONS} questions in this answer. Decide yourself, say in your answer what you chose and why, and go on.`;
 /** A second question in the same step, before the first was answered. */

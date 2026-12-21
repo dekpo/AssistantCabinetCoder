@@ -26,7 +26,13 @@ export type Block =
   | { kind: "paragraph"; inlines: Inline[] }
   | { kind: "heading"; level: number; inlines: Inline[] }
   | { kind: "list"; ordered: boolean; start: number; items: ListItem[] }
-  | { kind: "code"; language: string; text: string }
+  | {
+      kind: "code";
+      language: string;
+      text: string;
+      /** Lot P8i: the colours of a closed block, `highlight.highlight`'s pieces; absent: plain. */
+      spans?: number[];
+    }
   | { kind: "table"; align: Align[]; header: Inline[][]; rows: Inline[][][] };
 
 export const MAX_INDENT = 4;
@@ -112,6 +118,14 @@ function fitRow(cells: string[], width: number): Inline[][] {
 
 /** The blocks of a text. */
 export function renderBlocks(text: string): Block[] {
+  return renderText(text).blocks;
+}
+
+/**
+ * Lot P8i: the blocks of a text, and whether its last code block is still open (an answer still
+ * streaming): such a block is not coloured until its fence closes.
+ */
+export function renderText(text: string): { blocks: Block[]; open: boolean } {
   const blocks: Block[] = [];
   const lines = text.replace(/\r\n?/g, "\n").split("\n");
   let paragraph: string[] = [];
@@ -224,12 +238,13 @@ export function renderBlocks(text: string): Block[] {
     }
     paragraph.push(line);
   }
+  const open = fence !== undefined;
   if (fence !== undefined) {
     // An unclosed fence (an answer still streaming, or a model's slip) runs to the end.
     blocks.push({ kind: "code", language: fence.language, text: fence.lines.join("\n") });
   }
   flush();
-  return blocks;
+  return { blocks, open };
 }
 
 /** Markers for which a forward search already failed: searching again from later cannot succeed. */
