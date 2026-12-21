@@ -1,6 +1,6 @@
 # Lot P7j, the building: the tools of other programs (MCP servers)
 
-> **Waits for the owner's reading of `docs/MCP-DESIGN.md`** (P7j's rule: no code of the extension before she has read the design; kept by D-106 point 4). Do not launch it before her yes, written in D-111 or a decision after it. Written on 21 December 2026 by the day session (D-111).
+> **The owner said yes on 21 December 2026** to the design of `docs/MCP-DESIGN.md`, as summarised to her by the coordinating agent: only the user adds a program (Manage > Tools of Other Programs, its command shown in full before the first start), a project only proposes; every call on a card with its arguments in full, Run, Reject, Allow this tool for this conversation, Auto still asks, nothing in Plan; at most 10 foreign tools in one request; the README says that a program added runs with the user's rights; the rule "the extension starts no process itself" (D-073) changes for the programs the user added only. **Launch it.** Its first step writes her yes as the next free decision (D-114, unless a later file took it), before any code. Written on 21 December 2026 by the day session (D-111).
 
 Branch: `feat/p7j-mcp`, from `develop`. Version: the next minor one. Estimate: 10 hours, split in two chats if it grows (the list and the process first, the panel's card second), and 20 minutes of test.
 
