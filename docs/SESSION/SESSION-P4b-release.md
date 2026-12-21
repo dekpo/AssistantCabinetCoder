@@ -1,6 +1,15 @@
 # Lot P4b: security review, release 1.0.0 and the full human test
 
-> **DO NOT LAUNCH YET (the owner, 17 December 2026, in the afternoon, D-090).** The release waits for the lots P7d to P8m, in the order of `docs/AUDIT-FEATURES.md` section 10.10; the last one before this file is `SESSION-P8m-dress-rehearsal.md`, which aligns it. No date below holds: 24 December 2026 is the wish, January 2027 is accepted. The note (5) below on the server's `edition` goes to `SESSION-P8e-finish.md`.
+> **READY TO LAUNCH (the owner, 22 December 2026, after P8m's merge into `develop` at `80d22b7`; it lifts the "do not launch yet" of 17 December, D-090).** Baseline on `develop`: **2 407 tests, 0 fail** on the Windows PC. **The owner's answers, given before the start (write them as this lot's first decision, D-123):**
+>
+> 1. **Version 1.0.0.**
+> 2. **Windows in the human test: yes**, after the Mac, on the Windows PC.
+> 3. **Source maps: left out of the package.**
+> 4. **Every finding of `docs/SECURITY.md` is fixed with its test** (F1 to F16 and what **Still to review** finds); none is left without a fix unless a fix is impossible, and then it is written down for the owner's decision at the human test, not asked before.
+> 5. **The lot runs in two parts.** **Part 1, without a question to the owner** (she validated every recommendation): the security review and its fixes, the README's leftovers, the package of the day and its file list, size and SHA-256, the documents, and `docs/human-tests/P4b-release.md` prepared. Every choice the agent makes is marked **(chosen)** in D-123 and listed in the final report of part 1; the agent never ends its turn while part 1 is unfinished, and gives no question in the thread. **Part 2, with the owner:** the full human test (Mac, then Windows), the Trusted Publishing set up by her clicks one step per message (D-133), her yes to the pipeline file, her yes to the exact `.vsix` (its SHA-256), her own tag, then the checks of both public pages.
+> 6. **The release is the last lot before 1.0, not the last lot of the product:** what waits for the desktop 0.3.0's installers (web pages, searches of known sites, reading aloud) is seen after them, in a lot of its own, and not counted as a fault here.
+>
+> The earlier note, kept for the record: **DO NOT LAUNCH YET (the owner, 17 December 2026, in the afternoon, D-090).** The release waits for the lots P7d to P8m, in the order of `docs/AUDIT-FEATURES.md` section 10.10; the last one before this file is `SESSION-P8m-dress-rehearsal.md`, which aligns it. No date below holds: 24 December 2026 is the wish, January 2027 is accepted. The note (5) below on the server's `edition` goes to `SESSION-P8e-finish.md`.
 
 > **Aligned by the dress rehearsal, Lot P8m (the night of 21 to 22 December 2026, D-122), after P4b-prep.** **Version 0.50.0.** **Baseline: the full suite on `develop` with P8m and P4b-prep together** (its count in `docs/human-tests/P8m-dress-rehearsal.md`); next free decision **D-123** (P4b-prep took D-130 to D-133), **lesson 161** (P4b-prep took 170 to 172), bench task 50. Done by P8m and struck from what is left to P4b: the 16 GB sentence in `messages.PANEL.noModelsPersonal`; the compatibility rows P8m saw (VS Code 1.151.1 on Windows 11, the server's package 0.1.21). To add to this lot:
 >
@@ -166,7 +175,7 @@ Branch: `feat/p4b-release`, from `develop` once `feat/p4f-parallel-tabs-and-phas
    - Then the same on the Windows PC with Git Bash commands, if the owner wants: check the editor door on the MSI first.
 6. **Documents**: decisions, lessons, `docs/ARCHITECTURE.md`, `docs/handoffs/SERVER.md` (the release and its compatibility table for the server's guide), `docs/SESSION/PLAN-EXTENSION.md`.
 
-## Open questions (ask at the start, recommended option first)
+## Open questions (answered by the owner on 22 December 2026: see the note at the top; do not ask them again)
 
 1. **The version**: 1.0.0 (recommended: every planned lot is in), or 0.24.0 until the Windows test passes.
 2. **Windows in this lot's human test**: yes, after the Mac (recommended if the PC is at hand), or a later lot.
