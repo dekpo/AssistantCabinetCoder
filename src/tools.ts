@@ -52,6 +52,14 @@ import {
 } from "./problems";
 import { READ_WEB_PAGE, READ_WEB_PAGE_DEFINITION, READ_WEB_PAGE_PROMPT } from "./pages";
 import {
+  isSearchSite,
+  SEARCH_WEB,
+  SEARCH_WEB_DEFINITION,
+  SEARCH_WEB_PROMPT,
+  UNKNOWN_SITE_RESULT,
+  type SearchSite,
+} from "./search";
+import {
   DELETED_COPY_RESULT,
   OPEN_REPOSITORY,
   OPEN_REPOSITORY_DEFINITION,
@@ -173,7 +181,9 @@ export type ToolName =
   // Lot P8f: a question with choices, in every mode, whatever the role.
   | typeof ASK_USER
   // Lot P7d: a web page read by the desktop application, in every mode, when it reads pages.
-  | typeof READ_WEB_PAGE;
+  | typeof READ_WEB_PAGE
+  // Lot P7k: a search inside a known site, through the same reader, with the panel's option.
+  | typeof SEARCH_WEB;
 
 /**
  * Lot P7f (D-093): delete a file, move a file, rename a name in every file. Offered only where the
@@ -303,6 +313,7 @@ export function systemPromptFor(
   skillsTool = false,
   questionsTool = false,
   webTool = false,
+  searchTool = false,
 ): string {
   const start =
     mode === "plan" ? PROMPT_PLAN : appliesAtOnce(mode) ? PROMPT_AT_ONCE : PROMPT_MANUAL;
@@ -323,6 +334,8 @@ export function systemPromptFor(
     ...(questionsTool ? [ASK_USER_PROMPT] : []),
     // Lot P7d: a page is read in every mode, Plan included.
     ...(webTool ? [READ_WEB_PAGE_PROMPT] : []),
+    // Lot P7k: a search in every mode too.
+    ...(searchTool ? [SEARCH_WEB_PROMPT] : []),
   ].join(" ");
 }
 
@@ -695,6 +708,7 @@ export function toolDefinitionsFor(
   skills: readonly Skill[] = [],
   questions = false,
   web = false,
+  search = false,
 ): readonly ToolDefinition[] {
   const commandsTool = commands !== undefined && mode !== "plan";
   const filesTool = files && mode !== "plan";
@@ -714,7 +728,8 @@ export function toolDefinitionsFor(
     !filesTool &&
     skills.length === 0 &&
     !questions &&
-    !web
+    !web &&
+    !search
   ) {
     return tools;
   }
@@ -734,6 +749,8 @@ export function toolDefinitionsFor(
     ...(questions ? [ASK_USER_DEFINITION as unknown as ToolDefinition] : []),
     // Lot P7d: the last, so that every other tool keeps its place.
     ...(web ? [READ_WEB_PAGE_DEFINITION as unknown as ToolDefinition] : []),
+    // Lot P7k: after the page, so that every other tool keeps its place.
+    ...(search ? [SEARCH_WEB_DEFINITION as unknown as ToolDefinition] : []),
   ];
 }
 
@@ -762,7 +779,8 @@ export type ToolRequest =
   | { tool: "rename_symbol"; path: string; line: number; name: string; newName: string }
   | { tool: "use_skill"; name: string }
   | { tool: "ask_user"; question: Question }
-  | { tool: "read_web_page"; url: string; part: number };
+  | { tool: "read_web_page"; url: string; part: number }
+  | { tool: "search_web"; query: string; site: SearchSite };
 
 /** Why a call was not run, or how it failed: a closed list, so it can be logged. */
 export type ToolReason =
@@ -821,8 +839,10 @@ export function isToolName(
   skillsTool = false,
   questionsTool = false,
   webTool = false,
+  searchTool = false,
 ): name is ToolName {
   return (
+    (searchTool && name === SEARCH_WEB) ||
     (webTool && name === READ_WEB_PAGE) ||
     (questionsTool && name === ASK_USER) ||
     (skillsTool && name === USE_SKILL) ||
@@ -906,6 +926,7 @@ export function parseToolCall(
   skillsTool = false,
   questionsTool = false,
   webTool = false,
+  searchTool = false,
 ): ParsedCall {
   if (
     !isToolName(
@@ -921,6 +942,7 @@ export function parseToolCall(
       skillsTool,
       questionsTool,
       webTool,
+      searchTool,
     )
   ) {
     const offered = [
@@ -935,6 +957,7 @@ export function parseToolCall(
       ...(skillsTool ? [USE_SKILL] : []),
       ...(questionsTool ? [ASK_USER] : []),
       ...(webTool ? [READ_WEB_PAGE] : []),
+      ...(searchTool ? [SEARCH_WEB] : []),
     ];
     return {
       ok: false,
@@ -1220,6 +1243,20 @@ export function parseToolCall(
       }
       return { ok: true, request: { tool: name, url: url.trim(), part: part ?? 1 } };
     }
+    case "search_web": {
+      const query = args["query"];
+      const site = args["site"];
+      if (typeof query !== "string" || query.trim() === "") {
+        return invalid("query must be a non-empty string");
+      }
+      if (typeof site !== "string" || !isSearchSite(site.trim())) {
+        return { ok: false, reason: "invalid_arguments", result: UNKNOWN_SITE_RESULT };
+      }
+      return {
+        ok: true,
+        request: { tool: name, query: query.trim(), site: site.trim() as SearchSite },
+      };
+    }
     case "use_skill": {
       const skill = args["name"];
       if (typeof skill !== "string" || skill.trim() === "") {
@@ -1251,12 +1288,17 @@ export function targetOf(name: string, argumentsText: string): string {
     true,
     true,
     true,
+    // Lot P7k: the page keeps its target as before (none); a search shows its words.
+    false,
+    true,
   );
   if (!parsed.ok) {
     return "";
   }
   const request = parsed.request;
   switch (request.tool) {
+    case "search_web":
+      return request.query;
     case "command_output":
       return String(request.number);
     case "use_skill":
@@ -1443,6 +1485,12 @@ export interface ToolDeps {
    * `read_web_page` is an unknown tool.
    */
   readWebPage?(url: string, part: number): Promise<ToolOutcome>;
+  /**
+   * Lot P7k: shows the user the words and the site, then searches it through the desktop
+   * application. Absent (the panel's option off, the application does not read pages, most tests):
+   * `search_web` is an unknown tool.
+   */
+  searchWeb?(query: string, site: SearchSite): Promise<ToolOutcome>;
   /**
    * Lot P7f (D-093): asks the user, or applies at once, a deletion, a move or a rename, as the mode
    * says (a deletion always asks). Absent (the editor cannot, Plan, most tests): the three tools
@@ -2121,6 +2169,7 @@ export async function runToolCall(
     (deps.skills?.offered.length ?? 0) > 0,
     deps.askUser !== undefined,
     deps.readWebPage !== undefined,
+    deps.searchWeb !== undefined,
   );
   if (!parsed.ok) {
     return failure(parsed.reason, parsed.result);
@@ -2276,6 +2325,11 @@ async function run(request: ToolRequest, deps: ToolDeps): Promise<ToolOutcome> {
       return (
         (await deps.readWebPage?.(request.url, request.part)) ??
         failure("unknown_tool", "Error: no web page can be read here.")
+      );
+    case "search_web":
+      return (
+        (await deps.searchWeb?.(request.query, request.site)) ??
+        failure("unknown_tool", "Error: no search can be made here.")
       );
     case "read_file": {
       const document = await fromDesktop(request, deps);

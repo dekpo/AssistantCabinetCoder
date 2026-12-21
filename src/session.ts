@@ -247,6 +247,8 @@ import {
   REPOSITORY_PANEL,
   WEB_NOTES,
   WEB_PANEL,
+  SEARCH_PANEL,
+  describeSearch,
   PROGRAM_PANEL,
   describeProgramCall,
   describeProgramEnd,
@@ -436,6 +438,17 @@ import {
   writtenByUser,
   type WebReader,
 } from "./pages";
+import {
+  QUERY_RESULTS,
+  REFUSED_SEARCH_RESULT,
+  SEARCH_WEB,
+  checkQuery,
+  runSearch,
+  searchFailureResult,
+  searchResult,
+  siteName,
+  type SearchSite,
+} from "./search";
 import {
   FOREIGN_ARGUMENTS_RESULT,
   FOREIGN_TOOLS_PROMPT,
@@ -655,6 +668,8 @@ interface CommandCard {
   about?: readonly string[];
   /** Lot P7d: the card asks for a web page's site: its buttons are Allow this site and Refuse. */
   site?: true;
+  /** Lot P7k: the card shows a search's words (`command`): its buttons are Search and Refuse. */
+  search?: true;
   /**
    * Lot P7j: the card asks for a call to another program's tool (`command` is its arguments); its
    * third button allows the tool (`name`) for the conversation.
@@ -932,10 +947,18 @@ export interface SessionOptions {
    * the panel turns it on.
    */
   offerPrograms?: boolean;
+  /**
+   * Lot P7k: whether `search_web` is offered beside `read_web_page` (`OFFER_SEARCH`); off for a
+   * session built without it (lesson 140), so the requests the tests pin stay as they were; the
+   * panel turns it on.
+   */
+  offerSearch?: boolean;
 }
 
 /** Lot P7j: a session made without the option offers no tool of another program. */
 export const OFFER_PROGRAMS = false;
+/** Lot P7k: a session made without the option offers no search. */
+export const OFFER_SEARCH = false;
 
 /** Lot P8g (D-102): the tools whose result may carry the rules of the file's folder. */
 export const FOLDER_RULES_TOOLS: ReadonlySet<string> = new Set(["read_file", "propose_edit"]);
@@ -1232,6 +1255,7 @@ export class ChatSession {
   private readonly offerQuestions: QuestionModes;
   private readonly folderRules: boolean;
   private readonly offerPrograms: boolean;
+  private readonly offerSearch: boolean;
   private backgroundTimer: ReturnType<typeof setTimeout> | undefined;
   /**
    * Lot P5b: the digest of each file as the agent last read or wrote it, by conversation and path,
@@ -1258,6 +1282,7 @@ export class ChatSession {
     this.offerQuestions = options.offerQuestions ?? OFFER_QUESTIONS;
     this.folderRules = options.folderRules === true;
     this.offerPrograms = options.offerPrograms ?? OFFER_PROGRAMS;
+    this.offerSearch = options.offerSearch ?? OFFER_SEARCH;
     // A command that went on, or ended: the line above the message box, and the end in its thread.
     this.leaveBackground = this.background.onChange(() => {
       if (!this.closing) {
@@ -4422,6 +4447,91 @@ export class ChatSession {
   }
 
   /**
+   * Lot P7k: one `search_web` call. The words leave the computer for the site, so every search is
+   * shown on a card first, in every mode (Auto too): the words in full, the site and its address.
+   * The results come back as material; a page among them is read by `read_web_page`, which asks
+   * for its own site.
+   */
+  private async searchWeb(
+    call: RawToolCall,
+    query: string,
+    site: SearchSite,
+    conversation: Conversation,
+    signal: AbortSignal,
+  ): Promise<ToolOutcome> {
+    const reader = this.host.workspace?.web;
+    if (reader === undefined) {
+      return {
+        status: "failed",
+        result: searchFailureResult("closed"),
+        note: WEB_NOTES.closed,
+        reason: "not_read",
+      };
+    }
+    const checked = checkQuery(site, query);
+    if (!checked.ok) {
+      return {
+        status: "failed",
+        result: QUERY_RESULTS[checked.reason],
+        note: checked.reason === "too_long" ? SEARCH_PANEL.tooLong : SEARCH_PANEL.empty,
+        reason: "invalid_arguments",
+      };
+    }
+    const name = siteName(site);
+    const written = userTexts(conversation).some((text) =>
+      text.toLowerCase().includes(checked.words.toLowerCase()),
+    );
+    lastAsk += 1;
+    const card: CommandCard = {
+      callId: call.id,
+      ask: lastAsk,
+      command: checked.words,
+      folder: "",
+      state: "turn",
+      reasons: [],
+      search: true,
+      about: [
+        SEARCH_PANEL.cardWhere(name, checked.host),
+        SEARCH_PANEL.cardWhat,
+        ...(written ? [] : [SEARCH_PANEL.cardNotWritten]),
+      ],
+    };
+    try {
+      const answer = await this.askCommand(card, signal);
+      if (answer === "stopped") {
+        return { status: "stopped", result: STOPPED_RESULT, note: TOOL_NOTES.stopped };
+      }
+      if (answer === "rejected") {
+        return { status: "rejected", result: REFUSED_SEARCH_RESULT, note: SEARCH_PANEL.refused };
+      }
+    } finally {
+      if (this.card === card) {
+        this.card = undefined;
+      }
+    }
+    this.postState();
+    const found = await runSearch(reader, site, checked.url, signal);
+    if ("failure" in found) {
+      return found.failure === "cancelled"
+        ? { status: "stopped", result: STOPPED_RESULT, note: TOOL_NOTES.stopped }
+        : {
+            status: "failed",
+            result: searchFailureResult(found.failure),
+            note:
+              found.failure === "unreadable" || found.failure === "link_no_text"
+                ? SEARCH_PANEL.unreadable
+                : WEB_NOTES[found.failure],
+            reason: "not_read",
+          };
+    }
+    return {
+      status: "done",
+      result: searchResult(site, checked.host, checked.words, found.results),
+      note: describeSearch(found.results.length, name),
+    };
+  }
+
+  /**
    * Lot P7j (D-114, D-115): a call to a tool of another program. The card shows the program, the
    * tool and the arguments in full, and asks in every mode (Auto too) unless the user allowed the
    * tool for this conversation; the result is bounded and given as material.
@@ -5055,6 +5165,7 @@ export class ChatSession {
         ? { reasons: [...card.about], about: true as const }
         : {}),
       ...(card.site === true ? { site: true as const } : {}),
+      ...(card.search === true ? { search: true as const } : {}),
       ...(card.program === undefined ? {} : { program: true as const }),
       ...(card.state === "asking" && card.about === undefined
         ? {
@@ -5505,6 +5616,7 @@ export class ChatSession {
             tools.some((tool) => tool.function.name === USE_SKILL),
             tools.some((tool) => tool.function.name === ASK_USER),
             tools.some((tool) => tool.function.name === READ_WEB_PAGE),
+            tools.some((tool) => tool.function.name === SEARCH_WEB),
           ),
           this.userRules,
           memory,
@@ -6186,7 +6298,14 @@ export class ChatSession {
       this.questionsTool(mode),
       // Lot P7d: `read_web_page` when the desktop application reads pages, in every mode.
       this.webTool,
+      // Lot P7k: `search_web` beside it, with the panel's option.
+      this.searchTool(),
     );
+  }
+
+  /** Lot P7k: whether `search_web` is offered: the option, and the application reads pages. */
+  private searchTool(): boolean {
+    return this.offerSearch && this.webTool;
   }
 
   /**
@@ -6325,6 +6444,8 @@ export class ChatSession {
           tools.some((tool) => tool.function.name === ASK_USER),
           // Lot P7d: the web page's sentence only with the tool (the application, the role).
           tools.some((tool) => tool.function.name === READ_WEB_PAGE),
+          // Lot P7k: the search's sentence only with the tool (the option, the role).
+          tools.some((tool) => tool.function.name === SEARCH_WEB),
         ) +
           // Lot P7a and P7b: the web and the copied repositories, only once the user named one.
           this.webPart(
@@ -7529,6 +7650,13 @@ export class ChatSession {
                           ? {
                               readWebPage: (url: string, part: number) =>
                                 this.readWebPage(call, url, part, conversation, signal),
+                            }
+                          : {}),
+                        // Lot P7k: a search, with the option, once the application read pages.
+                        ...(this.searchTool() && workspace.web !== undefined
+                          ? {
+                              searchWeb: (query: string, site: SearchSite) =>
+                                this.searchWeb(call, query, site, conversation, signal),
                             }
                           : {}),
                         // Lot P8b (D-094): the skills offered, those the conversation used (their
@@ -9289,6 +9417,13 @@ const TOOL_VIEWS: Record<
     doing: PROGRESS_PANEL.doingWebPage,
     group: "groupWebPage",
   },
+  // Lot P7k: an existing icon, so the pinned icon sets do not change.
+  [SEARCH_WEB]: {
+    icon: "search",
+    label: AGENT_PANEL.toolWebSearch,
+    doing: PROGRESS_PANEL.doingWebSearch,
+    group: "groupWebSearch",
+  },
   // Lot P7g: an existing icon and the commands' words, so the pinned icon sets do not change.
   [COMMAND_OUTPUT]: {
     icon: "tool",
@@ -9480,7 +9615,9 @@ export function viewCall(
     call.name === OPEN_REPOSITORY &&
     (call.status === undefined || (call.command !== undefined && call.command !== "passed"));
   // Lot P7d: a web page shows its card only while the user is asked for its site.
-  const reading = call.name === READ_WEB_PAGE && call.status === undefined;
+  // Lot P7k: and a search only while the user is shown its words.
+  const reading =
+    (call.name === READ_WEB_PAGE || call.name === SEARCH_WEB) && call.status === undefined;
   if (call.name !== RUN_COMMAND && !copying && !reading) {
     return view;
   }

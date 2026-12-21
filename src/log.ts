@@ -93,6 +93,8 @@ export const LOG_TOOL_NAMES = [
   "ask_user",
   // Lot P7d: a web page read by the desktop application; neither its address nor its text is logged.
   "read_web_page",
+  // Lot P7k: a search inside a known site; neither its words nor its site is logged.
+  "search_web",
   "other",
 ] as const;
 /**

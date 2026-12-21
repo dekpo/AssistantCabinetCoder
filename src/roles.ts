@@ -16,6 +16,7 @@ import { cutAtLine, memoryLimitChars } from "./memory";
 import { ALIAS_PATTERN, ROLE_ID_PATTERN } from "./protocol";
 import { ASK_USER } from "./questions";
 import { READ_WEB_PAGE } from "./pages";
+import { SEARCH_WEB } from "./search";
 import { OPEN_REPOSITORY } from "./repositories";
 import { USE_SKILL } from "./skills";
 import { COMPUTE_TABLE } from "./tables";
@@ -180,6 +181,9 @@ export const ROLE_TOOL_WORDS: Readonly<Record<string, readonly ToolName[]>> = {
   // Lot P7d: a web page read by the desktop application; only for a role that names it. Not `web`:
   // `test/roles.test.ts` (Lot P3) holds that word unknown on purpose.
   pages: [READ_WEB_PAGE],
+  // Lot P7k: a search inside a known site; only for a role that names it. Not added to `pages`:
+  // `test/pages.test.ts` (Lot P7d) holds that word to the page alone.
+  websearch: [SEARCH_WEB],
 };
 
 const EVERY_TOOL: readonly ToolName[] = [
@@ -193,6 +197,7 @@ const EVERY_TOOL: readonly ToolName[] = [
   ...FILE_TOOLS,
   USE_SKILL,
   READ_WEB_PAGE,
+  SEARCH_WEB,
 ];
 
 export interface RoleTools {

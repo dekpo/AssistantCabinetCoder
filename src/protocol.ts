@@ -846,6 +846,12 @@ export interface ViewCommand {
    */
   site?: true;
   /**
+   * Lot P7k: the card shows a search before it is sent; `text` is its words in full, its reasons
+   * the site and its address, and its buttons are `COMMAND_PANEL.commandSearch` and
+   * `commandRefuseSearch`.
+   */
+  search?: true;
+  /**
    * Lot P7j (D-115): the card asks for a call to another program's tool; `text` is its arguments in
    * full, and its buttons are Run, Reject and `COMMAND_PANEL.commandAllowTool` (a `commandList`
    * click), which allows the tool for the conversation.

@@ -2075,16 +2075,24 @@
       }
       const actions = el("div", "command-actions");
       actions.append(
-        // Lot P7d: a web page's card asks for its site.
+        // Lot P7d: a web page's card asks for its site. Lot P7k: a search's card, for its words.
         commandButton(
           "run",
-          command.site === true ? "commandAllowSite" : "commandRun",
+          command.site === true
+            ? "commandAllowSite"
+            : command.search === true
+              ? "commandSearch"
+              : "commandRun",
           "commandRun",
           ask,
         ),
         commandButton(
           "reject",
-          command.site === true ? "commandRefuseSite" : "commandReject",
+          command.site === true
+            ? "commandRefuseSite"
+            : command.search === true
+              ? "commandRefuseSearch"
+              : "commandReject",
           "commandReject",
           ask,
         ),

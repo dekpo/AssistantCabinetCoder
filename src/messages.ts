@@ -454,6 +454,8 @@ export const AGENT_PANEL = {
   toolRepository: "Repository",
   // Lot P7d: a web page read by the desktop application.
   toolWebPage: "Web page",
+  // Lot P7k: a search inside a known site, through the desktop application.
+  toolWebSearch: "Web search",
   // Lot P7f: a file deleted, a file moved or renamed, a name renamed everywhere by the editor.
   toolDelete: "Delete",
   toolMove: "Move",
@@ -1359,6 +1361,8 @@ export const PROGRESS_PANEL = {
   doingRepository: "Copying a repository",
   // Lot P7d.
   doingWebPage: "Reading a web page through the desktop application",
+  // Lot P7k.
+  doingWebSearch: "Searching through the desktop application",
   doingDelete: "Preparing a deletion",
   doingMove: "Moving a file",
   doingRename: "Asking the editor to rename",
@@ -1383,6 +1387,8 @@ export const PROGRESS_PANEL = {
   groupRepository: "Opened {n} repositories",
   // Lot P7d.
   groupWebPage: "Read {n} web pages",
+  // Lot P7k.
+  groupWebSearch: "Searched the web {n} times",
   groupDelete: "Deleted {n} files",
   groupMove: "Moved {n} files",
   groupRename: "Renamed {n} names",
@@ -1409,6 +1415,9 @@ export const COMMAND_PANEL = {
   // Lot P7d: the buttons of a web page's card, which asks for a site.
   commandAllowSite: "Allow this site",
   commandRefuseSite: "Refuse",
+  // Lot P7k: the buttons of a search's card, which shows the words before they leave.
+  commandSearch: "Search",
+  commandRefuseSearch: "Refuse",
   // Lot P7j: the third button of the card of another program's tool.
   commandAllowTool: "Allow this tool for this conversation",
   commandOdd: "Characters that may look like others",
@@ -1757,6 +1766,29 @@ export const WEB_NOTES: Record<WebFailure, string> = {
   cancelled: "stopped",
   other: "not read",
 };
+
+/** Lot P7k: the card of a search and the notes of its call. */
+export const SEARCH_PANEL = {
+  /** What leaves, and to whom: the words above, the site and its address here. */
+  cardWhere: (site: string, host: string): string =>
+    `These words are sent to ${site} (${host}), through the desktop application. That site learns that this computer searched for them.`,
+  cardWhat:
+    "The agent gets up to ten results (a title, an address, two lines). To read one of them, it asks for its site as for any web page.",
+  cardNotWritten:
+    "You did not write these words: the agent chose them. Check that they hold nothing of your project that should stay private.",
+  empty: "not searched: no words",
+  tooLong: "not searched: more than 200 characters",
+  refused: "search refused",
+  unreadable: "not searched: the site gave nothing that reads as results",
+} as const;
+
+/** Lot P7k: the note of a search made: how many results, and where. */
+export function describeSearch(count: number, site: string): string {
+  if (count === 0) {
+    return `no result on ${site}`;
+  }
+  return `${String(count)} result${count === 1 ? "" : "s"} on ${site}`;
+}
 
 /** Lot P7d: the note of a page read: its title (or its site), and the part when there are several. */
 export function describePageRead(title: string, part: number, parts: number): string {
