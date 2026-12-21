@@ -1,8 +1,17 @@
 # Lot P7l: hooks, a command of the user's that runs by itself after each edit
 
-> **Asked by the owner on 21 December 2026, for 1.0**, from the design of `docs/MCP-DESIGN.md` section 7 (D-111 point 4: "its own lot after this one"). Written on 21 December 2026 by the chat of P7j. **Launch it after P7i is merged into `develop`** (the two lots share the working folder). Baseline at its start: the version, the tests and the next free decision and lesson as written at the end of `SESSION-P7i-completion.md`'s lot (read the ends of `docs/DECISIONS.md` and `docs/LESSONS.md`; on 21 December 2026 P7k took D-117 and lesson 153, P7i takes the next ones).
+> **Asked by the owner on 21 December 2026, for 1.0**, from the design of `docs/MCP-DESIGN.md` section 7 (D-111 point 4: "its own lot after this one"). Written on 21 December 2026 by the chat of P7j. **Launch it after P7i is merged into `develop`** (the two lots share the working folder). Baseline at its start: the version, the tests and the next free decision and lesson as written at the end of `SESSION-P7i-completion.md`'s lot (read the ends of `docs/DECISIONS.md` and `docs/LESSONS.md`; on 21 December 2026 P7k took D-117 and lesson 153; P7i took D-118, lesson 154 and bench task 48, at version 0.48.0, so this lot starts at D-119, lesson 155, bench task 49 and version 0.49.0).
 
 Branch: `feat/p7l-hooks`, from `develop`. Version: the next minor one. Estimate: 5 hours, and 20 minutes of test.
+
+## Step 0, before the hooks: a new profile starts on the machine's best `coder-*` model (the owner's yes, 21 December 2026)
+
+**Decided by the owner on 21 December 2026** (her answer to D-107 point 2): a new profile, and a new tab without a model picked, starts on **the best code model of the machine, never on a `cabinet-*` alias** (D-035), even when the server names a `cabinet-*` alias as its default and marks it in its coding range. Write her yes as the first decision of this lot, before any code. It was left out of the chat of P7j because P7i was changing the same files at the same time.
+
+- **The rule (recommended, from the facts of 21 December 2026):** among the entries of the coding range (`data[].coding_range`) whose id does not start with `cabinet-` (`models.DESKTOP_ALIAS_PREFIX`), take those whose `profile_gb` fits the server's memory (`GET /health` `recommended_reason.memory_gb`, read in `client.getHealth` beside `default_model_alias`), then the largest `profile_gb`, then the lowest `rank`. Without the memory: the entry of rank 1 at the `profile_gb` of the server's default when that default is in the range, else the first `coder-*` entry of the range. Without any such entry: as today (the range's first, then the list's first). A model the user picked is always kept (unchanged).
+- **What it gives on 21 December 2026:** the Mac's server (128 GB, default `cabinet-small` at 16 GB rank 2) starts on `coder-large` (32 GB, rank 1, it sees); this PC's server lists only `coder-mini` and starts on it.
+- **The existing tests that change, named by the owner's yes:** in `test/models.test.ts`, the assertion `startModel(menu, "cabinet-small")` equal to `"cabinet-small"` in "starts a new profile on the server's default when it is of the range", and the panel tests that expect `STUB_RANGE_DEFAULT` (`cabinet-tested`) as the start model ("lists the range first, hides the unmarked cabinet alias, and starts on the default" and "starts a new tab on the server's default model as well (Lot P6a)"). Change only those assertions and say so in the decision; the stub may give its health a `recommended_reason.memory_gb`.
+- The README's sentence on the model a new workspace starts on is corrected the same way.
 
 ## Goal and why
 
@@ -32,7 +41,7 @@ The most asked hook of the reference assistants (Claude Code, Cursor, Codex) is 
 
 ## Files it may change
 
-`src/commands.ts`, a new `src/hooks.ts` if the pure part grows, `src/session.ts`, `src/modes.ts`, `src/protocol.ts`, `src/messages.ts`, `src/log.ts`, `src/extension.ts`, `src/panel.ts`, `media/panel.js`, `media/panel.css`, the tests in `test/`, the bench in `test/bench/`, `package.json` and `package-lock.json` (the version), `README.md`, `AGENTS.md` (the identifiers row), `docs/ARCHITECTURE.md`, `docs/DECISIONS.md`, `docs/LESSONS.md`, `docs/human-tests/P7l-hooks.md`, and the next prompt file to align. Existing tests changed only for the version (`test/manifest.test.ts`, the bench's `extensionVersion`), named in the decision.
+For step 0: `src/models.ts`, `src/client.ts`, `test/stub-gateway/` (the health's memory), the three named assertions of `test/models.test.ts`. For the hooks: `src/commands.ts`, a new `src/hooks.ts` if the pure part grows, `src/session.ts`, `src/modes.ts`, `src/protocol.ts`, `src/messages.ts`, `src/log.ts`, `src/extension.ts`, `src/panel.ts`, `media/panel.js`, `media/panel.css`, the tests in `test/`, the bench in `test/bench/`, `package.json` and `package-lock.json` (the version), `README.md`, `AGENTS.md` (the identifiers row), `docs/ARCHITECTURE.md`, `docs/DECISIONS.md`, `docs/LESSONS.md`, `docs/human-tests/P7l-hooks.md`, and the next prompt file to align. Existing tests changed only for the version (`test/manifest.test.ts`, the bench's `extensionVersion`), named in the decision.
 
 ## Done means
 
