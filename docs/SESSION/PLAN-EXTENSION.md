@@ -95,6 +95,7 @@ Lot P2 of the table below is split in two, each about six hours (practice 3):
 | P7i | `feat/p7i-completion` | Completion while typing | next minor | prompt ready; waits for the server's route and its measure (`SERVER.md` section 29) | `SESSION-P7i-completion.md` |
 | P7j | `feat/p7j-mcp-design` | MCP servers (a design first), then hooks | next minor | prompt ready; the owner answered (D-090); waits for nothing | `SESSION-P7j-mcp.md` |
 | P7k | `feat/p7k-web-search` | A web search | next minor | prompt ready; known documentation sites first (D-090); waits for P7d | `SESSION-P7k-web-search.md` |
+| P7l | `feat/p7l-hooks` | Hooks: a command of the user's list run by itself after each applied edit (D-111 point 4, `docs/MCP-DESIGN.md` section 7) | next minor | prompt ready (21 December 2026, the owner wants it in 1.0); after P7i is merged; waits for nothing on the server or the desktop | `SESSION-P7l-hooks.md` |
 | P8a | `feat/p8a-verification-report` | What was checked, said by the panel from the facts; a tool call lost by the engine | next minor | prompt ready; after P7g | `SESSION-P8a-verification-report.md` |
 | P8b | `feat/p8b-skills` | Skills that the model chooses by itself (the open standard Agent Skills) | next minor | prompt ready; after P7f | `SESSION-P8b-skills-by-the-model.md` |
 | P8c | `feat/p8c-real-tasks` | Eight real tasks on the bench, scored by running them | unchanged | prompt ready; after P8b; the Mac for half a day | `SESSION-P8c-real-tasks-bench.md` |
