@@ -982,6 +982,12 @@ Two corrections followed, each measured with 5 runs: refusing an aliased rename 
 
 **Rule:** a decision about how something is published is checked against each store's own current page, its first publication included, before it is written as a rule; what the pages do not say is written as an open question for the owner's test, not as a fact.
 
+## 163. A public repository is no way to carry a key to another machine
+
+22 December 2026, Lot P4b, part 2. To let the PC's agent reach the Mac, the agent wrote the PC's SSH public key, the Mac's account name and the command that adds it into a tracked file, and the owner pushed it, so that she could open it on the Mac through GitHub. The repository is public. A public key opens nothing by itself, but it says which machine trusts which, and it had no place in a public history: the commit was taken off the branch and pushed again, and the agent took back its access to the Mac. The owner also said she does not send screenshots from the Mac: the Mac's part is played by an agent on the Mac.
+
+**Rule:** no key and nothing about how one of the owner's machines reaches another (keys, the accounts they open, the commands that allow them) goes into a tracked file of a public repository; the agent checks whether a repository is public before it uses it to carry anything. Work on another machine is given to an agent on that machine, through a prompt the owner carries, not to remote control from this one.
+
 ## 170. A lot file that names a tool's file must be checked against the tool first
 
 21 December 2026, Lot P4b-prep. The lot file asked for a `.vscodeignore`; the repository already had the allow-list `files` in `package.json`, and `@vscode/vsce` refuses a package that has both. Written from the general practice of extensions, the plan never looked at this repository's manifest nor at the pinned tool's code.
