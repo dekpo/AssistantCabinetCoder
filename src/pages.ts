@@ -177,8 +177,26 @@ export interface WebCallRecord {
 }
 
 /**
+ * Lot P4b (finding F12 of `docs/SECURITY.md`): a site that is an address in figures (IPv4 or IPv6),
+ * this computer, or a name of a private network (one word, `.local`, `.internal`, `.lan`,
+ * `.home.arpa`, `.localhost`): its card says so, and it is never allowed again from a saved
+ * conversation.
+ */
+export function isPrivateSite(site: string): boolean {
+  const host = site.toLowerCase().replace(/^\[|\]$/g, "");
+  return (
+    /^[\d.]+$/.test(host) ||
+    host.includes(":") ||
+    host === "localhost" ||
+    !host.includes(".") ||
+    /\.(local|internal|lan|home\.arpa|localhost|intranet|corp)$/.test(host)
+  );
+}
+
+/**
  * The sites the user allowed in a conversation: those of the pages it read (the address asked and
- * the one reached). Kept with the conversation's own calls, never beyond it.
+ * the one reached). Kept with the conversation's own calls, never beyond it. Since Lot P4b (F12)
+ * the session leaves out of it the private sites of `isPrivateSite`, which are asked again.
  */
 export function allowedSites(calls: readonly WebCallRecord[]): Set<string> {
   const sites = new Set<string>();

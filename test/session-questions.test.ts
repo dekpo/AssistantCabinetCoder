@@ -254,7 +254,10 @@ function resultsOf(body: ChatBody | undefined): string[] {
 
 /** Waits until the page was sent a question that takes clicks; its number. */
 async function waitForCard(host: Host, after = 0): Promise<number> {
-  for (let tries = 0; tries < 2000; tries += 1) {
+  // Lot P4b (D-123): bounded in time, not in turns of the event loop, which a loaded computer
+  // spends faster than the session works (the Mac's flaky runs of 21 December 2026).
+  const started = Date.now();
+  while (Date.now() - started < 10_000) {
     const last = host.posted.filter((message) => message.type === "state").pop();
     if (last?.type === "state") {
       const turn = last.state.turns.at(-1);
@@ -265,7 +268,7 @@ async function waitForCard(host: Host, after = 0): Promise<number> {
         return open.question.ask;
       }
     }
-    await new Promise((resolve) => setImmediate(resolve));
+    await new Promise((resolve) => setTimeout(resolve, 2));
   }
   throw new Error("no question card");
 }

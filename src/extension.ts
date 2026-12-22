@@ -28,7 +28,7 @@ import { CabinetError, codeOf } from "./codes";
 import {
   CompletionDesk,
   isLanguageOn,
-  isSecretName,
+  completionPlace,
   whyNotAsk,
   type CompletionModel,
 } from "./completion";
@@ -45,7 +45,13 @@ import {
   type UserTerminals,
 } from "./commands";
 import { createDesktopBridge, nodeDesktopFiles, openDesktopIndex } from "./desktop";
-import { discoverServer, readTextFile, type NoServerReason, type Target } from "./discovery";
+import {
+  discoverServer,
+  readSettingsFile,
+  readTextFile,
+  type NoServerReason,
+  type Target,
+} from "./discovery";
 import {
   debounce,
   excludePatterns,
@@ -70,6 +76,8 @@ import {
   REVIEW_EDITOR,
   STATUS_LABELS,
   STATUS_TOOLTIP,
+  isPlainNetworkAddress,
+  statusTooltip,
   CODE_PANEL,
   COMPLETION_STATUS,
   HOOK_MANAGE,
@@ -2077,15 +2085,11 @@ function completionFeature(
   const settings = (): vscode.WorkspaceConfiguration => vscode.workspace.getConfiguration(PREFIX);
   /** The file may be completed: not a secret's, not left out by the editor's or Git's rules. */
   const fileAllowed = async (document: vscode.TextDocument): Promise<boolean> => {
-    if (document.uri.scheme !== "file") {
-      return true;
-    }
-    if (isSecretName(document.uri.path.split("/").pop() ?? "")) {
-      return false;
-    }
+    // Lot P4b (F5): never outside the workspace folders, never a secret's path.
     const folder = vscode.workspace.getWorkspaceFolder(document.uri);
-    if (folder === undefined) {
-      return true;
+    const place = completionPlace(document.uri.scheme, document.uri.path, folder !== undefined);
+    if (place !== "rules" || folder === undefined) {
+      return place === "on";
     }
     const relative = vscode.workspace.asRelativePath(document.uri, false);
     if (excluded(relative)) {
@@ -2263,7 +2267,8 @@ export function activate(context: vscode.ExtensionContext): void {
       autoDiscover: config.get<boolean>("autoDiscover", true),
       platform: process.platform,
       env: process.env,
-      readText: (file) => readTextFile(file),
+      // Lot P4b (F13): a settings file any account can change decides nothing.
+      readText: (file) => readSettingsFile(file, process.platform),
     });
     if (!outcome.ok) {
       return outcome;
@@ -2598,6 +2603,7 @@ export function activate(context: vscode.ExtensionContext): void {
     if (ticket !== refreshCounter) {
       return;
     }
+    status.tooltip = statusTooltip(resolved.ok ? resolved.target.url : undefined);
     if (!resolved.ok) {
       void chatView.session.refreshModels();
       completion.update(undefined);
@@ -2636,7 +2642,7 @@ export function activate(context: vscode.ExtensionContext): void {
       return;
     }
     const input = await vscode.window.showInputBox({
-      prompt: UI.keyPrompt,
+      prompt: isPlainNetworkAddress(resolved.target.url) ? UI.keyPromptPlain : UI.keyPrompt,
       placeHolder:
         resolved.target.edition === "personal" ? UI.keyPlaceholderPersonal : UI.keyPlaceholder,
       password: true,
@@ -2708,7 +2714,12 @@ export function activate(context: vscode.ExtensionContext): void {
       (_progress, token) => checkConnection(resolved.options, toSignal(token)),
     );
     showState(stateFromCode(report.failure?.code));
-    const text = formatReport(report, resolved.target.url, resolved.target.edition);
+    const text = formatReport(
+      report,
+      resolved.target.url,
+      resolved.target.edition,
+      resolved.target.source === "installation",
+    );
     const code = report.failure?.code;
     const actions =
       code === "key_needed"
@@ -2907,7 +2918,10 @@ export function activate(context: vscode.ExtensionContext): void {
       PROGRAM_MANAGE.confirmTitle(name),
       {
         modal: true,
-        detail: PROGRAM_MANAGE.confirmDetail(commandLine(command, args), Object.keys(env)),
+        detail:
+          proposed === undefined
+            ? PROGRAM_MANAGE.confirmDetail(commandLine(command, args), Object.keys(env))
+            : PROGRAM_MANAGE.confirmProposalDetail(commandLine(command, args), env),
       },
       PROGRAM_MANAGE.confirmButton,
     );

@@ -39,6 +39,7 @@ export const EDIT_RISKS = [
   "repository_internals",
   "editor_settings",
   "instructions_file",
+  "runs_later",
   "empties_file",
   "large_deletion",
   "not_read",
@@ -137,16 +138,56 @@ export function pathRisk(display: string): EditRisk | undefined {
   if (isSecretName(name) || folders.some((folder) => SECRET_FOLDERS.has(folder))) {
     return "secret_file";
   }
-  if (folders.includes(".git")) {
+  // Lot P4b (finding F3 of `docs/SECURITY.md`): a file named `.git` can point to another folder
+  // as the repository, whose settings would then start a program at the editor's next `git status`.
+  if (folders.includes(".git") || name === ".git") {
     return "repository_internals";
   }
   if (folders.includes(".vscode")) {
     return "editor_settings";
   }
-  if (INSTRUCTION_FILES.has(name)) {
+  if (INSTRUCTION_FILES.has(name) || steersAgent(segments)) {
     return "instructions_file";
   }
+  if (runsLater(segments)) {
+    return "runs_later";
+  }
   return undefined;
+}
+
+/**
+ * Lot P4b (finding F4): the project's files that steer the agent or the panel: its skills, its `/`
+ * commands, the agents' folders and a proposing `mcp.json` at the folder's root.
+ */
+function steersAgent(segments: readonly string[]): boolean {
+  const [first, second] = segments;
+  return (
+    first === ".agents" ||
+    first === ".claude" ||
+    (segments.length === 1 && first === "mcp.json") ||
+    (first === ".github" &&
+      second !== undefined &&
+      /^(copilot-instructions\.md|prompts|agents|instructions)$/.test(second))
+  );
+}
+
+/**
+ * Lot P4b (finding F4): files another program runs later by itself: a pipeline, git's hooks, the
+ * shell's folder settings, a workspace file's tasks and settings, a development container.
+ */
+function runsLater(segments: readonly string[]): boolean {
+  const [first, second] = segments;
+  const name = segments[segments.length - 1] ?? "";
+  return (
+    (first === ".github" && second === "workflows") ||
+    first === ".husky" ||
+    first === ".githooks" ||
+    first === ".devcontainer" ||
+    name === ".envrc" ||
+    name === ".devcontainer.json" ||
+    name === ".gitlab-ci.yml" ||
+    name.endsWith(".code-workspace")
+  );
 }
 
 /**

@@ -171,6 +171,21 @@ function inside(root: string, candidate: string): boolean {
   );
 }
 
+/** Lot P4b (F2): a Windows device path, `\\?\...` or `\\.\...`, in either slash. */
+const DEVICE_PATH = /^[\\/]{2}[?.][\\/]/;
+
+/**
+ * Lot P4b (F2): whether a path lies inside a folder by its name alone, as the system compares names
+ * (`path.relative`, without case on Windows); nothing is read.
+ */
+function insideByName(root: string, candidate: string): boolean {
+  const relative = path.relative(root, candidate);
+  return (
+    relative === "" ||
+    (relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative))
+  );
+}
+
 function displayOf(root: string, absolute: string): string {
   const relative = path.relative(root, absolute);
   return relative === "" ? "." : relative.split(path.sep).join("/");
@@ -208,7 +223,17 @@ export async function resolvePath(
   if (wanted.length > MAX_PATH_CHARS || wanted.includes("\0")) {
     throw new WorkspaceError("invalid_path");
   }
+  // Lot P4b (finding F2 of `docs/SECURITY.md`): a device path (`\\?\`, `\\.\`) is refused, and a
+  // path is compared with the folders by name before any disk access, so that a network path
+  // (`\\host\share`) outside them never makes the system open a connection to that host.
+  if (DEVICE_PATH.test(wanted)) {
+    throw new WorkspaceError("invalid_path");
+  }
   const candidate = path.isAbsolute(wanted) ? path.resolve(wanted) : path.resolve(first, wanted);
+  const named = [...roots.map((root) => path.resolve(root)), ...folders];
+  if (!named.some((root) => insideByName(root, candidate))) {
+    throw new WorkspaceError("outside_workspace");
+  }
   let absolute: string;
   let exists = true;
   try {

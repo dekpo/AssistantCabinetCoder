@@ -128,6 +128,14 @@ export function copyCommand(address: RepositoryAddress): string {
     "-c filter.lfs.required=false",
     "-c filter.lfs.smudge=",
     "-c filter.lfs.process=",
+    // Lot P4b (finding F10 of `docs/SECURITY.md`): the user's global git settings are set aside: no
+    // hook runs (a folder that holds none), no transport but HTTPS, a redirect followed only on the
+    // first request (a renamed repository still copies), and no file system monitor is started.
+    "-c core.hooksPath=/dev/null",
+    "-c core.fsmonitor=false",
+    "-c protocol.allow=never",
+    "-c protocol.https.allow=always",
+    "-c http.followRedirects=initial",
     "clone --depth 1 --single-branch --no-tags",
     address.url,
     repositoryRoot(address.name),

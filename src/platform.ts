@@ -232,6 +232,16 @@ export function desktopChannelPlaces(
  * the editor writes a drive in lower case (`c:\`) and the disk gives it in upper case (`C:\`), so a
  * comparison of the texts never matched there.
  */
+/**
+ * Lot P4b (finding F13 of `docs/SECURITY.md`): whether a server's settings file may decide where
+ * the extension connects. On macOS and Linux a file every account of the computer can write is
+ * refused (its mode's bit for others). Windows' rights cannot be read with Node's own modules: its
+ * file is trusted as the installer left it.
+ */
+export function settingsFileTrusted(nodePlatform: string, mode: number): boolean {
+  return platformKind(nodePlatform) === "windows" || (mode & 0o002) === 0;
+}
+
 export function samePath(a: string, b: string, nodePlatform: string): boolean {
   if (platformKind(nodePlatform) !== "windows") {
     return a === b;

@@ -121,6 +121,9 @@ export function contentSecurityPolicy(cspSource: string, nonce: string): string 
     `img-src ${cspSource}`,
     `font-src ${cspSource}`,
     `script-src 'nonce-${nonce}'`,
+    // Lot P4b (finding F11 of `docs/SECURITY.md`): these two do not fall back to `default-src`.
+    "base-uri 'none'",
+    "form-action 'none'",
   ].join("; ");
 }
 

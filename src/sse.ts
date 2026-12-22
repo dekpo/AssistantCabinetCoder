@@ -32,9 +32,19 @@ export type SseEvent =
       busy?: BusyNumbers;
     };
 
+/**
+ * Lot P4b (finding F9 of `docs/SECURITY.md`): the most characters one event may hold, its lines
+ * and the line still being received together. A faulty server's endless line ends the stream as
+ * damaged instead of growing the memory without end.
+ */
+export const MAX_EVENT_CHARS = 16 * 1024 * 1024;
+
 export class SseParser {
   private buffer = "";
   private dataLines: string[] = [];
+  private dataChars = 0;
+  /** How much of `buffer` is known to hold no line end, so it is not searched again. */
+  private scanned = 0;
   private finished = false;
 
   /** True once `[DONE]` or an error event was seen: nothing after it is read. */
@@ -55,6 +65,7 @@ export class SseParser {
       }
       const line = this.buffer.slice(0, end.index);
       this.buffer = this.buffer.slice(end.index + end.length);
+      this.scanned = 0;
       const event = this.readLine(line);
       if (event !== undefined) {
         events.push(event);
@@ -63,6 +74,13 @@ export class SseParser {
         }
       }
     }
+    if (!this.finished && this.buffer.length + this.dataChars > MAX_EVENT_CHARS) {
+      this.finished = true;
+      this.buffer = "";
+      this.dataLines = [];
+      this.dataChars = 0;
+      events.push({ kind: "error", code: "invalid_stream" });
+    }
     return events;
   }
 
@@ -70,16 +88,22 @@ export class SseParser {
   end(): SseEvent[] {
     this.buffer = "";
     this.dataLines = [];
+    this.dataChars = 0;
+    this.scanned = 0;
     return [];
   }
 
   private nextLineEnd(): { index: number; length: number } | undefined {
-    const match = /\r\n|\n|\r/.exec(this.buffer);
+    const pattern = /\r\n|\n|\r/g;
+    pattern.lastIndex = this.scanned;
+    const match = pattern.exec(this.buffer);
     if (match === null) {
+      this.scanned = this.buffer.length;
       return undefined;
     }
     // A lone CR at the very end may be the first half of a CRLF split across chunks.
     if (match[0] === "\r" && match.index + 1 === this.buffer.length) {
+      this.scanned = match.index;
       return undefined;
     }
     return { index: match.index, length: match[0].length };
@@ -102,6 +126,7 @@ export class SseParser {
       value = value.slice(1);
     }
     this.dataLines.push(value);
+    this.dataChars += value.length + 1;
     return undefined;
   }
 
@@ -111,6 +136,7 @@ export class SseParser {
     }
     const data = this.dataLines.join("\n");
     this.dataLines = [];
+    this.dataChars = 0;
     if (data === "[DONE]") {
       this.finished = true;
       return { kind: "done" };

@@ -361,6 +361,59 @@ export function parseEnvironment(text: string): Record<string, string> | undefin
   return env;
 }
 
+/**
+ * Lot P4b (finding F6 of `docs/SECURITY.md`): the only values of the editor's environment a
+ * program of the list inherits, as the MCP software development kit's default does: what a program
+ * needs to find its tools and its folders, never the editor's tokens. Upper case; compared without
+ * case, since Windows names them so.
+ */
+export const INHERITED_ENVIRONMENT: readonly string[] = [
+  "PATH",
+  "HOME",
+  "USER",
+  "LOGNAME",
+  "SHELL",
+  "TERM",
+  "LANG",
+  "TMPDIR",
+  "APPDATA",
+  "LOCALAPPDATA",
+  "HOMEDRIVE",
+  "HOMEPATH",
+  "PROCESSOR_ARCHITECTURE",
+  "PROGRAMFILES",
+  "SYSTEMDRIVE",
+  "SYSTEMROOT",
+  "TEMP",
+  "TMP",
+  "USERNAME",
+  "USERPROFILE",
+];
+
+/** Lot P4b (F6): a program's environment: the inherited names of the editor's, then its own values. */
+export function programEnvironment(
+  parent: Readonly<Record<string, string | undefined>>,
+  own: Readonly<Record<string, string>>,
+): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const [name, value] of Object.entries(parent)) {
+    if (value !== undefined && INHERITED_ENVIRONMENT.includes(name.toUpperCase())) {
+      env[name] = value;
+    }
+  }
+  return { ...env, ...own };
+}
+
+/**
+ * Lot P4b (finding F7): the names of values that change how a program loads its code, which a
+ * project's proposal could use to run code of its own.
+ */
+export function isLoaderVariable(name: string): boolean {
+  return /^(NODE_OPTIONS|NODE_PATH|LD_PRELOAD|LD_LIBRARY_PATH|DYLD_.+|PYTHONPATH|PYTHONSTARTUP|PYTHONHOME|PERL5OPT|PERL5LIB|RUBYOPT|RUBYLIB|JAVA_TOOL_OPTIONS|_JAVA_OPTIONS|BASH_ENV|ENV|PATH)$/i.test(
+    name,
+  );
+}
+
 function readTool(value: unknown): KnownTool | undefined {
   if (
     !isRecord(value) ||

@@ -531,6 +531,16 @@ export class CompletionDesk {
     }
     this.counts.code = code;
     this.count(now, "failed");
+    // Lot P4b (finding F14 of `docs/SECURITY.md`): without a valid licence the server refuses every
+    // request until its administrator acts, so completion asks nothing more until the window
+    // reloads.
+    if (code === "licence_required") {
+      this.failures = 0;
+      this.pausedUntil = Number.POSITIVE_INFINITY;
+      this.memory.clear();
+      this.count(now, "paused");
+      return;
+    }
     this.failures += 1;
     if (this.failures >= MAX_FAILURES) {
       this.failures = 0;
@@ -611,6 +621,48 @@ export function isSecretName(name: string): boolean {
     lower.startsWith(".env.") ||
     SECRET_EXTENSIONS.some((extension) => lower.endsWith(extension))
   );
+}
+
+/** Lot P4b (finding F5 of `docs/SECURITY.md`): folders whose files hold keys or tokens. */
+const SECRET_FOLDERS: readonly string[] = [".ssh", ".aws", ".kube", ".gnupg", ".azure", ".docker"];
+
+/**
+ * Lot P4b (F5): whether a file's path says it holds secrets: a name of `isSecretName`, a file in a
+ * folder of keys (`.ssh/config`, `.aws/config`, `.kube/config`), a `*.tfvars`, or a `secrets.*`.
+ */
+export function isSecretPath(filePath: string): boolean {
+  const parts = filePath
+    .toLowerCase()
+    .split(/[\\/]/)
+    .filter((part) => part !== "");
+  const name = parts[parts.length - 1] ?? "";
+  return (
+    isSecretName(name) ||
+    parts.slice(0, -1).some((part) => SECRET_FOLDERS.includes(part)) ||
+    name.endsWith(".tfvars") ||
+    name.endsWith(".tfvars.json") ||
+    /^secrets?\./.test(name)
+  );
+}
+
+/**
+ * Lot P4b (F5): where completion may ask. `rules`: a file inside a workspace folder, still checked
+ * against `.gitignore` and the editor's excludes; `on`: a new untitled buffer, whose text the user
+ * is typing; `off`: a file outside every workspace folder, a secret's path, or another scheme (the
+ * editor's own settings, a diff, an output).
+ */
+export function completionPlace(
+  scheme: string,
+  filePath: string,
+  inFolder: boolean,
+): "off" | "rules" | "on" {
+  if (scheme === "untitled") {
+    return "on";
+  }
+  if (scheme !== "file" || !inFolder || isSecretPath(filePath)) {
+    return "off";
+  }
+  return "rules";
 }
 
 /**

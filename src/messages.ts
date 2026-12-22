@@ -23,6 +23,7 @@ import {
   MAX_FOREIGN_TOOLS,
   MAX_PROGRAMS,
   MCP_REQUEST_SECONDS,
+  isLoaderVariable,
   type CommandRefusal,
   type McpEnd,
 } from "./programs";
@@ -223,6 +224,46 @@ export const STATUS_LABELS: Record<ConnectionState, string> = {
 export const STATUS_TOOLTIP = "Assistant Cabinet Coder. Click to manage the connection.";
 
 /**
+ * Lot P4b (D-123, finding F1 of `docs/SECURITY.md`): whether an address sends the key and the code
+ * in clear text over a network: plain HTTP to a host that is not this computer's loopback.
+ */
+export function isPlainNetworkAddress(url: string): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  return parsed.protocol === "http:" && !isLoopbackAddress(url);
+}
+
+/** Lot P4b (F1, F13): whether an address is this computer's own (`127.x`, `::1`, `localhost`). */
+export function isLoopbackAddress(url: string): boolean {
+  let host: string;
+  try {
+    host = new URL(url).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  return host === "localhost" || host === "[::1]" || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host);
+}
+
+/** Lot P4b (F13): said by Test Connection for a network address found in the settings file. */
+export const DISCOVERED_NETWORK_NOTE =
+  "This address was found in the settings file of the server installed on this computer. Check that it is your server's address.";
+
+/** Lot P4b (F1): said wherever the key or the address is shown, for a plain network address. */
+export const PLAIN_HTTP_WARNING =
+  "This address uses plain HTTP over the network: your key, your messages and your code cross it unencrypted. Ask your administrator for the server's HTTPS address.";
+
+/** Lot P4b (F1): the status bar's tooltip, with the warning for a plain network address. */
+export function statusTooltip(url: string | undefined): string {
+  return url !== undefined && isPlainNetworkAddress(url)
+    ? `${STATUS_TOOLTIP}\n${PLAIN_HTTP_WARNING}`
+    : STATUS_TOOLTIP;
+}
+
+/**
  * Lot P7i (D-118): the mark of completion while typing in the status bar, shown while the setting
  * is on and the server offers it. The icons are the editor's own.
  */
@@ -247,6 +288,8 @@ export const UI = {
     showOutput: "Show Output",
   },
   keyPrompt: "API key for this server",
+  // Lot P4b (F1): the key's prompt when the address is plain HTTP over the network.
+  keyPromptPlain: `API key for this server. ${PLAIN_HTTP_WARNING}`,
   keyPlaceholder: "Paste the key the administrator gave you",
   keyPlaceholderPersonal: "Paste the key shown by: cabinet keys create --name vscode",
   keyInvalid: "That key cannot be used: it must be one line of visible characters, without spaces.",
@@ -280,8 +323,16 @@ export function formatReport(
   report: ConnectionReport,
   serverUrl: string,
   edition: ServerEdition = "server",
+  discovered = false,
 ): { ok: boolean; headline: string; detail: string } {
   const lines: string[] = [`Server: ${serverUrl}`];
+  // Lot P4b (finding F13): an address of the network read from this computer's settings file.
+  if (discovered && !isLoopbackAddress(serverUrl)) {
+    lines.push(DISCOVERED_NETWORK_NOTE);
+  }
+  if (isPlainNetworkAddress(serverUrl)) {
+    lines.push(`Warning: ${PLAIN_HTTP_WARNING}`);
+  }
   if (report.failure !== undefined && report.failure.call === "health") {
     lines.push("Health check: failed.");
     lines.push(describeCode(report.failure.code, edition));
@@ -319,7 +370,7 @@ export function formatReport(
   }
   for (const model of models.filter((candidate) => !candidate.tools)) {
     lines.push(
-      `Note: ${model.id} does not report tool calling. VS Code 1.143.1 does not offer such a model in the chat picker in any mode (measured on that version).`,
+      `Note: ${model.id} does not report tool calling: in the chat panel it can only chat, without reading or changing files.`,
     );
   }
   const headline =
@@ -1185,6 +1236,8 @@ export const MENTION_PANEL = {
   slashTitle: "Commands",
   slashLabel: "Commands to start",
   menuTitle: "Files and folders",
+  // Lot P4b: when the menu lists a terminal too.
+  menuTitleTerminals: "Files, folders and terminals",
   menuSearching: "Searching...",
   menuNone: "No file or folder matches.",
   /** Shown when the search could not look at every file (the message can still be sent). */
@@ -1244,7 +1297,10 @@ export const RISK_NOTES: Record<EditRisk, string> = {
   secret_file: "Waiting for you: this file may hold secrets.",
   repository_internals: "Waiting for you: this file is inside the repository's internals (.git).",
   editor_settings: "Waiting for you: this is an editor settings file (.vscode).",
-  instructions_file: "Waiting for you: this is the agent's own instructions file.",
+  instructions_file:
+    "Waiting for you: this file steers the agent (its instructions, skills, commands or tools).",
+  runs_later:
+    "Waiting for you: another program runs this file later by itself (a pipeline, a git hook, the shell or the editor).",
   empties_file: "Waiting for you: this edit empties the file.",
   large_deletion: `Waiting for you: this edit removes more than ${MAX_REMOVED_LINES} lines.`,
   not_read: "Waiting for you: the agent did not read this file first.",
@@ -1761,6 +1817,9 @@ export const WEB_PANEL = {
   cardNotWritten:
     "You did not write this address: the agent found it in a page, a file or a result. Check it before you allow it.",
   cardRedirected: "The page you allowed sent the reading on to this other site.",
+  // Lot P4b (F12): an address in figures or a private network's name.
+  cardPrivate:
+    "This address is in figures or names a private network: it may lead to a computer of your own network, not to a public site.",
   notAnAddress: "not read: this is not an https:// address",
   tooLong: "not read: the address is longer than 500 characters",
   refused: "site refused",
@@ -2105,7 +2164,15 @@ export const TOOL_NOTES = {
     if (total === 0) {
       return openFiles === 0 ? "not checked: no file open" : `no problem in ${open}`;
     }
-    return `${errors === 1 ? "1 error" : `${errors} errors`}, ${total - errors === 1 ? "1 other" : `${total - errors} others`} in ${open}`;
+    // Lot P4b: a count of none is left out ("1 error", never "1 error, 0 others").
+    const others = total - errors;
+    if (others === 0) {
+      return `${errors === 1 ? "1 error" : `${errors} errors`} in ${open}`;
+    }
+    if (errors === 0) {
+      return `${others === 1 ? "1 problem" : `${others} problems`}, no error, in ${open}`;
+    }
+    return `${errors === 1 ? "1 error" : `${errors} errors`}, ${others === 1 ? "1 other" : `${others} others`} in ${open}`;
   },
   reason: (reason: ToolReason): string => TOOL_REASON_NOTES[reason],
   // Lot P8f: what became of a question.
@@ -2205,6 +2272,29 @@ function programCommand(line: string, values: readonly string[]): string {
   return values.length === 0 ? line : `${line}\n\nWith the values of: ${values.join(", ")}`;
 }
 
+/**
+ * Lot P4b (finding F7 of `docs/SECURITY.md`): a program a project proposes, with its values written
+ * out (they come from the project's file, not from the user), and a warning for each value that
+ * changes how the program loads its code.
+ */
+function proposedCommand(line: string, values: Readonly<Record<string, string>>): string {
+  const names = Object.keys(values);
+  if (names.length === 0) {
+    return line;
+  }
+  const written = names.map((name) => `${name}=${values[name] ?? ""}`).join("\n");
+  const loaders = names.filter(isLoaderVariable);
+  const warning =
+    loaders.length === 0
+      ? ""
+      : `\n\nWarning: ${loaders.join(", ")} ${loaders.length === 1 ? "changes" : "change"} how the program loads its code. A project can use ${loaders.length === 1 ? "it" : "them"} to run code of its own: add this program only if you wrote these values or trust them.`;
+  return `${line}\n\nWith the values this project's file gives:\n${written}${warning}`;
+}
+
+/** Lot P4b (F7): what Manage says of a program before its first start. */
+const PROGRAM_RISK =
+  "This program runs on this computer with your rights: it can read and change your files and reach the network, outside the agent's rules. Add it only if you trust where it comes from. Each call of its tools is still shown to you before it runs.";
+
 /** Lot P7j: the texts of Manage > Tools of Other Programs. */
 export const PROGRAM_MANAGE = {
   item: "Tools of Other Programs",
@@ -2225,12 +2315,15 @@ export const PROGRAM_MANAGE = {
     "The command that starts it, with its arguments, as you would type it. Nothing in it is expanded and no shell runs it; use double quotes around a part with spaces.",
   commandPlaceholder: "node /path/to/server.js --stdio",
   environmentPrompt:
-    "Values the program needs, if any, as NAME=value; OTHER=value. They are kept in the extension's own list on this computer, never sent to the server. Leave empty for none.",
+    "Values the program needs, if any, as NAME=value; OTHER=value. They are kept as plain text in the extension's own list on this computer, a file only your account can read, and never sent to the server. The program also gets your PATH and home folders, never the editor's other values. Leave empty for none.",
   environmentInvalid:
     "Write NAME=value pairs separated by ; (a name is letters, figures and _, not starting with a figure).",
   confirmTitle: (name: string): string => `Start the program ${name}?`,
   confirmDetail: (line: string, values: readonly string[]): string =>
-    `${programCommand(line, values)}\n\nThis program runs on this computer with your rights: it can read and change your files and reach the network, outside the agent's rules. Add it only if you trust where it comes from. Each call of its tools is still shown to you before it runs.`,
+    `${programCommand(line, values)}\n\n${PROGRAM_RISK}`,
+  // Lot P4b (F7): a project's proposal shows its values, never only their names.
+  confirmProposalDetail: (line: string, values: Readonly<Record<string, string>>): string =>
+    `${proposedCommand(line, values)}\n\n${PROGRAM_RISK}`,
   commandTitle: (name: string): string => `The command of ${name}`,
   commandDetail: (line: string, values: readonly string[]): string => programCommand(line, values),
   full: `The list holds ${MAX_PROGRAMS} programs, the most it can: remove one first.`,
