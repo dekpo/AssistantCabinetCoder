@@ -640,3 +640,16 @@ Nothing of `src/` changes: the extension's folder was already read by P8b's cata
 3. **The adapter** (`extension.ts`, `panel.ts`): the terminal's `show`, **Manage > Hooks** (the switch of all hooks in workspace state `assistantCabinetCoder.hooksOff`, each command's mark and why the rules would not run it), and `SessionHost.hooksOff`.
 
 **Rule:** a hook is a command the user approved by its exact text and marked; it runs only where the rules of the list would run it without a question, and the log knows it by its end, its duration and a count of files.
+
+## The release's security fixes (Lot P4b, D-123)
+
+The findings of `docs/SECURITY.md` are fixed where the rule already lived, with no new module:
+
+1. **Paths** (`workspace.resolvePath`): a device path is refused, then a path is compared by name with the folders before `realpath` touches the disk, so that a path of another machine is never opened.
+2. **Protected files** (`modes.pathRisk`): a file named `.git`, the files that steer the agent (`instructions_file`) and the files another program runs later (`runs_later`) always wait for **Accept**; `delete_file` and `move_file` refuse them.
+3. **The network** (`messages`, `extension`): plain HTTP to a network address is said in **Test Connection**, the status bar's tooltip and the key's prompt; `discovery.readSettingsFile` refuses, on macOS and Linux, a settings file any account can write (`platform.settingsFileTrusted`); `sse` ends a stream whose one event passes 16 MiB.
+4. **Completion** (`completion.completionPlace`): a workspace folder's file or a new untitled buffer only, folders of keys counted as secrets, no request after a licence refusal until the window reloads.
+5. **Other programs** (`programs.programEnvironment`, used by `mcp`): a short inherited environment plus the user's own values; a project's proposal shows its values and names the loader variables.
+6. **The rest:** a repository copy sets aside the user's global git hooks, monitor, transports and later redirects (`repositories.copyCommand`); the page's policy closes `base-uri` and `form-action`; a private site of a web page is never allowed again from a saved conversation (`pages.isPrivateSite`).
+
+**Rule:** a security rule lives in the pure module that already holds its kind, and is held by a test named after its finding in `test/security.test.ts`.

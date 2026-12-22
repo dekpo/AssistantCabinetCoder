@@ -970,6 +970,18 @@ Two corrections followed, each measured with 5 runs: refusing an aliased rename 
 
 **Rule:** each mistake a newcomer can make is tried once against the real thing that makes it (another program on the port, a real wrong key, a cut cable), not only against the stub, whose answers are always the server's shape.
 
+## 161. A long run of edits tempts a script; lesson 155 still holds
+
+22 December 2026, Lot P4b. To put a dozen changes into `src/messages.ts` at once, the agent wrote them with a small Python script instead of the editing tool, which lesson 155 forbids for a tracked file. The result was checked line by line with `git diff` and was clean, and every later change went through the editing tool; but a script that replaces text can match twice, eat a line end or write another encoding, and nothing would have shown it before the diff. The new test file `test/security.test.ts` was also first grown with a shell append, before it was tracked.
+
+**Rule:** a tracked file, or a file that will be tracked, is changed with the editing tool only, however many changes there are: several small edits are cheaper than one silent wrong match. A script writes in the scratchpad only.
+
+## 162. "No token" was decided before the stores' pages were read to the end
+
+22 December 2026, Lot P4b. D-133 decided that the release makes no token: both stores offer Trusted Publishing. Reading the stores' own pages for the human test showed that Open VSX accepts a Trusted Publishing only for an extension that already has a version there: the first version, and the namespace, need an access token. The Marketplace's page does not say whether its policy can come before the first version. Neither store can tie a policy to a tag: only a GitHub environment can.
+
+**Rule:** a decision about how something is published is checked against each store's own current page, its first publication included, before it is written as a rule; what the pages do not say is written as an open question for the owner's test, not as a fact.
+
 ## 170. A lot file that names a tool's file must be checked against the tool first
 
 21 December 2026, Lot P4b-prep. The lot file asked for a `.vscodeignore`; the repository already had the allow-list `files` in `package.json`, and `@vscode/vsce` refuses a package that has both. Written from the general practice of extensions, the plan never looked at this repository's manifest nor at the pinned tool's code.

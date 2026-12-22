@@ -1,5 +1,7 @@
 # Lot P4b: security review, release 1.0.0 and the full human test
 
+> **Part 1 done on 22 December 2026 (D-123), on the Windows PC.** What was done, the package of the day and the decisions left to the owner: `docs/human-tests/P4b-release.md` sections 1 and 2. **Part 2** (the human test, Mac then Windows, and the publication) follows that file's sections 3 and 4, in this chat or a new one launched from this file. Next free decision **D-124**, lesson **163**, bench task 50.
+
 > **READY TO LAUNCH (the owner, 22 December 2026, after P8m's merge into `develop` at `80d22b7`; it lifts the "do not launch yet" of 17 December, D-090).** Baseline on `develop`: **2 407 tests, 0 fail** on the Windows PC. **The owner's answers, given before the start (write them as this lot's first decision, D-123):**
 >
 > 1. **Version 1.0.0.**
