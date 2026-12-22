@@ -988,6 +988,24 @@ Two corrections followed, each measured with 5 runs: refusing an aliased rename 
 
 **Rule:** no key and nothing about how one of the owner's machines reaches another (keys, the accounts they open, the commands that allow them) goes into a tracked file of a public repository; the agent checks whether a repository is public before it uses it to carry anything. Work on another machine is given to an agent on that machine, through a prompt the owner carries, not to remote control from this one.
 
+## 164. A step written from memory sends the owner to a button that is not there
+
+22 December 2026, Lot P4b, the Mac's part. Three steps of the human test told the owner what the panel would do, and the panel did something else, as designed: **Test Connection** was to warn of plain HTTP, but on the server's own computer discovery takes the loopback; **Fix with Cabinet Coder** was to send, but it fills the box; **Carry Out the Plan** was to be a button, but the plan's choices are **Start in Manual**, **Start in Accept edits**, **Start in Auto**. Each cost the owner a round trip and some patience; the session file and the agent's own messages had both been written from earlier lots, not from the code of the day.
+
+**Rule:** before a step tells the owner what to click or what to expect, the agent reads the label in `src/messages.ts` and the behaviour in the code of the branch under test (and the README's own sentence for it), and writes those words; an expectation the code does not hold is said before the step, not discovered during it.
+
+## 165. Adding a folder to the window is not opening the project
+
+22 December 2026, Lot P4b, the Mac's part. To read a PDF and compute a spreadsheet the desktop application had analysed, the agent had the owner add the desktop's folders to the test window by **Add Folder to Workspace**. The window became an untitled workspace: the extension started again with a new storage (the conversations seemed gone, the model went back to the default), short paths went to the first folder only, and the model, told of no other folder, refused or failed twice on the spreadsheet. The features worked once the file was reached from the project itself; the owner pointed out that on the PC, with the folder opened directly, the calculation works every time.
+
+**Rule:** a human test plays every feature in a window opened on one folder, as a user opens a project; material a step needs (a document or a table the desktop analysed) is reached from inside that folder, prepared by the agent before the test, never by adding folders during it. A window of several folders is tested on purpose, as its own case.
+
+## 166. A text put in the owner's clipboard is lost at her next copy
+
+22 December 2026, Lot P4b, the Mac's part. For the held-message step the agent put a long text in the clipboard, then in the same message asked the owner to copy two questions first: her copies replaced the text, and she rightly found the step illogical.
+
+**Rule:** the agent fills the clipboard only in a message whose single action is the paste, and fills it again just before; never in a message that also asks the owner to copy something.
+
 ## 170. A lot file that names a tool's file must be checked against the tool first
 
 21 December 2026, Lot P4b-prep. The lot file asked for a `.vscodeignore`; the repository already had the allow-list `files` in `package.json`, and `@vscode/vsce` refuses a package that has both. Written from the general practice of extensions, the plan never looked at this repository's manifest nor at the pinned tool's code.
