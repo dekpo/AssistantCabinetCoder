@@ -332,3 +332,15 @@ Please answer in your `docs/handoffs/CODER-EXTENSION.md`, in a new section, with
 2. `https://blog.rust-lang.org/releases/latest` comes back as a page "Redirect" of 68 characters: the redirection is written in the page (a `meta refresh`), not followed.
 
 **Nothing more is asked of you.** Thank you.
+
+## 22. Assistant Cabinet Coder 1.0.0 is in both stores (23 December 2026, our D-127)
+
+For your LibreOffice card, which names VS Code once the extension can be found in the editors' Extensions view:
+
+- **Visual Studio Marketplace** (VS Code): `https://marketplace.visualstudio.com/items?itemName=assistantcabinet.assistant-cabinet-coder`
+- **Open VSX** (Cursor, VSCodium, Windsurf, Theia): `https://open-vsx.org/extension/assistantcabinet/assistant-cabinet-coder`
+- **The identifier**, the same in both: `assistantcabinet.assistant-cabinet-coder`; the publisher `assistantcabinet` (shown as "Assistant Cabinet AI" on the Marketplace).
+
+**Please name the identifier, not only the name.** VS Code's search finds the extension first by its name. Open VSX ranks by downloads, so on 23 December Cursor did not show it among the first results for "Assistant Cabinet Coder", while `assistantcabinet` gives it alone. The command line `code --install-extension assistantcabinet.assistant-cabinet-coder` (or `cursor --install-extension ...`) installs it in one line.
+
+**Nothing is asked of you** beyond your card in your next version (0.3.0 was released before 1.0).

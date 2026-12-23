@@ -6,6 +6,8 @@
 
 > **The Windows part done on 23 December 2026 (D-125).** Section 3.2.1 of `docs/human-tests/P4b-release.md` says what was seen; lessons 167 and 168. The package to publish is the file the Windows part played, `assistant-cabinet-coder-1.0.0.vsix`, SHA-256 `c32c8a5a0ae8bfb6c01864333353d78da983b3dcf8e86975a4869397a052b968`, in the PC's working folder: never built again (lesson 167). The publication follows section 4 of that file, with the pipeline `.github/workflows/publish.yml`. Next free decision **D-127**, lesson **169**, bench task 50.
 
+> **Published on 23 December 2026 (D-126, D-127).** 1.0.0 is on the Visual Studio Marketplace (by Trusted Publishing, `vsce` 4.1.1) and on Open VSX (by hand, one token revoked at once), the file `c32c8a5a...` in both; `docs/handoffs/DESKTOP.md` section 22 gives the desktop the two addresses. Left for after the release: Open VSX's ownership claim and trusted publisher, and what D-124 point 5, D-125 point 2 and D-127 point 3 list. **This lot ends with the merges** (`feat/p4b-release` into `develop`, then `develop` into `main`). Next free decision **D-128**, lesson **169**, bench task 50.
+
 > **READY TO LAUNCH (the owner, 22 December 2026, after P8m's merge into `develop` at `80d22b7`; it lifts the "do not launch yet" of 17 December, D-090).** Baseline on `develop`: **2 407 tests, 0 fail** on the Windows PC. **The owner's answers, given before the start (write them as this lot's first decision, D-123):**
 >
 > 1. **Version 1.0.0.**

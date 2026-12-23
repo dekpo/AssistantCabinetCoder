@@ -131,4 +131,6 @@ The stores' pages read again on 23 December 2026 (D-125 point 5): the Marketplac
 
 **Played on 23 December 2026 (D-126):** steps 1 to 4 done; step 5's first version done (token, namespace, the file `c32c8a5a...` published, the same SHA-256 downloaded back, the token revoked), but its trusted publisher waits for the namespace's ownership, which Open VSX grants on a public claim; the pipeline's Open VSX step now skips a version already there (her yes).
 
+**Published on 23 December 2026 (D-126, D-127):** the first run failed at the Marketplace's token exchange of `vsce` 4.0.0 (nothing published); with `vsce` 4.1.1 and the release made again on `a041d82`, run 51313543987 published the file `c32c8a5a...` to the Marketplace and skipped Open VSX. Step 7: both public pages answer with the same SHA-256 downloaded back, the README and the icon; a clean VS Code found it first by name and installed it; Cursor finds it by `assistantcabinet` only for now. Step 8: the merges, her commands.
+
 **The way back** if the Marketplace's policy refuses a first version: the same file uploaded by her in the browser (`marketplace.visualstudio.com/manage`, the publisher, **New extension > Visual Studio Code**, words not read again today), which needs no token.
