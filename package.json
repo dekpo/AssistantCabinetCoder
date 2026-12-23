@@ -2,7 +2,7 @@
   "name": "assistant-cabinet-coder",
   "displayName": "Assistant Cabinet Coder",
   "description": "A coding agent in a chat panel for the models of your own Assistant Cabinet server. Needs that server and its licence; sends your code to no other host.",
-  "version": "0.50.0",
+  "version": "1.0.0",
   "publisher": "assistantcabinet",
   "icon": "images/icon.png",
   "license": "MIT",
@@ -61,7 +61,7 @@
     "@eslint/js": "10.0.1",
     "@types/node": "24.19.2",
     "@types/vscode": "1.140.0",
-    "@vscode/vsce": "4.0.0",
+    "@vscode/vsce": "4.1.1",
     "eslint": "10.13.0",
     "ovsx": "1.5.0",
     "prettier": "3.9.10",
@@ -437,7 +437,7 @@
           "type": "boolean",
           "default": false,
           "scope": "machine",
-          "markdownDescription": "Complete code while you type: grey text you accept with `Tab`, from the server's model of completion. **Off by default: when on, the code around the cursor is sent to the server at each pause of the typing.** Used only when the server offers it, in a trusted folder, and never in a file that `.gitignore`, `files.exclude` or `search.exclude` leaves out, nor in `.env` and its like. Takes effect at once."
+          "markdownDescription": "Complete code while you type: grey text you accept with `Tab`, from the server's model of completion. **Off by default: when on, the code around the cursor is sent to the server at each pause of the typing.** Used only when the server offers it, in a trusted folder's files or a new untitled file, and never in a file that `.gitignore`, `files.exclude` or `search.exclude` leaves out, nor in `.env` and its like, nor outside the workspace's folders. Takes effect at once."
         },
         "assistantCabinetCoder.completionLanguages": {
           "type": "array",

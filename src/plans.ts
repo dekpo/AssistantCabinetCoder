@@ -55,6 +55,23 @@ export function keptComments(text: string, comments: readonly PlanComment[]): Pl
     .slice(0, MAX_PLAN_COMMENTS);
 }
 
+/** Lot P4b: an answer this long is taken as a plan, whatever its shape. */
+export const PLAN_MIN_CHARS = 400;
+
+/**
+ * Lot P4b (the small fault of P2t's human test): whether an answer given in Plan looks like a
+ * plan, so that the plan's choices follow it: a list (numbered or with bullets), a heading, the word
+ * "plan", or a long text. A greeting or a short reply gets no choice under it.
+ */
+export function looksLikePlan(text: string): boolean {
+  return (
+    /^[ \t]*(\d{1,3}[.)]|[-*•])[ \t]+\S/m.test(text) ||
+    /^[ \t]*#{1,6}[ \t]+\S/m.test(text) ||
+    /\bplan\b/i.test(text) ||
+    text.trim().length >= PLAN_MIN_CHARS
+  );
+}
+
 /** Whether the user changed the plan's text (line ends and the spaces at its ends aside). */
 export function isChanged(original: string, text: string): boolean {
   const plain = (value: string): string => value.replace(/\r\n/g, "\n").trim();

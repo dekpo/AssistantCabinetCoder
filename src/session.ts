@@ -407,6 +407,7 @@ import {
   MAX_PLAN_CHARS,
   isChanged,
   keptComments,
+  looksLikePlan,
   reviseMessage,
   startMessage,
   type PlanEdit,
@@ -444,6 +445,7 @@ import {
   WEB_PROMPT_READ,
   allowedSites,
   checkAddress,
+  isPrivateSite,
   noSuchPartResult,
   pageResult,
   readAddresses,
@@ -2661,7 +2663,9 @@ export class ChatSession {
       last?.role === "assistant" &&
       last.state === "complete" &&
       this.messageMode(this.current) === "plan" &&
-      this.toolsFor(last.model)
+      this.toolsFor(last.model) &&
+      // Lot P4b: only under an answer that looks like a plan (P2t's human test).
+      looksLikePlan(last.planText ?? last.text)
     );
   }
 
@@ -4410,8 +4414,11 @@ export class ChatSession {
       .flatMap((round) => round.calls);
     const allowed = this.sitesAllowed.get(conversation.id) ?? new Set<string>();
     this.sitesAllowed.set(conversation.id, allowed);
+    // Lot P4b (F12): a saved conversation never allows a private site again by itself.
     for (const site of allowedSites(calls)) {
-      allowed.add(site);
+      if (!isPrivateSite(site)) {
+        allowed.add(site);
+      }
     }
     const stopped: ToolOutcome = {
       status: "stopped",
@@ -4443,6 +4450,7 @@ export class ChatSession {
         site: true,
         about: [
           ...(redirected ? [WEB_PANEL.cardRedirected] : []),
+          ...(isPrivateSite(site) ? [WEB_PANEL.cardPrivate] : []),
           WEB_PANEL.cardWhat,
           WEB_PANEL.cardSite,
           ...(!redirected && !writtenByUser(address, userTexts(conversation))

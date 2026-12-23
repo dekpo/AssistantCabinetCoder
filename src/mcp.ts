@@ -20,6 +20,7 @@ import {
   offerOf,
   parseProgramList,
   parseToolPage,
+  programEnvironment,
   serializeProgramList,
   toolFingerprint,
   type ListedTool,
@@ -55,7 +56,7 @@ export interface ProgramLaunch {
   args: readonly string[];
   /** The first folder of the workspace; `undefined`: the editor's own. */
   cwd: string | undefined;
-  /** Added to the editor's environment. */
+  /** Added to the few values it inherits from the editor's environment (Lot P4b, F6). */
   env: Readonly<Record<string, string>>;
 }
 
@@ -66,7 +67,8 @@ export type Spawner = (launch: ProgramLaunch) => ChildProcess;
 export const spawnProgram: Spawner = (launch) =>
   spawn(launch.command, [...launch.args], {
     cwd: launch.cwd,
-    env: { ...process.env, ...launch.env },
+    // Lot P4b (F6): never the editor's whole environment, only what a program needs.
+    env: programEnvironment(process.env, launch.env),
     shell: false,
     windowsHide: true,
     stdio: ["pipe", "pipe", "pipe"],

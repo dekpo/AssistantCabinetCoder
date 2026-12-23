@@ -881,7 +881,17 @@
   function drawMentionMenu() {
     const rows = [];
     const header = el("div", "mention-menu-header");
-    header.append(el("span", "mention-menu-title", label(menuSlash ? "slashTitle" : "menuTitle")));
+    // Lot P4b: the title names the terminals when the menu lists one (P7g's human test).
+    const withTerminals = menuItems.some(function (item) {
+      return item.kind === "terminal";
+    });
+    header.append(
+      el(
+        "span",
+        "mention-menu-title",
+        label(menuSlash ? "slashTitle" : withTerminals ? "menuTitleTerminals" : "menuTitle"),
+      ),
+    );
     rows.push(header);
     menuItems.forEach(function (item, index) {
       const row = el("div", "mention-item" + (index === menuSelected ? " selected" : ""));

@@ -10,6 +10,7 @@ import {
   personalServerPlaces,
   publicCaFile,
   serverEnvFile,
+  settingsFileTrusted,
   type Environment,
   type ServerEdition,
 } from "./platform";
@@ -303,4 +304,23 @@ export async function readTextFile(
   } catch {
     return undefined;
   }
+}
+
+/**
+ * Lot P4b (finding F13 of `docs/SECURITY.md`): a server's settings file, read only when no other
+ * account of the computer can change it (`settingsFileTrusted`); otherwise as if it were missing.
+ */
+export async function readSettingsFile(
+  file: string,
+  nodePlatform: string,
+): Promise<string | undefined> {
+  try {
+    const info = await fs.stat(file);
+    if (!settingsFileTrusted(nodePlatform, info.mode)) {
+      return undefined;
+    }
+  } catch {
+    return undefined;
+  }
+  return readTextFile(file);
 }

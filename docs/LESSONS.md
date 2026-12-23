@@ -970,6 +970,54 @@ Two corrections followed, each measured with 5 runs: refusing an aliased rename 
 
 **Rule:** each mistake a newcomer can make is tried once against the real thing that makes it (another program on the port, a real wrong key, a cut cable), not only against the stub, whose answers are always the server's shape.
 
+## 161. A long run of edits tempts a script; lesson 155 still holds
+
+22 December 2026, Lot P4b. To put a dozen changes into `src/messages.ts` at once, the agent wrote them with a small Python script instead of the editing tool, which lesson 155 forbids for a tracked file. The result was checked line by line with `git diff` and was clean, and every later change went through the editing tool; but a script that replaces text can match twice, eat a line end or write another encoding, and nothing would have shown it before the diff. The new test file `test/security.test.ts` was also first grown with a shell append, before it was tracked.
+
+**Rule:** a tracked file, or a file that will be tracked, is changed with the editing tool only, however many changes there are: several small edits are cheaper than one silent wrong match. A script writes in the scratchpad only.
+
+## 162. "No token" was decided before the stores' pages were read to the end
+
+22 December 2026, Lot P4b. D-133 decided that the release makes no token: both stores offer Trusted Publishing. Reading the stores' own pages for the human test showed that Open VSX accepts a Trusted Publishing only for an extension that already has a version there: the first version, and the namespace, need an access token. The Marketplace's page does not say whether its policy can come before the first version. Neither store can tie a policy to a tag: only a GitHub environment can.
+
+**Rule:** a decision about how something is published is checked against each store's own current page, its first publication included, before it is written as a rule; what the pages do not say is written as an open question for the owner's test, not as a fact.
+
+## 163. A public repository is no way to carry a key to another machine
+
+22 December 2026, Lot P4b, part 2. To let the PC's agent reach the Mac, the agent wrote the PC's SSH public key, the Mac's account name and the command that adds it into a tracked file, and the owner pushed it, so that she could open it on the Mac through GitHub. The repository is public. A public key opens nothing by itself, but it says which machine trusts which, and it had no place in a public history: the commit was taken off the branch and pushed again, and the agent took back its access to the Mac. The owner also said she does not send screenshots from the Mac: the Mac's part is played by an agent on the Mac.
+
+**Rule:** no key and nothing about how one of the owner's machines reaches another (keys, the accounts they open, the commands that allow them) goes into a tracked file of a public repository; the agent checks whether a repository is public before it uses it to carry anything. Work on another machine is given to an agent on that machine, through a prompt the owner carries, not to remote control from this one.
+
+## 164. A step written from memory sends the owner to a button that is not there
+
+22 December 2026, Lot P4b, the Mac's part. Three steps of the human test told the owner what the panel would do, and the panel did something else, as designed: **Test Connection** was to warn of plain HTTP, but on the server's own computer discovery takes the loopback; **Fix with Cabinet Coder** was to send, but it fills the box; **Carry Out the Plan** was to be a button, but the plan's choices are **Start in Manual**, **Start in Accept edits**, **Start in Auto**. Each cost the owner a round trip and some patience; the session file and the agent's own messages had both been written from earlier lots, not from the code of the day.
+
+**Rule:** before a step tells the owner what to click or what to expect, the agent reads the label in `src/messages.ts` and the behaviour in the code of the branch under test (and the README's own sentence for it), and writes those words; an expectation the code does not hold is said before the step, not discovered during it.
+
+## 165. Adding a folder to the window is not opening the project
+
+22 December 2026, Lot P4b, the Mac's part. To read a PDF and compute a spreadsheet the desktop application had analysed, the agent had the owner add the desktop's folders to the test window by **Add Folder to Workspace**. The window became an untitled workspace: the extension started again with a new storage (the conversations seemed gone, the model went back to the default), short paths went to the first folder only, and the model, told of no other folder, refused or failed twice on the spreadsheet. The features worked once the file was reached from the project itself; the owner pointed out that on the PC, with the folder opened directly, the calculation works every time.
+
+**Rule:** a human test plays every feature in a window opened on one folder, as a user opens a project; material a step needs (a document or a table the desktop analysed) is reached from inside that folder, prepared by the agent before the test, never by adding folders during it. A window of several folders is tested on purpose, as its own case.
+
+## 166. A text put in the owner's clipboard is lost at her next copy
+
+22 December 2026, Lot P4b, the Mac's part. For the held-message step the agent put a long text in the clipboard, then in the same message asked the owner to copy two questions first: her copies replaced the text, and she rightly found the step illogical.
+
+**Rule:** the agent fills the clipboard only in a message whose single action is the paste, and fills it again just before; never in a message that also asks the owner to copy something.
+
+## 167. A package built twice from one commit is two packages
+
+23 December 2026, Lot P4b, the publication. The plan of the publication had the pipeline build the package again from the owner's commit and compare its SHA-256 with the one she said yes to. Built twice on the PC from the same commit, a minute apart, the package gave `c32c8a5a...` then `ff78075f...`: `vsce` writes each file's date into the archive, and `npm run build` makes every compiled file anew. The comparison could never have passed, or it would have pushed the agent to publish a file the test never played.
+
+**Rule:** what is published is the file the human test played, carried as it is (a release's attachment), and its SHA-256 is checked before publishing; a build is never assumed reproducible until two builds were compared.
+
+## 168. A step written without the window in front of the agent
+
+23 December 2026, Lot P4b, the Windows part. Two steps sent the owner to look for what was not there: a button "Show this change in the diff" (in Manual the diff opens by itself), and "the end of the comment, just before `*/`" in a diff where the comment ran over five lines. A third gave the text to paste before saying "do not press Enter", and she had already sent it. The agent could capture the test window at any time, and had not done it before writing. The owner asked that every step be exact about the windows, boxes, lines and sentences she will see.
+
+**Rule:** before each step of a human test the agent captures the window under test and writes the step from it: the place by what is written there (a line's number and its words, a button's label from `src/messages.ts`), what will appear after each click, and the last gesture last (never "do not press Enter" after a paste that may already have been sent).
+
 ## 170. A lot file that names a tool's file must be checked against the tool first
 
 21 December 2026, Lot P4b-prep. The lot file asked for a `.vscodeignore`; the repository already had the allow-list `files` in `package.json`, and `@vscode/vsce` refuses a package that has both. Written from the general practice of extensions, the plan never looked at this repository's manifest nor at the pinned tool's code.

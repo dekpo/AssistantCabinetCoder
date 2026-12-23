@@ -596,6 +596,21 @@ describe("a web page read from the panel", () => {
     );
   });
 
+  it("says on the card that an address in figures may lead into the user's network (P4b, F12)", async () => {
+    const inside = "https://192.168.1.10/admin";
+    const run = await start([[read(inside)]]);
+    const sent = run.session.receive({ type: "send", text: `Read ${inside}` });
+    await until(() => asking(run) !== undefined);
+    const card = asking(run)?.command;
+    assert.deepEqual(card?.reasons?.slice(0, 3), [
+      WEB_PANEL.cardPrivate,
+      WEB_PANEL.cardWhat,
+      WEB_PANEL.cardSite,
+    ]);
+    await run.session.receive({ type: "commandReject", ask: card?.ask });
+    await sent;
+  });
+
   it("leaves no address, no title and no text in the log", async () => {
     const run = await start([[read(PAGE)]]);
     const sent = run.session.receive({ type: "send", text: `What does ${PAGE} say?` });
