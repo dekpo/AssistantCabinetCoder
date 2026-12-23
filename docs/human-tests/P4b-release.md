@@ -129,4 +129,6 @@ The stores' pages read again on 23 December 2026 (D-125 point 5): the Marketplac
 7. **The checks** by the agent: both public pages (version, README, icon), a search in a clean VS Code profile's Extensions view and in Cursor's; then `docs/handoffs/DESKTOP.md` gets the two public addresses.
 8. **The merges** (her commands): `feat/p4b-release` into `develop`, then `develop` into `main`.
 
+**Played on 23 December 2026 (D-126):** steps 1 to 4 done; step 5's first version done (token, namespace, the file `c32c8a5a...` published, the same SHA-256 downloaded back, the token revoked), but its trusted publisher waits for the namespace's ownership, which Open VSX grants on a public claim; the pipeline's Open VSX step now skips a version already there (her yes).
+
 **The way back** if the Marketplace's policy refuses a first version: the same file uploaded by her in the browser (`marketplace.visualstudio.com/manage`, the publisher, **New extension > Visual Studio Code**, words not read again today), which needs no token.
