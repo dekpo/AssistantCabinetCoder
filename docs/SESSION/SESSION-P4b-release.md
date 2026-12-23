@@ -4,6 +4,8 @@
 
 > **The Mac's part done on 22 December 2026 (D-124).** Section 3.1 of `docs/human-tests/P4b-release.md` is filled in (3.1.1 says what was seen); the owner's four answers and the README's change are D-124; lessons 164 to 166. **For the Windows part (3.2):** open the test project's folder itself, never add a folder to the window (lesson 165); the plan's choices are **Start in Manual / Accept edits / Auto**, **Fix with Cabinet Coder** fills the box and sends nothing, and on the server's own computer discovery takes the loopback, so the plain-HTTP warning shows only with a network address (lesson 164). The package was changed by the README after the Mac's part: build it again from the commit, and play the Windows part on that one. Next free decision **D-125**, lesson **167**, bench task 50.
 
+> **The Windows part done on 23 December 2026 (D-125).** Section 3.2.1 of `docs/human-tests/P4b-release.md` says what was seen; lessons 167 and 168. The package to publish is the file the Windows part played, `assistant-cabinet-coder-1.0.0.vsix`, SHA-256 `c32c8a5a0ae8bfb6c01864333353d78da983b3dcf8e86975a4869397a052b968`, in the PC's working folder: never built again (lesson 167). The publication follows section 4 of that file, with the pipeline `.github/workflows/publish.yml`. Next free decision **D-126**, lesson **169**, bench task 50.
+
 > **READY TO LAUNCH (the owner, 22 December 2026, after P8m's merge into `develop` at `80d22b7`; it lifts the "do not launch yet" of 17 December, D-090).** Baseline on `develop`: **2 407 tests, 0 fail** on the Windows PC. **The owner's answers, given before the start (write them as this lot's first decision, D-123):**
 >
 > 1. **Version 1.0.0.**

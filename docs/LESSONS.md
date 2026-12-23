@@ -1006,6 +1006,18 @@ Two corrections followed, each measured with 5 runs: refusing an aliased rename 
 
 **Rule:** the agent fills the clipboard only in a message whose single action is the paste, and fills it again just before; never in a message that also asks the owner to copy something.
 
+## 167. A package built twice from one commit is two packages
+
+23 December 2026, Lot P4b, the publication. The plan of the publication had the pipeline build the package again from the owner's commit and compare its SHA-256 with the one she said yes to. Built twice on the PC from the same commit, a minute apart, the package gave `c32c8a5a...` then `ff78075f...`: `vsce` writes each file's date into the archive, and `npm run build` makes every compiled file anew. The comparison could never have passed, or it would have pushed the agent to publish a file the test never played.
+
+**Rule:** what is published is the file the human test played, carried as it is (a release's attachment), and its SHA-256 is checked before publishing; a build is never assumed reproducible until two builds were compared.
+
+## 168. A step written without the window in front of the agent
+
+23 December 2026, Lot P4b, the Windows part. Two steps sent the owner to look for what was not there: a button "Show this change in the diff" (in Manual the diff opens by itself), and "the end of the comment, just before `*/`" in a diff where the comment ran over five lines. A third gave the text to paste before saying "do not press Enter", and she had already sent it. The agent could capture the test window at any time, and had not done it before writing. The owner asked that every step be exact about the windows, boxes, lines and sentences she will see.
+
+**Rule:** before each step of a human test the agent captures the window under test and writes the step from it: the place by what is written there (a line's number and its words, a button's label from `src/messages.ts`), what will appear after each click, and the last gesture last (never "do not press Enter" after a paste that may already have been sent).
+
 ## 170. A lot file that names a tool's file must be checked against the tool first
 
 21 December 2026, Lot P4b-prep. The lot file asked for a `.vscodeignore`; the repository already had the allow-list `files` in `package.json`, and `@vscode/vsce` refuses a package that has both. Written from the general practice of extensions, the plan never looked at this repository's manifest nor at the pinned tool's code.
