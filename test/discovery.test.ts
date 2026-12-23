@@ -226,7 +226,7 @@ describe("discoverServer", () => {
       ok: false,
       reason: "autodiscover_off",
     });
-    assert.deepEqual(await discoverServer(input("SERVER_PORT=1", { platform: "linux" })), {
+    assert.deepEqual(await discoverServer(input("SERVER_PORT=1", { platform: "freebsd" })), {
       ok: false,
       reason: "unsupported_platform",
     });

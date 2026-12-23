@@ -24,10 +24,12 @@ import {
   splitLines,
   type WorkspaceReason,
 } from "../src/workspace";
+import { NO_LINKS, linkFolder, tryLink } from "./support/links";
 
 let parent: string;
 let root: string;
 let outside: string;
+let links = false;
 
 before(async () => {
   parent = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "acc-workspace-")));
@@ -50,9 +52,11 @@ before(async () => {
   await fs.writeFile(path.join(root, "latin1.txt"), Buffer.from([0x64, 0x65, 0x66, 0xe9, 0x0a]));
   await fs.writeFile(path.join(root, "big.txt"), "def add\n".repeat(MAX_FILE_BYTES / 8 + 1));
   await fs.writeFile(path.join(outside, "secret.txt"), "OUTSIDE-SECRET\n");
-  await fs.symlink(path.join(outside, "secret.txt"), path.join(root, "escape-link.txt"));
-  await fs.symlink(outside, path.join(root, "escape-folder"));
-  await fs.symlink(path.join(root, "src", "main.py"), path.join(root, "inner-link.py"));
+  links = await tryLink(path.join(outside, "secret.txt"), path.join(root, "escape-link.txt"));
+  await linkFolder(outside, path.join(root, "escape-folder"));
+  if (links) {
+    await tryLink(path.join(root, "src", "main.py"), path.join(root, "inner-link.py"));
+  }
 });
 
 after(async () => {
@@ -86,12 +90,11 @@ describe("resolvePath", () => {
     assert.equal((await resolvePath(nodeWorkspaceFs, [root], "  src  ")).display, "src");
   });
 
-  it("refuses what leads outside, by dots, by an absolute path or by a symbolic link", async () => {
+  it("refuses what leads outside, by dots, by an absolute path or by a linked folder", async () => {
     for (const wanted of [
       "../outside/secret.txt",
       "src/../../outside/secret.txt",
       path.join(outside, "secret.txt"),
-      "escape-link.txt",
       "escape-folder/secret.txt",
       "/",
       "../missing-outside.txt",
@@ -104,7 +107,22 @@ describe("resolvePath", () => {
     }
   });
 
-  it("follows a symbolic link that stays inside", async () => {
+  it("refuses a symbolic link to a file outside", async (t) => {
+    if (!links) {
+      t.skip(NO_LINKS);
+      return;
+    }
+    assert.equal(
+      await refusal(resolvePath(nodeWorkspaceFs, [root], "escape-link.txt")),
+      "outside_workspace",
+    );
+  });
+
+  it("follows a symbolic link that stays inside", async (t) => {
+    if (!links) {
+      t.skip(NO_LINKS);
+      return;
+    }
     const target = await resolvePath(nodeWorkspaceFs, [root], "inner-link.py");
     assert.equal(target.display, "src/main.py");
   });
@@ -198,11 +216,19 @@ describe("listing a folder", () => {
     assert.ok(!listing.entries.some((entry) => entry.startsWith(".git")));
     assert.ok(!listing.entries.some((entry) => entry.startsWith("node_modules")));
     assert.ok(listing.entries.includes("README.md"));
-    assert.ok(listing.entries.includes("escape-link.txt"), "a link is listed, not followed");
     assert.deepEqual((await listFolder(nodeWorkspaceFs, [root], "src")).entries, [
       "deep/",
       "main.py",
     ]);
+  });
+
+  it("lists a symbolic link without following it", async (t) => {
+    if (!links) {
+      t.skip(NO_LINKS);
+      return;
+    }
+    const listing = await listFolder(nodeWorkspaceFs, [root], "");
+    assert.ok(listing.entries.includes("escape-link.txt"));
   });
 
   it("is bounded, and refuses a file or a folder outside", async () => {

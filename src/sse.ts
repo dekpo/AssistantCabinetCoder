@@ -4,14 +4,47 @@
  * a `{"error":...}` event and invalid JSON are typed errors that never carry the payload.
  */
 import { StringDecoder } from "node:string_decoder";
-import { codeFromEnvelope, type MachineCode } from "./codes";
+import {
+  busyFrom,
+  codeFromEnvelope,
+  overflowFrom,
+  reasonFrom,
+  type BusyNumbers,
+  type FailureReason,
+  type MachineCode,
+  type OverflowNumbers,
+} from "./codes";
 
+/**
+ * An error event keeps its code and, from its envelope's `data` (Lot P2r), only the kind of an
+ * engine's failure and the numbers of a window overflow, and (Lot P4f) those of a refusal of the
+ * editor's line, each present only when the server sent one of the contract's shapes. A phase or
+ * an end of the server's (Lot P4f) is a `data` event like any other: the caller reads it.
+ */
 export type SseEvent =
-  { kind: "data"; value: unknown } | { kind: "done" } | { kind: "error"; code: MachineCode };
+  | { kind: "data"; value: unknown }
+  | { kind: "done" }
+  | {
+      kind: "error";
+      code: MachineCode;
+      reason?: FailureReason;
+      overflow?: OverflowNumbers;
+      busy?: BusyNumbers;
+    };
+
+/**
+ * Lot P4b (finding F9 of `docs/SECURITY.md`): the most characters one event may hold, its lines
+ * and the line still being received together. A faulty server's endless line ends the stream as
+ * damaged instead of growing the memory without end.
+ */
+export const MAX_EVENT_CHARS = 16 * 1024 * 1024;
 
 export class SseParser {
   private buffer = "";
   private dataLines: string[] = [];
+  private dataChars = 0;
+  /** How much of `buffer` is known to hold no line end, so it is not searched again. */
+  private scanned = 0;
   private finished = false;
 
   /** True once `[DONE]` or an error event was seen: nothing after it is read. */
@@ -32,6 +65,7 @@ export class SseParser {
       }
       const line = this.buffer.slice(0, end.index);
       this.buffer = this.buffer.slice(end.index + end.length);
+      this.scanned = 0;
       const event = this.readLine(line);
       if (event !== undefined) {
         events.push(event);
@@ -40,6 +74,13 @@ export class SseParser {
         }
       }
     }
+    if (!this.finished && this.buffer.length + this.dataChars > MAX_EVENT_CHARS) {
+      this.finished = true;
+      this.buffer = "";
+      this.dataLines = [];
+      this.dataChars = 0;
+      events.push({ kind: "error", code: "invalid_stream" });
+    }
     return events;
   }
 
@@ -47,16 +88,22 @@ export class SseParser {
   end(): SseEvent[] {
     this.buffer = "";
     this.dataLines = [];
+    this.dataChars = 0;
+    this.scanned = 0;
     return [];
   }
 
   private nextLineEnd(): { index: number; length: number } | undefined {
-    const match = /\r\n|\n|\r/.exec(this.buffer);
+    const pattern = /\r\n|\n|\r/g;
+    pattern.lastIndex = this.scanned;
+    const match = pattern.exec(this.buffer);
     if (match === null) {
+      this.scanned = this.buffer.length;
       return undefined;
     }
     // A lone CR at the very end may be the first half of a CRLF split across chunks.
     if (match[0] === "\r" && match.index + 1 === this.buffer.length) {
+      this.scanned = match.index;
       return undefined;
     }
     return { index: match.index, length: match[0].length };
@@ -79,6 +126,7 @@ export class SseParser {
       value = value.slice(1);
     }
     this.dataLines.push(value);
+    this.dataChars += value.length + 1;
     return undefined;
   }
 
@@ -88,6 +136,7 @@ export class SseParser {
     }
     const data = this.dataLines.join("\n");
     this.dataLines = [];
+    this.dataChars = 0;
     if (data === "[DONE]") {
       this.finished = true;
       return { kind: "done" };
@@ -102,11 +151,21 @@ export class SseParser {
     if (typeof value === "object" && value !== null && "error" in value) {
       this.finished = true;
       const envelope = (value as { error: unknown }).error;
-      const code =
+      const fields =
         typeof envelope === "object" && envelope !== null
-          ? codeFromEnvelope((envelope as { code?: unknown }).code)
+          ? (envelope as { code?: unknown; data?: unknown })
           : undefined;
-      return { kind: "error", code: code ?? "stream_error" };
+      const code = codeFromEnvelope(fields?.code) ?? "stream_error";
+      const reason = reasonFrom(code, fields?.data);
+      const overflow = code === "context_too_large" ? overflowFrom(fields?.data) : undefined;
+      const busy = busyFrom(code, fields?.data);
+      return {
+        kind: "error",
+        code,
+        ...(reason === undefined ? {} : { reason }),
+        ...(overflow === undefined ? {} : { overflow }),
+        ...(busy === undefined ? {} : { busy }),
+      };
     }
     return { kind: "data", value };
   }

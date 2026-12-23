@@ -65,6 +65,133 @@ svg {
   font-weight: 600;
 }
 
+/*
+ * Lot P4e (D-069): the conversation tabs, on the header's one line in place of the title. The
+ * strip scrolls sideways and never wraps, so the conversation below keeps its height (D-048). The
+ * marks follow the reference: blue when a change waits, orange when an answer ended unseen.
+ */
+.title.has-tabs {
+  display: flex;
+  font-weight: normal;
+  text-overflow: clip;
+}
+
+.tabs {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  /* Lot P8e: the tabs shrink before the strip scrolls, and a strip too long for the panel scrolls
+     without a bar of its own (the bar covered the tabs from three or four tabs on); the tab chosen
+     is brought into sight by the page. */
+  scrollbar-width: none;
+}
+
+.tab {
+  flex: 0 1 auto;
+  min-width: 48px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 160px;
+  height: 24px;
+  padding: 0 2px 0 6px;
+  border-radius: 5px;
+  color: var(--vscode-descriptionForeground);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.tab:hover {
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
+.tab.active {
+  color: var(--vscode-foreground);
+  background: var(--vscode-list-inactiveSelectionBackground);
+}
+
+.tab:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: -1px;
+}
+
+.tab-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tab-status {
+  display: none;
+  flex: none;
+  width: 6px;
+  height: 6px;
+  box-sizing: border-box;
+  border-radius: 50%;
+}
+
+.tab-status.working,
+.tab-status.waiting,
+.tab-status.done,
+.tab-status.queued,
+.tab-status.line {
+  display: block;
+}
+
+.tab-status.working {
+  background: var(--vscode-progressBar-background, var(--vscode-focusBorder));
+}
+
+.tab-status.waiting {
+  background: var(--vscode-charts-blue, var(--vscode-progressBar-background));
+}
+
+.tab-status.done {
+  background: var(--vscode-charts-orange, var(--vscode-editorWarning-foreground));
+}
+
+.tab-status.queued {
+  border: 1px solid var(--vscode-descriptionForeground);
+}
+
+/* Lot P4f: its request waits in the server's line: a ring in the colour of the work. */
+.tab-status.line {
+  border: 1px solid var(--vscode-progressBar-background, var(--vscode-focusBorder));
+}
+
+.tab .tab-close {
+  width: 18px;
+  height: 18px;
+  visibility: hidden;
+}
+
+.tab:hover .tab-close,
+.tab.active .tab-close {
+  visibility: visible;
+}
+
+.tab-rename {
+  width: 120px;
+  height: 20px;
+  padding: 0 4px;
+  color: var(--vscode-input-foreground);
+  background: var(--vscode-input-background);
+  border: 1px solid var(--vscode-focusBorder);
+  border-radius: 3px;
+  font: inherit;
+}
+
+.entry-tab-mark {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--vscode-focusBorder);
+}
+
 .icon-button {
   display: flex;
   align-items: center;
@@ -99,6 +226,27 @@ svg {
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+
+/* Lot P7e: the search in the titles. */
+.history-search {
+  flex: none;
+  margin-bottom: 4px;
+  padding: 4px 8px;
+  color: var(--vscode-input-foreground);
+  background: var(--vscode-input-background);
+  border: 1px solid var(--vscode-input-border, transparent);
+  border-radius: 4px;
+  font: inherit;
+}
+
+.history-search:focus {
+  outline: none;
+  border-color: var(--vscode-focusBorder);
+}
+
+.entry[hidden] {
+  display: none;
 }
 
 .empty {
@@ -144,6 +292,27 @@ svg {
 .entry:hover .entry-delete,
 .entry-delete:focus-visible {
   visibility: visible;
+}
+
+/* Lot P8i: Export, a word shown on hover and on focus, as the bin. */
+
+.entry-export {
+  visibility: hidden;
+  padding: 1px 6px;
+  font-size: 0.85em;
+  color: var(--vscode-textLink-foreground);
+  background: transparent;
+  border: none;
+  border-radius: 3px;
+}
+
+.entry:hover .entry-export,
+.entry-export:focus-visible {
+  visibility: visible;
+}
+
+.entry-export:hover {
+  background: var(--vscode-toolbar-hoverBackground);
 }
 
 .entry-title {
@@ -276,11 +445,164 @@ svg {
   overflow: hidden;
 }
 
+/* The bar above a code block (Lot P1): its language on the left, the copy icon on the right. */
+
+.code-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-height: 24px;
+  padding: 0 2px 0 10px;
+  border-bottom: 1px solid var(--vscode-widget-border, transparent);
+}
+
+/*
+ * The language and the words are never cut inside a word (the morning's human test of P8i: in a
+ * narrow panel "mermaid" was drawn "merma / id"); the words go to a second line instead.
+ */
 .code-language {
-  padding: 3px 10px;
+  flex: 1;
+  white-space: nowrap;
   font-size: 0.85em;
   color: var(--vscode-descriptionForeground);
-  border-bottom: 1px solid var(--vscode-widget-border, transparent);
+}
+
+.copy-code {
+  margin-left: auto;
+  width: 22px;
+  height: 22px;
+}
+
+/* Lot P8i (D-104): the words of a code block's bar, before the copy icon. */
+
+.code-action {
+  white-space: nowrap;
+  padding: 1px 6px;
+  font-size: 0.85em;
+  color: var(--vscode-textLink-foreground);
+  background: transparent;
+  border: none;
+  border-radius: 3px;
+}
+
+.code-action:hover {
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
+.code-action + .copy-code {
+  margin-left: 2px;
+}
+
+.code-language + .code-action,
+.code-bar > .code-action:first-child {
+  margin-left: auto;
+}
+
+/*
+ * Lot P8i: the colours of the code, the theme's own (the debugger's colours of values, which every
+ * theme gives): 4.5 to 1 or more on a code block in Dark Modern, Light Modern and both high contrast
+ * themes, measured from VS Code 1.151.1's defaults; three are darker in the light themes, where the
+ * defaults are below it (numbers 3.9, comments 4.2, names 4.6).
+ */
+
+.tok-comment {
+  color: var(--vscode-descriptionForeground);
+  font-style: italic;
+}
+
+.tok-string {
+  color: var(--vscode-debugTokenExpression-string);
+}
+
+.tok-number {
+  color: var(--vscode-debugTokenExpression-number);
+}
+
+.tok-keyword {
+  color: var(--vscode-debugTokenExpression-boolean);
+}
+
+.tok-name {
+  color: var(--vscode-debugTokenExpression-name);
+}
+
+body.vscode-light .tok-comment,
+body.vscode-high-contrast-light .tok-comment {
+  color: #5c5c5c;
+}
+
+body.vscode-light .tok-number,
+body.vscode-high-contrast-light .tok-number {
+  color: #0a6b45;
+}
+
+body.vscode-light .tok-name {
+  color: #8b3ea0;
+}
+
+/* Tables (Lot P1): a frame that scrolls sideways when the table is wider than the panel. */
+
+.table-wrap {
+  margin: 0.5em 0;
+  overflow-x: auto;
+}
+
+.table-wrap table {
+  border-collapse: collapse;
+}
+
+.table-wrap th,
+.table-wrap td {
+  padding: 3px 8px;
+  border: 1px solid var(--vscode-widget-border, var(--vscode-panel-border, transparent));
+  text-align: left;
+  vertical-align: top;
+}
+
+.table-wrap th {
+  font-weight: 600;
+  background: var(--vscode-textCodeBlock-background, transparent);
+}
+
+/* Lot P8e: in a narrow panel a column is never squeezed to a few letters a line: each column takes
+   its natural width (a long text wraps at 22em), the table scrolls inside its frame, and its first
+   column stays in view, on the page's colour, with a line at its edge. */
+.table-wrap table {
+  width: max-content;
+}
+
+.table-wrap th,
+.table-wrap td {
+  max-width: 22em;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+.table-wrap th:first-child,
+.table-wrap td:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  max-width: 12em;
+  background: var(--vscode-sideBar-background, var(--vscode-editor-background));
+  box-shadow: inset -1px 0 0 var(--vscode-widget-border, var(--vscode-panel-border, transparent));
+}
+
+.table-wrap th:first-child {
+  background:
+    linear-gradient(
+      var(--vscode-textCodeBlock-background, transparent),
+      var(--vscode-textCodeBlock-background, transparent)
+    ),
+    var(--vscode-sideBar-background, var(--vscode-editor-background));
+}
+
+.table-wrap .align-center {
+  text-align: center;
+}
+
+.table-wrap .align-right {
+  text-align: right;
 }
 
 .code-block pre {
@@ -423,6 +745,40 @@ svg {
   font-size: 0.95em;
 }
 
+/* Lot P2d: the project memory file, the summary of the earlier messages, and Continue. */
+
+.memory-note {
+  padding: 2px 8px;
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.9em;
+}
+
+.summary {
+  margin-bottom: 6px;
+  padding: 4px 8px;
+  border-left: 2px solid var(--vscode-panel-border, var(--vscode-descriptionForeground));
+  color: var(--vscode-descriptionForeground);
+}
+
+.summary-title {
+  cursor: pointer;
+  font-style: italic;
+}
+
+.continue {
+  margin-top: 6px;
+  padding: 2px 10px;
+  border: 1px solid var(--vscode-button-border, transparent);
+  border-radius: 2px;
+  background: var(--vscode-button-secondaryBackground, var(--vscode-button-background));
+  color: var(--vscode-button-secondaryForeground, var(--vscode-button-foreground));
+  cursor: pointer;
+}
+
+.continue:hover {
+  background: var(--vscode-button-secondaryHoverBackground, var(--vscode-button-hoverBackground));
+}
+
 @media (prefers-reduced-motion: reduce) {
   .tool-call.running .tool-icon {
     animation: none;
@@ -441,6 +797,7 @@ svg {
 /* The composer: the input, a thin line, then the model and the send or stop button. */
 
 .composer {
+  position: relative;
   display: flex;
   flex-direction: column;
   border: 1px solid var(--vscode-input-border, var(--vscode-widget-border, transparent));
@@ -451,6 +808,50 @@ svg {
 
 .composer:focus-within {
   border-color: var(--vscode-focusBorder);
+}
+
+/* Lot P8e: in a narrow panel the row under the text takes two lines, the model's name alone on the
+   first, so that it stays readable while an answer runs, and the mode's name whole on the second. */
+.composer {
+  container-type: inline-size;
+}
+
+@container (max-width: 360px) {
+  .toolbar {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+
+  .toolbar .model {
+    order: -1;
+    flex: 1 1 100%;
+    max-width: 100%;
+  }
+
+  /* The panel goes down to about 160 points: there the chips wrap too, rather than lose their
+     names (seen in the human test, "M..." and "N..."). */
+  .toolbar .spacer {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+}
+
+/* Lot P8e (human test, 159 points): in the narrowest panel a row of the `/` and `@` menus puts its
+   description under its name, whole, instead of a column too narrow for one word. */
+@container (max-width: 220px) {
+  .mention-menu .mention-item {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+
+  .mention-menu .mention-item-name {
+    max-width: 100%;
+  }
+
+  .mention-menu .mention-item-about,
+  .mention-menu .mention-item-dir {
+    flex-basis: 100%;
+  }
 }
 
 .input {
@@ -484,10 +885,33 @@ svg {
 }
 
 .spacer {
-  flex: 1;
+  /* Lot P3 (human test): the chips sit beside the model list and keep their full names; the
+     model list gives up its room first (see .model), the chips only when the panel is very narrow. */
+  flex: 1 1 auto;
+  display: flex;
+  justify-content: flex-start;
+  min-width: 0;
+}
+
+/* Lot P2b: the share of the model's window the last request used. */
+.context-fill {
+  /* Last in the row, beside the send button, while the chips stay beside the model list. */
+  order: 1;
+  align-self: center;
+  margin-left: auto;
+  padding: 0 6px;
+  font-size: 0.85em;
+  opacity: 0.7;
+  white-space: nowrap;
+}
+
+.context-fill.high {
+  color: var(--vscode-editorWarning-foreground);
+  opacity: 1;
 }
 
 .model {
+  flex: 0 100 auto;
   max-width: 70%;
   min-width: 0;
   color: var(--vscode-foreground);
@@ -503,6 +927,14 @@ svg {
 .model:disabled {
   opacity: 0.6;
   cursor: default;
+}
+
+/* The list of models opens on the button's colour, which is see-through: on Windows it read as
+   pale text on white (the owner's human test of P7g). Its rows take the editor's drop-down colours. */
+.model option,
+.model optgroup {
+  color: var(--vscode-dropdown-foreground, var(--vscode-foreground));
+  background: var(--vscode-dropdown-background, var(--vscode-editor-background));
 }
 
 .send {
@@ -525,4 +957,1897 @@ svg {
 .send.stop svg {
   width: 12px;
   height: 12px;
+}
+
+/* Lot P6b (D-081): the dictation's microphone, beside the send button, and its line. */
+.mic {
+  /* Always at the right, beside the send button; the context's share, when shown, comes before it
+     and takes the free room in its place. */
+  order: 2;
+  margin-left: auto;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  color: var(--vscode-icon-foreground, var(--vscode-foreground));
+  background: transparent;
+  border: none;
+  border-radius: 5px;
+}
+
+.context-fill:not([hidden]) ~ .mic {
+  margin-left: 0;
+}
+
+.mic:hover {
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
+.mic.listening {
+  color: var(--vscode-button-foreground);
+  background: var(--vscode-button-background);
+}
+
+.mic.waiting {
+  opacity: 0.5;
+}
+
+/* Lot P8n (D-113): the speaker, right after the role's chip; the same square as the microphone. */
+.speaker {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  color: var(--vscode-icon-foreground, var(--vscode-foreground));
+  background: transparent;
+  border: none;
+  border-radius: 5px;
+}
+
+.speaker[hidden] {
+  display: none;
+}
+
+.speaker:hover {
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
+.speaker[aria-pressed="true"] {
+  color: var(--vscode-textLink-foreground, var(--vscode-focusBorder));
+}
+
+.speaker.speaking {
+  color: var(--vscode-button-foreground);
+  background: var(--vscode-button-background);
+}
+
+.speaker.unavailable {
+  opacity: 0.5;
+}
+
+.dictation-line {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 4px 8px;
+}
+
+.dictation-line.note {
+  border-left: 3px solid var(--vscode-editorWarning-foreground);
+  border-radius: 3px;
+  background: var(--vscode-inputValidation-warningBackground, transparent);
+}
+
+.dictation-meter {
+  flex: none;
+  width: 60px;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
+.dictation-level {
+  display: block;
+  height: 100%;
+  background: var(--vscode-progressBar-background, var(--vscode-button-background));
+}
+
+.dictation-hint {
+  opacity: 0.75;
+}
+
+/* Images (Lot P2a): the attach button, the images waiting above the composer, those of a message. */
+
+.attach {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  color: var(--vscode-icon-foreground, var(--vscode-foreground));
+  background: transparent;
+  border: none;
+  border-radius: 5px;
+}
+
+.attach:hover:not([aria-disabled="true"]) {
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
+/* Greyed out like a disabled button, but still shows its tooltip (lesson 34). */
+.attach[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* Lot P2f (D-062): the @ menu above the composer, the marks of the references. */
+.mention-menu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 4px);
+  left: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  max-height: 40vh;
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--vscode-menu-border, var(--vscode-widget-border, transparent));
+  border-radius: 6px;
+  color: var(--vscode-menu-foreground, var(--vscode-foreground));
+  background: var(--vscode-menu-background, var(--vscode-editorWidget-background));
+  box-shadow: 0 2px 8px var(--vscode-widget-shadow, transparent);
+  cursor: default;
+}
+
+.mention-menu[hidden] {
+  display: none;
+}
+
+.mention-menu-header {
+  padding: 4px 6px;
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.9em;
+}
+
+.mention-menu-title {
+  font-weight: 600;
+}
+
+.mention-item {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  padding: 4px 6px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.mention-item:hover,
+.mention-item.selected {
+  color: var(--vscode-menu-selectionForeground, inherit);
+  background: var(--vscode-menu-selectionBackground, var(--vscode-list-hoverBackground));
+}
+
+.mention-item-name {
+  flex: none;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mention-item-dir {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.9em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+}
+
+/* Lot P7: what a command does, whole, on two lines in a narrow panel. */
+.mention-item-about {
+  flex: 1;
+  min-width: 0;
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.9em;
+  white-space: normal;
+}
+
+/* Lot P8e: on the row chosen, the path and the description take the row's own colour: the grey of
+   a description on the selection's colour read 1.78 to 1 (Light Modern) and 1.67 (Dark Modern);
+   now 6.31 and 4.53, and above 12 in the two high-contrast themes. */
+.mention-item:hover .mention-item-dir,
+.mention-item:hover .mention-item-about,
+.mention-item.selected .mention-item-dir,
+.mention-item.selected .mention-item-about {
+  color: inherit;
+}
+
+.mention-note {
+  padding: 4px 6px;
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.9em;
+}
+
+.mention-note.warning {
+  color: var(--vscode-editorWarning-foreground, inherit);
+}
+
+.mentions-line,
+.user-mentions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 0;
+}
+
+.mention-mark {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  max-width: 100%;
+  padding: 1px 6px;
+  color: inherit;
+  border: 1px solid var(--vscode-widget-border, var(--vscode-input-border, transparent));
+  border-radius: 10px;
+  background: transparent;
+  font: inherit;
+  font-size: 0.9em;
+}
+
+button.mention-mark {
+  cursor: pointer;
+}
+
+button.mention-mark:hover {
+  background: var(--vscode-list-hoverBackground);
+}
+
+.mention-mark-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mention-mark-state {
+  flex: none;
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.9em;
+}
+
+.mention-mark.pointer .mention-mark-state,
+.mention-mark.outside .mention-mark-state,
+.mention-mark.unsaved .mention-mark-state {
+  color: var(--vscode-editorWarning-foreground, var(--vscode-descriptionForeground));
+}
+
+/* Lot P2g: the editor's context sent with the open file or the selection is not a warning. */
+.mention-mark.kind-open_file .mention-mark-state,
+.mention-mark.kind-selection .mention-mark-state {
+  color: var(--vscode-descriptionForeground);
+}
+
+/* Lot P2g: the pill of the editor's context that goes with the next message. */
+.context-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 0;
+}
+
+/*
+ * Its border and padding count within its width (the morning's human test of P8j: a long file name
+ * made it 12 pixels wider than the panel, and the whole page scrolled both ways).
+ */
+.context-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  box-sizing: border-box;
+  max-width: 100%;
+  padding: 0 2px 0 8px;
+  border: 1px solid var(--vscode-widget-border, var(--vscode-input-border, transparent));
+  border-radius: 10px;
+  background: var(--vscode-badge-background, transparent);
+  color: var(--vscode-badge-foreground, inherit);
+  font-size: 0.9em;
+}
+
+.context-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.context-note {
+  flex: none;
+  color: var(--vscode-editorWarning-foreground, var(--vscode-descriptionForeground));
+}
+
+.context-remove {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+
+/* Lot P2g: over the whole view while files are dragged over it; it takes no room and no click. */
+.drop-overlay {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  box-sizing: border-box;
+  border: 2px dashed var(--vscode-focusBorder);
+  background: var(--vscode-editor-background);
+  opacity: 0.92;
+  color: var(--vscode-foreground);
+  text-align: center;
+  pointer-events: none;
+  z-index: 10;
+}
+
+/*
+ * Lot P4d: the messages queued while the agent works, the line that holds a message too long for
+ * the window, the paste's note. Each is bounded, so the conversation above keeps its room (D-048).
+ */
+.queue {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 25vh;
+  overflow-y: auto;
+}
+
+.queued {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 4px 8px;
+  border: 1px dashed var(--vscode-input-border, var(--vscode-widget-border, transparent));
+  border-radius: 6px;
+  background: var(--vscode-input-background);
+}
+
+.queued-text {
+  flex: 1;
+  min-width: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 4.5em;
+  overflow: hidden;
+  color: var(--vscode-descriptionForeground);
+}
+
+.queued-actions {
+  flex: none;
+  display: flex;
+  gap: 2px;
+}
+
+.queued-action,
+.held-anyway,
+.text-back-button {
+  padding: 1px 6px;
+  color: var(--vscode-textLink-foreground);
+  background: transparent;
+  border: none;
+  border-radius: 3px;
+  font-size: 0.9em;
+}
+
+.queued-action:hover,
+.held-anyway:hover,
+.text-back-button:hover {
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
+.held-line {
+  flex: none;
+  max-height: 25vh;
+  overflow-y: auto;
+  padding: 6px 8px;
+  border-left: 3px solid var(--vscode-editorWarning-foreground);
+  border-radius: 3px;
+  background: var(--vscode-inputValidation-warningBackground, transparent);
+}
+
+.held-text {
+  white-space: pre-wrap;
+  margin-right: 4px;
+}
+
+.paste-note {
+  flex: none;
+  padding: 2px 8px;
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.9em;
+}
+
+.joined {
+  margin: 6px 0;
+}
+
+.joined-label {
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.85em;
+  margin-bottom: 2px;
+}
+
+.joined .user-text {
+  white-space: pre-wrap;
+  word-break: break-word;
+  padding: 6px 10px;
+  border: 1px solid var(--vscode-input-border, var(--vscode-widget-border, transparent));
+  border-radius: 6px;
+  background: var(--vscode-input-background);
+  max-height: 30vh;
+  overflow-y: auto;
+}
+
+.text-back {
+  margin-top: 4px;
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.95em;
+}
+
+/* One line that scrolls sideways (Lot P4i): its height never grows with the images (D-048). */
+.attachments,
+.user-images {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+}
+
+.attachments {
+  flex: none;
+  padding: 2px 0;
+}
+
+.attachment {
+  flex: none;
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--vscode-input-border, var(--vscode-widget-border, transparent));
+  border-radius: 6px;
+  background: var(--vscode-input-background);
+}
+
+.attachment-remove {
+  width: 18px;
+  height: 18px;
+}
+
+/* The margin at the right is the room of the message's button (Lot P2k). */
+.user-images {
+  margin: 0 30px 4px 0;
+}
+
+.thumb-button {
+  flex: none;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  cursor: zoom-in;
+}
+
+/* Inside the image: the line that scrolls would cut an outline around it. */
+.thumb-button:focus-visible {
+  outline: 2px solid var(--vscode-focusBorder);
+  outline-offset: -2px;
+}
+
+/* Lot P4i (D-072): the enlarged image, over the whole panel. */
+.viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  color: var(--vscode-foreground);
+  background: var(--vscode-editor-background);
+  outline: none;
+}
+
+.viewer-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  padding: 6px 10px;
+}
+
+.viewer-next svg {
+  transform: scaleX(-1);
+}
+
+.viewer-bar .icon-button[aria-disabled="true"] {
+  opacity: 0.4;
+  background: transparent;
+  cursor: default;
+}
+
+.viewer-close {
+  margin-left: auto;
+}
+
+.viewer-stage {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+  margin: 0 10px 10px;
+  overflow: hidden;
+}
+
+.viewer-stage.real {
+  overflow: auto;
+}
+
+/* Automatic margins keep the start of an image larger than the stage within reach. */
+.viewer-picture,
+.viewer-message {
+  flex: none;
+  margin: auto;
+}
+
+.viewer-picture {
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: zoom-in;
+}
+
+.viewer-stage.real .viewer-picture {
+  cursor: zoom-out;
+}
+
+.viewer-picture.fits {
+  cursor: default;
+}
+
+.viewer-picture:focus-visible {
+  outline: 2px solid var(--vscode-focusBorder);
+  outline-offset: -2px;
+}
+
+.viewer-canvas {
+  display: block;
+}
+
+.viewer-message {
+  max-width: 100%;
+  color: var(--vscode-descriptionForeground);
+  text-align: center;
+}
+
+.thumb {
+  display: block;
+  border-radius: 4px;
+  background: var(--vscode-editor-background);
+}
+
+.thumb.failed {
+  width: 48px;
+  height: 48px;
+  border: 1px dashed var(--vscode-widget-border, var(--vscode-foreground));
+}
+
+.image-chip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border: 1px solid var(--vscode-widget-border, transparent);
+  border-radius: 4px;
+  color: var(--vscode-descriptionForeground);
+}
+
+.image-chip.missing {
+  border-style: dashed;
+}
+
+/* The agent's modes (Lot P2t): the chip beside the send button, its menu above the composer. */
+
+.mode-chip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 2px 6px;
+  color: var(--vscode-foreground);
+  background: transparent;
+  border: none;
+  border-radius: 10px;
+  font: inherit;
+  font-size: 0.9em;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.mode-chip:hover {
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
+.mode-chip.off {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.mode-chip .mode-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Lot P3: the role's chip, after the mode's; the role's name is shortened only when the panel is
+   very narrow, never wrapped. */
+.role-chip {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding: 2px 6px;
+  color: var(--vscode-descriptionForeground);
+  background: transparent;
+  border: none;
+  border-radius: 10px;
+  font: inherit;
+  font-size: 0.9em;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.role-chip[hidden] {
+  display: none;
+}
+
+.role-chip.chosen {
+  color: var(--vscode-foreground);
+}
+
+.role-chip:hover {
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
+.role-chip.off {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.role-chip .role-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.role-show {
+  border-top: 1px solid var(--vscode-widget-border, transparent);
+}
+
+.mode-menu,
+.role-menu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 4px);
+  left: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  max-height: 60vh;
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--vscode-menu-border, var(--vscode-widget-border, transparent));
+  border-radius: 6px;
+  color: var(--vscode-menu-foreground, var(--vscode-foreground));
+  background: var(--vscode-menu-background, var(--vscode-editorWidget-background));
+  box-shadow: 0 2px 8px var(--vscode-widget-shadow, transparent);
+  cursor: default;
+}
+
+.mode-menu[hidden],
+.role-menu[hidden] {
+  display: none;
+}
+
+.mode-menu-header,
+.role-menu-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 6px 6px;
+}
+
+.mode-menu-title,
+.role-menu-title {
+  font-weight: 600;
+}
+
+.mode-menu-hint {
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.9em;
+}
+
+.mode-item,
+.role-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px;
+  color: inherit;
+  background: transparent;
+  border: none;
+  border-radius: 4px;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mode-item:hover,
+.mode-item:focus,
+.role-item:hover,
+.role-item:focus {
+  color: var(--vscode-menu-selectionForeground, inherit);
+  background: var(--vscode-menu-selectionBackground, var(--vscode-list-hoverBackground));
+  outline: none;
+}
+
+.mode-item-text,
+.role-item-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.mode-item-line,
+.role-item-line {
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.9em;
+}
+
+.mode-item-check,
+.role-item-check {
+  display: flex;
+  width: 16px;
+}
+
+/* Lot P4a: the Effort row under the modes, as the reference: one choice per level of the model,
+   Auto first, side by side; they wrap in a narrow panel rather than being cut. */
+.effort-row {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--vscode-menu-separatorBackground, var(--vscode-panel-border));
+}
+
+.effort-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 6px;
+}
+
+.effort-title {
+  font-weight: 600;
+}
+
+.effort-hint {
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.9em;
+}
+
+.effort-levels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 2px 6px 6px;
+}
+
+.effort-level {
+  padding: 2px 8px;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--vscode-panel-border, transparent);
+  border-radius: 10px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.effort-level:hover,
+.effort-level:focus {
+  color: var(--vscode-menu-selectionForeground, inherit);
+  background: var(--vscode-menu-selectionBackground, var(--vscode-list-hoverBackground));
+  outline: none;
+}
+
+.effort-level.current {
+  color: var(--vscode-button-foreground);
+  background: var(--vscode-button-background);
+  border-color: var(--vscode-button-background);
+}
+
+.mode-chip .effort-name {
+  color: var(--vscode-descriptionForeground);
+  white-space: nowrap;
+}
+
+/* Lot P4f: the level's own word beside Fast and Deep, in small. */
+.effort-word {
+  margin-left: 4px;
+  font-size: 0.85em;
+  opacity: 0.75;
+}
+
+/* Lot P4f: where an answer's time went, under it or at the head of its folded work. */
+.timings {
+  margin-top: 4px;
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.9em;
+}
+
+.user-mode {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.85em;
+}
+
+.tool-risk {
+  flex-basis: 100%;
+  color: var(--vscode-editorWarning-foreground);
+}
+
+.undo-edit {
+  margin-left: auto;
+}
+
+.undo-all,
+.plan-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+  margin-right: 6px;
+  padding: 2px 10px;
+  border: 1px solid var(--vscode-button-border, transparent);
+  border-radius: 2px;
+  background: var(--vscode-button-secondaryBackground, var(--vscode-button-background));
+  color: var(--vscode-button-secondaryForeground, var(--vscode-button-foreground));
+  font: inherit;
+  cursor: pointer;
+}
+
+.undo-all:hover,
+.plan-choice:hover {
+  background: var(--vscode-button-secondaryHoverBackground, var(--vscode-button-hoverBackground));
+}
+
+.plan-choices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: 8px;
+}
+
+.plan-choices-title {
+  flex-basis: 100%;
+  color: var(--vscode-descriptionForeground);
+}
+
+/* Lot P8f (D-100): what Start will send from the plan's document, on a line of its own. */
+.plan-document-line {
+  flex-basis: 100%;
+  margin: 4px 0;
+  font-size: 0.9em;
+  color: var(--vscode-descriptionForeground);
+  overflow-wrap: anywhere;
+}
+
+/* The living answer (Lot P2s, D-055): a word with moving dots, and a thread along the steps. The
+   two brand colours are those of the extension's icon (a blue that turns green). Nothing here
+   moves when the user asks for less motion: VS Code's own choice (the class it gives the webview's
+   body) and the media query are both honoured, and the display `off` draws no motion at all. */
+
+:root {
+  --cabinet-blue: #2b6df2;
+  --cabinet-green: #12a67f;
+}
+
+.pulse {
+  background: linear-gradient(135deg, var(--cabinet-blue), var(--cabinet-green));
+}
+
+.dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 2px;
+}
+
+.dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.25;
+  animation: dot-rise 1.2s ease-in-out infinite;
+}
+
+.dot:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.dot:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+@keyframes dot-rise {
+  0%,
+  60%,
+  100% {
+    opacity: 0.25;
+    transform: translateY(0);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-2px);
+  }
+}
+
+.phase.plain .dots {
+  display: none;
+}
+
+.phase.plain .pulse {
+  animation: none;
+  opacity: 1;
+}
+
+.sr-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* The thread: a line along the steps, one node per call, each node keeping the mark of its end. */
+
+.answer.threaded,
+.work-body.threaded {
+  position: relative;
+  padding-left: 18px;
+}
+
+.answer.threaded::before,
+.work-body.threaded::before {
+  content: "";
+  position: absolute;
+  left: 5px;
+  top: 6px;
+  bottom: 6px;
+  width: 2px;
+  border-radius: 1px;
+  background: linear-gradient(to bottom, var(--cabinet-blue), var(--cabinet-green));
+  opacity: 0.45;
+}
+
+/* While the answer comes, the line reaches the live node: the phase line's pulse. */
+.answer.threaded.live::before {
+  bottom: -12px;
+}
+
+.turn:has(> .answer.live) > .phase {
+  padding-left: 2px;
+}
+
+.work-body.threaded {
+  margin: 4px 0 8px;
+}
+
+.tool-call,
+.tool-group {
+  position: relative;
+}
+
+.threaded .tool-call::before,
+.threaded .tool-group > .tool-group-title::before {
+  content: "";
+  position: absolute;
+  left: -16px;
+  top: 8px;
+  width: 8px;
+  height: 8px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  background: var(--cabinet-green);
+}
+
+.threaded .tool-group > .tool-group-title::before {
+  top: 6px;
+}
+
+.threaded .tool-call.running::before {
+  background: var(--cabinet-blue);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+.threaded .tool-call.awaiting::before {
+  background: var(--vscode-charts-yellow, var(--vscode-editorWarning-foreground));
+}
+
+.threaded .tool-call.failed::before,
+.threaded .tool-call.rejected::before,
+.threaded .tool-group.failed > .tool-group-title::before {
+  background: var(--vscode-editorError-foreground, #f14c4c);
+}
+
+.threaded .tool-call.stopped::before {
+  background: var(--vscode-descriptionForeground);
+}
+
+/* Folds: the steps of a long answer, a group of calls of one kind, a step's reasoning. */
+
+.work,
+.tool-group,
+.step-reasoning {
+  margin: 4px 0;
+}
+
+.work-title,
+.tool-group-title,
+.step-reasoning-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--vscode-descriptionForeground);
+  cursor: pointer;
+  list-style: none;
+}
+
+.work-title::-webkit-details-marker,
+.tool-group-title::-webkit-details-marker,
+.step-reasoning-title::-webkit-details-marker {
+  display: none;
+}
+
+.work-title::before,
+.tool-group-title::after,
+.step-reasoning-title::before {
+  content: "\203a";
+  display: inline-block;
+  width: 10px;
+  transition: transform 0.12s ease-out;
+}
+
+.tool-group-title::after {
+  order: -1;
+  position: static;
+}
+
+.work[open] > .work-title::before,
+.tool-group[open] > .tool-group-title::after,
+.step-reasoning[open] > .step-reasoning-title::before {
+  transform: rotate(90deg);
+}
+
+.work-title {
+  font-weight: 600;
+}
+
+.work-title:hover,
+.tool-group-title:hover,
+.step-reasoning-title:hover {
+  color: var(--vscode-foreground);
+}
+
+.reasoning-text,
+.live-reasoning {
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.92em;
+  font-style: italic;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.reasoning-text {
+  margin: 2px 0 4px;
+  padding-left: 8px;
+  border-left: 2px solid var(--vscode-panel-border, var(--vscode-descriptionForeground));
+}
+
+/* The reasoning that is coming: the newest lines, faded, never more than three. */
+.live-reasoning {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  margin: 4px 0 2px 18px;
+  overflow: hidden;
+  opacity: 0.7;
+}
+
+.step-time {
+  margin-left: auto;
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.9em;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dot {
+    animation: none;
+    opacity: 0.6;
+  }
+  .threaded .tool-call.running::before {
+    animation: none;
+  }
+  .work-title::before,
+  .tool-group-title::after,
+  .step-reasoning-title::before {
+    transition: none;
+  }
+}
+
+body.vscode-reduce-motion .pulse,
+body.vscode-reduce-motion .tool-call.running .tool-icon,
+body.vscode-reduce-motion .threaded .tool-call.running::before {
+  animation: none;
+}
+
+body.vscode-reduce-motion .dot {
+  animation: none;
+  opacity: 0.6;
+}
+
+/*
+ * Lot P2k (D-058): going back on a message. The button stands at the message's right and shows
+ * on hover and on keyboard focus, as in the reference; its menu is absolute, over what follows,
+ * so it takes no room from the conversation (D-048).
+ */
+.turn.user {
+  position: relative;
+}
+
+/* Room for the button, so it never hides the end of the message's first line. */
+.turn.user .user-text {
+  padding-right: 30px;
+}
+
+.message-actions {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  opacity: 0;
+  background: var(--vscode-input-background);
+}
+
+.turn.user:hover .message-actions,
+.turn.user:focus-within .message-actions,
+.message-actions[aria-expanded="true"] {
+  opacity: 1;
+}
+
+.message-menu {
+  position: absolute;
+  top: calc(100% + 2px);
+  right: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  width: min(320px, 100%);
+  padding: 4px;
+  border: 1px solid var(--vscode-menu-border, var(--vscode-widget-border, transparent));
+  border-radius: 6px;
+  color: var(--vscode-menu-foreground, var(--vscode-foreground));
+  background: var(--vscode-menu-background, var(--vscode-editorWidget-background));
+  box-shadow: 0 2px 8px var(--vscode-widget-shadow, transparent);
+  cursor: default;
+}
+
+.message-menu-item {
+  display: flex;
+  padding: 6px;
+  color: inherit;
+  background: transparent;
+  border: none;
+  border-radius: 4px;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.message-menu-item:hover,
+.message-menu-item:focus {
+  color: var(--vscode-menu-selectionForeground, inherit);
+  background: var(--vscode-menu-selectionBackground, var(--vscode-list-hoverBackground));
+  outline: none;
+}
+
+.message-menu-item.off {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.message-menu-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.message-menu-line {
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.9em;
+}
+
+.message-menu-separator {
+  height: 1px;
+  margin: 4px 2px;
+  background: var(--vscode-menu-separatorBackground, var(--vscode-widget-border, transparent));
+}
+
+.summarized-mark {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.85em;
+}
+
+.summarized-mark::before,
+.summarized-mark::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--vscode-widget-border, var(--vscode-descriptionForeground));
+  opacity: 0.5;
+}
+
+.checkpoint-note {
+  color: var(--vscode-descriptionForeground);
+}
+
+/* Lot P7g (D-091): how a command sent to the background ended, said by the panel. */
+.background-end {
+  color: var(--vscode-descriptionForeground);
+  font-style: italic;
+}
+
+/* Lot P7g: the line above the message box: the window's commands in the background. */
+.background-line {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 20vh;
+  overflow-y: auto;
+}
+
+.background-title {
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.9em;
+}
+
+.background-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border: 1px solid var(--vscode-input-border, var(--vscode-widget-border, transparent));
+  border-radius: 6px;
+  background: var(--vscode-input-background);
+}
+
+.background-number {
+  flex: none;
+  font-weight: 600;
+}
+
+.background-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-family: var(--vscode-editor-font-family);
+}
+
+.background-other,
+.background-clock {
+  flex: none;
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.9em;
+}
+
+.background-action {
+  flex: none;
+  padding: 1px 6px;
+  color: var(--vscode-textLink-foreground);
+  background: transparent;
+  border: none;
+  border-radius: 3px;
+  font-size: 0.9em;
+  cursor: pointer;
+}
+
+.background-action:hover {
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
+.message-menu-note {
+  margin: 4px 6px;
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.9em;
+}
+
+/*
+ * Lot P5b (D-073): the card of a command. Its text is whole, wraps, and is drawn strictly from left
+ * to right in the order of its characters: what is read is what runs.
+ */
+.command-call > .command-text,
+.command-call > .command-output,
+.command-call > .command-line,
+.command-call > .command-why,
+.command-call > .command-actions,
+.command-call > .command-state,
+.command-call > .command-list-line,
+.command-call > .command-fold {
+  flex: 1 0 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.command-text,
+.command-output {
+  margin: 0;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: var(--vscode-editor-background);
+  color: var(--vscode-editor-foreground);
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: var(--vscode-editor-font-size);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  direction: ltr;
+}
+
+.command-text {
+  unicode-bidi: bidi-override;
+  user-select: text;
+}
+
+.command-call > .command-text,
+.command-call > .command-output,
+.command-call > .command-fold {
+  width: 100%;
+}
+
+.command-output {
+  max-height: 14em;
+  overflow-y: auto;
+  color: var(--vscode-descriptionForeground);
+}
+
+.command-name {
+  margin-right: 6px;
+  color: var(--vscode-descriptionForeground);
+}
+
+.command-path {
+  overflow-wrap: anywhere;
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 0.95em;
+}
+
+.command-reasons {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--vscode-foreground);
+}
+
+.command-odd .command-path {
+  color: var(--vscode-editorWarning-foreground);
+}
+
+.command-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0;
+}
+
+.command-button {
+  padding: 2px 10px;
+  border: 1px solid var(--vscode-button-border, transparent);
+  border-radius: 2px;
+  background: var(--vscode-button-secondaryBackground, var(--vscode-button-background));
+  color: var(--vscode-button-secondaryForeground, var(--vscode-button-foreground));
+}
+
+.command-button:hover {
+  background: var(--vscode-button-secondaryHoverBackground, var(--vscode-button-hoverBackground));
+}
+
+.command-button.run {
+  background: var(--vscode-button-background);
+  color: var(--vscode-button-foreground);
+}
+
+.command-button.run:hover {
+  background: var(--vscode-button-hoverBackground);
+}
+
+.command-list-line {
+  font-size: 0.9em;
+}
+
+.command-state.long {
+  color: var(--vscode-foreground);
+}
+
+.command-clock {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.command-fold-title,
+.command-list-title {
+  cursor: pointer;
+}
+
+/* Only the code 0 wears the colour of a success: an unknown end stays neutral. */
+.threaded .command-call.end-unknown::before,
+.threaded .command-call.end-still_running::before {
+  background: var(--vscode-descriptionForeground);
+}
+
+.command-call.end-passed .tool-note {
+  color: var(--vscode-charts-green, var(--vscode-foreground));
+}
+
+/* Lot P8f (D-100): the card of a question. Each part takes a whole line of the card. */
+
+.question-call > div {
+  flex-basis: 100%;
+  min-width: 0;
+}
+
+.question-text {
+  color: var(--vscode-foreground);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.question-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.question-choice {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 4px 8px;
+  border: 1px solid var(--vscode-button-border, var(--vscode-panel-border, transparent));
+  border-radius: 2px;
+  background: var(--vscode-button-secondaryBackground, var(--vscode-button-background));
+  color: var(--vscode-button-secondaryForeground, var(--vscode-button-foreground));
+  text-align: left;
+  font: inherit;
+}
+
+.question-choice:hover:not(:disabled) {
+  background: var(--vscode-button-secondaryHoverBackground, var(--vscode-button-hoverBackground));
+}
+
+.question-choice:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.question-choice.chosen {
+  border-color: var(--vscode-focusBorder);
+  opacity: 1;
+}
+
+.question-number {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.8;
+}
+
+.question-words {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.question-detail {
+  font-size: 0.9em;
+  opacity: 0.85;
+}
+
+.question-own {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.question-field {
+  flex: 1 1 10em;
+  min-width: 0;
+  padding: 3px 6px;
+  border: 1px solid var(--vscode-input-border, transparent);
+  background: var(--vscode-input-background);
+  color: var(--vscode-input-foreground);
+  font: inherit;
+}
+
+.question-send,
+.question-skip {
+  padding: 2px 10px;
+  border: 1px solid var(--vscode-button-border, transparent);
+  border-radius: 2px;
+  background: var(--vscode-button-secondaryBackground, var(--vscode-button-background));
+  color: var(--vscode-button-secondaryForeground, var(--vscode-button-foreground));
+}
+
+.question-keys,
+.question-answer {
+  font-size: 0.9em;
+  overflow-wrap: anywhere;
+}
+
+.question-answer-lead {
+  margin-right: 4px;
+}
+
+/* Lot P6c: the card of a calculation. Each part takes a whole line of the card. */
+
+.table-call > div,
+.table-figures {
+  flex-basis: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.table-asked,
+.table-cut,
+.table-source {
+  font-size: 0.9em;
+}
+
+.table-warning {
+  color: var(--vscode-editorWarning-foreground, var(--vscode-foreground));
+  overflow-wrap: anywhere;
+}
+
+.table-doubt {
+  margin-top: 6px;
+  font-size: 0.9em;
+}
+
+.table-figures {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 12px;
+  margin: 0;
+  color: var(--vscode-foreground);
+}
+
+.table-figures dt {
+  align-self: baseline;
+}
+
+.table-figures dd {
+  margin: 0;
+  font-size: 1.15em;
+  font-weight: 600;
+  user-select: text;
+}
+
+.table-call > .table-rows {
+  max-height: 260px;
+  overflow: auto;
+  color: var(--vscode-foreground);
+}
+
+.table-rows table {
+  border-collapse: collapse;
+}
+
+.table-rows th,
+.table-rows td {
+  padding: 2px 8px;
+  border: 1px solid var(--vscode-panel-border, var(--vscode-descriptionForeground));
+  text-align: left;
+  overflow-wrap: normal;
+}
+
+.table-rows td.number {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.table-total {
+  color: var(--vscode-foreground);
+  font-weight: 600;
+}
+
+/* Lot P6d: the user's own choice, so never the colour of an error. */
+.refused-edits,
+.last-command {
+  margin-top: 6px;
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.9em;
+  overflow-wrap: anywhere;
+}
+
+.last-command.passed {
+  color: var(--vscode-charts-green, var(--vscode-descriptionForeground));
+}
+
+/* Lot P8a: what was checked after the last change. "Not checked" is a fact, not a fault: neutral. */
+.check-line {
+  margin-top: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.9em;
+  overflow-wrap: anywhere;
+}
+
+.check-line.passed {
+  color: var(--vscode-charts-green, var(--vscode-descriptionForeground));
+}
+
+.check-line.failed {
+  color: var(--vscode-editorWarning-foreground, var(--vscode-descriptionForeground));
+}
+
+/* Styled as Continue, its neighbour under an answer (the browser's own button ignores the theme). */
+.check-now {
+  padding: 2px 10px;
+  border: 1px solid var(--vscode-button-border, transparent);
+  border-radius: 2px;
+  background: var(--vscode-button-secondaryBackground, var(--vscode-button-background));
+  color: var(--vscode-button-secondaryForeground, var(--vscode-button-foreground));
+  font-size: 1em;
+}
+
+.check-now:hover {
+  background: var(--vscode-button-secondaryHoverBackground, var(--vscode-button-hoverBackground));
+}
+
+.copy-answer {
+  margin-top: 2px;
+  width: 22px;
+  height: 22px;
+}
+
+/* The user's list: one folded line; open, it is bounded, so the conversation keeps its room. */
+.command-list-view {
+  flex: none;
+  max-height: 25vh;
+  overflow-y: auto;
+  padding: 2px 8px;
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.95em;
+}
+
+.command-list .command-text {
+  margin: 4px 0;
+}
+
+/* Lot P7l (D-120): each listed command with its switch Run After Each Edit. */
+.command-list-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.command-list-row > .command-text {
+  flex: 1 1 12em;
+  min-width: 0;
+}
+
+.hook-switch.on {
+  background: var(--vscode-button-background);
+  color: var(--vscode-button-foreground);
+}
+
+.hook-paused,
+.hooks-off {
+  color: var(--vscode-editorWarning-foreground, var(--vscode-descriptionForeground));
+}
+
+/* Lot P7l: the line of a hook under the edit it followed. */
+.hook-line {
+  flex: 1 0 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 0.9em;
+}
+
+.hook-line.failed,
+.hook-line.timeout,
+.hook-line.refused,
+.hook-line.no_terminal {
+  color: var(--vscode-editorWarning-foreground, var(--vscode-descriptionForeground));
+}
+
+/* Lot P5c (D-075): the changes of an edit that waits; a long list scrolls in its own frame. */
+.changes {
+  flex: 1 0 100%;
+  min-width: 0;
+}
+
+.changes-list {
+  max-height: 35vh;
+  overflow-y: auto;
+}
+
+.change,
+.file-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+}
+
+.change-place,
+button.file-name {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--vscode-textLink-foreground);
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.change-place:hover,
+button.file-name:hover {
+  text-decoration: underline;
+}
+
+.change.refused .change-place,
+.change.refused .line-counts {
+  text-decoration: line-through;
+  opacity: 0.7;
+}
+
+.change-choices {
+  display: flex;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.change-choice.chosen {
+  background: var(--vscode-toolbar-activeBackground, var(--vscode-list-hoverBackground));
+}
+
+.change-choice.accept.chosen {
+  color: var(--vscode-charts-green, var(--vscode-foreground));
+}
+
+.change-choice.reject.chosen {
+  color: var(--vscode-editorError-foreground);
+}
+
+.line-counts {
+  display: inline-flex;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.line-counts .added {
+  color: var(--vscode-gitDecoration-addedResourceForeground, var(--vscode-charts-green));
+}
+
+.line-counts .removed {
+  color: var(--vscode-gitDecoration-deletedResourceForeground, var(--vscode-charts-red));
+}
+
+/* The files the conversation changed: one folded line; open, it is bounded (D-048). */
+.changed-view {
+  flex: none;
+  max-height: 25vh;
+  overflow-y: auto;
+  padding: 2px 8px;
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.95em;
+}
+
+.changed-files-title {
+  cursor: pointer;
+}
+
+.changed-files-title .line-counts {
+  margin-left: 8px;
+}
+
+/*
+ * Lot P8j (D-105): the heading of each message, for a screen reader alone (it has no text of its
+ * own, its name is its label); when Go to the Last Answer gives it the focus, the answer is framed.
+ */
+.turn-heading {
+  height: 0;
+  overflow: hidden;
+}
+
+.turn-heading:focus {
+  outline: none;
+}
+
+.turn:has(> .turn-heading:focus) {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: 2px;
+}
+
+/*
+ * Lot P8j: every control the keyboard reaches shows where it is, whatever drew it; with no weight
+ * (`:where`), so that a control with its own focus style (the composer, a menu's row) keeps it.
+ */
+:where(input, textarea, summary, a, [tabindex]):where(:focus-visible) {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: 1px;
+}
+
+/* Lot P8j: with less motion asked by the system, nothing moves, whatever a later lot adds. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

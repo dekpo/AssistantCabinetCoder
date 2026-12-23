@@ -21,7 +21,7 @@ import {
   type ToolsAvailability,
 } from "../src/session";
 import { FileStore, newConversationId, type ConversationStore } from "../src/store";
-import { MAX_STEPS } from "../src/agent";
+import { CIRCLE_STEPS, MAX_STEPS } from "../src/agent";
 import type { EditDecision, EditProposal } from "../src/tools";
 import { closeAgents } from "../src/transport";
 import { nodeWorkspaceFs } from "../src/workspace";
@@ -194,7 +194,7 @@ function chatEventsSince(mark: number): ChatEvent[] {
 
 describe("the panel's agent loop", () => {
   it("takes several steps with tools and shows one line per call", async () => {
-    const { host, session } = await setup();
+    const { host, session, project } = await setup();
     const mark = events.length;
     await session.receive({ type: "send", text: "[stub:agent-steps:src/main.py] explain" });
     const state = host.lastState();
@@ -202,13 +202,13 @@ describe("the panel's agent loop", () => {
     const started = chatEventsSince(mark);
     assert.equal(started.length, 4, "three tool steps and the final answer");
     assert.ok(
-      started.every((event) => event.tools === 4),
-      "the four tools in every request",
+      started.every((event) => event.tools === 7),
+      "the seven tools in every request",
     );
     assert.deepEqual(
       calls(state).map((call) => [call.icon, call.label, call.target, call.status]),
       [
-        ["list", AGENT_PANEL.toolList, ".", "done"],
+        ["list", AGENT_PANEL.toolList, path.basename(project), "done"],
         ["read", AGENT_PANEL.toolRead, "src/main.py", "done"],
         ["search", AGENT_PANEL.toolSearch, "a", "done"],
       ],
@@ -373,14 +373,18 @@ describe("the panel's agent loop", () => {
     await next;
   });
 
-  it("stops at the step limit with a note", async () => {
+  it("ends a loop that goes round in circles by itself, with a note (Lot P2r)", async () => {
     const { host, session } = await setup();
     const mark = events.length;
     await session.receive({ type: "send", text: "[stub:agent-loop:src/main.py] loop" });
-    assert.equal(chatEventsSince(mark).length, MAX_STEPS);
+    // The same file is read twice; the next CIRCLE_STEPS steps are refused, and the loop ends.
+    assert.equal(chatEventsSince(mark).length, 2 + CIRCLE_STEPS);
+    assert.ok(2 + CIRCLE_STEPS < MAX_STEPS);
     const state = host.lastState();
-    assert.equal(assistant(state.turns[1]).note, "stepLimit");
-    assert.equal(calls(state).length, MAX_STEPS);
+    const answer = assistant(state.turns[1]);
+    assert.equal(answer.note, "circles");
+    assert.equal(answer.canContinue, undefined);
+    assert.equal(calls(state).length, 2 + CIRCLE_STEPS);
   });
 
   it("saves the steps and a new window shows them again", async () => {

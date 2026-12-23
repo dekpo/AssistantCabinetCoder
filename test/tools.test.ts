@@ -26,7 +26,9 @@ import { nodeWorkspaceFs } from "../src/workspace";
 import { readText } from "./support/repo";
 
 /** The size of the system prompt, in characters: a change of it is a decision, not an accident. */
-const SYSTEM_PROMPT_CHARS = 500;
+// 665 until Lot P2t; 717 with the measured sentence on the language (D-054 (17), owner's go);
+// 723 with the language named, English by default (Lot P3, D-061, owner's go).
+const SYSTEM_PROMPT_CHARS = 723;
 
 let parent: string;
 let root: string;
@@ -55,12 +57,20 @@ function deps(decision: EditDecision = "rejected", seen: EditProposal[] = []): T
 }
 
 describe("the tools' definitions", () => {
-  it("are the four short names, valid for the server, with their required arguments", () => {
+  it("are the seven short names, valid for the server, with their required arguments", () => {
     assert.deepEqual(
       TOOL_DEFINITIONS.map((tool) => tool.function.name),
       [...TOOL_NAMES],
     );
-    assert.deepEqual(TOOL_NAMES, ["read_file", "list_files", "search_text", "propose_edit"]);
+    assert.deepEqual(TOOL_NAMES, [
+      "read_file",
+      "list_files",
+      "search_text",
+      "propose_edit",
+      "find_files",
+      "outline",
+      "find_symbol",
+    ]);
     for (const tool of TOOL_DEFINITIONS) {
       assert.equal(tool.type, "function");
       assert.match(tool.function.name, /^[A-Za-z0-9_.:/-]{1,128}$/);
@@ -69,7 +79,15 @@ describe("the tools' definitions", () => {
     const required = TOOL_DEFINITIONS.map(
       (tool) => (tool.function.parameters as { required?: string[] }).required ?? [],
     );
-    assert.deepEqual(required, [["path"], [], ["query"], ["path", "old_text", "new_text"]]);
+    assert.deepEqual(required, [
+      ["path"],
+      [],
+      ["query"],
+      ["path", "old_text", "new_text"],
+      ["pattern"],
+      ["path"],
+      ["name"],
+    ]);
   });
 
   it("keep the system prompt short and of a known size", () => {

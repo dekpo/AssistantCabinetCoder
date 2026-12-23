@@ -60,10 +60,21 @@ describe("the agent loop's modules", () => {
     for (const module of ["session", "agent", "tools", "workspace", "panel"]) {
       assert.equal(/applyEdit\(|WorkspaceEdit/.test(readText(`src/${module}.ts`)), false, module);
     }
-    // The session asks for it only from the user's click on Accept.
+    // The session asks for it only from the user's click on Accept, or (Lot P2t, D-052, owner's
+    // go of 1 December 2026) in a mode that applies edits at once, once the safety check found
+    // nothing risky: a risky edit waits for the user.
     const session = readText("src/session.ts");
-    assert.equal([...session.matchAll(/\.applyProposal\(/g)].length, 1);
+    assert.equal([...session.matchAll(/\.applyProposal\(/g)].length, 2);
     assert.match(session, /case "acceptEdit":\n\s+await this\.decide\(true\);/);
+    const body = (name: string): string =>
+      session.split(`private async ${name}(`)[1]?.split("\n  private ")[0] ?? "";
+    assert.match(body("decide"), /\.applyProposal\(/);
+    assert.match(body("applyAtOnce"), /\.applyProposal\(/);
+    assert.equal([...session.matchAll(/this\.applyAtOnce\(/g)].length, 1);
+    assert.match(
+      session,
+      /if \(!appliesAtOnce\(mode\)\) \{\n\s+return this\.waitForDecision\(callId, proposal, signal\);\n\s+\}\n\s+const risk = editRisk\(.*\);\n\s+if \(risk !== undefined\) \{\n.*\n\s+return this\.waitForDecision\(callId, proposal, signal, risk\);\n\s+\}\n\s+return signal\.aborted \? "stopped" : this\.applyAtOnce\(proposal\);/,
+    );
   });
 });
 
@@ -87,10 +98,25 @@ describe("the tools' icons", () => {
 });
 
 describe("the log's closed lists", () => {
-  it("name the four tools and every reason a tool gives", () => {
+  it("name the four tools, the image tool and every reason a tool gives", () => {
     assert.deepEqual(
       LOG_TOOL_NAMES.filter((name) => name !== "other"),
-      [...TOOL_NAMES],
+      [
+        ...TOOL_NAMES,
+        "view_image",
+        "list_problems",
+        "run_command",
+        "compute_table",
+        "open_repository",
+        "command_output",
+        "delete_file",
+        "move_file",
+        "rename_symbol",
+        "use_skill",
+        "ask_user",
+        "read_web_page",
+        "search_web",
+      ],
     );
     const tools = readText("src/tools.ts");
     const reasons = /export type ToolReason =([\s\S]*?);/.exec(tools)?.[1] ?? "";

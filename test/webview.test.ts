@@ -103,7 +103,7 @@ describe("the webview script", () => {
     const toolbar = composer.children[1] as FakeElement;
     assert.deepEqual(
       toolbar.children.map((child) => (child as FakeElement).className),
-      ["model", "spacer", "send"],
+      ["attach", "model", "spacer", "send"],
     );
   });
 

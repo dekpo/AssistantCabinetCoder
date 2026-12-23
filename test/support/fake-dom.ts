@@ -3,7 +3,7 @@
  * elements with children, text, classes, a few properties and listeners. It has no HTML parser at
  * all, so a test can prove that the script never asks for one.
  */
-import { ICONS, TOOL_ICONS } from "../../src/page";
+import { CODE_ICONS, ICONS, IMAGE_ICONS, TOOL_ICONS } from "../../src/page";
 
 export class FakeText {
   readonly nodeType = 3;
@@ -96,6 +96,19 @@ export class FakeElement {
     return this.attributes.get(name) ?? null;
   }
 
+  removeAttribute(name: string): void {
+    this.attributes.delete(name);
+  }
+
+  /** The caret of a text input (Lot P2f): a test sets it with the text. */
+  selectionStart = 0;
+  selectionEnd = 0;
+
+  setSelectionRange(start: number, end: number): void {
+    this.selectionStart = start;
+    this.selectionEnd = end;
+  }
+
   focus(): void {
     this.focused = true;
   }
@@ -132,6 +145,11 @@ export class FakeElement {
     return this.children.flatMap((child) =>
       child instanceof FakeElement ? [child, ...child.descendants()] : [],
     );
+  }
+
+  /** As the DOM's: this element itself or one below it (Lot P8j). */
+  contains(node: unknown): boolean {
+    return node === this || this.descendants().includes(node as FakeElement);
   }
 
   find(predicate: (element: FakeElement) => boolean): FakeElement | undefined {
@@ -173,12 +191,40 @@ export function fakeWindow(): FakeWindow {
     svg.setAttribute("data-icon", name);
     toolIcons.append(svg);
   }
+  // The code blocks' icons of Lot P1, in a third hidden element.
+  const codeIcons = new FakeElement("div");
+  codeIcons.id = "code-icons";
+  codeIcons.hidden = true;
+  for (const name of Object.keys(CODE_ICONS)) {
+    const svg = new FakeElement("svg");
+    svg.setAttribute("data-icon", name);
+    codeIcons.append(svg);
+  }
+  // The images' icons of Lot P2a, in a fourth hidden element.
+  const imageIcons = new FakeElement("div");
+  imageIcons.id = "image-icons";
+  imageIcons.hidden = true;
+  for (const name of Object.keys(IMAGE_ICONS)) {
+    const svg = new FakeElement("svg");
+    svg.setAttribute("data-icon", name);
+    imageIcons.append(svg);
+  }
   const posted: unknown[] = [];
   const created: string[] = [];
   const windowListeners: ((event: unknown) => void)[] = [];
   const document = {
     getElementById: (id: string) =>
-      id === "app" ? app : id === "icons" ? icons : id === "tool-icons" ? toolIcons : null,
+      id === "app"
+        ? app
+        : id === "icons"
+          ? icons
+          : id === "tool-icons"
+            ? toolIcons
+            : id === "code-icons"
+              ? codeIcons
+              : id === "image-icons"
+                ? imageIcons
+                : null,
     createElement: (tag: string) => {
       created.push(tag);
       return new FakeElement(tag);

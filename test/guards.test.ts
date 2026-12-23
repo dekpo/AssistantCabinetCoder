@@ -54,8 +54,15 @@ describe("no-network and no-risk guard", () => {
     "node:http",
     "node:https",
     "node:path",
+    "node:sqlite",
     "node:string_decoder",
   ]);
+  // Lot P6b (D-081, the owner, 16 December 2026): the desktop application's local pipe or socket, in
+  // one named module, which is no network; test/channel.test.ts proves what that module opens.
+  const CHANNEL = "src/channel.ts";
+  // Lot P7j (D-114, D-115, the owner's yes of D-090): the programs the user added in Manage are
+  // started, without a shell, by one named module; test/mcp.test.ts proves how it starts them.
+  const PROGRAMS = "src/mcp.ts";
   const DOCUMENTATION_LINK = "https://github.com/dekpo/AssistantCabinetCoder";
 
   function importsOf(text: string): string[] {
@@ -73,7 +80,9 @@ describe("no-network and no-risk guard", () => {
         const allowed =
           specifier.startsWith("./") ||
           specifier === "vscode" ||
-          ALLOWED_NODE_MODULES.has(specifier);
+          ALLOWED_NODE_MODULES.has(specifier) ||
+          (file === CHANNEL && specifier === "node:net") ||
+          (file === PROGRAMS && specifier === "node:child_process");
         assert.ok(allowed, `${file} imports "${specifier}"`);
       }
     }
@@ -111,10 +120,19 @@ describe("no-network and no-risk guard", () => {
     // one exception to file writing, in one named module; test/store.test.ts proves that it writes
     // only inside the folder it is given.
     const WRITER = "src/store.ts";
+    // The one named exception to `rename(` (the owner, 18 December 2026, Lot P7f, D-093): the move
+    // of `move_file` and of its Undo, once, in the adapter, through the editor's file system, so
+    // that VS Code's JavaScript extension asks no "Update imports" question that Undo cannot follow.
+    const MOVE_ON_DISK = "vscode.workspace.fs.rename(from, to, { overwrite: false })";
+    assert.equal(readText("src/extension.ts").split(MOVE_ON_DISK).length, 2);
     for (const file of SOURCES) {
-      const text = readText(file);
+      const read = readText(file);
+      const text = file === "src/extension.ts" ? read.replace(MOVE_ON_DISK, "") : read;
       for (const [label, pattern] of forbidden) {
         if (file === WRITER && label === "file or folder writing") {
+          continue;
+        }
+        if (file === PROGRAMS && label === "child process") {
           continue;
         }
         assert.equal(pattern.test(text), false, `${file}: ${label}`);
@@ -125,6 +143,11 @@ describe("no-network and no-risk guard", () => {
   it("changes no setting that is not its own", () => {
     for (const file of SOURCES) {
       for (const match of readText(file).matchAll(/getConfiguration\(([^)]*)\)/g)) {
+        // The one named exception (the owner, 6 December 2026, Lot P2g): the editor's sections
+        // `files` and `search` are read, by these two names only, for their `exclude`; never changed.
+        if (/^"(files|search)"$/.test(match[1] ?? "")) {
+          continue;
+        }
         assert.match(match[1] ?? "", /PREFIX|assistantCabinetCoder/, `${file}: ${match[0]}`);
       }
     }
@@ -292,8 +315,9 @@ describe("contract guard", () => {
       context.skip("the server repository is not next to this one");
       return;
     }
-    assert.ok(
-      readFileSync(server).equals(readFileSync(path.join(ROOT, "docs", "IDE-CONTRACT.md"))),
-    );
+    // The owner's yes, 19 December 2026 (D-094, lesson 129): the line ends are left out, since a
+    // checkout with `core.autocrlf=true` gives the server's copy Windows line ends.
+    const text = (file: string): string => readFileSync(file, "utf8").replace(/\r\n/g, "\n");
+    assert.equal(text(server), text(path.join(ROOT, "docs", "IDE-CONTRACT.md")));
   });
 });

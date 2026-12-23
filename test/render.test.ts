@@ -46,6 +46,12 @@ function assertOnlyKnownShapes(blocks: Block[]): void {
       for (const item of block.items) {
         visitInline(item.inlines);
       }
+    } else if (block.kind === "table") {
+      // Lot P1 (named exception): a table's cells hold inline parts only.
+      assert.deepEqual(Object.keys(block).sort(), ["align", "header", "kind", "rows"]);
+      for (const cell of [...block.header, ...block.rows.flat()]) {
+        visitInline(cell);
+      }
     } else {
       visitInline(block.inlines);
     }

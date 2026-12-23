@@ -102,7 +102,7 @@ describe("formatReport", () => {
     assert.match(text.detail, /Features: agents no, document analysis yes, image description no/);
     assert.match(
       text.detail,
-      /cabinet-plain does not report tool calling\. VS Code 1\.143\.1 does not offer such a model in the chat picker in any mode/,
+      /cabinet-plain does not report tool calling: in the chat panel it can only chat, without reading or changing files\./,
     );
     assert.equal(text.detail.includes("cabinet-code does not report"), false);
   });

@@ -152,7 +152,14 @@ describe("the one module that writes files", () => {
   it("is src/store.ts, and it writes only below the folder it is given", () => {
     const writing =
       /\bfs\.open\s*\(|\b(writeFile|writeFileSync|appendFile|appendFileSync|createWriteStream|mkdir|mkdirSync|copyFile|rename|unlink|rmSync|rmdir)\s*\(/;
-    const writers = listFiles("src", [".ts"]).filter((file) => writing.test(readText(file)));
+    // The one named exception (the owner, 18 December 2026, Lot P7f, D-093): the adapter's move of
+    // `move_file` and of its Undo, once, through the editor's file system (test/guards.test.ts).
+    const MOVE_ON_DISK = "vscode.workspace.fs.rename(from, to, { overwrite: false })";
+    const writers = listFiles("src", [".ts"]).filter((file) =>
+      writing.test(
+        file === "src/extension.ts" ? readText(file).replace(MOVE_ON_DISK, "") : readText(file),
+      ),
+    );
     assert.deepEqual(writers, ["src/store.ts"]);
     const store = readText("src/store.ts");
     // Each write names a path built from the store's own root.
@@ -214,7 +221,8 @@ describe("the manifest's chat panel", () => {
   it("puts one container in the right side bar, with a monochrome icon", () => {
     assert.deepEqual(manifest.contributes.viewsContainers, {
       secondarySidebar: [
-        { id: "assistantCabinetCoder", title: "Assistant Cabinet Coder", icon: "images/panel.svg" },
+        // The tab's title, shortened by the owner during P2t's human test (D-054 (15)).
+        { id: "assistantCabinetCoder", title: "Cabinet Coder", icon: "images/panel.svg" },
       ],
     });
     assert.ok(existsSync(path.join(ROOT, "images", "panel.svg")));

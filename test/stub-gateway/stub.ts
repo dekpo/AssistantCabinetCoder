@@ -30,12 +30,73 @@
  * Mode `small-model` answers like `ok` and lists one more model, `cabinet-small` (window 32768,
  * ceiling 16384, tools, no vision: the shape of the 32768-token code models of a real server), so
  * the input budget of Agent mode can be tried without the shared server.
+ * Lot P1 adds the scenario `table` (an answer with a Markdown table and two fenced code blocks,
+ * in pieces of seven characters) and the mode `newer-server` (like `ok`, plus what server D-101
+ * adds to the model list: `features.stop_at_every_stage` true and each model's
+ * `max_context_window`: 131072 for `cabinet-chat`, its own window for `cabinet-code`, `null` for
+ * `cabinet-plain`).
+ * Lot P2r adds the mode `reasoning-server` (like `newer-server`, plus `features.reasoning_round_trip`
+ * true, server D-126); the agent scenario `agent-reason` (reasoning chunks before each call and
+ * before its closing text, and a check that the request gives the previous step's reasoning back);
+ * the scenario `fail` (`[stub:fail:<reason>]`: the error envelope of `provider_error` or
+ * `empty_answer` with that `data.reason`, server D-127; `runtime_error` when none); `fail-stream`
+ * (the same failure as an error event in the stream, after a reasoning chunk); and
+ * `engine-overflow` (`context_too_large` 413 with `data.context_window` alone, the engine's own
+ * refusal, server D-128).
+ * Lot P2t adds the agent scenario `agent-modes` (a read, then a safe edit of the file read and the
+ * creation of `.env`, a risky one; with no edit tool offered, the mode `plan`, a plan after the
+ * read).
+ * Lot P4a adds the modes `range-server` (a tested range with `coding_range` and reasoning levels,
+ * `STUB_RANGE_MODELS`, and `GET /health` naming `STUB_RANGE_DEFAULT`; a `reasoning_effort` a
+ * model does not offer is refused `invalid_request` 422, as the contract says), `runtime-down`
+ * (the list without the engine's facts, every chat request `provider_unreachable` 503) and
+ * `no-models` (an empty list, a server with no chat model). In every mode a request that names a
+ * level for a model without levels is refused the same way.
+ * Lot P4f adds the modes `queue-server` (the range of `range-server`, plus
+ * `features.caller_fairness`, `queue_status` and `phases`, and `GET /ide/v1/status`) and
+ * `status-server` (the same without the phases), and four scenarios:
+ * `phases` (when the request asks for them: in line second then first, loading, waiting for the
+ * model, reading, reasoning, writing, a call being written, then the end with its durations, each
+ * for `phaseMs` with a beat every `beatMs`; else `phaseMs` of silence, counted as waiting in the
+ * status, then a text);
+ * `busy` (every other request, from the first: `server_busy` after `phaseMs` in line, as an event
+ * of the stream when phases were asked, else 503; `[stub:busy:full]` refuses at once, the line
+ * full);
+ * `user-busy` (`user_busy` 429 while a request of `phases` is being answered, else a text);
+ * `silent` (every other request, from the first: one phase, then nothing for `silentMs`).
+ * Lot P4l adds `licence_required` 402 to `refuse` (no `data`: the general case), the scenario
+ * `licence` (`[stub:licence:<reason>]`: the 402 of a server without a usable licence, with that
+ * `data.reason` and the date `STUB_LICENCE_VALID_UNTIL`; `ended` when none; `-no-date` after the
+ * word leaves the date out; `general` sends no `data`) and the agent scenario `agent-licence`
+ * (`STUB_LICENCE_STEPS` reads, each after `loopStepMs`, then the 402 of `ended`).
+ * Lot P7i adds the mode `completion-server` (the range of `range-server`, plus
+ * `features.completion` and the card `STUB_COMPLETION_MODEL`, `completion: true`) and its route
+ * `POST /ide/v1/completions` (contract section 9), absent in every other mode (404). It checks the
+ * fields as the server does (`invalid_request` 422), then answers by a marker in the prompt:
+ * `[stub:completion-busy]` (`server_busy` 503, `completion_busy`), `[stub:completion-user-busy]`
+ * (`user_busy` 429), `[stub:completion-licence]` (402), `[stub:completion-fail]` (500),
+ * `[stub:completion-empty]` (an empty text), `[stub:completion-slow]` (the text after
+ * `completionMs`, or nothing once the client closed); else `STUB_COMPLETION_TEXT` at once.
  */
 import * as http from "node:http";
 import * as https from "node:https";
 
 export type StubMode =
-  "ok" | "version-mismatch" | "off" | "key-needed" | "oversize" | "redirect" | "small-model";
+  | "ok"
+  | "version-mismatch"
+  | "off"
+  | "key-needed"
+  | "oversize"
+  | "redirect"
+  | "small-model"
+  | "newer-server"
+  | "reasoning-server"
+  | "range-server"
+  | "runtime-down"
+  | "no-models"
+  | "queue-server"
+  | "status-server"
+  | "completion-server";
 
 export const STUB_MODES: readonly StubMode[] = [
   "ok",
@@ -45,7 +106,20 @@ export const STUB_MODES: readonly StubMode[] = [
   "oversize",
   "redirect",
   "small-model",
+  "newer-server",
+  "reasoning-server",
+  "range-server",
+  "runtime-down",
+  "no-models",
+  "queue-server",
+  "status-server",
+  "completion-server",
 ];
+
+/** Lot P4f: the longest wait in the line `GET /ide/v1/status` names. */
+export const STUB_WAIT_SECONDS = 120;
+/** Lot P4f: the text the scenarios of the line answer with. */
+export const STUB_LINE_TEXT = "Answer from the stub's line.";
 
 export type Scenario =
   | "text"
@@ -59,6 +133,15 @@ export type Scenario =
   | "cut"
   | "refuse"
   | "markup"
+  | "table"
+  | "fail"
+  | "fail-stream"
+  | "engine-overflow"
+  | "phases"
+  | "busy"
+  | "user-busy"
+  | "silent"
+  | "licence"
   | AgentScenario;
 
 /**
@@ -72,16 +155,149 @@ export type Scenario =
  *     then a closing text;
  *   `agent-loop`: `read_file` of the path at every step, never a final answer, each answer after
  *     `loopStepMs` (for the step limit and a stop in the middle of the loop);
- *   `agent-bad-args`: `read_file` with arguments that are not JSON, then a closing text.
+ *   `agent-bad-args`: `read_file` with arguments that are not JSON, then a closing text;
+ *   `agent-image` (Lot P2a): `view_image` of the path when the request offers that tool, then a
+ *     closing text (a closing text at once when it is not offered);
+ *   `agent-navigate` (Lot P2c): `find_files` of `*.py`, `outline` of the path, `find_symbol` of
+ *     `add` with its references, `search_text` of the regular expression `ad+\(` in files-only
+ *     mode, then a closing text.
  */
-export type AgentScenario = "agent-steps" | "agent-edit" | "agent-loop" | "agent-bad-args";
+export type AgentScenario =
+  | "agent-steps"
+  | "agent-edit"
+  | "agent-loop"
+  | "agent-bad-args"
+  | "agent-image"
+  | "agent-navigate"
+  | "agent-reason"
+  | "agent-modes"
+  | "agent-big-edit"
+  | "agent-problems"
+  | "agent-commands"
+  | "agent-licence";
 
+/**
+ * `agent-commands` (Lot P5b, D-073): the model's calls are the lines of the user's message, one per
+ * step: `$ npm test` calls `run_command`, `< src/a.js` calls `read_file`, and
+ * `~ src/a.js | old text | new text` calls `propose_edit`. It closes with the first line of the
+ * last result (`STUB_READ_LEAD`), so that the answer shows what the model was told. A request that
+ * offers no `run_command` closes at a `$` line with `STUB_NO_COMMAND_TEXT`.
+ */
+export const STUB_READ_LEAD = "The last result I read starts with:";
+export const STUB_NO_COMMAND_TEXT = "I was not offered a tool to run commands.";
+
+function commandScript(text: string): { name: string; args: string }[] {
+  const calls: { name: string; args: string }[] = [];
+  for (const line of text.split("\n")) {
+    const rest = line.slice(2).trim();
+    if (line.startsWith("$ ")) {
+      calls.push({ name: "run_command", args: JSON.stringify({ command: rest }) });
+    } else if (line.startsWith("< ")) {
+      calls.push({ name: "read_file", args: JSON.stringify({ path: rest }) });
+    } else if (line.startsWith("~ ")) {
+      // Lot P5c: `\n` written in a text is a line end, so that one call changes several places.
+      const [path = "", old_text = "", new_text = ""] = rest
+        .split(" | ")
+        .map((part) => part.replaceAll("\\n", "\n"));
+      calls.push({ name: "propose_edit", args: JSON.stringify({ path, old_text, new_text }) });
+    }
+  }
+  return calls;
+}
+
+/**
+ * `agent-problems` (Lot P4c, D-067): `read_file` of the path; then a `propose_edit` that adds
+ * `STUB_PROBLEM_LINE` (a type error in TypeScript) after its first non-empty line; then, when the
+ * edit's result reports the editor's problems (`PROBLEMS_AFTER_EDIT_LEAD`), a `propose_edit` that
+ * replaces that line by `STUB_FIXED_LINE`; then `list_problems` of the path when the request offers
+ * it; then a closing text. An edit whose result reports nothing closes at once with
+ * `STUB_NO_PROBLEM_TEXT`.
+ */
+export const STUB_PROBLEM_LINE = 'const stubProblem: number = "not a number";';
+export const STUB_FIXED_LINE = "const stubProblem: number = 0;";
+export const STUB_NO_PROBLEM_TEXT = "The edit's result reported no problem, so nothing was fixed.";
+/** The stub imports nothing from `src/`: a test checks this equals `problems.PROBLEMS_AFTER_EDIT_LEAD`. */
+export const PROBLEMS_AFTER_EDIT_LEAD = "After this edit the editor reports in";
+
+/**
+ * `agent-big-edit` (Lot P2w, D-056): the failure of 2 December 2026. `read_file` of the path, then
+ * twice a `propose_edit` whose `old_text` and `new_text` hold `STUB_BIG_EDIT_CHARS` characters
+ * each (a whole file the model wrote, not in the file), then `read_file` of the path again from
+ * its first line, then a closing text. Its requests meet the server's guard: one whose
+ * characters / 2 exceed `STUB_GUARD_WINDOW` is refused `context_too_large` 413 with the guard's
+ * numbers, as the real server refuses it.
+ */
+export const STUB_BIG_EDIT_CHARS = 20_000;
+export const STUB_GUARD_WINDOW = 32768;
+
+/** A text of `chars` characters the scenario `agent-big-edit` writes as a whole file. */
+export function stubWholeFile(chars: number, tag: string): string {
+  const line = `const ${tag} = "a whole file the stub wrote";\n`;
+  return line.repeat(Math.ceil(chars / line.length)).slice(0, chars);
+}
+
+/**
+ * `agent-modes` (Lot P2t): `read_file` of the path; then, when the request offers `propose_edit`,
+ * an edit of its first non-empty line (as `agent-edit`) and the creation of `.env` holding
+ * `STUB_SECRET_TEXT` (a risky edit, which waits for the user in every mode), then a closing text;
+ * when it does not (the mode `plan`), the closing text `STUB_PLAN_TEXT` after the read.
+ */
+export const STUB_SECRET_FILE = ".env";
+export const STUB_SECRET_TEXT = "STUB_SETTING=1\n";
+export const STUB_PLAN_TEXT = "1. Change the first line of the file.\n2. Add a settings file.";
+
+/**
+ * `agent-reason` (Lot P2r): two `read_file` calls of the path, then a closing text; each answer
+ * starts with two reasoning chunks (`stubReasoning`). From the second step on, the stub reads the
+ * last assistant message: when its `reasoning` is not the previous step's, it closes at once with
+ * `STUB_REASONING_MISSING`, as a model that lost its thread.
+ */
 export const AGENT_SCENARIOS: readonly AgentScenario[] = [
   "agent-steps",
   "agent-edit",
   "agent-loop",
   "agent-bad-args",
+  "agent-image",
+  "agent-navigate",
+  "agent-reason",
+  "agent-modes",
+  "agent-big-edit",
+  "agent-problems",
+  "agent-commands",
+  "agent-licence",
 ];
+
+/**
+ * Lot P4l: the end date the scenarios `licence` and `agent-licence` give a licence (1 December
+ * 2026 at noon UTC), and the steps `agent-licence` reads before the server refuses (with
+ * `npm run stub`, 45 seconds: time enough for a person to queue a message meanwhile).
+ */
+export const STUB_LICENCE_VALID_UNTIL = 1_796_126_400;
+export const STUB_LICENCE_STEPS = 8;
+
+/**
+ * Lot P4l: the `data` of a `licence_required` refusal for the marker's word: the word as the
+ * reason (`ended` when none); a date with every reason, as a server holding a verified licence
+ * sends it, unless the word ends with `-no-date`; `general` sends no `data` at all.
+ */
+export function stubLicenceData(word: string | undefined): Record<string, unknown> | undefined {
+  if (word === "general") {
+    return undefined;
+  }
+  const undated = word?.endsWith("-no-date") === true;
+  const reason = (undated ? word.slice(0, -"-no-date".length) : word) ?? "ended";
+  return undated ? { reason } : { reason, valid_until: STUB_LICENCE_VALID_UNTIL };
+}
+
+/**
+ * The image limits the stub applies like the server (Lot P2a), at the contract's defaults:
+ * `IDE_MAX_IMAGES_PER_REQUEST` and `IDE_MAX_IMAGE_BYTES` (decoded), refused `payload_too_large`
+ * 413; an image part that is not a `data:` URL of one of the four types with valid base64 is
+ * `invalid_request` 422.
+ */
+export const STUB_MAX_IMAGES = 8;
+export const STUB_MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+const STUB_IMAGE_URL = /^data:image\/(png|jpeg|webp|gif);base64,([A-Za-z0-9+/]*={0,2})$/;
 
 /** The text `agent-edit` appends to the line it changes. */
 export const STUB_EDIT_SUFFIX = " [edited by the stub]";
@@ -100,8 +316,28 @@ export const SCENARIOS: readonly Scenario[] = [
   "cut",
   "refuse",
   "markup",
+  "table",
+  "fail",
+  "fail-stream",
+  "engine-overflow",
+  "phases",
+  "busy",
+  "user-busy",
+  "silent",
+  "licence",
   ...AGENT_SCENARIOS,
 ];
+
+/** Lot P2r: the reasoning the scenario `agent-reason` writes before step `step` (from 0). */
+export function stubReasoning(step: number): string {
+  return `Reasoning of step ${step}: the next file is worth reading.`;
+}
+
+/** Lot P2r: the closing text of `agent-reason` when a step's reasoning did not come back. */
+export const STUB_REASONING_MISSING = "My earlier reasoning did not come back.";
+
+/** Lot P2r: the window the scenario `engine-overflow` names, as the engine's own refusal. */
+export const STUB_ENGINE_WINDOW = 32768;
 
 /**
  * The status of each contract error code, as `docs/IDE-CONTRACT.md` section 3 lists it, for the
@@ -118,8 +354,10 @@ export const REFUSAL_STATUS: Readonly<Record<string, number>> = {
   provider_error: 504,
   empty_answer: 502,
   server_busy: 503,
+  user_busy: 429,
   rate_limited: 429,
   unauthorized: 401,
+  licence_required: 402,
 };
 
 /** What the stub tells `onChat` about one chat request: names of its own scenarios and counts. */
@@ -135,10 +373,27 @@ export interface ChatEvent {
   /** On `end`: how long the answer took and whether it was sent to its end. */
   ms?: number;
   complete?: boolean;
+  /** Lot P2a: the image parts of the request and their decoded bytes, when there are any. */
+  images?: number;
+  imageBytes?: number;
+  /** Lot P2f: the texts of the first and of the last real user message of the request. */
+  firstUserText?: string;
+  lastUserText?: string;
+  /** Lot P4a: the reasoning level the request named, when it named one. */
+  effort?: string;
+  /** Lot P4f: the request asked for its phases; it carried the workstation's label. */
+  phases?: boolean;
+  labelled?: boolean;
 }
 
 export interface StubOptions {
   mode?: StubMode;
+  /** Lot P4f: how long each phase of the line's scenarios lasts (default 5). */
+  phaseMs?: number;
+  /** Lot P4f: how often a phase is said again while it lasts (default 5000, the server's). */
+  beatMs?: number;
+  /** Lot P4f: how long the scenario `silent` says nothing (default 20000). */
+  silentMs?: number;
   /** When set, every `/ide/` request needs this exact bearer key. */
   requireKey?: string;
   tls?: { key: string; cert: string };
@@ -151,12 +406,113 @@ export interface StubOptions {
   loopStepMs?: number;
   /** Told when a chat request starts and when its answer ends (used by `npm run stub`). */
   onChat?: (event: ChatEvent) => void;
+  /**
+   * Lot P2a: the longest chat request body read (default 1 000 000 bytes, the rest dropped);
+   * `npm run stub` raises it to the contract's body ceiling so that real pictures arrive whole.
+   */
+  maxBodyBytes?: number;
+  /**
+   * Lot P3: the catalogue of roles served at `GET /ide/v1/agents` (its body, or a function called
+   * at each request, for a catalogue that changes between two reads). When set, the model list
+   * says `features.agents: true`; when absent the route answers `404`, as a server before Lot 16.
+   */
+  agents?: unknown | (() => unknown);
+  /** Lot P7i: how long `[stub:completion-slow]` waits before its answer (default 2000). */
+  completionMs?: number;
+  /**
+   * Lot P7l (D-119): the memory `GET /health` names in `recommended_reason.memory_gb` (mode
+   * `range-server` only); absent by default, as `recommended_reason` is `null` on a server that
+   * cannot read its memory.
+   */
+  memoryGb?: number;
+  /**
+   * Lot P7m (server D-171): the `default_model` the model list names (the editor's default);
+   * absent by default, as from a server older than its lot 73.
+   */
+  defaultModel?: string;
 }
+
+/** Lot P7i: the model of completion of mode `completion-server`, the server's own card's shape. */
+export const STUB_COMPLETION_MODEL = {
+  id: "coder-complete",
+  object: "model",
+  owned_by: "assistant-cabinet",
+  context_window: 4096,
+  max_output_tokens: 2048,
+  max_context_window: 4096,
+  capabilities: { tools: false, vision: false },
+  coding_range: null,
+  completion: true,
+};
+
+/** Lot P7i: the answer of the route of completion. */
+export const STUB_COMPLETION_TEXT = "return a + b";
+
+/** Lot P3: the stub's catalogue of roles (a reviewer with no edit tool, a writer with a model). */
+export const STUB_AGENTS = {
+  object: "list",
+  ide_api: 1,
+  data: [
+    {
+      id: "reviewer",
+      name: "Reviewer",
+      description: "Reviews the code and reports problems without editing files",
+      model: null,
+      tools: ["read", "search"],
+      instructions:
+        "Review what the user names. Do not edit files. List each problem with its file.",
+      user_invocable: true,
+    },
+    {
+      id: "writer",
+      name: "Writer",
+      description: "Writes code with every tool, on the larger model",
+      model: "cabinet-code",
+      tools: [],
+      instructions: "Write small, tested changes.",
+    },
+    {
+      id: "hidden-helper",
+      name: "Hidden helper",
+      description: "Not offered to the user",
+      model: null,
+      tools: ["read"],
+      instructions: "",
+      user_invocable: false,
+    },
+  ],
+};
+
+/** Lot P3: a catalogue whose entries all break a rule of contract section 4. */
+export const STUB_AGENTS_MALFORMED = {
+  object: "list",
+  ide_api: 1,
+  data: [
+    { id: "Bad Id", name: "x", description: "x", instructions: "" },
+    { id: "no-name", description: "x", instructions: "" },
+    { id: "long", name: "x".repeat(81), description: "x", instructions: "" },
+    { id: "tools", name: "x", description: "x", tools: "read", instructions: "" },
+    "not an object",
+  ],
+};
+
+/** The contract's default `IDE_MAX_REQUEST_BODY_BYTES` (32 MiB), for `npm run stub`. */
+export const STUB_IDE_MAX_BODY_BYTES = 33_554_432;
 
 export interface RecordedRequest {
   method: string;
   path: string;
   authorization: string | undefined;
+  /** Lot P4f: the workstation's label, when the request carried one. */
+  actor?: string;
+}
+
+/** Lot P4f: what the stub counts of its own line, one for each stub. */
+interface StubLine {
+  running: number;
+  waiting: number;
+  busy: number;
+  silent: number;
 }
 
 export interface Stub {
@@ -210,6 +566,55 @@ export const STUB_SMALL_MODEL = {
   max_output_tokens: 16384,
   capabilities: { tools: true, vision: false },
 };
+
+/**
+ * Lot P4a: the list of mode `range-server`, in the server's order (sorted by alias): a tested range
+ * of three (an 8 GB first choice, a 16 GB first and second choice, one of them a qualified
+ * `cabinet-*` alias), a `cabinet-*` alias without the mark (an older server that still listed it:
+ * the panel hides it), and a model outside the range without reasoning levels. Every model calls
+ * tools.
+ */
+function rangeModel(
+  id: string,
+  codingRange: { profile_gb: number; rank: number } | null,
+  reasoning?: { levels: string[]; default: string; measured: boolean },
+) {
+  return {
+    id,
+    object: "model",
+    created: 1761500000,
+    owned_by: "assistant-cabinet",
+    context_window: 32768,
+    max_output_tokens: 8192,
+    max_context_window: 131072,
+    capabilities: { tools: true, vision: false },
+    coding_range: codingRange,
+    ...(reasoning === undefined ? {} : { reasoning }),
+  };
+}
+
+export const STUB_RANGE_MODELS = [
+  rangeModel("cabinet-hidden", null, { levels: ["off", "on"], default: "on", measured: false }),
+  rangeModel(
+    "cabinet-tested",
+    { profile_gb: 16, rank: 2 },
+    { levels: ["off", "on"], default: "on", measured: true },
+  ),
+  rangeModel(
+    "coder-mid",
+    { profile_gb: 16, rank: 1 },
+    { levels: ["low", "medium", "high"], default: "low", measured: true },
+  ),
+  rangeModel(
+    "coder-small",
+    { profile_gb: 8, rank: 1 },
+    { levels: ["off", "on"], default: "on", measured: true },
+  ),
+  rangeModel("other-model", null),
+];
+
+/** Lot P4a: the default model `GET /health` names in mode `range-server` (of the range). */
+export const STUB_RANGE_DEFAULT = "cabinet-tested";
 
 function envelope(code: string, data: Record<string, unknown> = {}): string {
   return JSON.stringify({ error: { code, message: "stub secret message", data } });
@@ -272,6 +677,40 @@ export const MARKUP_TEXT = [
   "<b>not bold</b>",
   "```",
 ].join("\n");
+
+/** The answer of the scenario `table` (Lot P1): a table, then two code blocks to copy. */
+export const TABLE_TEXT = [
+  "Three functions:",
+  "",
+  "| Function | Line | What it does |",
+  "| :------- | ---: | :----------: |",
+  "| `add` | 1 | returns **a + b** |",
+  "| `subtract` | 5 | returns a - b |",
+  "| `multiply` | 9 | uses a \\| b as text |",
+  "",
+  "```python",
+  "def add(a, b):",
+  "    return a + b",
+  "```",
+  "",
+  "```",
+  "copied from the stub",
+  "```",
+].join("\n");
+
+/** The text of a scenario, streamed in pieces of seven characters that cut through its markers. */
+function piecesStream(text: string): string[] {
+  const pieces: string[] = [];
+  for (let at = 0; at < text.length; at += 7) {
+    pieces.push(chunk({ content: text.slice(at, at + 7) }));
+  }
+  return [
+    chunk({ role: "assistant", content: "" }),
+    ...pieces,
+    chunk({}, "stop"),
+    "data: [DONE]\n\n",
+  ];
+}
 
 function markupStream(): string[] {
   const pieces: string[] = [];
@@ -454,19 +893,125 @@ function agentCall(request: ChatRequest): { name: string; args: string } | undef
         ),
       };
     }
+    case "agent-big-edit": {
+      if (step === 0) {
+        return { name: "read_file", args: JSON.stringify({ path: target }) };
+      }
+      if (step === 1 || step === 2) {
+        return {
+          name: "propose_edit",
+          args: JSON.stringify({
+            path: target,
+            old_text: stubWholeFile(STUB_BIG_EDIT_CHARS, `old${step}`),
+            new_text: stubWholeFile(STUB_BIG_EDIT_CHARS, `new${step}`),
+          }),
+        };
+      }
+      if (step > 3) {
+        return undefined;
+      }
+      return { name: "read_file", args: JSON.stringify({ path: target, start_line: 1 }) };
+    }
+    case "agent-modes": {
+      if (step === 0) {
+        return { name: "read_file", args: JSON.stringify({ path: target }) };
+      }
+      if (!request.tools.some((tool) => tool.name === "propose_edit")) {
+        return undefined;
+      }
+      if (step === 1) {
+        const line = firstReadLine(request.lastToolResult) ?? "";
+        return {
+          name: "propose_edit",
+          args: JSON.stringify({
+            path: target,
+            old_text: line,
+            new_text: `${line}${STUB_EDIT_SUFFIX}`,
+          }),
+        };
+      }
+      return step === 2
+        ? {
+            name: "propose_edit",
+            args: JSON.stringify({
+              path: STUB_SECRET_FILE,
+              old_text: "",
+              new_text: STUB_SECRET_TEXT,
+            }),
+          }
+        : undefined;
+    }
+    case "agent-problems": {
+      if (step === 0) {
+        return { name: "read_file", args: JSON.stringify({ path: target }) };
+      }
+      if (step === 1) {
+        const line = firstReadLine(request.lastToolResult) ?? "";
+        return {
+          name: "propose_edit",
+          args: JSON.stringify({
+            path: target,
+            old_text: line,
+            new_text: `${line}\n${STUB_PROBLEM_LINE}`,
+          }),
+        };
+      }
+      if (step === 2) {
+        return request.lastToolResult.includes(PROBLEMS_AFTER_EDIT_LEAD)
+          ? {
+              name: "propose_edit",
+              args: JSON.stringify({
+                path: target,
+                old_text: STUB_PROBLEM_LINE,
+                new_text: STUB_FIXED_LINE,
+              }),
+            }
+          : undefined;
+      }
+      return step === 3 && request.tools.some((tool) => tool.name === "list_problems")
+        ? { name: "list_problems", args: JSON.stringify({ path: target }) }
+        : undefined;
+    }
+    case "agent-commands": {
+      const call = commandScript(request.lastUserText)[step];
+      return call?.name === "run_command" &&
+        !request.tools.some((tool) => tool.name === "run_command")
+        ? undefined
+        : call;
+    }
     case "agent-loop":
       return { name: "read_file", args: JSON.stringify({ path: target }) };
+    case "agent-licence":
+      return { name: "read_file", args: JSON.stringify({ path: target, start_line: step + 1 }) };
+    case "agent-reason":
+      return step < 2 && (step === 0 || request.lastReasoning === stubReasoning(step - 1))
+        ? { name: "read_file", args: JSON.stringify({ path: target, start_line: step + 1 }) }
+        : undefined;
     case "agent-bad-args":
       return step === 0 ? { name: "read_file", args: "{not json" } : undefined;
+    case "agent-image":
+      return step === 0 && request.tools.some((tool) => tool.name === "view_image")
+        ? { name: "view_image", args: JSON.stringify({ path: target }) }
+        : undefined;
+    case "agent-navigate":
+      return [
+        { name: "find_files", args: JSON.stringify({ pattern: "*.py" }) },
+        { name: "outline", args: JSON.stringify({ path: target }) },
+        { name: "find_symbol", args: JSON.stringify({ name: "add", references: true }) },
+        {
+          name: "search_text",
+          args: JSON.stringify({ query: "ad+\\(", regex: true, files_only: true }),
+        },
+      ][step];
     default:
       return undefined;
   }
 }
 
-function closingStream(): string[] {
+function closingStream(text: string = CLOSING_TEXT): string[] {
   return [
     chunk({ role: "assistant", content: "" }),
-    chunk({ content: CLOSING_TEXT }),
+    chunk({ content: text }),
     chunk({}, "stop"),
     "data: [DONE]\n\n",
   ];
@@ -479,13 +1024,19 @@ function sse(res: http.ServerResponse): void {
   });
 }
 
-async function readBody(req: http.IncomingMessage): Promise<string> {
+/** The longest chat request body the stub reads by default; the rest is dropped. */
+const DEFAULT_MAX_BODY_BYTES = 1_000_000;
+
+async function readBody(
+  req: http.IncomingMessage,
+  maxBytes: number = DEFAULT_MAX_BODY_BYTES,
+): Promise<string> {
   const parts: Buffer[] = [];
   let total = 0;
   for await (const part of req) {
     const buffer = part as Buffer;
     total += buffer.length;
-    if (total > 1_000_000) {
+    if (total > maxBytes) {
       break;
     }
     parts.push(buffer);
@@ -535,6 +1086,41 @@ interface ChatRequest {
   lastToolResult: string;
   /** The path an agent scenario's marker names. */
   agentPath: string | undefined;
+  /** Lot P2a: the image parts, their decoded bytes, the largest one, and a malformed one. */
+  images: number;
+  imageBytes: number;
+  largestImage: number;
+  badImage: boolean;
+  /** Lot P2r: the `reasoning` of the last assistant message after the last real user message. */
+  lastReasoning: string | undefined;
+  /** Lot P2f: the text of the last real user message and of the first one (the references' block). */
+  lastUserText: string;
+  firstUserText: string;
+  /** Lot P4a: the request's `reasoning_effort` (an empty string when it is not a string). */
+  effort?: string;
+  /** Lot P4f: `stream_options.include_phases`. */
+  includePhases?: boolean;
+}
+
+/** Counts the image parts of one message's content, and notes a malformed one. */
+function countImages(request: ChatRequest, parts: unknown[]): void {
+  for (const part of parts) {
+    const record = asObject(part);
+    if (record?.["type"] !== "image_url") {
+      continue;
+    }
+    request.images += 1;
+    const url = asObject(record["image_url"])?.["url"];
+    const match = typeof url === "string" ? STUB_IMAGE_URL.exec(url) : null;
+    const data = match?.[2] ?? "";
+    if (match === null || data.length === 0 || data.length % 4 !== 0) {
+      request.badImage = true;
+      continue;
+    }
+    const bytes = (data.length / 4) * 3 - (data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0);
+    request.imageBytes += bytes;
+    request.largestImage = Math.max(request.largestImage, bytes);
+  }
 }
 
 type Loose = Record<string, unknown>;
@@ -576,6 +1162,13 @@ function parseChatRequest(text: string): ChatRequest {
     toolMessages: 0,
     lastToolResult: "",
     agentPath: undefined,
+    images: 0,
+    imageBytes: 0,
+    largestImage: 0,
+    badImage: false,
+    lastReasoning: undefined,
+    lastUserText: "",
+    firstUserText: "",
   };
   let body: Loose | undefined;
   try {
@@ -583,11 +1176,19 @@ function parseChatRequest(text: string): ChatRequest {
   } catch {
     // An unreadable body is answered like a plain text request.
   }
+  // Lot P4a: the reasoning level the request names, if any.
+  const effort = body?.["reasoning_effort"];
+  if (effort !== undefined) {
+    request.effort = typeof effort === "string" ? effort : "";
+  }
   if (body === undefined) {
     return request;
   }
   request.stream = body["stream"] === true;
   request.includeUsage = asObject(body["stream_options"])?.["include_usage"] === true;
+  if (asObject(body["stream_options"])?.["include_phases"] === true) {
+    request.includePhases = true;
+  }
   request.model = typeof body["model"] === "string" ? body["model"] : undefined;
   if (Array.isArray(body["tools"])) {
     for (const item of body["tools"]) {
@@ -614,6 +1215,7 @@ function parseChatRequest(text: string): ChatRequest {
       request.hasImage ||= message["content"].some(
         (part) => asObject(part)?.["type"] === "image_url",
       );
+      countImages(request, message["content"]);
     }
     request.promptChars += textOf(message["content"]).length;
     if (Array.isArray(message["tool_calls"])) {
@@ -623,6 +1225,10 @@ function parseChatRequest(text: string): ChatRequest {
       }
     }
   });
+  request.lastUserText = textOf(messages[lastRealUser]?.["content"]);
+  request.firstUserText = textOf(
+    messages.find((message) => message["role"] === "user")?.["content"],
+  );
   request.closing = messages.slice(lastRealUser + 1).some((message) => message["role"] === "tool");
   const named = body["stub_scenario"];
   const marker = /\[stub:([a-z-]+)(?::([A-Za-z0-9_.-]+))?\]/.exec(
@@ -642,7 +1248,224 @@ function parseChatRequest(text: string): ChatRequest {
   const after = messages.slice(lastRealUser + 1).filter((message) => message["role"] === "tool");
   request.toolMessages = after.length;
   request.lastToolResult = textOf(after[after.length - 1]?.["content"]);
+  const assistants = messages
+    .slice(lastRealUser + 1)
+    .filter((message) => message["role"] === "assistant");
+  const reasoning = assistants[assistants.length - 1]?.["reasoning"];
+  request.lastReasoning = typeof reasoning === "string" ? reasoning : undefined;
   return request;
+}
+
+/** Lot P2r: the error envelope's code for a failure kind of the contract. */
+function failureCode(reason: string): string {
+  return ["no_output", "reasoning_only", "cut_reasoning"].includes(reason)
+    ? "empty_answer"
+    : "provider_error";
+}
+
+/** Lot P2r: an answer of `agent-reason`: its reasoning in two chunks, then a call or a text. */
+function reasoningStream(step: number, rest: readonly string[]): string[] {
+  const reasoning = stubReasoning(step);
+  const half = Math.floor(reasoning.length / 2);
+  return [
+    chunk({ role: "assistant", content: "" }),
+    chunk({ reasoning: reasoning.slice(0, half) }),
+    chunk({ reasoning: reasoning.slice(half) }),
+    ...rest.slice(1),
+  ];
+}
+
+/** Lot P4f: one phase object of the contract's stream. */
+function phaseEvent(phase: string, more: Record<string, number> = {}): string {
+  return `data: ${JSON.stringify({ event: "phase", phase, elapsed_ms: 0, phase_ms: 0, ...more })}\n\n`;
+}
+
+/**
+ * Lot P4f: a phase that lasts `ms`, said at its start and again at each beat. `false` when the
+ * client left.
+ */
+async function holdPhase(
+  res: http.ServerResponse,
+  options: StubOptions,
+  event: (beat: number) => string,
+  ms = options.phaseMs ?? 5,
+): Promise<boolean> {
+  const every = options.beatMs ?? 5000;
+  let left = ms;
+  for (let beat = 0; ; beat += 1) {
+    if (res.destroyed) {
+      return false;
+    }
+    res.write(event(beat));
+    await sleep(Math.min(left, every));
+    left -= every;
+    if (left <= 0) {
+      return !res.destroyed;
+    }
+  }
+}
+
+/** Lot P4f: the end of an answer of the line, with its durations when phases were asked. */
+function lineEnd(
+  request: ChatRequest,
+  usage: Usage | undefined,
+  timings: Record<string, number>,
+): string {
+  const end = request.includePhases
+    ? [`data: ${JSON.stringify({ event: "end", reason: "stop", timings })}\n\n`]
+    : [];
+  return [...end, ...withUsage([chunk({}, "stop"), "data: [DONE]\n\n"], usage)].join("");
+}
+
+/** Lot P4f: a short answer of the line: read, written, ended. */
+function lineAnswer(
+  res: http.ServerResponse,
+  request: ChatRequest,
+  usage: Usage | undefined,
+): void {
+  const opening = request.includePhases
+    ? [phaseEvent("reading", { model_ahead: 0 }), phaseEvent("writing")]
+    : [];
+  if (!res.headersSent) {
+    sse(res);
+  }
+  res.write([chunk({ role: "assistant", content: "" }), ...opening].join(""));
+  res.write(chunk({ content: STUB_LINE_TEXT }));
+  res.end(lineEnd(request, usage, { queued_ms: 0, load_ms: 0, prompt_ms: 400, output_ms: 1200 }));
+}
+
+/** Lot P4f: the scenario `phases`: every phase of the contract, one after the other. */
+async function phasesScenario(
+  res: http.ServerResponse,
+  options: StubOptions,
+  request: ChatRequest,
+  usage: Usage | undefined,
+  line: StubLine,
+): Promise<void> {
+  const ms = options.phaseMs ?? 5;
+  if (!request.includePhases) {
+    // A server without phases says nothing while the request waits.
+    line.waiting += 1;
+    await sleep(ms);
+    line.waiting -= 1;
+    if (!res.destroyed) {
+      lineAnswer(res, request, usage);
+    }
+    return;
+  }
+  line.running += 1;
+  let counted = true;
+  const leave = () => {
+    if (counted) {
+      counted = false;
+      line.running -= 1;
+    }
+  };
+  // A client that stops frees its place at once, as the server does.
+  res.once("close", leave);
+  try {
+    sse(res);
+    const counts = { running: 1, limit: 1 };
+    const still = (word: string, more: Record<string, number>) => () => phaseEvent(word, more);
+    const waited =
+      (await holdPhase(res, options, still("queued", { ...counts, position: 2, waiting: 2 }))) &&
+      (await holdPhase(res, options, still("queued", { ...counts, position: 1, waiting: 1 }))) &&
+      (await holdPhase(res, options, still("loading", { model_ahead: 0 }))) &&
+      (await holdPhase(res, options, still("reading", { model_ahead: 2 }))) &&
+      (await holdPhase(res, options, still("reading", { model_ahead: 0 })));
+    if (!waited) {
+      return;
+    }
+    res.write(chunk({ role: "assistant", content: "" }));
+    res.write(phaseEvent("reasoning"));
+    res.write(chunk({ reasoning: "The stub thinks about it." }));
+    if (!(await holdPhase(res, options, still("reasoning", {})))) {
+      return;
+    }
+    res.write(phaseEvent("writing"));
+    res.write(chunk({ content: `${STUB_LINE_TEXT} ` }));
+    if (!(await holdPhase(res, options, still("writing", {})))) {
+      return;
+    }
+    if (
+      !(await holdPhase(res, options, (beat) => phaseEvent("calling", { pieces: 16 + 90 * beat })))
+    ) {
+      return;
+    }
+    res.write(phaseEvent("writing"));
+    res.write(chunk({ content: "The change is written." }));
+  } finally {
+    // Before the answer ends: the request that waited for this one must find the line free.
+    leave();
+  }
+  res.end(
+    lineEnd(request, usage, {
+      queued_ms: 2 * ms,
+      load_ms: ms,
+      prompt_ms: 2 * ms,
+      reasoning_ms: ms,
+      output_ms: 3 * ms,
+    }),
+  );
+}
+
+/** Lot P4f: the scenarios of the server's line. */
+async function lineScenario(
+  res: http.ServerResponse,
+  options: StubOptions,
+  request: ChatRequest,
+  usage: Usage | undefined,
+  line: StubLine,
+): Promise<void> {
+  if (request.scenario === "phases") {
+    await phasesScenario(res, options, request, usage, line);
+    return;
+  }
+  if (request.scenario === "user-busy") {
+    if (line.running > 0) {
+      sendJson(res, 429, envelope("user_busy", { limit: 4 }));
+      return;
+    }
+    lineAnswer(res, request, usage);
+    return;
+  }
+  if (request.scenario === "silent") {
+    line.silent += 1;
+    if (line.silent % 2 === 1) {
+      sse(res);
+      if (request.includePhases) {
+        res.write(phaseEvent("reading", { model_ahead: 0 }));
+      }
+      const gone = new Promise<void>((resolve) => res.once("close", () => resolve()));
+      let timer: NodeJS.Timeout | undefined;
+      const over = new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, options.silentMs ?? 20_000);
+      });
+      await Promise.race([gone, over]);
+      clearTimeout(timer);
+      res.end();
+      return;
+    }
+    lineAnswer(res, request, usage);
+    return;
+  }
+  // `busy`: every other request is refused, from the first.
+  line.busy += 1;
+  if (line.busy % 2 === 0) {
+    lineAnswer(res, request, usage);
+    return;
+  }
+  const full = request.wantedTool === "full";
+  const data = { reason: full ? "queue_full" : "queue_timeout", running: 1, waiting: 0, limit: 1 };
+  if (full || !request.includePhases) {
+    sendJson(res, 503, envelope("server_busy", data));
+    return;
+  }
+  sse(res);
+  const queued = () => phaseEvent("queued", { position: 1, running: 1, waiting: 1, limit: 1 });
+  if (await holdPhase(res, options, queued)) {
+    res.end(`data: ${envelope("server_busy", data)}\n\ndata: [DONE]\n\n`);
+  }
 }
 
 /** Chat requests seen by this process, for the numbers of `onChat`. */
@@ -656,8 +1479,9 @@ async function chat(
   req: http.IncomingMessage,
   res: http.ServerResponse,
   options: StubOptions,
+  line: StubLine,
 ): Promise<void> {
-  const request = parseChatRequest(await readBody(req));
+  const request = parseChatRequest(await readBody(req, options.maxBodyBytes));
   if (options.onChat !== undefined) {
     const notify = options.onChat;
     const started = Date.now();
@@ -666,14 +1490,47 @@ async function chat(
       id: chatCount,
       phase: "start",
       scenario: request.scenario ?? "text",
-      code: request.scenario === "refuse" ? request.wantedTool : undefined,
+      code:
+        request.scenario === "refuse" || request.scenario === "licence"
+          ? request.wantedTool
+          : undefined,
       model: request.model,
       tools: request.tools.length,
+      ...(request.images === 0 ? {} : { images: request.images, imageBytes: request.imageBytes }),
+      firstUserText: request.firstUserText,
+      lastUserText: request.lastUserText,
+      ...(request.effort === undefined ? {} : { effort: request.effort }),
+      ...(request.includePhases === true ? { phases: true } : {}),
+      ...(req.headers["x-assistant-cabinet-actor"] === undefined ? {} : { labelled: true }),
     };
     notify(event);
     res.on("close", () =>
       notify({ ...event, phase: "end", ms: Date.now() - started, complete: res.writableFinished }),
     );
+  }
+  // Lot P4a: an engine that is down cannot answer; a level is checked as the contract says.
+  const mode = options.mode ?? "ok";
+  if (mode === "runtime-down") {
+    sendJson(res, 503, envelope("provider_unreachable"));
+    return;
+  }
+  if (request.effort !== undefined) {
+    if (!/^[a-z]+$/.test(request.effort)) {
+      sendJson(res, 422, envelope("invalid_request", { fields: ["body.reasoning_effort"] }));
+      return;
+    }
+    const levels =
+      mode === "range-server" || mode === "queue-server" || mode === "status-server"
+        ? STUB_RANGE_MODELS.find((model) => model.id === request.model)?.reasoning?.levels
+        : undefined;
+    if (levels === undefined || !levels.includes(request.effort)) {
+      sendJson(
+        res,
+        422,
+        envelope("invalid_request", { fields: ["body.reasoning_effort"], levels: levels ?? [] }),
+      );
+      return;
+    }
   }
   if (request.hasImage && request.model === STUB_SMALL_MODEL.id) {
     sendJson(res, 400, envelope("provider_capability_unsupported", { capability: "vision" }));
@@ -681,6 +1538,14 @@ async function chat(
   }
   if (request.hasImage && modelLacksVision(request.model)) {
     sendJson(res, 400, envelope("provider_capability_unsupported", { capability: "vision" }));
+    return;
+  }
+  if (request.badImage) {
+    sendJson(res, 422, envelope("invalid_request", { field: "messages" }));
+    return;
+  }
+  if (request.images > STUB_MAX_IMAGES || request.largestImage > STUB_MAX_IMAGE_BYTES) {
+    sendJson(res, 413, envelope("payload_too_large"));
     return;
   }
   const usage = (completionChars: number): Usage | undefined =>
@@ -695,22 +1560,86 @@ async function chat(
     case "agent-steps":
     case "agent-edit":
     case "agent-loop":
-    case "agent-bad-args": {
-      if (request.scenario === "agent-loop") {
+    case "agent-bad-args":
+    case "agent-image":
+    case "agent-navigate":
+    case "agent-modes":
+    case "agent-big-edit":
+    case "agent-problems":
+    case "agent-commands":
+    case "agent-licence":
+    case "agent-reason": {
+      // Lot P2w: the scenario of the big edit meets the server's guard, as on the real server.
+      if (request.scenario === "agent-big-edit" && request.promptChars / 2 > STUB_GUARD_WINDOW) {
+        sendJson(
+          res,
+          413,
+          envelope("context_too_large", {
+            estimated_tokens: Math.ceil(request.promptChars / 2),
+            context_window: STUB_GUARD_WINDOW,
+          }),
+        );
+        return;
+      }
+      if (request.scenario === "agent-reason") {
+        const call = agentCall(request);
+        const step = request.toolMessages;
+        const lost = step > 0 && request.lastReasoning !== stubReasoning(step - 1);
+        const rest =
+          call !== undefined
+            ? rawToolStream(call.name, call.args)
+            : [
+                chunk({ role: "assistant", content: "" }),
+                chunk({ content: lost ? STUB_REASONING_MISSING : CLOSING_TEXT }),
+                chunk({}, "stop"),
+                "data: [DONE]\n\n",
+              ];
+        sse(res);
+        res.end(withUsage(reasoningStream(step, rest), usage(CLOSING_TEXT.length)).join(""));
+        return;
+      }
+      if (request.scenario === "agent-loop" || request.scenario === "agent-licence") {
         await sleep(options.loopStepMs ?? 1000);
         if (res.destroyed) {
           return;
         }
       }
+      // Lot P4l: after its reads, `agent-licence` meets a server whose licence ended.
+      if (request.scenario === "agent-licence" && request.toolMessages >= STUB_LICENCE_STEPS) {
+        sendJson(res, 402, envelope("licence_required", stubLicenceData("ended")));
+        return;
+      }
       const call = agentCall(request);
+      // Lot P2t: `agent-modes` closes with a plan when no edit tool was offered.
+      const closing =
+        request.scenario === "agent-modes" &&
+        !request.tools.some((tool) => tool.name === "propose_edit")
+          ? STUB_PLAN_TEXT
+          : // Lot P4c: `agent-problems` says so when its edit's result reported nothing.
+            request.scenario === "agent-problems" &&
+              request.toolMessages === 2 &&
+              !request.lastToolResult.includes(PROBLEMS_AFTER_EDIT_LEAD)
+            ? STUB_NO_PROBLEM_TEXT
+            : // Lot P5b: `agent-commands` repeats what it was told, or that no command was offered.
+              request.scenario === "agent-commands"
+              ? request.tools.some((tool) => tool.name === "run_command")
+                ? `${STUB_READ_LEAD} ${request.lastToolResult.split("\n", 1)[0] ?? ""}`
+                : STUB_NO_COMMAND_TEXT
+              : CLOSING_TEXT;
       sse(res);
       res.end(
         call === undefined
-          ? withUsage(closingStream(), usage(CLOSING_TEXT.length)).join("")
+          ? withUsage(closingStream(closing), usage(closing.length)).join("")
           : withUsage(rawToolStream(call.name, call.args), usage(call.args.length)).join(""),
       );
       return;
     }
+    case "phases":
+    case "busy":
+    case "user-busy":
+    case "silent":
+      await lineScenario(res, options, request, usage(STUB_LINE_TEXT.length), line);
+      return;
     case "refuse": {
       const code = request.wantedTool ?? "context_too_large";
       const data =
@@ -718,6 +1647,29 @@ async function chat(
       sendJson(res, REFUSAL_STATUS[code] ?? 400, envelope(code, data));
       return;
     }
+    case "licence":
+      sendJson(res, 402, envelope("licence_required", stubLicenceData(request.wantedTool)));
+      return;
+    case "fail": {
+      const reason = request.wantedTool ?? "runtime_error";
+      sendJson(res, 502, envelope(failureCode(reason), { reason, upstream_status: 500 }));
+      return;
+    }
+    case "fail-stream": {
+      const reason = request.wantedTool ?? "runtime_error";
+      sse(res);
+      res.end(
+        [
+          chunk({ role: "assistant", content: "" }),
+          chunk({ reasoning: "Half a thought" }),
+          `data: ${envelope(failureCode(reason), { reason })}\n\n`,
+        ].join(""),
+      );
+      return;
+    }
+    case "engine-overflow":
+      sendJson(res, 413, envelope("context_too_large", { context_window: STUB_ENGINE_WINDOW }));
+      return;
     case "error-http":
       sendJson(res, 503, envelope("provider_unreachable"));
       return;
@@ -752,6 +1704,10 @@ async function chat(
     case "markup":
       sse(res);
       res.end(withUsage(markupStream(), usage(MARKUP_TEXT.length)).join(""));
+      return;
+    case "table":
+      sse(res);
+      res.end(withUsage(piecesStream(TABLE_TEXT), usage(TABLE_TEXT.length)).join(""));
       return;
     case "long": {
       sse(res);
@@ -805,7 +1761,109 @@ async function chat(
   }
 }
 
-function modelsBody(mode: StubMode): string {
+/** Each model's own maximum in mode `newer-server` (server D-101). */
+export const STUB_MAX_CONTEXT_WINDOWS: Readonly<Record<string, number | null>> = {
+  "cabinet-chat": 131072,
+  "cabinet-code": 131072,
+  "cabinet-plain": null,
+};
+
+function modelsBody(mode: StubMode, agents = false): string {
+  if (agents) {
+    // Lot P3: a server with a catalogue of roles says so.
+    const body = JSON.parse(modelsBody(mode)) as { features: Record<string, unknown> };
+    body.features["agents"] = true;
+    return JSON.stringify(body);
+  }
+  // Lot P7i: a server with a model of completion while typing (contract section 9).
+  if (mode === "completion-server") {
+    return JSON.stringify({
+      object: "list",
+      ide_api: 1,
+      features: {
+        agents: false,
+        document_analysis: false,
+        image_description: false,
+        stop_at_every_stage: true,
+        reasoning_round_trip: true,
+        caller_fairness: true,
+        queue_status: true,
+        phases: true,
+        completion: true,
+      },
+      data: [
+        ...STUB_RANGE_MODELS.map((model) => ({ ...model, completion: false })),
+        STUB_COMPLETION_MODEL,
+      ],
+    });
+  }
+  // Lot P4f: a server that shares its line between workstations, with or without the phases.
+  if (mode === "queue-server" || mode === "status-server") {
+    return JSON.stringify({
+      object: "list",
+      ide_api: 1,
+      features: {
+        agents: false,
+        document_analysis: false,
+        image_description: false,
+        stop_at_every_stage: true,
+        reasoning_round_trip: true,
+        caller_fairness: true,
+        queue_status: true,
+        ...(mode === "queue-server" ? { phases: true } : {}),
+      },
+      data: STUB_RANGE_MODELS,
+    });
+  }
+  // Lot P4a: a server that marks its tested range and publishes reasoning levels; one whose engine
+  // is down (the list from configuration, without the engine's facts); one with no chat model.
+  if (mode === "range-server" || mode === "runtime-down" || mode === "no-models") {
+    const down = mode === "runtime-down";
+    return JSON.stringify({
+      object: "list",
+      ide_api: 1,
+      features: {
+        agents: false,
+        document_analysis: false,
+        image_description: false,
+        stop_at_every_stage: true,
+        reasoning_round_trip: true,
+      },
+      data:
+        mode === "no-models"
+          ? []
+          : down
+            ? // As the contract says: every mark is gone, and so is every `cabinet-*` alias.
+              STUB_RANGE_MODELS.filter((model) => !model.id.startsWith("cabinet-")).map((model) => {
+                const copy: Record<string, unknown> = {
+                  ...model,
+                  capabilities: { tools: false, vision: false },
+                  max_context_window: null,
+                  coding_range: null,
+                };
+                delete copy["reasoning"];
+                return copy;
+              })
+            : STUB_RANGE_MODELS,
+    });
+  }
+  if (mode === "newer-server" || mode === "reasoning-server") {
+    return JSON.stringify({
+      object: "list",
+      ide_api: 1,
+      features: {
+        agents: false,
+        document_analysis: false,
+        image_description: false,
+        stop_at_every_stage: true,
+        ...(mode === "reasoning-server" ? { reasoning_round_trip: true } : {}),
+      },
+      data: STUB_MODELS.map((model) => ({
+        ...model,
+        max_context_window: STUB_MAX_CONTEXT_WINDOWS[model.id] ?? null,
+      })),
+    });
+  }
   return JSON.stringify({
     object: "list",
     ide_api: mode === "version-mismatch" ? 2 : 1,
@@ -819,12 +1877,40 @@ async function handle(
   res: http.ServerResponse,
   options: StubOptions,
   record: RecordedRequest[],
+  line: StubLine,
 ): Promise<void> {
   const path = (req.url ?? "/").split("?")[0] ?? "/";
-  record.push({ method: req.method ?? "", path, authorization: req.headers.authorization });
+  const actor = req.headers["x-assistant-cabinet-actor"];
+  record.push({
+    method: req.method ?? "",
+    path,
+    authorization: req.headers.authorization,
+    ...(typeof actor === "string" ? { actor } : {}),
+  });
   const mode = options.mode ?? "ok";
   if (path === "/health") {
-    sendJson(res, 200, JSON.stringify({ status: "ok" }));
+    // Lot P4a: the server's default model (the server's `docs/CONTRACT.md`), an empty string when
+    // it has no chat model (server D-102 (4)).
+    const health =
+      mode === "range-server" && options.memoryGb !== undefined
+        ? {
+            status: "ok",
+            default_model_alias: STUB_RANGE_DEFAULT,
+            recommended_alias: STUB_RANGE_DEFAULT,
+            recommended_reason: {
+              code: "kind_default",
+              tier: "T4",
+              kind: "stub",
+              memory_gb: options.memoryGb,
+              instead_of: null,
+            },
+          }
+        : mode === "range-server" || mode === "queue-server" || mode === "status-server"
+          ? { status: "ok", default_model_alias: STUB_RANGE_DEFAULT }
+          : mode === "no-models"
+            ? { status: "ok", default_model_alias: "" }
+            : { status: "ok" };
+    sendJson(res, 200, JSON.stringify(health));
     return;
   }
   if (!path.startsWith("/ide/")) {
@@ -863,26 +1949,157 @@ async function handle(
       res.end('"}');
       return;
     }
-    sendJson(res, 200, modelsBody(mode));
+    const listBody = modelsBody(mode, options.agents !== undefined);
+    if (options.defaultModel === undefined) {
+      sendJson(res, 200, listBody);
+    } else {
+      // Lot P7m (server D-171): the editor's default, a top-level field of the list.
+      const named = JSON.parse(listBody) as Record<string, unknown>;
+      named["default_model"] = options.defaultModel;
+      sendJson(res, 200, JSON.stringify(named));
+    }
+    return;
+  }
+  if (path === "/ide/v1/agents" && req.method === "GET" && options.agents !== undefined) {
+    const agents: unknown =
+      typeof options.agents === "function" ? (options.agents as () => unknown)() : options.agents;
+    sendJson(res, 200, typeof agents === "string" ? agents : JSON.stringify(agents));
+    return;
+  }
+  // Lot P4f: contract section 8, only on a server that announces it.
+  if (
+    path === "/ide/v1/status" &&
+    req.method === "GET" &&
+    (mode === "queue-server" || mode === "status-server")
+  ) {
+    const { running, waiting } = line;
+    sendJson(
+      res,
+      200,
+      JSON.stringify({
+        gate: { limit: 1, running, waiting, max_waiting: 16, wait_seconds: STUB_WAIT_SECONDS },
+        caller: { running, waiting, concurrency: 1, queue: 4 },
+      }),
+    );
     return;
   }
   if (path === "/ide/v1/chat/completions" && req.method === "POST") {
-    await chat(req, res, options);
+    await chat(req, res, options, line);
+    return;
+  }
+  if (path === "/ide/v1/completions" && req.method === "POST" && mode === "completion-server") {
+    await complete(req, res, options);
     return;
   }
   sendJson(res, 404, JSON.stringify({ detail: "Not Found" }));
 }
 
+/** Lot P7i: the fields of a completion out of their range, as the server names them. */
+function completionFieldErrors(body: Record<string, unknown>): string[] {
+  const wrong: string[] = [];
+  if (typeof body["prompt"] !== "string") {
+    wrong.push("body.prompt");
+  }
+  if ("suffix" in body && typeof body["suffix"] !== "string") {
+    wrong.push("body.suffix");
+  }
+  const tokens = body["max_tokens"];
+  if (
+    tokens !== undefined &&
+    (!Number.isInteger(tokens) || Number(tokens) < 1 || Number(tokens) > 64)
+  ) {
+    wrong.push("body.max_tokens");
+  }
+  const stop = body["stop"];
+  const stops = typeof stop === "string" ? [stop] : stop;
+  if (
+    stop !== undefined &&
+    (!Array.isArray(stops) ||
+      stops.length > 4 ||
+      stops.some((word) => typeof word !== "string" || word.length < 1 || word.length > 64))
+  ) {
+    wrong.push("body.stop");
+  }
+  const temperature = body["temperature"];
+  if (
+    temperature !== undefined &&
+    (typeof temperature !== "number" || temperature < 0 || temperature > 2)
+  ) {
+    wrong.push("body.temperature");
+  }
+  if (body["model"] !== undefined && body["model"] !== STUB_COMPLETION_MODEL.id) {
+    wrong.push("body.model");
+  }
+  return wrong;
+}
+
+/** Lot P7i: `POST /ide/v1/completions`, scripted by a marker in the prompt. */
+async function complete(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  options: StubOptions,
+): Promise<void> {
+  let body: Record<string, unknown>;
+  try {
+    body = JSON.parse(await readBody(req)) as Record<string, unknown>;
+  } catch {
+    sendJson(res, 422, envelope("invalid_request", { fields: ["body"] }));
+    return;
+  }
+  const wrong = completionFieldErrors(body);
+  if (wrong.length > 0) {
+    sendJson(res, 422, envelope("invalid_request", { fields: wrong }));
+    return;
+  }
+  const prompt = String(body["prompt"]);
+  const answer = (text: string): void =>
+    sendJson(
+      res,
+      200,
+      JSON.stringify({
+        id: "cmpl-stub",
+        object: "text_completion",
+        created: 1766300000,
+        model: STUB_COMPLETION_MODEL.id,
+        choices: [{ index: 0, text, logprobs: null, finish_reason: "stop" }],
+        usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+      }),
+    );
+  if (prompt.includes("[stub:completion-busy]")) {
+    sendJson(
+      res,
+      503,
+      envelope("server_busy", { reason: "completion_busy", running: 2, limit: 2 }),
+    );
+  } else if (prompt.includes("[stub:completion-user-busy]")) {
+    sendJson(res, 429, envelope("user_busy", { limit: 1 }));
+  } else if (prompt.includes("[stub:completion-licence]")) {
+    sendJson(res, 402, envelope("licence_required", { reason: "ended" }));
+  } else if (prompt.includes("[stub:completion-fail]")) {
+    sendJson(res, 500, envelope("provider_error", { reason: "runtime_error" }));
+  } else if (prompt.includes("[stub:completion-empty]")) {
+    answer("");
+  } else if (prompt.includes("[stub:completion-slow]")) {
+    await sleep(options.completionMs ?? 2000);
+    if (!res.destroyed) {
+      answer(STUB_COMPLETION_TEXT);
+    }
+  } else {
+    answer(STUB_COMPLETION_TEXT);
+  }
+}
+
 export async function startStub(options: StubOptions = {}, port = 0): Promise<Stub> {
   const requests: RecordedRequest[] = [];
   const stub = { connections: 0, aborted: 0 };
+  const line: StubLine = { running: 0, waiting: 0, busy: 0, silent: 0 };
   const listener: http.RequestListener = (req, res) => {
     res.on("close", () => {
       if (!res.writableFinished) {
         stub.aborted += 1;
       }
     });
-    handle(req, res, options, requests).catch(() => {
+    handle(req, res, options, requests, line).catch(() => {
       if (!res.headersSent) {
         res.writeHead(500);
       }
