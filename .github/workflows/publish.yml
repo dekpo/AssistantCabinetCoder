@@ -1,0 +1,61 @@
+# Publishes a version of Assistant Cabinet Coder to the Visual Studio Marketplace and to Open VSX
+# by Trusted Publishing (D-133, D-125): no token is stored anywhere.
+#
+# It starts only when the owner publishes a GitHub release of her own tag `v*`, and its job runs
+# only in the environment `publish`, whose deployment rule allows tags `v*` alone. It builds
+# nothing: it publishes the `.vsix` attached to that release, the very file the human test played,
+# after checking its SHA-256 against the one written below (a package built again has another
+# SHA-256: `vsce` keeps the files' dates, lesson 167).
+name: publish
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: startsWith(github.event.release.tag_name, 'v')
+    runs-on: ubuntu-latest
+    environment: publish
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      VSIX: assistant-cabinet-coder-1.0.0.vsix
+      # The SHA-256 the owner said yes to, for this version.
+      VSIX_SHA256: c32c8a5a0ae8bfb6c01864333353d78da983b3dcf8e86975a4869397a052b968
+    steps:
+      - name: Check out the tag (for the pinned publishing tools only)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Install the pinned tools from the lockfile (no install script, .npmrc)
+        run: npm ci
+
+      - name: Download the package attached to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$VSIX" --dir published
+
+      - name: Check that it is the package the human test played
+        run: echo "$VSIX_SHA256  published/$VSIX" | sha256sum --check --strict
+
+      - name: Publish to the Visual Studio Marketplace
+        run: npx vsce publish --oidc --packagePath "published/$VSIX" --skip-duplicate
+
+      - name: Publish to Open VSX
+        run: npx ovsx publish "published/$VSIX" --trusted-publishing --skip-duplicate
