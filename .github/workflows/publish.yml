@@ -57,5 +57,14 @@ jobs:
       - name: Publish to the Visual Studio Marketplace
         run: npx vsce publish --oidc --packagePath "published/$VSIX" --skip-duplicate
 
-      - name: Publish to Open VSX
-        run: npx ovsx publish "published/$VSIX" --trusted-publishing --skip-duplicate
+      # `ovsx` asks for its trusted token before it looks for a duplicate, and Open VSX trusts a
+      # workflow only once the namespace has an owner (D-126): a version already there is skipped.
+      - name: Publish to Open VSX, unless this version is already there
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          if curl --silent --fail --output /dev/null "https://open-vsx.org/api/assistantcabinet/assistant-cabinet-coder/${TAG#v}"; then
+            echo "Open VSX already has ${TAG#v}: nothing to publish there."
+          else
+            npx ovsx publish "published/$VSIX" --trusted-publishing --skip-duplicate
+          fi
