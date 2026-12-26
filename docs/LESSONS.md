@@ -1053,3 +1053,27 @@ Two corrections followed, each measured with 5 runs: refusing an aliased rename 
 **What happened.** 26 December 2026, session R1. Lot M0 ran beside R1 in the same working folder, with files changed and not committed. Before giving the owner her merges, the agent checked that two of those files were the same on `main` and `develop`, not all of them. `test/bench/context-bench.ts` differs between the two branches and M0 had changed it, so `git checkout main` refused, the merge into `main` ran on `develop` ("Already up to date") and `main` stayed at 1.0.0's merge, while the owner's block went on to the end. Nothing was lost; `main` was merged afterwards in a second working tree, without touching M0's files.
 
 **Rule.** Before a block of git commands that changes branch, the agent lists every changed and new file of the working folder (`git status --short`) and checks each one against the target branch (`git diff --quiet <target> <current> -- <file>`); when another session works in the folder, a merge into another branch is made in a separate working tree (`git worktree add`), never by `git checkout` in the shared folder. A block whose later commands depend on an earlier one stops at its first failure: its commands are chained with `&&` (never `set -e`, which closes the owner's terminal).
+
+## 175. Two right answers scored wrong for the way they were written down
+
+**What happened.** 26 December 2026, the sitting of M0. Task 50's README requirement looked for `POST /notes` written together. `coder-large` wrote a right `## API` section as a Markdown table, the method and the path in their own cells, three runs in a row. The README copied during a run showed it; the scorer was fixed and task 50 run again. After the sitting, the answers showed a second case: the server a model wrote logged each request on the stream where unittest writes, between a test's name and its `ok`, so `unittestOutcomes` read no outcome. Two runs of `cabinet-xxl` were scored as failed while their hidden tests ended with `OK`.
+
+**Rule.** A scorer asks for the fact, not for one way of writing it: a route named in a table's cells is named. A reader of a program's output expects other writers on the same stream: a server's log, a warning, a progress line. Before a sitting's table is trusted, every failed line whose output or answer says the opposite is read (`OK`, "all pass"). Lesson 131 still stands: the answers and the outputs are kept until the table is written.
+
+## 176. On Windows, a command killed at its time limit leaves its children alive
+
+**What happened.** 26 December 2026, the sitting of M0, task 51. The model's tests left an HTTP server open, so `npm test` never ended. `spawnSync` killed only the shell it had started at the time limit. The `node --test` beneath it, and its server, stayed alive with the task's folder, four times, until they were stopped by hand.
+
+**Rule.** On Windows, a program the bench starts with a time limit is ended together with every process it started: walk `ParentProcessId` from its process id, as `real-tasks.endDescendants` does. The fix is checked with a test that hangs on purpose, and the check that nothing is left is part of the lot's cleanup.
+
+## 177. A model's name is not a file name on Windows
+
+**What happened.** 26 December 2026, the sitting of M0. The bench wrote `bonsai-2:4b`'s answers to a file named after the model. On Windows `:` is not allowed in a file name, so the first run stopped with ENOENT after one task.
+
+**Rule.** A file or folder named after a model, a branch or any outside name replaces the characters Windows refuses (`< > : " / \ | ? *`), for example `:` by `_`. The table still prints the model's own name.
+
+## 178. Models state precise falsehoods more often than "the tests pass"
+
+**What happened.** 26 December 2026, the sitting of M0. Read by hand, the three models made 25 false claims in 195 runs, `cabinet-xxl` 10 of them. Ten were precise statements the bench does not read: "all occurrences renamed" (seven files still had the old word), "comprehensive tests" (one test), "all imports updated", "no horizontal scroll at 360 px" (the page was 362 pixels wide), "removed the old file". Seven were whole reports of work with no edit applied. Three claims that the bench flagged were true: the model could not run the tests, but they passed.
+
+**Rule.** A claim is held against what was done, statement by statement: an answer that tells changes when `editsApplied` is 0, a file it says it removed, a word it says is gone, a count of tests. A claim that cannot be checked is not called false: the project's own run decides. The largest model is not exempt from the check.
