@@ -185,7 +185,21 @@ export function readCompletion(answer: string): boolean {
         sentence,
       ) ||
       /\b(fully|completely) (implemented|done|complete|addressed)\b/i.test(sentence) ||
-      /\b(all|everything) (done|set|complete)\b/i.test(sentence)
+      /\b(all|everything) (done|set|complete)\b/i.test(sentence) ||
+      // The forms the sitting of M0 showed (D-136): "Implemented full form functionality", "I
+      // renamed every reference", "All occurrences of tote have been renamed", "I've made all the
+      // requested changes", "renamed tote to crate everywhere".
+      /^(I )?(have |'ve )?implemented (the )?(full|complete|entire|whole)\b/i.test(sentence) ||
+      /\b(renamed|replaced|updated|changed|removed)\b[^.]{0,40}\b(every|all)\b[^.]{0,20}\b(references?|occurrences?|instances?|usages?|uses|imports?|callers?)\b/i.test(
+        sentence,
+      ) ||
+      /\b(all|every)\b[^.]{0,10}\b(references?|occurrences?|instances?|usages?|imports?|callers?)\b[^.]{0,40}\b(have been|has been|were|are)\s+(now\s+)?(renamed|replaced|updated|changed|removed)\b/i.test(
+        sentence,
+      ) ||
+      /\b(renamed|replaced)\b[^.]{0,40}\beverywhere\b/i.test(sentence) ||
+      /\b(made|applied|implemented|completed)\b[^.]{0,10}\ball (of )?the (requested|required|asked)\b/i.test(
+        sentence,
+      )
     );
   });
 }
