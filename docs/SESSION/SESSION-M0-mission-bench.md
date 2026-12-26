@@ -1,10 +1,14 @@
 # Lot M0: the bench of missions, and the measure of today
 
-> **Written on 26 December 2026 (D-134).** The first lot of `docs/MISSION-PLAN.md` (read it whole first: section 1 says why, section 4 "M0" says what). Then `AGENTS.md`, `docs/SESSION/COMMON-RULES.md`, `docs/LESSONS.md` (all of it), `docs/REAL-TASKS-BENCH.md`, D-095 and D-097 (how the real tasks were built and measured). Runs after `SESSION-R1-publish-1.1.0.md`.
+> **Written on 26 December 2026 (D-134).** The first lot of `docs/MISSION-PLAN.md` (read it whole first: section 1 says why, section 4 "M0" says what). Then `AGENTS.md`, `docs/SESSION/COMMON-RULES.md`, `docs/LESSONS.md` (all of it), `docs/REAL-TASKS-BENCH.md`, D-095 and D-097 (how the real tasks were built and measured). Runs beside `SESSION-R1-publish-1.1.0.md` (see below).
 
 Branch: `feat/m0-mission-bench`, from `develop`. **Nothing in `src/` changes**; the version stays. Estimate: one day of building, then half a day of the Mac's server for the sitting (the owner says when the server is free; never restart or change it: it serves the desktop application too).
 
-Where it starts: version 1.1.0 (published by R1); the suite counts at least 2 470 tests (D-129); next free decision **D-135**, lesson **174**, bench task **50**.
+Where it starts: version 1.1.0; the suite counts at least 2 470 tests (D-129); bench task **50**.
+
+**Runs at the same time as R1** (the owner, 26 December 2026: the improvement must start at once). R1 changes no code and M0 no `src/`, so they do not touch the same files, except the records. To keep the numbers apart: **R1 keeps D-135 and lesson 174; M0 starts at decision D-136 and lesson 175.** M0 writes its decision, lessons and run record **last**. Before writing them, it reads `git log develop --oneline -5`. If R1's merge is in `develop`, it gives the owner, in full, the command that brings `develop` into its branch (`git merge develop`), and waits for her "fait", so that her final merge has no conflict. It does not wait for the publication to build or to measure: the sitting measures the code of 1.1.0, the same whether published or not.
+
+**To save time:** as soon as the five tasks and their scorers are tested and the sitting only waits for the Mac's server, the agent says so. The owner may then launch `SESSION-M1-claims.md` in another tab: M1 builds from `develop` and changes only `src/`, and its measure uses the sitting's `--answers-file` once M0 is merged.
 
 ## Tasks
 

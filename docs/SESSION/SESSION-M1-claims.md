@@ -2,7 +2,7 @@
 
 > **Written on 26 December 2026 (D-134), to be aligned by M0 at its end.** Read `docs/MISSION-PLAN.md` (sections 1, 3 and 4 "M1"), `AGENTS.md`, `docs/SESSION/COMMON-RULES.md`, `docs/LESSONS.md`, D-092 (P8a's report), M0's decision and its kept answers.
 
-Branch: `feat/m1-claims`, from `develop` after M0's merge. Version **1.2.0**. Estimate: one day, then the human test (about 20 minutes on the PC).
+Branch: `feat/m1-claims`, from `develop` after M0's merge, or earlier if the owner launches it while M0's sitting waits for the Mac's server (then its records come last, after `git merge develop` brought M0 in, and its decision and lesson numbers follow M0's). Version **1.2.0**. Estimate: one day, then the human test (about 20 minutes on the PC).
 
 ## Goal
 
