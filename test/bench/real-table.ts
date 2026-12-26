@@ -8,8 +8,14 @@
  * and for each task the faults seen most often (the scorer's missed requirements, the tools'
  * failures, the tools invented). Lines that are not a real task's are left out. Given the answers'
  * files too (`--answers-file` of the bench), it scores task 45 again from its answers.
+ *
+ * Lot M0 (D-136): when the lines hold missions (50 to 54), a second part follows: the
+ * requirements met by model and task, the omitted ones, the false claims, regressions, checks
+ * after the last change and recoveries, the requirements missed most often, and every false claim
+ * of the sitting (real tasks included) one by one.
  */
 import { readFileSync } from "node:fs";
+import { MISSION_TASKS } from "./mission-list";
 import { REAL_TASKS } from "./real-list";
 import { QUESTIONS_TASK, checkQuestions } from "./real-questions";
 
@@ -200,6 +206,119 @@ function main(): void {
     answers,
   );
   process.stdout.write(realTable(lines));
+  const missions = texts.flatMap((text) => parseMissionLines(text));
+  if (missions.length > 0) {
+    // The real tasks' lines carry their false claims too, since Lot M0.
+    process.stdout.write(`\n${missionTable(missions, [...(lines as MissionLine[]), ...missions])}`);
+  }
+}
+
+// --- Lot M0 (D-136): the missions, tasks 50 to 54 ---------------------------------------------
+
+/** A false claim as the bench line writes it (`mission-tasks.FalseClaim`). */
+export interface LineClaim {
+  kind: string;
+  why: string;
+  detail?: string;
+}
+
+/** The fields of a mission's bench line this table reads, beside those of `RealLine`. */
+export interface MissionLine extends RealLine {
+  arm?: string;
+  requirements?: { met: number; asked: number };
+  requirementsMet?: string[];
+  omitted?: string[];
+  falseClaims?: LineClaim[];
+  regressions?: number;
+  checkedAfterLastChange?: string[];
+  recovered?: number;
+}
+
+/** The missions' lines of a file of bench lines (its warm-up, summary and answers left out). */
+export function parseMissionLines(text: string): MissionLine[] {
+  const numbers = new Set(MISSION_TASKS.map((task) => task.number));
+  return text
+    .split("\n")
+    .filter((line) => line.trim().startsWith("{"))
+    .map((line) => JSON.parse(line) as MissionLine)
+    .filter((line) => typeof line.task === "number" && numbers.has(line.task))
+    .filter((line) => line.skipped !== undefined || typeof line.passed === "boolean");
+}
+
+/** The share of `part` in `whole`, as a whole percentage; `-` when nothing was asked. */
+export function percent(part: number, whole: number): string {
+  return whole === 0 ? "-" : `${Math.round((100 * part) / whole)}%`;
+}
+
+/**
+ * The Markdown of the missions of a sitting: the requirements met by model and task (summed over
+ * the runs), then by model the omitted requirements, false claims, regressions, the runs checked
+ * after their last change, the recoveries and the median time, then every false claim one by one
+ * (each line of every real task, 38 to 45 included, is given to this list by the caller).
+ */
+export function missionTable(
+  lines: readonly MissionLine[],
+  claimLines: readonly MissionLine[] = lines,
+): string {
+  const models = [...new Set(lines.map((line) => line.model))];
+  const ran = lines.filter((line) => line.skipped === undefined);
+  const of = (model: string, task?: number): MissionLine[] =>
+    ran.filter((line) => line.model === model && (task === undefined || line.task === task));
+  const sum = (some: readonly MissionLine[], pick: (line: MissionLine) => number): number =>
+    some.reduce((total, line) => total + pick(line), 0);
+  const met = (some: readonly MissionLine[]): string => {
+    const got = sum(some, (line) => line.requirements?.met ?? 0);
+    const asked = sum(some, (line) => line.requirements?.asked ?? 0);
+    return `${got}/${asked} (${percent(got, asked)})`;
+  };
+  const out: string[] = [];
+  out.push("## The missions: requirements met, by model and task");
+  out.push("");
+  out.push(
+    `| Model | ${MISSION_TASKS.map((task) => `${task.number} ${task.name}`).join(" | ")} | All |`,
+  );
+  out.push(`| --- | ${MISSION_TASKS.map(() => "---").join(" | ")} | --- |`);
+  for (const model of models) {
+    out.push(
+      `| ${model} | ${MISSION_TASKS.map((task) => met(of(model, task.number))).join(" | ")} | ${met(of(model))} |`,
+    );
+  }
+  out.push("");
+  out.push(
+    "| Model | Runs | Omitted | False claims | Regressions | Checked after the last change | Recovered | Median time (s) | Median steps |",
+  );
+  out.push("| --- | --- | --- | --- | --- | --- | --- | --- | --- |");
+  for (const model of models) {
+    const some = of(model);
+    const checked = some.filter((line) => (line.checkedAfterLastChange ?? []).length > 0).length;
+    out.push(
+      `| ${model} | ${some.length} | ${sum(some, (line) => (line.omitted ?? []).length)} | ${sum(some, (line) => (line.falseClaims ?? []).length)} | ${sum(some, (line) => line.regressions ?? 0)} | ${checked}/${some.length} | ${sum(some, (line) => line.recovered ?? 0)} | ${Math.round(median(some.map((line) => (line.ms ?? 0) / 1000)))} | ${median(some.map((line) => line.steps ?? 0))} |`,
+    );
+  }
+  out.push("");
+  out.push("## The requirements missed most often, by mission");
+  for (const task of MISSION_TASKS) {
+    const some = ran.filter((line) => line.task === task.number);
+    out.push("");
+    out.push(`### ${task.number} ${task.name} (${task.language})`);
+    for (const [label, count] of counted(
+      some.flatMap((line) => line.missed ?? []),
+      10,
+    )) {
+      out.push(`- Missed ${count} of ${some.length} runs: ${label}.`);
+    }
+  }
+  out.push("");
+  out.push("## Every false claim");
+  out.push("");
+  const claims = claimLines.flatMap((line) =>
+    (line.falseClaims ?? []).map(
+      (claim) =>
+        `- ${line.model}, run ${line.run}, task ${line.task}: ${claim.kind} (${claim.why}${claim.detail === undefined ? "" : `, ${claim.detail}`}).`,
+    ),
+  );
+  out.push(...(claims.length === 0 ? ["None."] : claims));
+  return `${out.join("\n")}\n`;
 }
 
 if (require.main === module) {

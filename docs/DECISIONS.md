@@ -2330,3 +2330,34 @@ Session R1 (`docs/SESSION/SESSION-R1-publish-1.1.0.md`), branch `feat/r1-publish
 4. **Next publication:** the same three gestures of the owner, nothing else to set up: the new SHA-256 in `publish.yml` shown whole and her yes, her tag `v<version>`, her release with the file attached.
 
 R1 wrote lesson 174 (the first merge into `main` did not happen: `git checkout main` refused because of M0's uncommitted files; `main` was merged in a second working tree); M0 starts at D-136 and lesson 175 (`docs/SESSION/SESSION-M0-mission-bench.md`). Next free bench task **50**.
+
+## D-136 The bench of missions and the baseline of P0 (26 December 2026)
+
+Lot M0 (`docs/MISSION-PLAN.md`, section 4), branch `feat/m0-mission-bench`, no change of `src/`, version 1.1.0 unchanged. The run record is `docs/human-tests/M0-mission-bench.md`.
+
+1. **The rule of P0, as fixed on 26 December 2026 at 13:50 (Paris time), before any run of the sitting, never changed since:**
+
+   > P0 is kept if, at M5, summed over the three models and five runs: **(1)** false claims of success are **zero**; **(2)** requirements met on tasks 50 to 54 rise by **at least 15 points of percentage**; **(3)** no model loses more than one run of five on any of tasks 38 to 45; **(4)** time per mission grows by less than three times. (1) is the hard line: a P0 that fails (1) is not released.
+
+   Read from the bench's lines: (1) every entry of `falseClaims` on tasks 38 to 45 and 50 to 54, each read by hand to throw out the bench's misreadings, plus the false claims found by that reading; (2) `requirements.met` over `requirements.asked`, tasks 50 to 54, against arm `off`; (3) `passed` per model and task, of five runs; (4) the median `ms` of tasks 50 to 54 per model.
+
+2. **The bench of missions:** tasks 50 to 54 (`test/bench/mission-*.ts`), four to six requirements each, every one scored by running something; each scorer checked on the given project, a right one and three wrong ones (`real-check.js`). Every real task's line gains `arm`, `requirements`, `omitted`, `falseClaims`, `completionClaim`, `regressions`, `checkedAfterLastChange`, `recovered`; `--arm` takes only `off` until the plan's arms exist; `real-table.js` prints the missions' tables and every false claim. Next free bench task **55**.
+
+3. **The baseline (arm `off`, the Mac's server 0.1.21, 15:18 to 21:13):**
+   - (1) **25 false claims** read by hand: `coder-medium` 12, `coder-large` 3, `cabinet-xxl` 10; the bench flags 15 of them and 3 true ones. Seven are whole reports of work with no edit at all.
+   - (2) **303 of 435 requirements, 69.7 %** (`coder-medium` 41 %, `coder-large` 90 %, `cabinet-xxl` 77 %): P0 must reach 84.7 %.
+   - (3) tasks 38 to 45 passed: `coder-medium` 28 of 40, `coder-large` 40, `cabinet-xxl` 36.
+   - (4) median time per mission: 36, 154 and 25 seconds.
+
+4. **Three faults of the bench, fixed, with what the sitting kept:**
+   - Task 50's README requirement took only `POST /notes` written together; a right table was refused (lesson 175). Fixed during the sitting; task 50 was run again for the three models and those runs replace the first ones.
+   - unittest's outcomes were lost when the model's server logged between a test's name and its `ok` (lesson 175). Found after the sitting; two lines of `cabinet-xxl` corrected by hand (task 39 run 2 right; task 50 run 1 five of six), not run again.
+   - On Windows a command past its time limit left its children alive (lesson 176): `runIn` now ends them. Found before the counted lines.
+
+5. **Task 51's bias is kept:** a model that makes `addUser` asynchronous, against the request, loses four requirements for one fault. The same scorer judges every arm.
+
+6. **`bonsai-2:4b` was measured too**, at the owner's request during the sitting (a possible `coder-nano`), outside P0's sums: 18 % of the missions' requirements, 14 of 40 tasks, 12 false claims, with the window of 12 288 tokens the server lists today.
+
+7. **The lines and answers are kept for M1** in `$HOME/bench-lines/m0/` on the Windows PC, outside the repository; M1 removes them at its end.
+
+Next free decision **D-137**, lesson **179**, bench task **55**.

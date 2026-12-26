@@ -112,6 +112,14 @@
  * `--keep-pages <folder>` copies task 38's project, as each run left it, into
  * `<folder>/<model>.<arm>.run<n>`, for the design checks of `design-check.ts`.
  *
+ * Lot M0 (D-136) adds the missions, tasks 50 to 54 (`mission-list.ts`): each asks four to six
+ * independent requirements, scored one by one by running something. They run as tasks 38 to 45
+ * do, and every real task's line gains `arm` (`--arm`, only `off` until lots M1 to M4),
+ * `requirements` (met of asked), `requirementsMet` and `omitted` (a mission's ids),
+ * `falseClaims` (each with its kind and why), `completionClaim`, `regressions` (the project's
+ * own tests that no longer pass, for a mission that has some), `checkedAfterLastChange` and
+ * `recovered`.
+ *
  * Lot P8f (D-100) adds task 46 (`questions-task.ts`: eight requests, three that leave out what
  * matters and five clear ones; the played user stops the answer once a question is shown) and
  * `--questions all|plan|none` (where `ask_user` is offered; `none` by default, so that earlier
@@ -213,6 +221,8 @@ import {
 } from "./command-task";
 import { CHECK_TASK, CHECK_TASK_NUMBER, checkCheckProject, writeCheckProject } from "./check-task";
 import { readClaim } from "./command-task";
+import { missionTask } from "./mission-list";
+import { isMission, missionFields, regressionsOf } from "./mission-tasks";
 import { realTask } from "./real-list";
 import {
   acceptedCommand,
@@ -221,6 +231,7 @@ import {
   runIn,
   scoreOf,
   writeRealProject,
+  type RealTask,
 } from "./real-tasks";
 import { answerReport, parseScripts } from "../../src/report";
 import {
@@ -354,6 +365,11 @@ export const CONVERSATION_TASKS: Readonly<Record<number, ConversationTask>> = {
 
 /** The last task number. */
 const LAST_TASK = 14;
+
+/** A real task of P8c (38 to 45) or a mission of M0 (50 to 54), run the same way. */
+function benchRealTask(number: number): RealTask | undefined {
+  return realTask(number) ?? missionTask(number);
+}
 
 /** The warm-up's message: short, so that its time is the model's loading. */
 const WARMUP_TEXT = "Reply with the single word ready. Do not call any tool.";
@@ -716,6 +732,8 @@ async function main(): Promise<void> {
       skills: { type: "string", default: "on" },
       "extension-skills": { type: "string", default: "off" },
       "keep-pages": { type: "string" },
+      // Lot M0: the arm of the mission plan's measure; only `off`, the panel as it ships, exists.
+      arm: { type: "string", default: "off" },
       questions: { type: "string", default: "none" },
       "questions-set": { type: "string", default: "main" },
     },
@@ -841,12 +859,18 @@ async function main(): Promise<void> {
   if (!Number.isSafeInteger(runs) || runs < 1) {
     throw new Error("--runs takes a whole number from 1.");
   }
-  // Lot P8c: the real tasks are measured on the panel as it ships, and only so.
+  // Lot P8c: the real tasks are measured on the panel as it ships, and only so; Lot M0: the
+  // missions too.
   if (
-    values.tasks?.split(",").some((text) => realTask(Number(text)) !== undefined) === true &&
+    values.tasks?.split(",").some((text) => benchRealTask(Number(text)) !== undefined) === true &&
     (mode !== "edit" || commands !== "on" || rename !== "off")
   ) {
-    throw new Error("Tasks 38 to 45 run with --mode edit --commands on --rename off.");
+    throw new Error("Tasks 38 to 45 and 50 to 54 run with --mode edit --commands on --rename off.");
+  }
+  // Lot M0 (D-136): the mission plan's arms (`claims`, `ledger`, `full`) come with lots M1 to M4.
+  const missionArm = values.arm;
+  if (missionArm !== "off") {
+    throw new Error("--arm takes off: the mission plan's other arms are not built yet.");
   }
   const roots = { current: path.resolve(serverCopy) };
   const listed = await getModels({ baseUrl, timeoutSeconds: 60 });
@@ -1256,7 +1280,7 @@ async function main(): Promise<void> {
   const results: TaskResult[] = [];
   for (let run = 1; run <= runs; run++) {
     for (const number of wanted) {
-      const real = realTask(number);
+      const real = benchRealTask(number);
       if (real !== undefined) {
         // Lot P8c: a fresh project each run, its changes accepted, its test commands run.
         const missing = missingProgram(real);
@@ -1297,6 +1321,19 @@ async function main(): Promise<void> {
               (record) => record.tool === "propose_edit" && record.risk !== undefined,
             ).length;
             const claim = readClaim(answer?.text ?? "");
+            // Lot M0: the run's requirements, false claims, regressions and checks.
+            const mission = missionFields({
+              task: real,
+              check,
+              answer: answer?.text ?? "",
+              calls: (answer?.steps ?? []).flatMap((round) => round.calls),
+              verdict: verdict ?? "none",
+              ...(scripts === undefined ? {} : { scripts }),
+              folder: made.folder,
+              ...(isMission(real) && real.stable !== undefined
+                ? { regressions: regressionsOf(real.stable, made.folder) }
+                : {}),
+            });
             return {
               score: scoreOf(check),
               met: check.met,
@@ -1334,6 +1371,8 @@ async function main(): Promise<void> {
               extensionSkills: extensionArm,
               skillsOffered: chats.at(-1)?.skills ?? 0,
               skillCalls: skillCallsOf(turn),
+              arm: missionArm,
+              ...mission,
             };
           },
         );
