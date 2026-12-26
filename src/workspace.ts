@@ -108,7 +108,9 @@ export type WorkspaceReason =
   | "unreadable"
   | "not_an_image"
   | "desktop_document"
-  | "invalid_pattern";
+  | "invalid_pattern"
+  // Lot P9a (D-128): a short path that exists in two folders of the window.
+  | "ambiguous_path";
 
 /**
  * The endings of PDF and office documents (Lot P2b, D-039): the coding tools do not read them; the
@@ -203,10 +205,63 @@ async function realRoots(fs: WorkspaceFs, roots: readonly string[]): Promise<str
   return out;
 }
 
+/** Lot P9a (D-128): a folder's name, as the model reads it (the last part of its path). */
+export function folderName(root: string): string {
+  return path.basename(path.resolve(root)) || path.resolve(root);
+}
+
+/**
+ * Lot P9a (D-128): in a window of several folders, where a short path names something. It is
+ * looked for in each folder, in the window's order, and, when its first part is the name of one
+ * folder alone, in that folder too. `undefined` when it exists nowhere; `ambiguous_path` when it
+ * exists in two places. Each place is compared by name with its folder before any disk access.
+ */
+async function placeAmongFolders(
+  fs: WorkspaceFs,
+  roots: readonly string[],
+  wanted: string,
+): Promise<string | undefined> {
+  const places: string[] = roots
+    .map((root) => path.resolve(root))
+    .flatMap((root) => {
+      const candidate = path.resolve(root, wanted);
+      return insideByName(root, candidate) ? [candidate] : [];
+    });
+  const [lead, ...rest] = wanted.split(/[\\/]+/);
+  const named = roots.filter((root) => folderName(root) === lead);
+  let prefixed: string | undefined;
+  if (named.length === 1 && named[0] !== undefined) {
+    const root = path.resolve(named[0]);
+    const candidate = path.resolve(root, ...rest);
+    if (insideByName(root, candidate)) {
+      prefixed = candidate;
+      places.push(candidate);
+    }
+  }
+  const found = new Map<string, string>();
+  for (const candidate of places) {
+    try {
+      const absolute = await fs.realpath(candidate);
+      if (!found.has(absolute)) {
+        found.set(absolute, candidate);
+      }
+    } catch {
+      // Not in this folder.
+    }
+  }
+  if (found.size > 1) {
+    throw new WorkspaceError("ambiguous_path");
+  }
+  // Nowhere yet (a new file): in the folder its name gives, else in the first folder.
+  return [...found.values()][0] ?? prefixed;
+}
+
 /**
  * Resolves a path the model gave: relative to the first workspace folder, or absolute. The real
  * path (every symbolic link followed) must lie inside one of the folders. With `mayBeMissing`, a
  * path that does not exist yet is resolved through its nearest existing parent (for a new file).
+ * Lot P9a (D-128): in a window of several folders, a short path is looked for in each of them
+ * (`placeAmongFolders`), and refused when it exists in two.
  */
 export async function resolvePath(
   fs: WorkspaceFs,
@@ -229,7 +284,10 @@ export async function resolvePath(
   if (DEVICE_PATH.test(wanted)) {
     throw new WorkspaceError("invalid_path");
   }
-  const candidate = path.isAbsolute(wanted) ? path.resolve(wanted) : path.resolve(first, wanted);
+  let candidate = path.isAbsolute(wanted) ? path.resolve(wanted) : path.resolve(first, wanted);
+  if (!path.isAbsolute(wanted) && roots.length > 1 && path.normalize(wanted) !== ".") {
+    candidate = (await placeAmongFolders(fs, roots, wanted)) ?? candidate;
+  }
   const named = [...roots.map((root) => path.resolve(root)), ...folders];
   if (!named.some((root) => insideByName(root, candidate))) {
     throw new WorkspaceError("outside_workspace");

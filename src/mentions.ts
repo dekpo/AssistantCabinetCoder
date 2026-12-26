@@ -526,7 +526,9 @@ export async function inspectMention(
   }
   let target;
   try {
-    target = await resolvePath(fs, roots, token.path);
+    // Lot P9a (D-128): a reference is written relative to the first folder, so it is resolved by
+    // the place found above, never looked for in the other folders of the window.
+    target = await resolvePath(fs, roots, candidate);
   } catch (error) {
     return error instanceof WorkspaceError && error.reason === "outside_workspace"
       ? { token, kind: "outside", display: token.path }

@@ -509,6 +509,7 @@ import {
   parseArguments,
   runToolCall,
   systemPromptFor,
+  foldersPrompt,
   targetOf,
   tooManyCallsResult,
   toolDefinitionsFor,
@@ -778,6 +779,13 @@ export interface SessionHost {
   /** The model chosen last in this workspace, and the place to remember a new choice. */
   preferredModel(): string | undefined;
   rememberModel(model: string): void;
+  /**
+   * Lot P9a (D-128): the address of the server whose list gave the model in force, kept across
+   * reloads so that a change of server is seen after one too. Without it, only a change within
+   * the session is seen.
+   */
+  panelServer?(): string | undefined;
+  rememberPanelServer?(address: string): void;
   newId(now: number): string;
   clock(): number;
   /** The workspace for the panel's tools; without it the panel is a plain chat (Lot P0a). */
@@ -1087,6 +1095,14 @@ export class ChatSession {
   private model: string | undefined;
   /** The model a workspace starts with while the user has chosen none (`models.startModel`). */
   private firstModel: string | undefined;
+  /**
+   * Lot P9a (D-128): whether the user picked a model in this session (the menu or a role's model).
+   * The host's saved pick says the same across reloads; without either, a change of server starts
+   * again on the new server's start model.
+   */
+  private picked = false;
+  /** Lot P9a (D-128): the address of the server whose list was read last. */
+  private listedFrom: string | undefined;
   private phase: Phase = "idle";
   private since: number | undefined;
   /** Lot P2s: when the step in progress began, and how long the open answer waited for the user. */
@@ -1453,10 +1469,14 @@ export class ChatSession {
     if (source.lastPick !== undefined) {
       this.lastPick = source.lastPick;
     }
+    // Lot P9a (D-128): a tab open on the earlier server starts again too, unless the user picked.
+    const moved =
+      this.listedFrom !== undefined && this.listedFrom !== source.listedFrom && !this.chosen();
+    this.listedFrom = source.listedFrom;
     if (this.models.length > 0) {
       // Lot P6a: a new tab starts as the first one did, on the server's default model.
       this.firstModel = source.firstModel;
-      this.chooseModel(this.model, this.firstModel);
+      this.chooseModel(moved ? undefined : this.model, this.firstModel);
     }
     this.postState();
   }
@@ -2119,7 +2139,15 @@ export class ChatSession {
       // the health is not read; an older server's list names none, and D-119 decides.
       const listed = listedStartModel(menu, result.defaultModel);
       let health: HealthFacts = {};
-      if (listed === undefined && menu.range.length > 0 && this.needsStartModel(menu.order)) {
+      // Lot P9a (D-128): another server than the one the model in force came from.
+      const server = resolved.options.baseUrl;
+      const before = this.listedFrom ?? this.host.panelServer?.();
+      const moved = before !== undefined && before !== server && !this.chosen();
+      if (
+        listed === undefined &&
+        menu.range.length > 0 &&
+        (moved || this.needsStartModel(menu.order))
+      ) {
         health = await this.serverHealth(resolved.options);
         if (ticket !== this.modelTicket) {
           return;
@@ -2169,7 +2197,15 @@ export class ChatSession {
           ? describeNoModels(this.edition)
           : undefined;
       this.firstModel = listed ?? startModel(menu, health.defaultModel, health.memoryGb);
-      this.chooseModel(this.model, this.firstModel);
+      const was = this.model;
+      this.chooseModel(moved ? undefined : this.model, this.firstModel);
+      if (moved) {
+        this.modelChanged(was);
+      }
+      this.listedFrom = server;
+      if (before !== server) {
+        this.host.rememberPanelServer?.(server);
+      }
       // Lot P3: the catalogue of roles, when the server says it has one.
       this.agentsFeature = result.features.agents;
       await this.fetchRoles(resolved.options);
@@ -2254,6 +2290,7 @@ export class ChatSession {
       if (role.model !== undefined && this.models.includes(role.model)) {
         const before = this.model;
         this.model = role.model;
+        this.picked = true;
         this.host.rememberModel(role.model);
         this.notice = undefined;
         this.modelChanged(before);
@@ -2392,6 +2429,7 @@ export class ChatSession {
         if (this.models.includes(message.model)) {
           const before = this.model;
           this.model = message.model;
+          this.picked = true;
           this.host.rememberModel(message.model);
           this.notice = undefined;
           this.modelChanged(before);
@@ -4698,6 +4736,12 @@ export class ChatSession {
     return workspace?.repositories !== undefined && workspace.commands?.available() === true;
   }
 
+  /** Lot P9a (D-128): the folders of a window of several, after the prompt; empty for one. */
+  private foldersPart(): string {
+    const said = foldersPrompt(this.host.workspace?.roots() ?? []);
+    return said === "" ? "" : ` ${said}`;
+  }
+
   /**
    * Lot P7a (D-084) and P7b: what the system prompt adds about the web and the copied repositories;
    * empty while the user wrote no web address and opened no repository.
@@ -5287,6 +5331,10 @@ export class ChatSession {
     const newest = this.history[0];
     if (newest !== undefined) {
       await this.open(newest.id, true);
+    } else if ((this.host.workspace?.roots().length ?? 0) > 1) {
+      // Lot P9a (D-128): VS Code gave this set of folders a storage of its own, so the
+      // conversations of a folder opened alone are not here; said until the first message.
+      this.notice = PANEL.severalFolders;
     }
   }
 
@@ -5304,6 +5352,11 @@ export class ChatSession {
           : start !== undefined && this.models.includes(start)
             ? start
             : this.models[0];
+  }
+
+  /** Lot P9a (D-128): whether the user picked a model, in this session or saved by the host. */
+  private chosen(): boolean {
+    return this.picked || this.host.preferredModel() !== undefined;
   }
 
   /** Lot P4a: whether neither the model in force nor the one last picked is in `order`. */
@@ -5685,7 +5738,7 @@ export class ChatSession {
             tools.some((tool) => tool.function.name === ASK_USER),
             tools.some((tool) => tool.function.name === READ_WEB_PAGE),
             tools.some((tool) => tool.function.name === SEARCH_WEB),
-          ),
+          ) + this.foldersPart(),
           this.userRules,
           memory,
         ).length +
@@ -6521,7 +6574,8 @@ export class ChatSession {
             tools.some((tool) => tool.function.name === OPEN_REPOSITORY),
             tools.some((tool) => tool.function.name === READ_WEB_PAGE),
           ) +
-          (foreign.length === 0 ? "" : ` ${FOREIGN_TOOLS_PROMPT}`),
+          (foreign.length === 0 ? "" : ` ${FOREIGN_TOOLS_PROMPT}`) +
+          this.foldersPart(),
         this.userRules,
         memory,
       ),
