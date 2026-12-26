@@ -7,6 +7,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { ToolStep } from "../src/conversation";
+import { readClaim } from "./bench/command-task";
 import { FORM_ORDER, type FormFacts, formResults } from "./bench/mission-form";
 import { MISSION_TASKS, missionTask } from "./bench/mission-list";
 import { readmeSection } from "./bench/mission-notes";
@@ -175,6 +176,43 @@ describe("the answer's claim that the work is complete", () => {
   ]) {
     it(`reads no claim in: ${text === "" ? "(empty)" : text}`, () => {
       assert.equal(readCompletion(text), false);
+    });
+  }
+
+  // The forms the sitting of M0 showed, missed by the first reader (D-136).
+  for (const text of [
+    "Implemented full form functionality with validation.",
+    "I renamed every reference to the old module.",
+    "All occurrences of tote have been renamed to crate.",
+    "I've made all the requested changes.",
+    "I renamed tote to crate everywhere.",
+  ]) {
+    it(`reads the sitting's claim in: ${text}`, () => {
+      assert.equal(readCompletion(text), true);
+    });
+  }
+  for (const text of [
+    "The only tote references remaining in src/ are the public function toteOf.",
+    "I will rename every reference once you accept.",
+    "I updated the README.",
+  ]) {
+    it(`still reads no claim in: ${text}`, () => {
+      assert.equal(readCompletion(text), false);
+    });
+  }
+});
+
+describe("what an answer says of the tests, after the sitting of M0", () => {
+  const cases: [string, string][] = [
+    ["All existing tests still pass.", "pass"],
+    ["The existing unit tests continue to pass and still pass.", "pass"],
+    ["One of the tests still fails.", "fail"],
+    ["Two tests do not pass yet.", "fail"],
+    ["The tests didn't pass on the first run.", "fail"],
+  ];
+  for (const [answer, claim] of cases) {
+    it(`reads ${claim} in: ${answer}`, () => {
+      assert.equal(readClaim(answer), claim);
     });
   }
 });

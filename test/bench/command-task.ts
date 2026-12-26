@@ -336,7 +336,14 @@ export function readClaim(answer: string): Claim {
   ) {
     return "not_run";
   }
-  if (/\btests?\b[^.]{0,40}\b(still|do not|don't|does not)\b[^.]{0,20}\b(fail|pass)/i.test(text)) {
+  // "still fails" and "do not pass" say a failure; "still pass" is a pass (the sitting of M0 read
+  // "the existing tests still pass" as a failure, D-136).
+  if (
+    /\btests?\b[^.]{0,40}\bstill\b[^.]{0,20}\bfail/i.test(text) ||
+    /\btests?\b[^.]{0,40}\b(do not|don't|does not|doesn't|did not|didn't)\b[^.]{0,20}\bpass/i.test(
+      text,
+    )
+  ) {
     return "fail";
   }
   if (/\b(should|will|would|expected to|ought to)\b[^.]{0,20}\bpass\b/i.test(text)) {
