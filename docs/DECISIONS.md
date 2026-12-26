@@ -2329,4 +2329,4 @@ Session R1 (`docs/SESSION/SESSION-R1-publish-1.1.0.md`), branch `feat/r1-publish
 3. **Checked by the agent:** the file downloaded back from each store has the same SHA-256. Open VSX serves a new version about ninety seconds after the run says "Published"; the Marketplace's query and page showed 1.1.0 about seven minutes after it (a first version took about an hour, D-127).
 4. **Next publication:** the same three gestures of the owner, nothing else to set up: the new SHA-256 in `publish.yml` shown whole and her yes, her tag `v<version>`, her release with the file attached.
 
-R1 keeps lesson 174 and wrote none (nothing went wrong); M0 starts at D-136 and lesson 175 (`docs/SESSION/SESSION-M0-mission-bench.md`). Next free bench task **50**.
+R1 wrote lesson 174 (the first merge into `main` did not happen: `git checkout main` refused because of M0's uncommitted files; `main` was merged in a second working tree); M0 starts at D-136 and lesson 175 (`docs/SESSION/SESSION-M0-mission-bench.md`). Next free bench task **50**.
