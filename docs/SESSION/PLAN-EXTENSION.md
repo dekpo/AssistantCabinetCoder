@@ -120,6 +120,10 @@ Every prompt after the next one is a plan, aligned at the end of the lot before 
 
 **Server D-120 and the owner's choices (extension D-035, 29 November 2026):** the `cabinet-*` catalogue is the desktop's and never appears in the panel (the panel hides the prefix from P4a, unless the server marks an alias fit for coding); the tested code models get names of the server's own, not `cabinet-` (for example `coder-medium`); the gateway never converts a tool call written as text, and the extension waits for the server's Qwen finding; the order stays, and **P4a starts only after server Lot 46's answers** (its `CODER-EXTENSION.md` section 7 and `CODER-PROMPT-P-code-models.md`, Mac package 0.1.15).
 
+### After 1.1.0: the mission plan (26 December 2026, D-134)
+
+The next lots are those of `docs/MISSION-PLAN.md`: R1 (publish 1.1.0), then M0 to M5 (the extension checks the agent's work: the claims check, the ledger of requirements, the verification engine, the orchestrator and its completion gate, each measured on the bench of missions). Their prompt files are `docs/SESSION/SESSION-R1-publish-1.1.0.md` and `SESSION-M0-mission-bench.md` to `SESSION-M5-measure.md`; P9b comes after M5.
+
 ### After the release (ideas for the owner to choose from; not planned)
 
 - ~~The active editor's file or selection added to a message in one click, and `@file` mentions in the composer.~~ Done before the release (P2f, P2g).
