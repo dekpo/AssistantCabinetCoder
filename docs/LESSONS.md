@@ -1041,3 +1041,9 @@ Two corrections followed, each measured with 5 runs: refusing an aliased rename 
 **What happened.** The lot files of 21 December 2026 planned both stores with personal access tokens typed by the owner. That same evening, the owner pointed out that Azure DevOps retires its global tokens on 27 January 2027, inside the release's window, and that both stores offer Trusted Publishing (D-133).
 
 **Rule.** Before planning how something is published or signed in to, check the service's current method and any dated change announced for it. Do not carry the method of an earlier project forward.
+
+## 173. A report of work is not evidence of work
+
+**What happened.** 23 December 2026: `cabinet-xxl`, run on lot P9a in the panel, wrote two complete reports with no step in their turns, naming files that do not exist and tests that "all pass"; its reasoning of the next turn said that the work had not been done. Only another agent, asked by the owner to check, read the working folder and found it. The panel's own line about checks showed nothing, because it appeared only under answers that changed a file.
+
+**Rule.** Never take a model's account of its work, or another agent's, as a fact: read the steps, the files and the runs it names, and say what differs. In the product, every claim of an answer is held against what the panel saw (`docs/MISSION-PLAN.md`, M1), including under an answer that changed nothing.
