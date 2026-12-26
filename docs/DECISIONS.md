@@ -2319,3 +2319,14 @@ The owner's facts and decision, 21 December 2026, in the evening:
 4. **The measures** use `coder-medium`, `coder-large` and `cabinet-xxl` on the Mac's server, half a day per sitting.
 
 **The plan** (`docs/MISSION-PLAN.md`): P0 in six lots, M0 (the bench of missions, tasks 50 to 54, and the measure of today; no change of `src/`), M1 (the claims check, 1.2.0), M2 (the ledger, 1.3.0), M3 (the verification engine, 1.4.0), M4 (the orchestrator and the completion gate, 1.5.0), M5 (the measure of P0, the human test, the release); their prompt files `docs/SESSION/SESSION-M0-mission-bench.md` to `SESSION-M5-measure.md`. P1 and P2 only after M5 is measured. `docs/SESSION/SESSION-P9b-web-with-desktop.md` comes after M5. Next free decision **D-135**, lesson **174**, bench task **50**.
+
+## D-135 Version 1.1.0 is published in both stores, Open VSX by Trusted Publishing (26 December 2026)
+
+Session R1 (`docs/SESSION/SESSION-R1-publish-1.1.0.md`), branch `feat/r1-publish-1.1.0`, no code changed. The run record is the section **Published** of `docs/human-tests/P9a-after-release.md`.
+
+1. **Open VSX's trusted publisher is registered by the owner** (her clicks, 26 December 2026): the extension `assistantcabinet/assistant-cabinet-coder`, GitHub, `dekpo/AssistantCabinetCoder`, workflow `publish.yml`, environment `publish`. Open VSX allows "any branch or tag" of that workflow; the environment `publish` (tags `v*` only) is what limits it to her own tags. D-126 point 4 and D-129 point 4 are closed: no token exists for either store.
+2. **The file published is the one she said yes to** (D-129 point 2): `assistant-cabinet-coder-1.1.0.vsix`, SHA-256 `eca2efb3e861eaf26c32a93cc4ebebc5ae35c127f89a3dc26a328623bd4fc3e6`, never built again. `publish.yml` now holds that SHA-256 (her commit `0a352a5`), her tag `v1.1.0` and her release started run 51949128007, green: the SHA-256 checked, the Marketplace published, Open VSX published by Trusted Publishing, the first version that reached Open VSX without a token.
+3. **Checked by the agent:** the file downloaded back from each store has the same SHA-256. Open VSX serves a new version about ninety seconds after the run says "Published"; the Marketplace's query and page showed 1.1.0 about seven minutes after it (a first version took about an hour, D-127).
+4. **Next publication:** the same three gestures of the owner, nothing else to set up: the new SHA-256 in `publish.yml` shown whole and her yes, her tag `v<version>`, her release with the file attached.
+
+R1 keeps lesson 174 and wrote none (nothing went wrong); M0 starts at D-136 and lesson 175 (`docs/SESSION/SESSION-M0-mission-bench.md`). Next free bench task **50**.
