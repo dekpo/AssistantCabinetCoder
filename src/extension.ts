@@ -537,13 +537,16 @@ const MAX_ORIGINALS = 60;
 /**
  * Lot P5c (D-075): the documents of the diffs, held in memory: the right side of a proposal, which
  * the user may correct, and read-only texts (an empty left side, a file as it was). Nothing reaches
- * the disk: saving such a document only tells the editor that it is saved. The bytes carry the
- * UTF-8 mark, so that no encoding setting of the user changes the text.
+ * the disk: saving such a document only tells the editor that it is saved. Lot P9a (D-128): the
+ * bytes are plain UTF-8, without the mark that made the status bar say "UTF-8 with BOM", and each
+ * document is opened as UTF-8 before it is shown (`open`), so that no encoding setting of the user
+ * changes the text.
  */
 function memoryDocuments(): {
   provider: vscode.FileSystemProvider;
   set(uri: vscode.Uri, text: string, readOnly?: boolean): void;
   forget(uri: vscode.Uri): void;
+  open(...uris: vscode.Uri[]): Promise<void>;
 } {
   const kept = new Map<string, { bytes: Uint8Array; readOnly: boolean; mtime: number }>();
   const changed = new vscode.EventEmitter<vscode.FileChangeEvent[]>();
@@ -582,14 +585,24 @@ function memoryDocuments(): {
       rename: refuse,
     },
     set: (uri, text, readOnly = false) => {
-      const mark = String.fromCharCode(0xfeff);
       kept.set(uri.toString(), {
-        bytes: new TextEncoder().encode(mark + text),
+        bytes: new TextEncoder().encode(text),
         readOnly,
         mtime: kept.get(uri.toString())?.mtime ?? 1,
       });
     },
     forget: (uri) => void kept.delete(uri.toString()),
+    open: async (...uris) => {
+      for (const uri of uris) {
+        if (kept.has(uri.toString())) {
+          // An open document keeps its encoding; a refusal (a dirty one) leaves it as it is.
+          await vscode.workspace.openTextDocument(uri, { encoding: "utf8" }).then(
+            () => undefined,
+            () => undefined,
+          );
+        }
+      }
+    },
   };
 }
 
@@ -664,7 +677,7 @@ function planDocuments(): { plans: PlanDocuments; registration: vscode.Disposabl
       } else {
         entry.changed = changed;
       }
-      const document = await vscode.workspace.openTextDocument(entry.uri);
+      const document = await vscode.workspace.openTextDocument(entry.uri, { encoding: "utf8" });
       await vscode.window.showTextDocument(document, {
         viewColumn: vscode.ViewColumn.Beside,
         preview: false,
@@ -1069,6 +1082,7 @@ function proposalDiffs(): {
         view.desk = desk;
       }
       const selection = change === undefined ? undefined : rangeOf(view, change);
+      await documents.open(view.left, view.right);
       await vscode.commands.executeCommand(
         "vscode.diff",
         view.left,
@@ -1124,6 +1138,7 @@ function proposalDiffs(): {
       while (originals.length > Math.max(MAX_ORIGINALS, sides.length)) {
         documents.forget(originals.shift() as vscode.Uri);
       }
+      await documents.open(...sides.flatMap(({ left, right }) => [left, right]));
       const [only] = sides;
       if (sides.length === 1 && only !== undefined) {
         await vscode.commands.executeCommand(
@@ -1153,6 +1168,7 @@ function proposalDiffs(): {
       while (originals.length > Math.max(MAX_ORIGINALS, sides.length)) {
         documents.forget(originals.shift() as vscode.Uri);
       }
+      await documents.open(...sides.map(({ right }) => right));
       await vscode.commands.executeCommand(
         "vscode.changes",
         REVIEW_EDITOR.renameTitle,

@@ -653,3 +653,10 @@ The findings of `docs/SECURITY.md` are fixed where the rule already lived, with 
 6. **The rest:** a repository copy sets aside the user's global git hooks, monitor, transports and later redirects (`repositories.copyCommand`); the page's policy closes `base-uri` and `form-action`; a private site of a web page is never allowed again from a saved conversation (`pages.isPrivateSite`).
 
 **Rule:** a security rule lives in the pure module that already holds its kind, and is held by a test named after its finding in `test/security.test.ts`.
+
+## After the release (Lot P9a, D-128)
+
+1. **The model after a change of server** (`session.fetchModels`, `chooseModel`, `shareFrom`): the session keeps the address whose list it read last (`listedFrom`; the adapter keeps it across reloads in `assistantCabinetCoder.panelServer`). When another address's list is read and the user picked no model (`picked`, or a saved `panelModel`), the model in force becomes that server's start model, in every tab. `panelModel` is still written only by the user's own pick.
+2. **A window of several folders** (`workspace.resolvePath` through `placeAmongFolders`): a short path is looked for in each folder in the window's order, and in the folder its first part names (`folderName`); two places are `ambiguous_path`; none: the named folder, else the first (a new file). `.` is the first folder. The model reads every folder's name and place (`tools.foldersPrompt`, added by `session.foldersPart` after the prompt, only with two folders or more). An `@` reference keeps its first-folder reading (`mentions.inspectMention` resolves the place it found). A window of several folders with no saved conversation says why in `PANEL.severalFolders`, since VS Code keeps a storage per set of folders.
+3. **The documents in memory** (`extension.memoryDocuments`): plain UTF-8 bytes, and `open` opens each as UTF-8 (`openTextDocument(uri, { encoding: "utf8" })`) before a diff, a list of changes, a rename's changes or a plan is shown.
+4. **The pipeline** (`.github/workflows/publish.yml`): the package's file name comes from the release's tag; only its SHA-256 is written by hand.

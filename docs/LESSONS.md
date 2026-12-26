@@ -1018,6 +1018,12 @@ Two corrections followed, each measured with 5 runs: refusing an aliased rename 
 
 **Rule:** before each step of a human test the agent captures the window under test and writes the step from it: the place by what is written there (a line's number and its words, a button's label from `src/messages.ts`), what will appear after each click, and the last gesture last (never "do not press Enter" after a paste that may already have been sent).
 
+## 169. A lot file's account of a fault is read against the code before it is built
+
+23 December 2026, Lot P9a. The lot file said the saved model choice must "say whether the user chose it or the panel did", and that an old value "is read as the panel's choice". The code showed that the key was written only by the user's own pick: the fault seen on Windows came from the model kept in memory and in the open conversation. Built as written, it would have thrown away the choice of every user of 1.0.0. The owner was asked in one question with a recommendation, and said yes. The first fix then forced the server's default on every read of the list, and an old test (`test/session-images.test.ts`, a reopened conversation keeps its model) failed: it was right, and the rule became "only on a change of server". The same day, a one-word correction of a new test file was made with `sed -i` (lessons 155 and 161); it was read at once by the test run, and every later change went through the editing tool.
+
+**Rule:** before building a fix that a lot file describes, find in the code where the fault really comes from, and say to the owner where the description and the code differ, with a recommendation; when an old test fails on the fix, narrow the fix to the fault, never the test. The shell writes in the scratchpad only, even for one word of a new file.
+
 ## 170. A lot file that names a tool's file must be checked against the tool first
 
 21 December 2026, Lot P4b-prep. The lot file asked for a `.vscodeignore`; the repository already had the allow-list `files` in `package.json`, and `@vscode/vsce` refuses a package that has both. Written from the general practice of extensions, the plan never looked at this repository's manifest nor at the pinned tool's code.
@@ -1035,3 +1041,15 @@ Two corrections followed, each measured with 5 runs: refusing an aliased rename 
 **What happened.** The lot files of 21 December 2026 planned both stores with personal access tokens typed by the owner. That same evening, the owner pointed out that Azure DevOps retires its global tokens on 27 January 2027, inside the release's window, and that both stores offer Trusted Publishing (D-133).
 
 **Rule.** Before planning how something is published or signed in to, check the service's current method and any dated change announced for it. Do not carry the method of an earlier project forward.
+
+## 173. A report of work is not evidence of work
+
+**What happened.** 23 December 2026: `cabinet-xxl`, run on lot P9a in the panel, wrote two complete reports with no step in their turns, naming files that do not exist and tests that "all pass"; its reasoning of the next turn said that the work had not been done. Only another agent, asked by the owner to check, read the working folder and found it. The panel's own line about checks showed nothing, because it appeared only under answers that changed a file.
+
+**Rule.** Never take a model's account of its work, or another agent's, as a fact: read the steps, the files and the runs it names, and say what differs. In the product, every claim of an answer is held against what the panel saw (`docs/MISSION-PLAN.md`, M1), including under an answer that changed nothing.
+
+## 174. A change of branch in a folder another session is working in
+
+**What happened.** 26 December 2026, session R1. Lot M0 ran beside R1 in the same working folder, with files changed and not committed. Before giving the owner her merges, the agent checked that two of those files were the same on `main` and `develop`, not all of them. `test/bench/context-bench.ts` differs between the two branches and M0 had changed it, so `git checkout main` refused, the merge into `main` ran on `develop` ("Already up to date") and `main` stayed at 1.0.0's merge, while the owner's block went on to the end. Nothing was lost; `main` was merged afterwards in a second working tree, without touching M0's files.
+
+**Rule.** Before a block of git commands that changes branch, the agent lists every changed and new file of the working folder (`git status --short`) and checks each one against the target branch (`git diff --quiet <target> <current> -- <file>`); when another session works in the folder, a merge into another branch is made in a separate working tree (`git worktree add`), never by `git checkout` in the shared folder. A block whose later commands depend on an earlier one stops at its first failure: its commands are chained with `&&` (never `set -e`, which closes the owner's terminal).
