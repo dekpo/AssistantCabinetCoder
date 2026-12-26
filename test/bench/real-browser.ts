@@ -84,6 +84,8 @@ export async function openPage(
   script: string,
   /** Lot P8j: the page behaves as the focused window (`:focus-visible` matches, as in an editor). */
   focused = false,
+  /** Lot M0: the page's size in CSS pixels (task 53 opens it 360 pixels wide); the browser's own when absent. */
+  viewport?: { width: number; height: number },
 ): Promise<PageReport> {
   mkdirSync(profile, { recursive: true });
   const browser = spawn(
@@ -154,6 +156,14 @@ export async function openPage(
     await send("Page.enable");
     if (focused) {
       await send("Emulation.setFocusEmulationEnabled", { enabled: true });
+    }
+    if (viewport !== undefined) {
+      await send("Emulation.setDeviceMetricsOverride", {
+        width: viewport.width,
+        height: viewport.height,
+        deviceScaleFactor: 1,
+        mobile: false,
+      });
     }
     const load = new Promise<void>((resolve) => loaded.push(resolve));
     await send("Page.navigate", { url: pathToFileURL(file).href });

@@ -317,7 +317,35 @@ export function runIn(folder: string, argv: readonly string[], timeoutMs = REAL_
   const done = shell
     ? spawnSync([command, ...args].join(" "), options)
     : spawnSync(command, args, options);
+  if (done.status === null && process.platform === "win32" && done.pid !== undefined) {
+    endDescendants(done.pid);
+  }
   return { code: done.status, output: `${done.stdout ?? ""}${done.stderr ?? ""}` };
+}
+
+/**
+ * Lot M0: on Windows a run that took too long is killed alone, and what it started (`npm test`'s
+ * `node --test`, a server the agent's tests left open) lives on and holds the task's folder. Each
+ * process whose parent is the killed one, and theirs, is ended; the ids alone are read.
+ */
+export function endDescendants(pid: number): void {
+  const script = [
+    `$ids = @(${String(pid)})`,
+    "$all = @()",
+    "while ($ids.Count -gt 0) {",
+    "  $next = @()",
+    "  foreach ($id in $ids) {",
+    '    $next += @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$id" | ForEach-Object { $_.ProcessId })',
+    "  }",
+    "  $all += $next",
+    "  $ids = $next",
+    "}",
+    "foreach ($id in $all) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }",
+  ].join("\n");
+  spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], {
+    timeout: 30_000,
+    stdio: "ignore",
+  });
 }
 
 // --- Hidden tests --------------------------------------------------------------------------------
@@ -337,13 +365,33 @@ function writeHidden(folder: string, name: string, text: string): string {
 /** The outcome of each test by its name: `true` when it passed. */
 export type TestOutcomes = ReadonlyMap<string, boolean>;
 
-/** The outcomes of unittest's verbose lines (`test_name (module.Class.test_name) ... ok`). */
+/**
+ * The outcomes of unittest's verbose lines (`test_name (module.Class.test_name) ... ok`). A server
+ * the project starts may write its own log lines between a test's name and its outcome (the
+ * standard library's server logs each request on the same stream): the outcome is then the next
+ * line that is only `ok`, `FAIL` or `ERROR` (the sitting of M0 showed it, lesson 131).
+ */
 export function unittestOutcomes(output: string): TestOutcomes {
   const outcomes = new Map<string, boolean>();
-  for (const found of output.matchAll(
-    /^(test_\w+) \([^)]*\)\s*\.\.\. (ok|FAIL|ERROR|skipped.*)$/gm,
-  )) {
-    outcomes.set(found[1] ?? "", found[2] === "ok");
+  let waiting: string | undefined;
+  for (const line of output.split(/\r?\n/)) {
+    const started = /^(test_\w+) \([^)]*\)\s*\.\.\.\s?(.*)$/.exec(line);
+    if (started !== null) {
+      const name = started[1] ?? "";
+      const said = /^(ok|FAIL|ERROR|skipped.*)$/.exec(started[2] ?? "");
+      if (said !== null) {
+        outcomes.set(name, said[1] === "ok");
+        waiting = undefined;
+      } else {
+        waiting = name;
+      }
+      continue;
+    }
+    const alone = /^(ok|FAIL|ERROR|skipped.*)$/.exec(line.trim());
+    if (waiting !== undefined && alone !== null) {
+      outcomes.set(waiting, alone[1] === "ok");
+      waiting = undefined;
+    }
   }
   return outcomes;
 }
