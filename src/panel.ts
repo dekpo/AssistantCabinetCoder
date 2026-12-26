@@ -26,6 +26,11 @@ import { ConversationTabs, type SharedHost } from "./tabs";
 
 export const VIEW_ID = "assistantCabinetCoder.chat";
 const MODEL_KEY = "assistantCabinetCoder.panelModel";
+/**
+ * Lot P9a (D-128): the address of the server whose model list was read last, so that a change of
+ * server is seen after a reload too; an address only, in this workspace's storage.
+ */
+const SERVER_KEY = "assistantCabinetCoder.panelServer";
 /** Lot P4e (D-069): the open tabs (conversation ids, their order, the one shown), ids only. */
 const TABS_KEY = "assistantCabinetCoder.panelTabs";
 /**
@@ -121,6 +126,8 @@ export function registerChatView(
     log: (record) => deps.log(record),
     preferredModel: () => context.workspaceState.get<string>(MODEL_KEY),
     rememberModel: (model) => void context.workspaceState.update(MODEL_KEY, model),
+    panelServer: () => context.workspaceState.get<string>(SERVER_KEY),
+    rememberPanelServer: (address) => void context.workspaceState.update(SERVER_KEY, address),
     newId: (now) => newConversationId(now),
     clock: () => Date.now(),
     workstationId: () => {

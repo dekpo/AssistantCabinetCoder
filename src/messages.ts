@@ -460,6 +460,9 @@ export const PANEL = {
   deleteFailed: "The conversation could not be deleted.",
   modelGone:
     "The model of this conversation is no longer offered by the server. Choose another one.",
+  /** Lot P9a (D-128): a window of several folders that the panel has no conversation for yet. */
+  severalFolders:
+    "This window holds several folders. VS Code keeps the panel's conversations and model for each set of folders: those of a folder you opened alone come back when you open it alone again.",
   noModels: "The server offers no model. Ask the administrator to add one.",
   /** Lot P6d: the same on a Personal edition, whose own models are kept for the desktop application. */
   // Lot P8m (server's answer to our section 28): the memory is said before the 3.3 GB download,
@@ -915,6 +918,8 @@ const TOOL_REASON_NOTES: Record<ToolReason, string> = {
   not_an_image: "not a PNG, JPEG, WebP or GIF image",
   desktop_document: "PDF or office document: open it in the desktop application",
   invalid_pattern: "pattern not valid or not supported",
+  // Lot P9a (D-128).
+  ambiguous_path: "the path exists in two folders",
   repeated_call: "same call repeated, not run again",
   too_many_calls: "too many calls in one step, not run",
   // Lot P2w: arguments out of proportion with the model's window.

@@ -1018,6 +1018,12 @@ Two corrections followed, each measured with 5 runs: refusing an aliased rename 
 
 **Rule:** before each step of a human test the agent captures the window under test and writes the step from it: the place by what is written there (a line's number and its words, a button's label from `src/messages.ts`), what will appear after each click, and the last gesture last (never "do not press Enter" after a paste that may already have been sent).
 
+## 169. A lot file's account of a fault is read against the code before it is built
+
+23 December 2026, Lot P9a. The lot file said the saved model choice must "say whether the user chose it or the panel did", and that an old value "is read as the panel's choice". The code showed that the key was written only by the user's own pick: the fault seen on Windows came from the model kept in memory and in the open conversation. Built as written, it would have thrown away the choice of every user of 1.0.0. The owner was asked in one question with a recommendation, and said yes. The first fix then forced the server's default on every read of the list, and an old test (`test/session-images.test.ts`, a reopened conversation keeps its model) failed: it was right, and the rule became "only on a change of server". The same day, a one-word correction of a new test file was made with `sed -i` (lessons 155 and 161); it was read at once by the test run, and every later change went through the editing tool.
+
+**Rule:** before building a fix that a lot file describes, find in the code where the fault really comes from, and say to the owner where the description and the code differ, with a recommendation; when an old test fails on the fix, narrow the fix to the fault, never the test. The shell writes in the scratchpad only, even for one word of a new file.
+
 ## 170. A lot file that names a tool's file must be checked against the tool first
 
 21 December 2026, Lot P4b-prep. The lot file asked for a `.vscodeignore`; the repository already had the allow-list `files` in `package.json`, and `@vscode/vsce` refuses a package that has both. Written from the general practice of extensions, the plan never looked at this repository's manifest nor at the pinned tool's code.

@@ -119,6 +119,7 @@ import {
   decodeText,
   excerptOf,
   findFiles,
+  folderName,
   isDesktopDocument,
   listFolder,
   planEdit,
@@ -336,6 +337,25 @@ export function systemPromptFor(
     ...(webTool ? [READ_WEB_PAGE_PROMPT] : []),
     // Lot P7k: a search in every mode too.
     ...(searchTool ? [SEARCH_WEB_PROMPT] : []),
+  ].join(" ");
+}
+
+/**
+ * Lot P9a (D-128): what the model is told of a window of several folders (each one's name and
+ * place, in the window's order, and how a short path is read); nothing for a window of one folder.
+ */
+export function foldersPrompt(roots: readonly string[]): string {
+  const second = roots[1];
+  if (second === undefined) {
+    return "";
+  }
+  const list = roots.map((root) => `${folderName(root)} (${root})`).join(", ");
+  return [
+    `The project has ${roots.length} folders, in this order: ${list}.`,
+    "A short path is looked for in each folder; when it exists in more than one, start it with the folder's name, for example",
+    `${folderName(second)}/src/main.py.`,
+    "A new file goes to the first folder unless its path starts with a folder's name.",
+    "The project folder itself means the first folder; list another folder by its name.",
   ].join(" ");
 }
 
@@ -1679,6 +1699,8 @@ const REFUSALS: Record<WorkspaceReason | EditReason, string> = {
   outside_workspace:
     "Error: the path is outside the project folder. Only files inside it can be used.",
   not_found: "Error: nothing exists at this path. Use list_files to see what exists.",
+  ambiguous_path:
+    "Error: this path exists in more than one folder of the project. Start the path with the name of the folder you mean, for example backend/src/main.py.",
   not_a_file: "Error: this path is not a file.",
   not_a_folder: "Error: this path is not a folder.",
   too_large: "Error: the file is too large to be read here.",

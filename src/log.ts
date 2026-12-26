@@ -128,6 +128,8 @@ export const LOG_TOOL_REASONS = [
   "not_an_image",
   "desktop_document",
   "invalid_pattern",
+  // Lot P9a (D-128): a short path found in two folders of the window.
+  "ambiguous_path",
   "repeated_call",
   "too_many_calls",
   "text_not_found",

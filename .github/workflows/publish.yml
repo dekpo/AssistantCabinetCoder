@@ -28,10 +28,20 @@ jobs:
       contents: read
       id-token: write
     env:
-      VSIX: assistant-cabinet-coder-1.0.0.vsix
-      # The SHA-256 the owner said yes to, for this version.
+      # The SHA-256 the owner said yes to, for this version. The file's name comes from the tag.
       VSIX_SHA256: c32c8a5a0ae8bfb6c01864333353d78da983b3dcf8e86975a4869397a052b968
     steps:
+      - name: Name the package from the tag (v1.2.3 gives assistant-cabinet-coder-1.2.3.vsix)
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version="${TAG#v}"
+          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "The tag is not v followed by a version such as 1.2.3: nothing is published."
+            exit 1
+          fi
+          echo "VSIX=assistant-cabinet-coder-$version.vsix" >> "$GITHUB_ENV"
+
       - name: Check out the tag (for the pinned publishing tools only)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

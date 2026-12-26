@@ -2,7 +2,7 @@
   "name": "assistant-cabinet-coder",
   "displayName": "Assistant Cabinet Coder",
   "description": "A coding agent in a chat panel for the models of your own Assistant Cabinet server. Needs that server and its licence; sends your code to no other host.",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "publisher": "assistantcabinet",
   "icon": "images/icon.png",
   "license": "MIT",
