@@ -12,6 +12,7 @@ import {
   type MentionKind,
   type MentionState,
 } from "./conversation";
+import { MAX_SENTENCES, type MissionState, type RequirementState } from "./ledger";
 import { isCheckpointAction, isMode, type CheckpointAction, type Mode } from "./modes";
 import { LEVEL_PATTERN } from "./models";
 import { MAX_FREE_ANSWER_CHARS as MAX_QUESTION_ANSWER_CHARS } from "./questions";
@@ -27,6 +28,8 @@ export const MAX_DRAFT_CHARS = MAX_MESSAGE_CHARS;
 export const CONVERSATION_ID_PATTERN = /^[a-z0-9]{6,16}-[a-f0-9]{8}$/;
 /** A model alias, as the contract allows it. */
 export const ALIAS_PATTERN = /^[A-Za-z0-9_.:/-]{1,128}$/;
+/** Lot M2: a requirement's id in a mission's ledger. */
+export const REQUIREMENT_ID_PATTERN = /^R[1-9]\d{0,2}$/;
 /** Lot P3: a role's id in the server's catalogue (contract section 4). */
 export const ROLE_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,47}$/;
 
@@ -85,6 +88,16 @@ export type WebviewMessage =
     ))
   /** Lot P2k: an action of the menu of a user's message, named by the message's turn. */
   | { type: "checkpoint"; turn: number; action: CheckpointAction }
+  /**
+   * Lot M2 (D-138): the mission card's clicks, each naming the mission by the index of the user's
+   * message that asked for it: Start, Open as a Document, Defer and Details of a requirement (by
+   * its id), Make It a Requirement of a sentence (by its index).
+   */
+  | { type: "missionApprove"; turn: number }
+  | { type: "missionEdit"; turn: number }
+  | { type: "missionDefer"; turn: number; requirement: string }
+  | { type: "missionShow"; turn: number; requirement: string }
+  | { type: "missionCover"; turn: number; sentence: number }
   /** Lot P3: the role of the open conversation, by its id in the catalogue; `null` for none. */
   | { type: "selectRole"; role: string | null }
   /** Lot P3: the role menu opened: the catalogue is read again (it may have changed). */
@@ -629,6 +642,32 @@ export function parseWebviewMessage(value: unknown): WebviewMessage | undefined 
         isIndex(turn) &&
         isCheckpointAction(action)
         ? { type, turn, action }
+        : undefined;
+    }
+    case "missionApprove":
+    case "missionEdit": {
+      const turn = record["turn"];
+      return exactKeys(record, ["type", "turn"]) && isIndex(turn) ? { type, turn } : undefined;
+    }
+    case "missionDefer":
+    case "missionShow": {
+      const turn = record["turn"];
+      const requirement = record["requirement"];
+      return exactKeys(record, ["type", "turn", "requirement"]) &&
+        isIndex(turn) &&
+        typeof requirement === "string" &&
+        REQUIREMENT_ID_PATTERN.test(requirement)
+        ? { type, turn, requirement }
+        : undefined;
+    }
+    case "missionCover": {
+      const turn = record["turn"];
+      const sentence = record["sentence"];
+      return exactKeys(record, ["type", "turn", "sentence"]) &&
+        isIndex(turn) &&
+        isIndex(sentence) &&
+        sentence < MAX_SENTENCES
+        ? { type, turn, sentence }
         : undefined;
     }
     case "selectEffort": {
@@ -1212,6 +1251,48 @@ export interface ViewState {
   files?: ViewFileChanges[];
   /** Lot P7g (D-091): the window's commands that run in the background; absent when none. */
   background?: ViewBackground[];
+  /**
+   * Lot M2 (D-138): the open conversation's newest mission, drawn as a card under the answer of
+   * `turn`; absent when the conversation has none.
+   */
+  mission?: ViewMission;
+}
+
+/** Lot M2 (D-138): the mission card. Every text is written by the extension. */
+export interface ViewMission {
+  /** The index of the answer the card is drawn under. */
+  turn: number;
+  /** The index of the user's message that asked for it: the card's clicks name it. */
+  request: number;
+  state: MissionState;
+  /** The counts (`messages.describeMission`). */
+  line: string;
+  /** What the mission waits for, or how it ended. */
+  note: string;
+  /** Start is offered (from three requirements, outside Plan, while nothing runs). */
+  start?: true;
+  /** Open as a Document is offered (an editor that opens documents, before Start). */
+  edit?: true;
+  requirements: ViewRequirement[];
+  /** The sentences no requirement covers, each with Make It a Requirement while that may help. */
+  uncovered?: { index: number; text: string; cover?: true }[];
+}
+
+/** Lot M2: one line of the mission card. */
+export interface ViewRequirement {
+  id: string;
+  text: string;
+  state: RequirementState;
+  /** The state in words (the card never shows a state by its color alone). */
+  stateText: string;
+  optional?: true;
+  /** The requirements to be done first, as ids. */
+  after?: string[];
+  note?: string;
+  /** Defer is offered. */
+  defer?: true;
+  /** The details asked with Details (one requirement at a time). */
+  shown?: { doneWhen: string[]; files: string[]; checks: string[] };
 }
 
 /** Lot P4a: an alias of the tested range, as the model menu shows it. */

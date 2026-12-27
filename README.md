@@ -6,7 +6,7 @@ A coding agent for VS Code that works with the models of your own **Assistant Ca
 
 **From the Extensions view** (the usual way): open the Extensions view (**Ctrl+Shift+X**, **Cmd+Shift+X** on macOS), search for **Assistant Cabinet Coder**, and choose **Install**. VS Code finds it in the **Visual Studio Marketplace**; Cursor, VSCodium, Windsurf and the other editors built on VS Code find it in **Open VSX**. The publisher is `assistantcabinet`, in both. Open VSX ranks its results by downloads, so in the editors that use it (Cursor, VSCodium, Windsurf) search for `assistantcabinet`, or for the identifier `assistantcabinet.assistant-cabinet-coder`.
 
-**Without a store**, from the package file: in the Extensions view open the `...` menu, choose **Install from VSIX...** and pick `assistant-cabinet-coder-1.2.0.vsix`. To build that file yourself from this repository:
+**Without a store**, from the package file: in the Extensions view open the `...` menu, choose **Install from VSIX...** and pick `assistant-cabinet-coder-1.3.0.vsix`. To build that file yourself from this repository:
 
 ```bash
 npm ci
@@ -409,6 +409,14 @@ Tests, builds and type checks, lints, and the editor's problems count as checks;
 - tests, a build or a lint said to pass whose last run after the last change failed, was stopped or did not end.
 
 It is neutral when the claim may be true but nothing shows it: tests said to pass with no run after the last change, or a test command that found no test. In **Accept edits** and **Auto**, such an answer is sent back to the model **once**, with what the panel saw, so that it does the work or says plainly what is not done; the step shows **The panel sent this answer back once to be corrected:** and why, and the next answer is checked again (its line stays if it is still not borne out). **Manual** and **Plan** only get the line. The claims check reads no file outside the workspace, searches at most 5 000 files for 5 seconds, and writes only counts to the log.
+
+**The mission of a message** (1.3.0). Before the agent starts, the panel asks the model, in one short request without tools, to list what your message asks: one requirement per thing to do, what will show it is done, and the files it names. A question gets no list. The panel also cuts your message into its sentences and shows, under the list, any sentence that no requirement covers, with **Make It a Requirement**. The list is drawn as a card under the answer, each requirement with its state in words: _Not started_, _Implemented, not verified_ (a change was applied to a file it names), _Deferred_. Nothing is called verified yet: that comes with the checks of a later version.
+
+- **Below three requirements** the work starts at once.
+- **From three**, the work waits: check the list, **Defer** a requirement to keep it out of the work, **Open as a Document** to change its lines or comment them beside, then **Start**.
+- **In Plan**, the plan's list waits the same way, and **Carry out the plan** starts it.
+
+While the agent works, every request it sends carries your message word for word and the list with each state, built by the panel (never by the model's summaries), so a long task does not forget a requirement. If the model's list cannot be read twice in a row, one requirement holds your whole message. The list is saved beside the conversation (`<id>.mission.json`), comes back after a reload, is copied by a fork, cut by a restore, and a rewind of the code puts its requirements back to _Not started_. The log gets counts only.
 
 **Deleting, moving and renaming** (0.34.0). Besides its edits, the agent has two tools that change files:
 

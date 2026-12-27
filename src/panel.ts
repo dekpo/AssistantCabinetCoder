@@ -190,6 +190,8 @@ export function registerChatView(
         offerPrograms: true,
         // Lot P7k: a search beside the web page, when the desktop application reads pages.
         offerSearch: true,
+        // Lot M2 (D-138): each message with the tools gets its mission and its card.
+        offerMission: true,
       }),
     ...(deps.openChannel === undefined
       ? {}

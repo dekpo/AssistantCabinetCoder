@@ -1047,6 +1047,51 @@ function agentCall(request: ChatRequest): { name: string; args: string } | undef
   }
 }
 
+/**
+ * Lot M2 (D-138): the stub's own lead of the panel's decomposition request (the stub imports
+ * nothing from `src/`: a test checks it starts `ledger.DECOMPOSITION_LEAD`).
+ */
+export const STUB_DECOMPOSITION_LEAD = "You turn a user's request to a coding agent into a list";
+/** The start of the mission's Start message (a test checks it starts `ledger.MISSION_START_TEXT`). */
+export const STUB_MISSION_START_LEAD = "I approve these requirements.";
+/** A request with this marker gets an answer that is not JSON, every time (the fallback). */
+export const STUB_MISSION_UNREADABLE = "[stub:mission-unreadable]";
+
+/**
+ * Lot M2: the stub's decomposition: one `must` requirement for each numbered sentence that does
+ * not end with a question mark (a question asks for no work), its text the sentence, no file, no
+ * dependency; `{"requirements": []}` when every sentence is a question.
+ */
+export function decompositionAnswer(userText: string): string {
+  if (userText.includes(STUB_MISSION_UNREADABLE)) {
+    return "Here are the requirements: first, the change; then the tests.";
+  }
+  const numbered = userText.split("Its sentences, numbered:")[1] ?? "";
+  const requirements = numbered
+    .split("\n")
+    .map((line) => /^(\d+)\. (.*)$/.exec(line.trim()))
+    .filter((found): found is RegExpExecArray => found !== null)
+    .filter((found) => !(found[2] ?? "").trim().endsWith("?"))
+    .map((found) => {
+      const sentence = found[2] ?? "";
+      // The path an agent scenario's marker names is the file the requirement expects.
+      const named = /\[stub:agent-[a-z-]+:([^\]\s]{1,200})\]/.exec(sentence)?.[1];
+      return {
+        text:
+          sentence
+            .replace(/\[stub:[^\]]*\]/g, "")
+            .trim()
+            .slice(0, 200) || "The change",
+        priority: "must",
+        depends_on: [],
+        acceptance: ["The change is made."],
+        files: named === undefined ? [] : [named],
+        sentences: [Number(found[1])],
+      };
+    });
+  return JSON.stringify({ requirements });
+}
+
 function closingStream(text: string = CLOSING_TEXT): string[] {
   return [
     chunk({ role: "assistant", content: "" }),
@@ -1109,6 +1154,8 @@ function completion(tool: ToolChoice | undefined, text: string): string {
 
 interface ChatRequest {
   stream: boolean;
+  /** Lot M2: the panel's decomposition request (its system message starts with the lead). */
+  decomposition?: boolean;
   scenario: Scenario | undefined;
   model: string | undefined;
   tools: { name: string; parameters: unknown }[];
@@ -1268,6 +1315,14 @@ function parseChatRequest(text: string): ChatRequest {
   request.firstUserText = textOf(
     messages.find((message) => message["role"] === "user")?.["content"],
   );
+  // Lot M2: the decomposition request is answered by its own reply, whatever its markers say.
+  if (
+    messages[0]?.["role"] === "system" &&
+    textOf(messages[0]["content"]).startsWith(STUB_DECOMPOSITION_LEAD)
+  ) {
+    request.decomposition = true;
+    return request;
+  }
   request.closing = messages.slice(lastRealUser + 1).some((message) => message["role"] === "tool");
   const named = body["stub_scenario"];
   const marker = /\[stub:([a-z-]+)(?::([A-Za-z0-9_.-]+))?\]/.exec(
@@ -1300,6 +1355,27 @@ function parseChatRequest(text: string): ChatRequest {
       .pop();
     if (earlier !== undefined) {
       request.scenario = "agent-claims";
+      request.agentPath = earlier[2];
+    }
+  }
+  // Lot M2: the message of the mission's Start carries no marker; the scenario of the message that
+  // asked for the mission goes on there.
+  if (
+    agentMarker === null &&
+    typeof named !== "string" &&
+    // Anywhere in the message: the editor's open file may come before it (the agent's walk).
+    request.lastUserText.includes(STUB_MISSION_START_LEAD)
+  ) {
+    const earlier = messages
+      .slice(0, lastRealUser)
+      .filter((message) => message["role"] === "user")
+      .map((message) =>
+        /\[stub:(agent-[a-z-]+)(?::([^\]\s]{1,200}))?\]/.exec(textOf(message["content"])),
+      )
+      .filter((found) => found !== null)
+      .pop();
+    if (earlier !== undefined) {
+      request.scenario = AGENT_SCENARIOS.find((scenario) => scenario === earlier[1]);
       request.agentPath = earlier[2];
     }
   }
@@ -1614,6 +1690,16 @@ async function chat(
         }
       : undefined;
   const textStream = (): string => withUsage(TEXT_STREAM, usage(TEXT_COMPLETION_CHARS)).join("");
+  if (request.decomposition === true) {
+    const answer = decompositionAnswer(request.firstUserText);
+    if (request.stream) {
+      sse(res);
+      res.end(withUsage(closingStream(answer), usage(answer.length)).join(""));
+    } else {
+      sendJson(res, 200, completion(undefined, answer));
+    }
+    return;
+  }
   switch (request.scenario ?? "text") {
     case "agent-steps":
     case "agent-edit":

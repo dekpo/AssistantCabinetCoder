@@ -68,6 +68,10 @@ export const CALL_NAMES = [
   // Lot M1 (D-137): an answer's claims held against its steps (`contradicted=`, `unproved=` and
   // `corrected=1` when it was sent back once), counts only, never a claim, a path or a word.
   "claims",
+  // Lot M2 (D-138): a mission's ledger (`requirements=`, `verified=`, `blocked=`, `deferred=`,
+  // `attempts=` the decomposition's requests, `fallback=1` when its answer could not be read),
+  // counts only, never a requirement, a sentence or a path.
+  "mission",
 ] as const;
 export type CallName = (typeof CALL_NAMES)[number];
 
@@ -331,6 +335,17 @@ export interface CallRecord {
   contradicted?: number | undefined;
   unproved?: number | undefined;
   /**
+   * Lot M2 (D-138): on `call=mission`, the requirements of the ledger and how many are verified,
+   * blocked and deferred, the decomposition's requests, and `fallback=1` when its answer could
+   * not be read and one requirement holds the request.
+   */
+  requirements?: number | undefined;
+  verified?: number | undefined;
+  blocked?: number | undefined;
+  deferred?: number | undefined;
+  attempts?: number | undefined;
+  fallback?: number | undefined;
+  /**
    * Lot P4d: on `call=queue`, the messages waiting, or those that joined the open answer; on
    * `call=held`, the characters the request would have had and the limit it was measured against,
    * and `queued=1` when the held message came from the queue. Never a text.
@@ -549,6 +564,12 @@ export function formatCallLine(record: CallRecord, now: Date): string {
     ["corrected", count(record.corrected)],
     ["contradicted", count(record.contradicted)],
     ["unproved", count(record.unproved)],
+    ["requirements", count(record.requirements)],
+    ["verified", count(record.verified)],
+    ["blocked", count(record.blocked)],
+    ["deferred", count(record.deferred)],
+    ["attempts", count(record.attempts)],
+    ["fallback", count(record.fallback)],
     ["queued", count(record.queued)],
     ["joined", count(record.joined)],
     ["chars", count(record.chars)],

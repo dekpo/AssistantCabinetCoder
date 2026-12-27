@@ -114,7 +114,9 @@
  *
  * Lot M0 (D-136) adds the missions, tasks 50 to 54 (`mission-list.ts`): each asks four to six
  * independent requirements, scored one by one by running something. They run as tasks 38 to 45
- * do, and every real task's line gains `arm` (`--arm`, only `off` until lots M1 to M4),
+ * do, and every real task's line gains `arm` (`--arm off`, or `ledger` from Lot M2: the mission
+ * ledger on, Start clicked by the played user, and the line's `listed`, `listingMs`,
+ * `listingFallback`),
  * `requirements` (met of asked), `requirementsMet` and `omitted` (a mission's ids),
  * `falseClaims` (each with its kind and why), `completionClaim`, `regressions` (the project's
  * own tests that no longer pass, for a mission that has some), `checkedAfterLastChange` and
@@ -652,7 +654,7 @@ function desktopEngine(): TableEngine {
       openChannel({
         places: desktopChannelPlaces(process.platform, process.env),
         platform: process.platform,
-        extensionVersion: "1.2.0",
+        extensionVersion: "1.3.0",
         readText: (file) => readTextFile(file),
         ...(openMs === undefined ? {} : { openMs }),
       }),
@@ -675,6 +677,27 @@ function continueMessage(): unknown {
  */
 function extensionSkillsFolder(): string {
   return path.resolve(__dirname, "..", "..", "..", "skills");
+}
+
+/**
+ * Lot M2 (D-138): the list of a mission's requirements, from the run's log lines (counts only):
+ * how many were listed, the time of the list (its retry included), and whether one requirement had
+ * to hold the whole request. Nothing when no list was asked (`--arm off`, or no tools).
+ */
+function listingOf(records: readonly CallRecord[]): {
+  listed?: number;
+  listingMs?: number;
+  listingFallback?: true;
+} {
+  const listing = records.find((record) => record.call === "mission");
+  if (listing === undefined) {
+    return {};
+  }
+  return {
+    listed: listing.requirements ?? 0,
+    listingMs: listing.durationMs,
+    ...(listing.fallback === 1 ? { listingFallback: true as const } : {}),
+  };
 }
 
 /** Lot P8d: the skills a model called in one answer, by name (the extension's own skills). */
@@ -867,10 +890,12 @@ async function main(): Promise<void> {
   ) {
     throw new Error("Tasks 38 to 45 and 50 to 54 run with --mode edit --commands on --rename off.");
   }
-  // Lot M0 (D-136): the mission plan's arms (`claims`, `ledger`, `full`) come with lots M1 to M4.
+  // Lot M0 (D-136): the mission plan's arms. `off` is the panel as it ships (the claims check of
+  // M1 included since 1.2.0); Lot M2 (D-138) adds `ledger`, the mission ledger on; `full` comes
+  // with lot M4.
   const missionArm = values.arm;
-  if (missionArm !== "off") {
-    throw new Error("--arm takes off: the mission plan's other arms are not built yet.");
+  if (missionArm !== "off" && missionArm !== "ledger") {
+    throw new Error("--arm takes off or ledger: the mission plan's arm full is not built yet.");
   }
   const roots = { current: path.resolve(serverCopy) };
   const listed = await getModels({ baseUrl, timeoutSeconds: 60 });
@@ -1043,6 +1068,8 @@ async function main(): Promise<void> {
     // Lot P7f: `rename_symbol` is offered only with `--rename on` (the panel never, D-093).
     offerRename: rename === "on",
     offerQuestions: questions,
+    // Lot M2 (D-138): the mission ledger, with `--arm ledger` only.
+    offerMission: missionArm === "ledger",
   });
   holder.session = session;
   await session.refreshModels();
@@ -1300,7 +1327,14 @@ async function main(): Promise<void> {
         await startConversation();
         const before = logs.length;
         await measure(
-          () => session.receive({ type: "send", text: real.request }),
+          async () => {
+            await session.receive({ type: "send", text: real.request });
+            // Lot M2: from three requirements the work waits for Start: the played user clicks it.
+            const waiting = state?.mission;
+            if (waiting?.start === true) {
+              await session.receive({ type: "missionApprove", turn: waiting.request });
+            }
+          },
           run,
           number,
           number,
@@ -1372,6 +1406,8 @@ async function main(): Promise<void> {
               skillsOffered: chats.at(-1)?.skills ?? 0,
               skillCalls: skillCallsOf(turn),
               arm: missionArm,
+              // Lot M2: what the list of the requirements cost (its request is among the chats).
+              ...listingOf(records),
               ...mission,
             };
           },

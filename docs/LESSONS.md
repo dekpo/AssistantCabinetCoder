@@ -1089,3 +1089,15 @@ Two corrections followed, each measured with 5 runs: refusing an aliased rename 
 **What happened.** 26 December 2026, Lot M1. The lot adds one correction step after an answer whose claims are not borne out. The search of lessons 30 and 33 was not done at the start; the first full run, after the code was written, showed two tests of `test/session-report.test.ts` that pin D-092's "the model is told nothing more" with a scripted answer "Done: the tests pass." after a change with no test run, exactly the case the lot sends back. A third pinned "no line under an answer that changed nothing"; that one was right, and the new rule was narrowed. The owner had to be asked in the middle of the lot. The same run showed `test/session-background.test.ts` failing under load a second time (D-123 point 19).
 
 **Rule.** A lot that adds a request, a line or a text the model reads searches the tests, before the first edit, for the scripted texts that would now trigger it (the closing texts of scripted models, `DONE`-like constants, the stub's closing texts) and for the counts of requests (`bodies.length`), and asks for all the exceptions at once. A test that fails a second time under load is reported to the owner with its history, never edited.
+
+## 181. A scripted model that edits a file it never read makes a session test hang, not fail
+
+**What happened.** 27 December 2026, Lot M2. Five of the new tests of `test/session-mission.test.ts` ran for more than five minutes and had to be stopped: their scripted model proposed an edit of a file as its first step. A file the agent did not read waits for the user's click even in Accept edits (P5b), and nothing in the test clicked, so the answer never ended. The tests of M1 had a read before each edit, and the cause was found only by printing each request.
+
+**Rule.** A new session test runs first with `node --test --test-timeout=15000` on its own file, so a wait shows as a cancelled test in seconds. A scripted model reads a file before it edits it, as a real one must.
+
+## 182. A branch of the server read past the local copy, without a fetch
+
+**What happened.** 27 December 2026, between two parts of Lot M2. The owner asked to read section 20 of the server's handoff on a branch whose local copy (the remote-tracking reference) stopped at section 19. A `git fetch` in the server's repository would have changed it, which the rules forbid. The file was read through the hosting service's interface into the scratchpad, and the server's repository was left as it was.
+
+**Rule.** When the server's copy on this computer is behind, its file is read with `gh api repos/<owner>/<repo>/contents/<path>?ref=<branch>` into the scratchpad; never `git fetch`, `pull` or `checkout` in a repository this one does not own. Say in the answer which commit was read.

@@ -298,6 +298,12 @@ export interface AssistantTurn {
    * Saved (format 2 unchanged: an older version ignores the field).
    */
   claims?: ClaimRecord;
+  /**
+   * Lot M2 (D-138): the mission this answer belongs to, by the index of the user's message that
+   * asked for it (its ledger is in `<id>.mission.json`). Saved (format 2 unchanged: an older
+   * version ignores the field).
+   */
+  mission?: number;
 }
 
 /**
