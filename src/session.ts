@@ -5028,7 +5028,19 @@ export class ChatSession {
     }
     this.listing = false;
     this.phase = "reading";
-    if (last !== undefined && last.outcome !== "complete") {
+    // An engine that ends the list without an answer (a reasoning cut, an empty or failed answer)
+    // does not end the message: one requirement holds it, as for an answer that cannot be read.
+    // A Stop, a lost connection, the server's line or a licence still end it.
+    if (
+      last !== undefined &&
+      last.outcome !== "complete" &&
+      !(
+        last.outcome === "failed" &&
+        last.code !== undefined &&
+        RESENT_CODES.has(last.code) &&
+        !controller.signal.aborted
+      )
+    ) {
       return { end: last };
     }
     const fallback = reading?.ok !== true;
