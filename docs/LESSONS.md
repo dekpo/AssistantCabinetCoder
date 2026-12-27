@@ -1113,3 +1113,27 @@ Two corrections followed, each measured with 5 runs: refusing an aliased rename 
 **What happened.** 27 December 2026, Lot M2's measure. The decomposition request, new in front of every message, met an engine failure (`coder-large` reasoned until its answer was cut, an `empty_answer`): the session treated it as the end of the message, and the six requirements of task 51 were not attempted. The tests had covered an unreadable list (retry, then one requirement) but not a list the engine never wrote.
 
 **Rule.** A request the panel adds in front of the work (a list, a summary, a check) degrades to the behaviour without it when the model fails it; only the user's Stop, a lost connection, the server's line and a licence end the message. Its tests script the engine's failure (`failed` with `empty_answer` and `provider_error`), not only a bad answer.
+
+## 185. A plan's step written against a gate it never read
+
+**What happened.** 27 December 2026, Lot M3. The mission plan's table says that in an untrusted folder the verification commands "ask". The code says otherwise: in a folder the editor does not trust, the panel's tools are off (`availability` `untrusted`), so no mission begins and nothing could ask. The human test's step "an untrusted folder that asks" could not be played as written.
+
+**Rule.** Before building a step of a plan that depends on a gate (trust, a mode, a role, a setting), read the code of that gate and write in the decision what it really does; change the human test's step to what can be seen, and say it to the owner, rather than build a second path to make the plan's sentence true.
+
+## 186. A guard on the command's line, and the code the command runs
+
+**What happened.** 27 December 2026, Lot M3. The engine runs the project's own test command without a click. Its first guard compared the script's text at the mission's start and at each run; but a model that rewrote `package.json`'s test script in an earlier message of the same conversation would have had it run at the next mission without a click. And beyond any guard on the line, running the tests runs the tests and the code the model has just written.
+
+**Rule.** A command run without a click is judged on what defines it over the whole conversation (a profile file any applied change touched does not run unattended), not only over the current step; and the security file says plainly what no guard on the line can prevent (the code it runs), and which mode runs nothing.
+
+## 187. A line that shows the newest evidence hides why a requirement is not verified
+
+**What happened.** 27 December 2026, Lot M3, the first session tests. The card showed each requirement's newest evidence; after the checks that was the file's own check (`file_changed`), so a requirement held back by "in Manual the panel runs no check by itself" or by "no test command in the project" showed only "src/total.js: passed".
+
+**Rule.** A one-line summary of several results shows the result that decides the state (the run that keeps the proof back, with its reason), and the newest only once the state is proved; the full list stays one click away.
+
+## 188. The engine's own runs reach one line and not the line beside it
+
+**What happened.** 27 December 2026, Lot M3, the agent's walk of the human test. The engine ran `npm test` after the work and the card said **Verified**; right above it, P8a's line under the answer said "Not checked: no test, build or lint ran after the last change" with a **Check now** button, because that line read only the model's own steps. The card's "Last check" also showed the editor's problems check that could not run, newer than the test that passed. No session test looked at the two lines together.
+
+**Rule.** When a new source of evidence comes in (the engine's runs), every line that speaks of checks reads it, and a test asserts that the lines that sit together on the screen agree; a verified state shows what proved it, never a newer check that proves nothing.
