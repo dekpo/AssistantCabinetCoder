@@ -64,6 +64,7 @@ import type { SafePattern } from "./patterns";
 import { MENU_EXCLUDE_GLOB, isGitIgnored } from "./fileindex";
 import { readKey, removeKey, saveKey } from "./keys";
 import { answerLanguageOf, parseDesktopLocale } from "./language";
+import { documentName } from "./ledger";
 import { CallLog, type CallRecord } from "./log";
 import {
   describeCode,
@@ -670,7 +671,11 @@ function planDocuments(): { plans: PlanDocuments; registration: vscode.Disposabl
       let entry = opened.get(key);
       if (entry === undefined) {
         counter += 1;
-        const uri = vscode.Uri.from({ scheme: PLAN_SCHEME, path: "/Plan.md", query: `${counter}` });
+        const uri = vscode.Uri.from({
+          scheme: PLAN_SCHEME,
+          path: `/${documentName(key)}`,
+          query: `${counter}`,
+        });
         documents.set(uri, text);
         entry = { uri, text, threads: new Set(), changed };
         opened.set(key, entry);

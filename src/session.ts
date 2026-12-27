@@ -250,6 +250,10 @@ import {
   describeLastCommand,
   describeClaims,
   CLAIMS_PANEL,
+  describeMission,
+  LEDGER_DOCUMENT,
+  MISSION_PANEL,
+  REQUIREMENT_STATE_WORDS,
   describeReport,
   describeTerminalMark,
   describeTerminalRow,
@@ -387,6 +391,7 @@ import {
   type ViewImage,
   type ViewMenuItem,
   type ViewMention,
+  type ViewMission,
   type ViewRound,
   type ViewState,
   type ViewQuestion,
@@ -423,6 +428,33 @@ import {
   repositoryRoot,
   type RepositoryLibrary,
 } from "./repositories";
+import {
+  MAX_DECOMPOSITION_TRIES,
+  MISSION_START_TEXT,
+  MISSION_WAITING_TEXT,
+  approveMission,
+  coverSentence,
+  cutMissions,
+  decompositionBody,
+  deferRequirement,
+  endMission,
+  evidenceLine,
+  ledgerDocument,
+  ledgerKey,
+  markImplemented,
+  missionLimitChars,
+  missionStateText,
+  newMission,
+  readDecomposition,
+  readLedgerEdit,
+  rewindMissions,
+  splitRequest,
+  uncoveredSentences,
+  wholeRequest,
+  type DecompositionFault,
+  type DecompositionReading,
+  type Mission,
+} from "./ledger";
 import {
   MAX_PLAN_CHARS,
   isChanged,
@@ -1005,7 +1037,16 @@ export interface SessionOptions {
    * panel turns it on.
    */
   offerSearch?: boolean;
+  /**
+   * Lot M2 (D-138): whether a message with the tools gets its mission (the decomposition request,
+   * the ledger, the card); off for a session built without it (lesson 140), so the requests and
+   * their counts the tests pin stay as they were; the panel turns it on.
+   */
+  offerMission?: boolean;
 }
+
+/** Lot M2: a session made without the option makes no mission. */
+export const OFFER_MISSION = false;
 
 /** Lot P7j: a session made without the option offers no tool of another program. */
 export const OFFER_PROGRAMS = false;
@@ -1325,6 +1366,18 @@ export class ChatSession {
   private readonly folderRules: boolean;
   private readonly offerPrograms: boolean;
   private readonly offerSearch: boolean;
+  /**
+   * Lot M2 (D-138): whether messages get missions; the open conversation's missions, newest last,
+   * as its file holds them; whether the decomposition request runs (the activity line); the
+   * mission the next message sent starts (Start, Carry out); the requirement whose details the
+   * card shows.
+   */
+  private readonly offerMission: boolean;
+  private missions: { id: string; list: Mission[] } = { id: "", list: [] };
+  private listing = false;
+  private startsMission: number | undefined;
+  private skipMission = false;
+  private missionShown: string | undefined;
   private backgroundTimer: ReturnType<typeof setTimeout> | undefined;
   /**
    * Lot P5b: the digest of each file as the agent last read or wrote it, by conversation and path,
@@ -1353,6 +1406,7 @@ export class ChatSession {
     this.folderRules = options.folderRules === true;
     this.offerPrograms = options.offerPrograms ?? OFFER_PROGRAMS;
     this.offerSearch = options.offerSearch ?? OFFER_SEARCH;
+    this.offerMission = options.offerMission ?? OFFER_MISSION;
     // A command that went on, or ended: the line above the message box, and the end in its thread.
     this.leaveBackground = this.background.onChange(() => {
       if (!this.closing) {
@@ -2461,6 +2515,13 @@ export class ChatSession {
       case "selectEffort":
         this.selectEffort(message.level);
         return;
+      case "missionApprove":
+      case "missionEdit":
+      case "missionDefer":
+      case "missionShow":
+      case "missionCover":
+        await this.missionClick(message);
+        return;
       case "acceptEdit":
         await this.decide(true);
         return;
@@ -2607,7 +2668,10 @@ export class ChatSession {
       case "continue":
         // Lot P2d: only the last answer, stopped at the step limit or by the engine, goes on.
         if (!this.busy && canGoOn(this.current.turns[this.current.turns.length - 1])) {
+          // Lot M2: Continue goes on with the answer's mission, never lists a new one.
+          this.skipMission = true;
           await this.sendMessage(CONTINUE_TEXT);
+          this.skipMission = false;
         }
         return;
       case "selectMode":
@@ -2625,7 +2689,10 @@ export class ChatSession {
           const text = (await this.planMessage("start")) ?? CARRY_OUT_PLAN_TEXT;
           this.mode = message.mode;
           this.lastPick = message.mode;
+          // Lot M2 (D-138): in Plan the plan is the ledger: Carry out starts its mission.
+          this.startsMission = this.planMission()?.turn;
           await this.sendMessage(text);
+          this.startsMission = undefined;
         }
         return;
       case "openPlan":
@@ -2640,7 +2707,10 @@ export class ChatSession {
           const text = await this.planMessage("revise");
           if (text !== undefined) {
             this.mode = "plan";
+            // Lot M2: a new plan for the same request: its mission stays the one listed.
+            this.skipMission = true;
             await this.sendMessage(text);
+            this.skipMission = false;
           }
         }
         return;
@@ -3052,6 +3122,12 @@ export class ChatSession {
     let rewind: RewindReport | undefined;
     if (CODE_ACTIONS.has(action)) {
       rewind = await this.rewindCode(conversation, index);
+      // Lot M2 (D-138): what the files showed after that point is gone with the code (only when
+      // a file was put back: a rewind that changed nothing leaves the ledger as it was).
+      const missions = this.missionsOf(conversation);
+      if (missions.length > 0 && rewind.files > 0) {
+        this.setMissions(conversation, rewindMissions(missions, index));
+      }
     }
     let fork = 0;
     // Lot P5b: what a command changed after that point is not undone, and both are told so.
@@ -3221,6 +3297,11 @@ export class ChatSession {
     if (message?.role !== "user") {
       return;
     }
+    // Lot M2 (D-138): the panel's own Start message is not the user's text; the card's Start
+    // sends it again.
+    if (message.text === MISSION_START_TEXT) {
+      return;
+    }
     this.draft = message.text;
     // Lot P2f: the text put back has its references marked again, as if typed (the human test).
     void this.markDraft(message.text).catch(() => undefined);
@@ -3278,9 +3359,13 @@ export class ChatSession {
         ? this.changedAfter(conversation, index).paths
         : [...rewound.changed, ...rewound.missing];
     const edits = this.checkpoints.edits.filter((edit) => edit.turn < index);
+    // Lot M2 (D-138): the fork has the missions asked before that point, as they stood then.
+    const missions = cutMissions(this.missionsOf(conversation), index, fork.id);
     this.current = fork;
     this.pendingNotes = undefined;
+    this.missionShown = undefined;
     this.useCheckpoints(fork, edits);
+    this.missions = { id: fork.id, list: missions };
     if (changed.length > 0) {
       this.keepNote(fork, { kind: "kept", back: [], removed: [], changed, missing: [] });
     }
@@ -3292,6 +3377,9 @@ export class ChatSession {
     if (fork.turns.length > 0) {
       this.save(fork);
       this.saveCheckpoints(fork.id, edits);
+      if (missions.length > 0) {
+        this.saveMissions(fork.id, missions);
+      }
       this.upsertSummary(fork);
     }
   }
@@ -3315,6 +3403,12 @@ export class ChatSession {
       }
     }
     this.dropCheckpoints(conversation, (edit) => edit.turn >= index);
+    // Lot M2 (D-138): a mission asked after that point goes with its message; one started after
+    // it waits again for its approval.
+    const missions = this.missionsOf(conversation);
+    if (missions.length > 0) {
+      this.setMissions(conversation, cutMissions(missions, index, conversation.id));
+    }
     const note =
       rewound ??
       (changed.length > 0
@@ -4758,6 +4852,419 @@ export class ChatSession {
     return workspace?.repositories !== undefined && workspace.commands?.available() === true;
   }
 
+  // --- Lot M2 (D-138): the mission ledger --------------------------------------------------------
+
+  /** The open conversation's missions (none for another conversation). */
+  private missionsOf(conversation: Conversation): Mission[] {
+    return this.missions.id === conversation.id ? this.missions.list : [];
+  }
+
+  /** The conversation's missions become `list`, saved in the background after the saves before. */
+  private setMissions(conversation: Conversation, list: Mission[]): void {
+    this.missions = { id: conversation.id, list };
+    this.saveMissions(conversation.id, list);
+  }
+
+  /** Saves a conversation's missions in the background (`store.saveMission`, the only writer). */
+  private saveMissions(id: string, list: readonly Mission[]): void {
+    const copy = [...list];
+    const started = this.host.clock();
+    this.saving = this.saving
+      .then(() => this.host.store.saveMission?.(id, copy))
+      .catch((error: unknown) => this.storeFailed(error, PANEL.saveFailed, started));
+  }
+
+  /** One mission of the open conversation replaced by its new state. */
+  private putMission(conversation: Conversation, mission: Mission): void {
+    const list = this.missionsOf(conversation);
+    const index = list.findIndex((each) => each.id === mission.id);
+    this.setMissions(
+      conversation,
+      index < 0 ? [...list, mission] : list.map((each, at) => (at === index ? mission : each)),
+    );
+  }
+
+  /**
+   * A conversation's missions read back from the store: a mission whose answer was running when
+   * the window closed or reloaded ended with it, as its answer did (`stopped`).
+   */
+  private async loadMissions(conversation: Conversation): Promise<Mission[]> {
+    let saved: Mission[];
+    try {
+      saved = (await this.host.store.loadMission?.(conversation.id)) ?? [];
+    } catch {
+      saved = [];
+    }
+    return saved
+      .filter((mission) => conversation.turns[mission.turn]?.role === "user")
+      .map((mission) => (mission.state === "running" ? endMission(mission, true) : mission));
+  }
+
+  /** The newest mission, the one the card shows and the next messages may start. */
+  private newestMission(conversation: Conversation): Mission | undefined {
+    const list = this.missionsOf(conversation);
+    return list[list.length - 1];
+  }
+
+  /** The mission the open answer works on: the newest, while it runs. */
+  private runningMission(conversation: Conversation): Mission | undefined {
+    const mission = this.newestMission(conversation);
+    return mission?.state === "running" ? mission : undefined;
+  }
+
+  /** The plan's mission that Carry out starts: the newest, waiting, asked in Plan. */
+  private planMission(): Mission | undefined {
+    const mission = this.newestMission(this.current);
+    const asked = mission === undefined ? undefined : this.current.turns[mission.turn];
+    return mission?.state === "proposed" && asked?.role === "user" && asked.mode === "plan"
+      ? mission
+      : undefined;
+  }
+
+  /** The mission state for the system message of each step, within its share of the window. */
+  private missionPart(conversation: Conversation, model: string): string {
+    const mission = this.runningMission(conversation);
+    if (mission === undefined) {
+      return "";
+    }
+    return `\n\n${missionStateText(mission, missionLimitChars(this.windowOf(model), GUARD_CHARS_PER_TOKEN))}`;
+  }
+
+  /**
+   * Before the first step of a message: the mission it starts (Start, Carry out), the one it goes
+   * on with (Continue), or the one it asks for, listed by the decomposition request (one try, one
+   * retry on an answer that cannot be read, then one requirement holding the whole message). A
+   * message without the tools, or a question (no requirement), gets none. `end`: the list was
+   * stopped or refused, and the answer ends as that request did; `waits`: from three requirements
+   * outside Plan, the work waits for **Start**.
+   */
+  private async missionBefore(
+    options: ClientOptions,
+    conversation: Conversation,
+    text: string,
+    model: string,
+    mode: Mode,
+    controller: AbortController,
+  ): Promise<{ end?: ChatResult; waits?: true }> {
+    const turn = conversation.turns.length - 2;
+    const answer = pendingAnswer(conversation);
+    const starts = this.startsMission;
+    const skip = this.skipMission;
+    this.startsMission = undefined;
+    this.skipMission = false;
+    if (starts !== undefined) {
+      const mission = this.missionsOf(conversation).find(
+        (each) => each.turn === starts && each.state === "proposed",
+      );
+      if (mission !== undefined) {
+        this.putMission(conversation, approveMission(mission, turn));
+        if (answer !== undefined) {
+          answer.mission = mission.turn;
+        }
+      }
+      return {};
+    }
+    if (skip) {
+      // Continue: the mission of the answer that stopped goes on, once more.
+      const mission = this.newestMission(conversation);
+      const before = conversation.turns[turn - 1];
+      if (
+        text === CONTINUE_TEXT &&
+        mission?.state === "stopped" &&
+        before?.role === "assistant" &&
+        before.mission === mission.turn
+      ) {
+        const resumed = { ...mission, state: "running" as const, attempts: mission.attempts + 1 };
+        this.putMission(conversation, resumed);
+        if (answer !== undefined) {
+          answer.mission = mission.turn;
+        }
+      }
+      return {};
+    }
+    if (
+      !this.offerMission ||
+      !this.toolsFor(model) ||
+      this.roleToolsOf(conversation, model)?.length === 0
+    ) {
+      return {};
+    }
+    const sentences = splitRequest(text);
+    if (sentences.length === 0) {
+      return {};
+    }
+    const started = this.host.clock();
+    this.listing = true;
+    this.phase = "tool";
+    this.postState();
+    let retry: { answer: string; fault: DecompositionFault } | undefined;
+    let reading: DecompositionReading | undefined;
+    let last: ChatResult | undefined;
+    let tries = 0;
+    while (tries < MAX_DECOMPOSITION_TRIES) {
+      tries += 1;
+      let written = "";
+      last = await this.send(
+        options,
+        decompositionBody(model, text, sentences, retry),
+        {
+          onFirstEvent: () => undefined,
+          onText: (delta) => {
+            written += delta;
+          },
+        },
+        controller.signal,
+        (record) => this.host.log(record),
+        () => this.host.clock(),
+      );
+      if (last.outcome !== "complete") {
+        break;
+      }
+      reading = readDecomposition(written, sentences.length);
+      if (reading.ok) {
+        break;
+      }
+      retry = { answer: written, fault: reading.fault };
+    }
+    this.listing = false;
+    this.phase = "reading";
+    if (last !== undefined && last.outcome !== "complete") {
+      return { end: last };
+    }
+    const fallback = reading?.ok !== true;
+    const mission = newMission({
+      conversationId: conversation.id,
+      turn,
+      request: text,
+      sentences,
+      createdAt: started,
+      requirements: reading?.ok === true ? reading.requirements : [wholeRequest(text, sentences)],
+      plan: mode === "plan",
+      fallback,
+    });
+    this.host.log({
+      call: "mission",
+      durationMs: this.host.clock() - started,
+      requirements: mission?.requirements.length ?? 0,
+      attempts: tries,
+      ...(fallback ? { fallback: 1 } : {}),
+    });
+    if (mission === undefined) {
+      this.postState();
+      return {};
+    }
+    this.missionShown = undefined;
+    this.putMission(conversation, mission);
+    if (answer !== undefined) {
+      answer.mission = turn;
+    }
+    this.postState();
+    return mission.state === "proposed" && mode !== "plan" ? { waits: true } : {};
+  }
+
+  /**
+   * When a mission's answer ended: a requirement whose named files an applied edit of the answer
+   * changed is `implemented` (done, not verified: nothing verifies before lot M3), and the mission
+   * is `done`, or `stopped` when the answer was stopped or failed. One log line of counts.
+   */
+  private missionAfter(
+    conversation: Conversation,
+    ended: AssistantTurn | undefined,
+    outcome: ChatResult["outcome"],
+  ): void {
+    const mission = this.runningMission(conversation);
+    if (mission === undefined || ended === undefined) {
+      return;
+    }
+    const calls = (ended.steps ?? []).flatMap((round) => round.calls);
+    const after = endMission(
+      markImplemented(mission, changedPathsOf(calls)),
+      outcome !== "complete",
+    );
+    this.putMission(conversation, after);
+    const count = (state: string): number =>
+      after.requirements.filter((requirement) => requirement.state === state).length;
+    this.host.log({
+      call: "mission",
+      durationMs: 0,
+      requirements: after.requirements.length,
+      verified: count("verified"),
+      blocked: count("blocked"),
+      deferred: count("deferred"),
+      attempts: after.attempts,
+    });
+  }
+
+  /** The ledger's document key: one per mission. */
+  private ledgerKey(mission: Mission): string {
+    return ledgerKey(mission.id);
+  }
+
+  /** What the user left in the mission's document, taken into the ledger (and kept as decisions). */
+  private takeLedgerEdit(conversation: Conversation, mission: Mission): Mission {
+    const edit = this.host.workspace?.plans?.read(this.ledgerKey(mission));
+    if (edit === undefined) {
+      return mission;
+    }
+    const original = ledgerDocument(mission, LEDGER_DOCUMENT);
+    if (edit.text === original && edit.comments.length === 0) {
+      return mission;
+    }
+    const changed = readLedgerEdit(mission, edit.text, edit.comments, this.host.clock());
+    this.putMission(conversation, changed);
+    return changed;
+  }
+
+  /** A click on the mission card, while nothing runs; a click on an older card changes nothing. */
+  private async missionClick(
+    message: Extract<
+      WebviewMessage,
+      { type: "missionApprove" | "missionEdit" | "missionDefer" | "missionShow" | "missionCover" }
+    >,
+  ): Promise<void> {
+    const conversation = this.current;
+    const mission = this.newestMission(conversation);
+    if (mission === undefined || mission.turn !== message.turn) {
+      this.postState();
+      return;
+    }
+    if (message.type === "missionShow") {
+      // The details of one requirement at a time; the same click hides them.
+      this.missionShown =
+        this.missionShown === message.requirement ? undefined : message.requirement;
+      this.postState();
+      return;
+    }
+    if (this.busy || this.acting) {
+      this.postState();
+      return;
+    }
+    const now = this.host.clock();
+    if (message.type === "missionApprove") {
+      if (mission.state !== "proposed" || this.planMission() !== undefined) {
+        this.postState();
+        return;
+      }
+      const taken = this.takeLedgerEdit(conversation, mission);
+      await this.host.workspace?.plans?.close(this.ledgerKey(taken)).catch(() => undefined);
+      this.startsMission = taken.turn;
+      await this.sendMessage(MISSION_START_TEXT);
+      this.startsMission = undefined;
+      return;
+    }
+    if (message.type === "missionEdit") {
+      const plans = this.host.workspace?.plans;
+      if (mission.state !== "proposed" || plans === undefined) {
+        this.postState();
+        return;
+      }
+      const key = this.ledgerKey(mission);
+      const text = plans.read(key)?.text ?? ledgerDocument(mission, LEDGER_DOCUMENT);
+      await plans
+        .show(key, text, () => {
+          if (conversation === this.current) {
+            this.postState();
+          }
+        })
+        .catch(() => undefined);
+      this.postState();
+      return;
+    }
+    const change =
+      message.type === "missionDefer"
+        ? deferRequirement(mission, message.requirement, now, MISSION_PANEL.missionDeferredNote)
+        : coverSentence(mission, message.sentence, now);
+    if (change.ok) {
+      this.putMission(conversation, change.mission);
+    }
+    this.postState();
+  }
+
+  /**
+   * The card of the open conversation's newest mission, under the newest answer that worked on it
+   * (or listed it); every text the panel's own.
+   */
+  private missionView(): ViewMission | undefined {
+    const conversation = this.current;
+    const mission = this.newestMission(conversation);
+    if (mission === undefined) {
+      return undefined;
+    }
+    let under = -1;
+    conversation.turns.forEach((turn, index) => {
+      if (turn.role === "assistant" && turn.mission === mission.turn) {
+        under = index;
+      }
+    });
+    if (under < 0) {
+      return undefined;
+    }
+    const idle = !this.busy && !this.acting;
+    const plan = this.planMission() !== undefined;
+    const waiting = mission.state === "proposed";
+    const count = (state: string): number =>
+      mission.requirements.filter((requirement) => requirement.state === state).length;
+    const note = waiting
+      ? plan
+        ? MISSION_PANEL.missionWaitingPlan
+        : MISSION_PANEL.missionWaiting
+      : mission.state === "running"
+        ? MISSION_PANEL.missionRunning
+        : mission.state === "stopped"
+          ? MISSION_PANEL.missionStopped
+          : MISSION_PANEL.missionDone;
+    const open = mission.state !== "done" && mission.state !== "stopped";
+    const view: ViewMission = {
+      turn: under,
+      request: mission.turn,
+      state: mission.state,
+      line: describeMission({
+        requirements: mission.requirements.length,
+        implemented: count("implemented"),
+        verified: count("verified"),
+        deferred: count("deferred"),
+        blocked: count("blocked"),
+      }),
+      note: mission.fallback === true ? `${MISSION_PANEL.missionFallback} ${note}` : note,
+      requirements: mission.requirements.map((requirement) => ({
+        id: requirement.id,
+        text: requirement.text,
+        state: requirement.state,
+        stateText: REQUIREMENT_STATE_WORDS[requirement.state],
+        ...(requirement.priority === "should" ? { optional: true as const } : {}),
+        ...(requirement.dependsOn.length > 0 ? { after: [...requirement.dependsOn] } : {}),
+        ...(requirement.note === undefined ? {} : { note: requirement.note }),
+        ...(idle && open && requirement.state !== "deferred" && requirement.state !== "verified"
+          ? { defer: true as const }
+          : {}),
+        ...(this.missionShown === requirement.id
+          ? {
+              shown: {
+                doneWhen: [...requirement.acceptance],
+                files: [...requirement.files],
+                checks: requirement.evidence.map(evidenceLine),
+              },
+            }
+          : {}),
+      })),
+    };
+    if (idle && waiting && !plan) {
+      view.start = true;
+      if (this.host.workspace?.plans !== undefined) {
+        view.edit = true;
+      }
+    }
+    const uncovered = uncoveredSentences(mission);
+    if (uncovered.length > 0) {
+      view.uncovered = uncovered.map((index) => ({
+        index,
+        text: mission.sentences[index] ?? "",
+        ...(idle && open ? { cover: true as const } : {}),
+      }));
+    }
+    return view;
+  }
+
   /** Lot P9a (D-128): the folders of a window of several, after the prompt; empty for one. */
   private foldersPart(): string {
     const said = foldersPrompt(this.host.workspace?.roots() ?? []);
@@ -5453,6 +5960,8 @@ export class ChatSession {
       this.model,
     );
     this.checkpoints = { id: this.current.id, edits: [] };
+    this.missions = { id: this.current.id, list: [] };
+    this.missionShown = undefined;
     this.files = [];
     this.filesTicket += 1;
     this.pendingNotes = undefined;
@@ -5528,6 +6037,8 @@ export class ChatSession {
     const images = await this.loadImages(loaded);
     // Lot P2k: its checkpoints, so that Undo and the rewind work after a reload.
     const edits = await this.loadCheckpoints(loaded);
+    // Lot M2 (D-138): its missions, so that the card and the work go on after a reload.
+    const missions = await this.loadMissions(loaded);
     if (this.busy || this.acting) {
       return;
     }
@@ -5535,9 +6046,11 @@ export class ChatSession {
     if (loaded.id !== this.current.id) {
       this.pending = [];
       this.pendingNotes = undefined;
+      this.missionShown = undefined;
     }
     this.current = loaded;
     this.useCheckpoints(loaded, edits);
+    this.missions = { id: loaded.id, list: missions };
     this.notice = undefined;
     // Lot P2t, as the reference resumes a conversation: the setting, else the last pick, else
     // Plan when its last message was in Plan, else Manual.
@@ -5998,8 +6511,30 @@ export class ChatSession {
     let phase: ChatResult["phase"];
     let stepLimit = false;
     let circles = false;
-    // Lot P3: a role that allows none of the mode's tools is a plain chat, with its instructions.
-    if (!this.toolsFor(model) || this.roleToolsOf(conversation, model)?.length === 0) {
+    // Lot M2 (D-138): the mission of this message, before any step: listed, started or resumed.
+    const listed = await this.missionBefore(
+      resolved.options,
+      conversation,
+      text,
+      model,
+      mode,
+      controller,
+    );
+    if (listed.end !== undefined) {
+      // The list was stopped, or the server refused it: the answer ends as that request did.
+      result = listed.end;
+      outcome = result.outcome;
+      phase = result.phase;
+    } else if (listed.waits === true) {
+      // From three requirements the work waits for Start; the answer says so in plain words.
+      if (answer !== undefined) {
+        answer.text = MISSION_WAITING_TEXT;
+      }
+      result = { outcome: "complete", phase: "answering", durationMs: 0 };
+      outcome = result.outcome;
+      phase = result.phase;
+    } else if (!this.toolsFor(model) || this.roleToolsOf(conversation, model)?.length === 0) {
+      // Lot P3: a role that allows none of the mode's tools is a plain chat, with its instructions.
       result = await this.sendStep(resolved.options, conversation, answer, model, controller);
       outcome = result.outcome;
       phase = result.phase;
@@ -6045,6 +6580,8 @@ export class ChatSession {
       },
       this.host.clock(),
     );
+    // Lot M2: what the panel can tell of the mission once its answer ended.
+    this.missionAfter(conversation, ending, outcome);
     this.liveReasoning = "";
     this.phase = "idle";
     this.since = undefined;
@@ -6597,7 +7134,10 @@ export class ChatSession {
             tools.some((tool) => tool.function.name === READ_WEB_PAGE),
           ) +
           (foreign.length === 0 ? "" : ` ${FOREIGN_TOOLS_PROMPT}`) +
-          this.foldersPart(),
+          this.foldersPart() +
+          // Lot M2 (D-138): the mission state, in every step (a correction step too), from the
+          // ledger only: a summary or a hand-over of the steps never carries it, so never loses it.
+          this.missionPart(conversation, model),
         this.userRules,
         memory,
       ),
@@ -8503,11 +9043,13 @@ export class ChatSession {
       state.background = background;
     }
     if (this.phase === "tool") {
-      const activity = this.hookRunning
-        ? HOOK_PANEL.hookRunning
-        : this.waitingForCommand
-          ? COMMAND_PANEL.commandTurn
-          : activityOf(this.current.turns[this.current.turns.length - 1]);
+      const activity = this.listing
+        ? MISSION_PANEL.missionListing
+        : this.hookRunning
+          ? HOOK_PANEL.hookRunning
+          : this.waitingForCommand
+            ? COMMAND_PANEL.commandTurn
+            : activityOf(this.current.turns[this.current.turns.length - 1]);
       if (activity !== undefined) {
         state.activity = activity;
       }
@@ -8613,6 +9155,11 @@ export class ChatSession {
     // Lot P5c: the files this conversation changed.
     if (this.files.length > 0) {
       state.files = this.filesView();
+    }
+    // Lot M2 (D-138): the card of the newest mission.
+    const mission = this.missionView();
+    if (mission !== undefined) {
+      state.mission = mission;
     }
     this.postImages(state);
     this.host.post({ type: "state", state });
@@ -9367,6 +9914,8 @@ export function labels(): Record<string, string> {
     ...Object.entries(ACCESS_PANEL),
     // Lot P7l (D-120): the hooks' switch and line.
     ...Object.entries(HOOK_PANEL),
+    // Lot M2 (D-138): the mission's card.
+    ...Object.entries(MISSION_PANEL),
   ]) {
     if (typeof value === "string") {
       out[key] = value;

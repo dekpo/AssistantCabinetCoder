@@ -350,6 +350,11 @@ function readTurn(value: unknown): Turn | undefined {
   if (claims !== undefined && state !== "pending") {
     turn.claims = claims;
   }
+  // Lot M2 (D-138): the mission's index; dropped when it is not one.
+  const mission = record["mission"];
+  if (typeof mission === "number" && Number.isSafeInteger(mission) && mission >= 0) {
+    turn.mission = mission;
+  }
   return turn;
 }
 

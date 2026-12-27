@@ -3188,6 +3188,144 @@
     return heading;
   }
 
+  /**
+   * Lot M2: the mission's card: a region named for a screen reader, its heading, the counts, one
+   * list item per requirement with its state in words (never the color alone), and its buttons,
+   * reached with Tab as any other. A click names the mission by its message's index.
+   */
+  function missionCard(mission) {
+    const card = el("section", "mission mission-" + String(mission.state));
+    card.setAttribute("aria-label", label("missionRegion"));
+    const title = el("div", "mission-title", label("missionTitle"));
+    title.setAttribute("role", "heading");
+    title.setAttribute("aria-level", "3");
+    card.append(title);
+    card.append(el("div", "mission-line", String(mission.line || "")));
+    card.append(el("div", "mission-note", String(mission.note || "")));
+    const request = mission.request;
+    const list = el("ul", "mission-requirements");
+    for (const requirement of Array.isArray(mission.requirements) ? mission.requirements : []) {
+      const item = el("li", "requirement requirement-" + String(requirement.state));
+      const head = el("div", "requirement-head");
+      head.append(el("span", "requirement-id", String(requirement.id)));
+      head.append(el("span", "requirement-text", String(requirement.text)));
+      head.append(el("span", "requirement-state", String(requirement.stateText)));
+      if (requirement.optional === true) {
+        head.append(el("span", "requirement-optional", label("missionOptional")));
+      }
+      if (Array.isArray(requirement.after) && requirement.after.length > 0) {
+        head.append(
+          el(
+            "span",
+            "requirement-after",
+            label("missionAfter") + " " + requirement.after.join(", "),
+          ),
+        );
+      }
+      item.append(head);
+      if (typeof requirement.note === "string") {
+        item.append(el("div", "requirement-note", requirement.note));
+      }
+      const actions = el("div", "requirement-actions");
+      const details = el(
+        "button",
+        "mission-details",
+        requirement.shown ? label("missionHide") : label("missionDetails"),
+      );
+      details.title = label("missionDetailsTitle");
+      details.setAttribute("aria-expanded", requirement.shown ? "true" : "false");
+      details.addEventListener("click", function () {
+        post({ type: "missionShow", turn: request, requirement: requirement.id });
+      });
+      actions.append(details);
+      if (requirement.defer === true) {
+        const defer = el("button", "mission-defer", label("missionDefer"));
+        defer.title = label("missionDeferTitle");
+        defer.setAttribute("aria-label", label("missionDefer") + " " + String(requirement.id));
+        defer.addEventListener("click", function () {
+          if (!busy()) {
+            post({ type: "missionDefer", turn: request, requirement: requirement.id });
+          }
+        });
+        actions.append(defer);
+      }
+      item.append(actions);
+      if (requirement.shown) {
+        const shown = el("div", "requirement-details");
+        const rows = [
+          [label("missionDoneWhen"), requirement.shown.doneWhen],
+          [label("missionFiles"), requirement.shown.files],
+          [label("missionChecks"), requirement.shown.checks],
+        ];
+        for (const row of rows) {
+          const values = Array.isArray(row[1]) ? row[1] : [];
+          const line = el("div", "requirement-detail");
+          line.append(el("span", "requirement-detail-name", row[0]));
+          line.append(
+            el(
+              "span",
+              "requirement-detail-value",
+              values.length > 0
+                ? values.join("; ")
+                : row[0] === label("missionChecks")
+                  ? label("missionNoCheck")
+                  : "-",
+            ),
+          );
+          shown.append(line);
+        }
+        item.append(shown);
+      }
+      list.append(item);
+    }
+    card.append(list);
+    if (Array.isArray(mission.uncovered) && mission.uncovered.length > 0) {
+      const uncovered = el("div", "mission-uncovered");
+      uncovered.append(el("div", "mission-uncovered-lead", label("missionUncovered")));
+      for (const sentence of mission.uncovered) {
+        const row = el("div", "mission-sentence");
+        row.append(el("span", "mission-sentence-text", String(sentence.text)));
+        if (sentence.cover === true) {
+          const cover = el("button", "mission-cover", label("missionCover"));
+          cover.title = label("missionCoverTitle");
+          cover.addEventListener("click", function () {
+            if (!busy()) {
+              post({ type: "missionCover", turn: request, sentence: sentence.index });
+            }
+          });
+          row.append(cover);
+        }
+        uncovered.append(row);
+      }
+      card.append(uncovered);
+    }
+    if (mission.start === true || mission.edit === true) {
+      const buttons = el("div", "mission-buttons");
+      if (mission.start === true) {
+        const start = el("button", "mission-start", label("missionStart"));
+        start.title = label("missionStartTitle");
+        start.addEventListener("click", function () {
+          if (!busy()) {
+            post({ type: "missionApprove", turn: request });
+          }
+        });
+        buttons.append(start);
+      }
+      if (mission.edit === true) {
+        const edit = el("button", "mission-edit", label("missionEdit"));
+        edit.title = label("missionEditTitle");
+        edit.addEventListener("click", function () {
+          if (!busy()) {
+            post({ type: "missionEdit", turn: request });
+          }
+        });
+        buttons.append(edit);
+      }
+      card.append(buttons);
+    }
+    return card;
+  }
+
   /** One turn; `index` is its place in the conversation, which names its code blocks. */
   function turnNode(turn, index) {
     if (turn.role === "user") {
@@ -3348,6 +3486,10 @@
         line.append(button);
       }
       node.append(line);
+    }
+    // Lot M2: the card of the mission, under the answer that listed it or works on it.
+    if (state && state.mission && state.mission.turn === index) {
+      node.append(missionCard(state.mission));
     }
     // Lot P5b: copy the whole answer, once it ended with a text.
     if (!turn.pending && Array.isArray(turn.blocks) && turn.blocks.length > 0) {

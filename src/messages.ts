@@ -2128,6 +2128,90 @@ export const CLAIMS_PANEL = {
   sentBack: "The panel sent this answer back once to be corrected:",
 } as const;
 
+/**
+ * Lot M2 (D-138): the mission card under an answer, and the words of the ledger's document. The
+ * requirements' own texts are the model's or the user's; these are the panel's.
+ */
+export const MISSION_PANEL = {
+  /** The phase line while the decomposition request runs. */
+  missionListing: "Listing what the message asks",
+  missionTitle: "Mission",
+  missionRegion: "The mission of this message",
+  missionWaiting: "The panel listed what the message asks. Check the list, then Start.",
+  missionWaitingPlan: "The plan's requirements. Carry out the plan to start the mission.",
+  missionRunning: "The mission is running.",
+  missionDone: "The work ended. Implemented means a change was made; nothing is verified yet.",
+  missionStopped: "The mission stopped before its end.",
+  missionFallback: "The list could not be made: one requirement holds the whole message.",
+  missionStart: "Start",
+  missionStartTitle: "Start the work on these requirements",
+  missionEdit: "Open as a Document",
+  missionEditTitle: "Open the list beside, to change its lines or comment them before Start",
+  missionDefer: "Defer",
+  missionDeferTitle: "Keep this requirement, but leave it out of the work",
+  missionDeferredNote: "deferred by the user",
+  missionDetails: "Details",
+  missionDetailsTitle: "Show what done means, the files and the checks of this requirement",
+  missionHide: "Hide",
+  missionDoneWhen: "Done when",
+  missionFiles: "Files",
+  missionChecks: "Checks",
+  missionNoCheck: "No check yet.",
+  missionUncovered: "Not covered by a requirement:",
+  missionCover: "Make It a Requirement",
+  missionCoverTitle: "Add this sentence of the message to the list as a requirement",
+  missionOptional: "optional",
+  missionAfter: "after",
+} as const;
+
+/** Lot M2: a requirement's state in the user's words (never the color alone). */
+export const REQUIREMENT_STATE_WORDS: Record<
+  "pending" | "in_progress" | "implemented" | "verified" | "blocked" | "deferred",
+  string
+> = {
+  pending: "Not started",
+  in_progress: "In progress",
+  implemented: "Implemented, not verified",
+  verified: "Verified",
+  blocked: "Blocked",
+  deferred: "Deferred",
+};
+
+/** Lot M2: the headings of the ledger opened as a document (P8f's plan document). */
+export const LEDGER_DOCUMENT = {
+  title: "Mission",
+  request: "The message",
+  requirements: "Requirements",
+  doneWhen: "Done when",
+  files: "Files",
+  dependsOn: "After",
+  uncovered: "Sentences no requirement covers",
+  howToEdit:
+    "Change the text after a requirement's number, or its (must) to (should), or add a comment on a line; then Start in the panel. A line taken away removes nothing.",
+} as const;
+
+/** Lot M2: the line of counts at the top of the card. */
+export function describeMission(counts: {
+  requirements: number;
+  implemented: number;
+  verified: number;
+  deferred: number;
+  blocked: number;
+}): string {
+  const parts = [`${counts.requirements} requirement${counts.requirements === 1 ? "" : "s"}`];
+  for (const [count, word] of [
+    [counts.implemented, "implemented"],
+    [counts.verified, "verified"],
+    [counts.blocked, "blocked"],
+    [counts.deferred, "deferred"],
+  ] as const) {
+    if (count > 0) {
+      parts.push(`${count} ${word}`);
+    }
+  }
+  return parts.join(", ");
+}
+
 function shownCommand(command: string): string {
   const line = command.replace(/\s+/g, " ");
   return line.length > MAX_LAST_COMMAND_CHARS
