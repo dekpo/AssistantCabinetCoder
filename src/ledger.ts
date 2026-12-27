@@ -112,6 +112,18 @@ export interface Evidence {
   exit?: number;
   outputTail?: string;
   reason?: string;
+  /**
+   * Lot M3 (D-139): `before`, the run of a requirement's new tests before its implementation
+   * ("fails before"); absent for every other run.
+   */
+  stage?: "before";
+  /**
+   * Lot M3: the tests that existed before the mission and were changed during its work: this
+   * evidence does not stand alone (the card says so).
+   */
+  testsChanged?: string[];
+  /** Lot M3: the failed tests the run's output counted, when its runner says it. */
+  failures?: number;
 }
 
 export interface Requirement {
@@ -129,6 +141,8 @@ export interface Requirement {
   state: RequirementState;
   evidence: Evidence[];
   note?: string;
+  /** Lot M3 (D-139): the model proposed "fails before, passes after"; the engine decides. */
+  testFirst?: true;
 }
 
 export const DECISION_KINDS = ["comment", "edit", "defer", "cover", "message"] as const;
@@ -164,7 +178,15 @@ export interface Mission {
   attempts: number;
   /** Lot M2: the decomposition's answer could not be read, so one requirement holds the request. */
   fallback?: true;
+  /**
+   * Lot M3 (D-139): the files the mission's work changed that no requirement names and that are
+   * not new ("changed outside the mission", never blocking), as the steps name them.
+   */
+  outside?: string[];
 }
+
+/** Lot M3: the most paths kept of the files changed outside the mission, or of changed tests. */
+export const MAX_LISTED_PATHS = 20;
 
 /** The mission's id for a conversation and the index of the user's message. */
 export function missionId(conversationId: string, turn: number): string {
@@ -339,13 +361,15 @@ export const DECOMPOSITION_LEAD =
 export const DECOMPOSITION_PROMPT = [
   DECOMPOSITION_LEAD,
   "Answer with one JSON object and nothing else: no code fence, no text before or after it.",
-  'Its shape: {"requirements": [{"text": "...", "priority": "must", "depends_on": [], "acceptance": ["..."], "files": ["..."], "sentences": [1]}]}',
+  'Its shape: {"requirements": [{"text": "...", "priority": "must", "depends_on": [], "acceptance": ["..."], "files": ["..."], "sentences": [1], "test_first": false}]}',
   "Rules:",
   "- One requirement for each distinct thing the request asks to be done or changed: one short sentence that can be checked.",
   '- "sentences": the numbers of the request\'s sentences the requirement comes from (the numbered list the user message gives). Every sentence that asks for work belongs to at least one requirement.',
   '- "priority": "must" for what the request asks; "should" only for what the request itself calls optional.',
   '- "depends_on": the requirements that must be done before this one, written R1 for the first of your list, R2 for the second, and so on; [] when none.',
   '- "acceptance": what will show that it is done, in one to three short items.',
+  '- "test_first": true when the requirement is a behaviour of the code that a new automated test can show (a function, a route, a rule, a fixed bug); false for documentation, configuration, style or a file to create. The editor decides how to check it.',
+  "- A constraint is never a requirement of its own: a rule about other things (every field must have a label, a size limit, a style to follow, no other file changed) goes into the acceptance of each requirement it constrains, with the thing it constrains.",
   '- "files": the paths the work will create or change, only when the request names them; [] otherwise. Never invent a path.',
   '- A request that asks for no change (a question, an explanation, a review, a greeting) gives {"requirements": []}.',
   `- At most ${MAX_REQUIREMENTS} requirements.`,
@@ -387,13 +411,16 @@ export function decompositionRetryText(fault: DecompositionFault): string {
 
 /**
  * The decomposition request: the system message and the request, then, on the retry, the answer
- * that could not be read and what was wrong with it. Sent once per try, with no tool.
+ * that could not be read and what was wrong with it. Sent once per try, with no tool. Lot M3, step
+ * 0 (D-139): `effort`, the lowest reasoning level the model's card offers (`lowestLevel`), so that
+ * a model that reasons long by default lists in seconds (D-138 point 13: 42 to 56 seconds).
  */
 export function decompositionBody(
   model: string,
   request: string,
   sentences: readonly string[],
   retry?: { answer: string; fault: DecompositionFault },
+  effort?: string,
 ): ChatBody {
   const messages: RequestMessage[] = [
     { role: "system", content: DECOMPOSITION_PROMPT },
@@ -405,7 +432,18 @@ export function decompositionBody(
       { role: "user", content: decompositionRetryText(retry.fault) },
     );
   }
-  return { model, messages, stream: true, stream_options: { include_usage: true } };
+  return {
+    model,
+    messages,
+    stream: true,
+    stream_options: { include_usage: true },
+    ...(effort === undefined ? {} : { reasoning_effort: effort }),
+  };
+}
+
+/** The lowest of a card's reasoning levels (they come from the least to the most), if it has any. */
+export function lowestLevel(levels: readonly string[] | undefined): string | undefined {
+  return levels?.[0];
 }
 
 /** A requirement as the model proposed it, before the ledger gives it an id and a state. */
@@ -418,6 +456,8 @@ export interface ProposedRequirement {
   files: string[];
   /** Sentences from 0. */
   sentences: number[];
+  /** Lot M3 (D-139): the model proposes that a new test can show it; the engine decides. */
+  testFirst?: true;
 }
 
 export type DecompositionReading =
@@ -431,6 +471,7 @@ const PROPOSAL_KEYS = new Set([
   "acceptance",
   "files",
   "sentences",
+  "test_first",
 ]);
 
 /**
@@ -488,7 +529,9 @@ function readProposal(
   const acceptance = item["acceptance"] ?? [];
   const files = item["files"] ?? [];
   const sentences = item["sentences"] ?? [];
+  const testFirst = item["test_first"] ?? false;
   if (
+    typeof testFirst !== "boolean" ||
     typeof text !== "string" ||
     text.trim() === "" ||
     !(PRIORITIES as readonly unknown[]).includes(priority) ||
@@ -528,6 +571,7 @@ function readProposal(
       .slice(0, MAX_FILES)
       .map((entry) => bounded(entry, MAX_PATH_CHARS)),
     sentences: [...new Set(numbers.map((value) => value - 1))].sort((a, b) => a - b),
+    ...(testFirst ? { testFirst: true as const } : {}),
   };
 }
 
@@ -591,6 +635,7 @@ export function newMission(start: MissionStart): Mission | undefined {
       sentences: [...proposed.sentences],
       state: "pending",
       evidence: [],
+      ...(proposed.testFirst === true ? { testFirst: true as const } : {}),
     }));
   const waits = start.plan || requirements.length >= APPROVAL_FROM;
   return {
@@ -696,6 +741,13 @@ export function addEvidence(mission: Mission, id: string, evidence: Evidence): C
       ? {}
       : { outputTail: evidence.outputTail.slice(-MAX_OUTPUT_TAIL_CHARS) }),
     ...(evidence.reason === undefined ? {} : { reason: bounded(evidence.reason, MAX_NOTE_CHARS) }),
+    ...(evidence.testsChanged === undefined
+      ? {}
+      : {
+          testsChanged: evidence.testsChanged
+            .slice(0, MAX_LISTED_PATHS)
+            .map((path) => bounded(path, MAX_PATH_CHARS)),
+        }),
   };
   target.evidence = [...target.evidence, kept].slice(-MAX_EVIDENCE);
   return { ok: true, mission: copy };
@@ -703,7 +755,8 @@ export function addEvidence(mission: Mission, id: string, evidence: Evidence): C
 
 /**
  * Whether the mission may be called finished: every `must` requirement verified or deferred. In
- * lot M2 nothing verifies yet (lot M3), so a mission's answer never says it is finished.
+ * lot M2 nothing verified; since lot M3 (D-139) only the verification engine sets `verified`
+ * (`verify.withVerdicts`), on evidence it produced itself.
  */
 export function canFinish(mission: Mission): boolean {
   return mission.requirements.every(
@@ -801,7 +854,8 @@ export function approveMission(mission: Mission, startTurn: number): Mission {
 /**
  * Lot M2: what the panel itself can tell at the end of a mission's answer, without the engine of
  * lot M3: a pending requirement whose named files an applied edit changed becomes `implemented`
- * ("done, not verified"); nothing is ever verified here. `changed` holds the paths as the steps
+ * ("done, not verified"); nothing is ever verified here (lot M3's engine does it after the
+ * checks, `verify.withVerdicts`). `changed` holds the paths as the steps
  * name them, compared with the requirement's own after their separators are made alike.
  */
 export function markImplemented(mission: Mission, changed: readonly string[]): Mission {
@@ -939,9 +993,21 @@ export function missionLimitChars(windowTokens: number, charsPerToken: number): 
 /** One line of evidence, in words, for the model and for the card. */
 export function evidenceLine(evidence: Evidence): string {
   const what = evidence.command ?? evidence.kind.replace(/_/g, " ");
-  const exit = evidence.exit === undefined ? "" : ` (exit code ${evidence.exit})`;
+  // Lot M3 (D-139): the run of the new tests before the implementation, and why a check did not
+  // run or proves less.
+  const stage = evidence.stage === "before" ? " before the implementation" : "";
+  // A run that found no test is "not run": its exit code (often 0) would read as a pass.
+  const exit =
+    evidence.exit === undefined || evidence.outcome === "not_run"
+      ? ""
+      : ` (exit code ${evidence.exit})`;
+  const reason = evidence.reason === undefined ? "" : ` (${evidence.reason})`;
   const stale = evidence.afterLastEdit ? "" : ", before the last edit";
-  return `${what}: ${evidence.outcome.replace(/_/g, " ")}${exit}${stale}`;
+  const changed =
+    evidence.testsChanged === undefined || evidence.testsChanged.length === 0
+      ? ""
+      : `; tests changed during the work, so it does not stand alone: ${evidence.testsChanged.join(", ")}`;
+  return `${what}${stage}: ${evidence.outcome.replace(/_/g, " ")}${exit}${reason}${stale}${changed}`;
 }
 
 /**
@@ -950,10 +1016,18 @@ export function evidenceLine(evidence: Evidence): string {
  * covers), within `limit` characters. When it does not fit, what goes first: what "done" means and
  * the files, then the evidence, then the decisions (oldest first), then the request's end, then
  * each requirement's text is cut alike; a requirement's id and state are never left out.
+ *
+ * Lot M3, step 0 (D-139): `missing` holds the requirements' `files` that do not exist yet, as the
+ * ledger writes them: their line says to create them (a model proposed edits of files it had not
+ * created, D-138 point 14).
  */
-export function missionStateText(mission: Mission, limit: number): string {
+export function missionStateText(
+  mission: Mission,
+  limit: number,
+  missing: ReadonlySet<string> = new Set(),
+): string {
   const levels: StateShape[] = [
-    { details: true, evidence: true, decisions: mission.decisions.length },
+    { details: true, evidence: true, decisions: mission.decisions.length, missing },
     { details: false, evidence: true, decisions: mission.decisions.length },
     { details: false, evidence: false, decisions: mission.decisions.length },
   ];
@@ -987,7 +1061,12 @@ interface StateShape {
   decisions: number;
   requestChars?: number;
   requirementChars?: number;
+  /** The files that do not exist yet (with the details only). */
+  missing?: ReadonlySet<string>;
 }
+
+/** The words after a requirement's file that does not exist yet (model-facing). */
+export const TO_CREATE = "(not there yet: create it, do not edit it)";
 
 function stateText(mission: Mission, shape: StateShape): string {
   const request =
@@ -1011,7 +1090,10 @@ function stateText(mission: Mission, shape: StateShape): string {
       lines.push(`  Done when: ${requirement.acceptance.join("; ")}`);
     }
     if (shape.details && requirement.files.length > 0) {
-      lines.push(`  Files: ${requirement.files.join(", ")}`);
+      const files = requirement.files.map((file) =>
+        shape.missing?.has(file) === true ? `${file} ${TO_CREATE}` : file,
+      );
+      lines.push(`  Files: ${files.join(", ")}`);
     }
     const last = requirement.evidence[requirement.evidence.length - 1];
     if (shape.evidence && last !== undefined) {
@@ -1240,7 +1322,8 @@ function parseMission(value: unknown, conversationId: string): Mission | undefin
     decisions.length > MAX_DECISIONS ||
     !(MISSION_STATES as readonly unknown[]).includes(state) ||
     !isIndex(attempts) ||
-    !(value["fallback"] === undefined || value["fallback"] === true)
+    !(value["fallback"] === undefined || value["fallback"] === true) ||
+    !(value["outside"] === undefined || isPathList(value["outside"]))
   ) {
     return undefined;
   }
@@ -1281,7 +1364,17 @@ function parseMission(value: unknown, conversationId: string): Mission | undefin
     state: state as MissionState,
     attempts,
     ...(value["fallback"] === true ? { fallback: true as const } : {}),
+    ...(value["outside"] === undefined ? {} : { outside: value["outside"] as string[] }),
   };
+}
+
+/** Lot M3: a list of at most `MAX_LISTED_PATHS` paths, each bounded. */
+function isPathList(value: unknown): value is string[] {
+  return (
+    isStringList(value) &&
+    value.length <= MAX_LISTED_PATHS &&
+    value.every((entry) => entry.length <= MAX_PATH_CHARS)
+  );
 }
 
 function parseRequirement(value: unknown, sentenceCount: number): Requirement | undefined {
@@ -1316,7 +1409,8 @@ function parseRequirement(value: unknown, sentenceCount: number): Requirement | 
     !(REQUIREMENT_STATES as readonly unknown[]).includes(value["state"]) ||
     !Array.isArray(evidence) ||
     evidence.length > MAX_EVIDENCE ||
-    !(note === undefined || isText(note, MAX_NOTE_CHARS))
+    !(note === undefined || isText(note, MAX_NOTE_CHARS)) ||
+    !(value["testFirst"] === undefined || value["testFirst"] === true)
   ) {
     return undefined;
   }
@@ -1337,6 +1431,7 @@ function parseRequirement(value: unknown, sentenceCount: number): Requirement | 
     state: value["state"] as RequirementState,
     evidence: proofs as Evidence[],
     ...(note === undefined ? {} : { note }),
+    ...(value["testFirst"] === true ? { testFirst: true as const } : {}),
   };
 }
 
@@ -1388,7 +1483,10 @@ function parseEvidence(value: unknown): Evidence | undefined {
     !(command === undefined || isText(command, MAX_DECISION_CHARS)) ||
     !(exit === undefined || (typeof exit === "number" && Number.isSafeInteger(exit))) ||
     !(tail === undefined || isText(tail, MAX_OUTPUT_TAIL_CHARS)) ||
-    !(reason === undefined || isText(reason, MAX_NOTE_CHARS))
+    !(reason === undefined || isText(reason, MAX_NOTE_CHARS)) ||
+    !(value["stage"] === undefined || value["stage"] === "before") ||
+    !(value["testsChanged"] === undefined || isPathList(value["testsChanged"])) ||
+    !(value["failures"] === undefined || isIndex(value["failures"]))
   ) {
     return undefined;
   }
@@ -1401,6 +1499,11 @@ function parseEvidence(value: unknown): Evidence | undefined {
     ...(exit === undefined ? {} : { exit }),
     ...(tail === undefined ? {} : { outputTail: tail }),
     ...(reason === undefined ? {} : { reason }),
+    ...(value["stage"] === "before" ? { stage: "before" as const } : {}),
+    ...(value["testsChanged"] === undefined
+      ? {}
+      : { testsChanged: value["testsChanged"] as string[] }),
+    ...(value["failures"] === undefined ? {} : { failures: value["failures"] as number }),
   };
 }
 

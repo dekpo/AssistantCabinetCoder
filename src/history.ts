@@ -536,6 +536,12 @@ function readSteps(value: unknown): ToolRound[] | undefined {
         round.claims = faults;
       }
     }
+    // Lot M3 (D-139): the editor's message after a mission's test step, only on a step with no
+    // call; dropped when malformed.
+    const nextStep = record["nextStep"];
+    if (calls.length === 0 && isText(nextStep, MAX_TURN_CHARS) && nextStep !== "") {
+      round.nextStep = nextStep;
+    }
     rounds.push(round);
   }
   return rounds;

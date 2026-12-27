@@ -11,6 +11,7 @@ import {
 } from "./codes";
 import { CHANNEL_REASONS } from "./channel";
 import { INPLACE_ENDS } from "./inplace";
+import { OUTCOMES, VERIFICATION_KINDS } from "./ledger";
 import { CHECKPOINT_ACTIONS, EDIT_RISKS, MODES } from "./modes";
 import { MCP_ENDS } from "./programs";
 
@@ -72,6 +73,10 @@ export const CALL_NAMES = [
   // `attempts=` the decomposition's requests, `fallback=1` when its answer could not be read),
   // counts only, never a requirement, a sentence or a path.
   "mission",
+  // Lot M3 (D-139): one check of a mission's verification engine (`kind=` the check's kind,
+  // `outcome=` one of the six, `before=1` for the run before an implementation, `exit=`), never
+  // its command, a path or its output.
+  "verify",
 ] as const;
 export type CallName = (typeof CALL_NAMES)[number];
 
@@ -149,6 +154,9 @@ export const LOG_TOOL_REASONS = [
   "not_applied",
   // Lot P2t: a `propose_edit` in the mode `plan`.
   "plan_mode",
+  // Lot M3 (D-139): a file a step of the mission's "fails before, passes after" refuses.
+  "tests_only",
+  "tests_locked",
   // Lot P3: a tool the conversation's role does not allow.
   "role_tool",
   // Lot P2w: a call whose arguments are out of proportion with the window.
@@ -401,6 +409,10 @@ export interface CallRecord {
   slowMs?: number | undefined;
   /** Lot P7l: on `call=hook`, the exit code the terminal gave. */
   exit?: number | undefined;
+  /** Lot M3 (D-139): on `call=verify`, the check's kind (`ledger.VERIFICATION_KINDS`). */
+  kind?: string | undefined;
+  /** Lot M3: on `call=verify`, 1 for the run of the new tests before an implementation. */
+  before?: number | undefined;
 }
 
 /**
@@ -593,6 +605,7 @@ export function formatCallLine(record: CallRecord, now: Date): string {
     ["paused", count(record.paused)],
     ["slow_ms", count(record.slowMs)],
     ["exit", count(record.exit)],
+    ["before", count(record.before)],
   ];
   for (const [name, value] of tokens) {
     if (value !== undefined) {
@@ -623,7 +636,14 @@ export function formatCallLine(record: CallRecord, now: Date): string {
   }
   const named: [string, string | undefined][] = [
     ["tool", oneOf(record.tool, LOG_TOOL_NAMES)],
-    ["outcome", oneOf(record.outcome, LOG_TOOL_OUTCOMES)],
+    // Lot M3 (D-139): a check's kind and its outcome, one of the six.
+    ["kind", record.call === "verify" ? oneOf(record.kind, VERIFICATION_KINDS) : undefined],
+    [
+      "outcome",
+      record.call === "verify"
+        ? oneOf(record.outcome, OUTCOMES)
+        : oneOf(record.outcome, LOG_TOOL_OUTCOMES),
+    ],
     ["reason", oneOf(record.reason, LOG_TOOL_REASONS)],
     ["via", oneOf(record.via, LOG_TOOL_SOURCES)],
     ["mode", oneOf(record.mode, MODES)],

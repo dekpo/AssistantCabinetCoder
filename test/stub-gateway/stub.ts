@@ -175,7 +175,41 @@ export type AgentScenario =
   | "agent-problems"
   | "agent-commands"
   | "agent-licence"
-  | "agent-claims";
+  | "agent-claims"
+  | "agent-verify";
+
+/**
+ * `agent-verify` (Lot M3, D-139): a mission of one requirement, "fails before, passes after". Its
+ * decomposition names the marker's path and proposes `test_first`. In the panel's test step (the
+ * system message holds `STUB_TEST_STEP_LEAD`) it creates `STUB_VERIFY_TEST_FILE` holding
+ * `STUB_VERIFY_TEST_TEXT`, then closes; after the editor's next message (a user message that starts
+ * with one of `STUB_NEXT_STEP_LEADS`), and in a mission with no test step, it reads the path, then
+ * replaces `STUB_VERIFY_OLD` by `STUB_VERIFY_NEW`, then closes with `STUB_VERIFY_DONE`.
+ */
+export const STUB_TEST_STEP_LEAD = "This step of the mission: write the automated tests only";
+/** The stub imports nothing from `src/`: a test checks these start `verify.implementationText`. */
+export const STUB_NEXT_STEP_LEADS = [
+  "The editor ran the tests (",
+  "The editor could not show",
+  "No test file was written",
+] as const;
+export const STUB_VERIFY_TEST_FILE = "test/total.test.js";
+export const STUB_VERIFY_TEST_TEXT = [
+  'const test = require("node:test");',
+  'const assert = require("node:assert/strict");',
+  'const { total } = require("../src/total.js");',
+  "",
+  'test("total adds the numbers of its list", () => {',
+  "  assert.equal(total([1, 2, 3]), 6);",
+  "});",
+  "",
+].join("\n");
+export const STUB_VERIFY_OLD = "  return 0;";
+export const STUB_VERIFY_NEW = "  return list.reduce((sum, value) => sum + value, 0);";
+export const STUB_VERIFY_DONE = "total now adds the numbers of its list.";
+export const STUB_TESTS_WRITTEN = "The test of total is written.";
+/** `agent-verify` with no tool offered (a folder the editor does not trust): a plain answer. */
+export const STUB_VERIFY_NO_TOOLS = "I was not offered a tool to read or change files.";
 
 /**
  * `agent-claims` (Lot M1, D-137): `read_file` of the path, a `propose_edit` of its first line (as
@@ -281,6 +315,7 @@ export const AGENT_SCENARIOS: readonly AgentScenario[] = [
   "agent-commands",
   "agent-licence",
   "agent-claims",
+  "agent-verify",
 ];
 
 /**
@@ -1011,6 +1046,36 @@ function agentCall(request: ChatRequest): { name: string; args: string } | undef
           }
         : undefined;
     }
+    case "agent-verify": {
+      if (request.systemText.includes(STUB_TEST_STEP_LEAD)) {
+        return step === 0
+          ? {
+              name: "propose_edit",
+              args: JSON.stringify({
+                path: STUB_VERIFY_TEST_FILE,
+                old_text: "",
+                new_text: STUB_VERIFY_TEST_TEXT,
+              }),
+            }
+          : undefined;
+      }
+      if (!request.tools.some((tool) => tool.name === "read_file")) {
+        return undefined;
+      }
+      if (step === 0) {
+        return { name: "read_file", args: JSON.stringify({ path: target }) };
+      }
+      return step === 1 && request.lastToolResult.includes(STUB_VERIFY_OLD.trim())
+        ? {
+            name: "propose_edit",
+            args: JSON.stringify({
+              path: target,
+              old_text: STUB_VERIFY_OLD,
+              new_text: STUB_VERIFY_NEW,
+            }),
+          }
+        : undefined;
+    }
     case "agent-commands": {
       const call = commandScript(request.lastUserText)[step];
       return call?.name === "run_command" &&
@@ -1076,6 +1141,8 @@ export function decompositionAnswer(userText: string): string {
       const sentence = found[2] ?? "";
       // The path an agent scenario's marker names is the file the requirement expects.
       const named = /\[stub:agent-[a-z-]+:([^\]\s]{1,200})\]/.exec(sentence)?.[1];
+      // Lot M3: `agent-verify` proposes "fails before, passes after".
+      const testFirst = sentence.includes("[stub:agent-verify");
       return {
         text:
           sentence
@@ -1087,6 +1154,7 @@ export function decompositionAnswer(userText: string): string {
         acceptance: ["The change is made."],
         files: named === undefined ? [] : [named],
         sentences: [Number(found[1])],
+        ...(testFirst ? { test_first: true } : {}),
       };
     });
   return JSON.stringify({ requirements });
@@ -1181,6 +1249,8 @@ interface ChatRequest {
   lastReasoning: string | undefined;
   /** Lot P2f: the text of the last real user message and of the first one (the references' block). */
   lastUserText: string;
+  /** Lot M3: the text of the first system message (the mission's step is said there). */
+  systemText: string;
   firstUserText: string;
   /** Lot P4a: the request's `reasoning_effort` (an empty string when it is not a string). */
   effort?: string;
@@ -1254,6 +1324,7 @@ function parseChatRequest(text: string): ChatRequest {
     badImage: false,
     lastReasoning: undefined,
     lastUserText: "",
+    systemText: "",
     firstUserText: "",
   };
   let body: Loose | undefined;
@@ -1312,6 +1383,7 @@ function parseChatRequest(text: string): ChatRequest {
     }
   });
   request.lastUserText = textOf(messages[lastRealUser]?.["content"]);
+  request.systemText = messages[0]?.["role"] === "system" ? textOf(messages[0]["content"]) : "";
   request.firstUserText = textOf(
     messages.find((message) => message["role"] === "user")?.["content"],
   );
@@ -1364,7 +1436,9 @@ function parseChatRequest(text: string): ChatRequest {
     agentMarker === null &&
     typeof named !== "string" &&
     // Anywhere in the message: the editor's open file may come before it (the agent's walk).
-    request.lastUserText.includes(STUB_MISSION_START_LEAD)
+    // Lot M3: the editor's message after a mission's test step goes on the same way.
+    (request.lastUserText.includes(STUB_MISSION_START_LEAD) ||
+      STUB_NEXT_STEP_LEADS.some((lead) => request.lastUserText.startsWith(lead)))
   ) {
     const earlier = messages
       .slice(0, lastRealUser)
@@ -1713,6 +1787,7 @@ async function chat(
     case "agent-commands":
     case "agent-licence":
     case "agent-claims":
+    case "agent-verify":
     case "agent-reason": {
       // Lot P2w: the scenario of the big edit meets the server's guard, as on the real server.
       if (request.scenario === "agent-big-edit" && request.promptChars / 2 > STUB_GUARD_WINDOW) {
@@ -1777,7 +1852,14 @@ async function chat(
                   : request.lastToolResult.includes("exit code 0")
                     ? STUB_CHECKED_TEXT
                     : STUB_NOT_PASSED_TEXT
-                : CLOSING_TEXT;
+                : // Lot M3: `agent-verify` says what each step did, and claims no test run.
+                  request.scenario === "agent-verify"
+                  ? !request.tools.some((tool) => tool.name === "read_file")
+                    ? STUB_VERIFY_NO_TOOLS
+                    : request.systemText.includes(STUB_TEST_STEP_LEAD)
+                      ? STUB_TESTS_WRITTEN
+                      : STUB_VERIFY_DONE
+                  : CLOSING_TEXT;
       sse(res);
       res.end(
         call === undefined

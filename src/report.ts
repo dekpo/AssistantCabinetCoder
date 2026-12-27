@@ -594,12 +594,15 @@ export function answerReport(
   ends: readonly BackgroundEnd[] = [],
   scripts?: ProjectScripts,
   unchanged = false,
+  engine: readonly Check[] = [],
 ): AnswerReport | undefined {
   const split = splitChecks(turn, ends, scripts, unchanged);
   if (split === undefined) {
     return undefined;
   }
-  const { files, before, after, other } = split;
+  const { files, before, other } = split;
+  // Lot M3 (D-139): the verification engine's own runs come after every step of the answer.
+  const after = [...split.after, ...engine];
   // The newest check of each kind after the change decides for that kind.
   const newest = newestOf(after);
   for (const state of ["failed", "passed", "running", "stopped", "unknown"] as const) {
