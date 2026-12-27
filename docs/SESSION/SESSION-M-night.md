@@ -4,7 +4,7 @@
 
 The owner is asleep. **No question is put to her during the night, in any form** (no question tool, no "shall I", no waiting for an answer, no message that ends the turn to ask). She gave her go in advance for every server sitting this file names. Where a doubt remains, take the recommended option, mark it **(chosen)** in the lot's decision, and list it in the morning file so that she can undo it.
 
-**Never end the turn while work remains.** A bench sitting runs in the background; while it runs, keep working (part 2 below) and look at it at least every 30 minutes, with a short sleep or a check command, never by ending the turn. Ending the turn ends the night: nobody will start it again before the morning. The turn ends only after "At the end of the night" below, or at 09:00 on 28 December at the latest, after the night log and the morning file are written.
+**Never end the turn while work remains.** A bench sitting runs in the background; while it runs, keep working (part 2 below) and look at it at least every 30 minutes, with a short sleep or a check command, never by ending the turn. Ending the turn ends the night: nobody will start it again before the morning. **There is no time limit** (the owner, 27 December 2026: "do EVERYTHING, to the end"): the turn ends only once everything below is done, part 1, all of M4, its measure and the agent's walk of its human test, and "At the end of the night" is written, even if that is late in the morning or later. The only work left for the owner is what needs her: her own steps of the human tests, and git.
 
 ## Read first, once
 
@@ -30,11 +30,11 @@ The rule is **D-139 point 1**, written before any run; it is never changed. Run 
 
 ## Part 2: Lot M4, the orchestrator and the completion gate
 
-`docs/SESSION/SESSION-M4-orchestrator.md`, whole, version **1.5.0**, decision **D-140**, from lesson **189**. What it lists, in its order; each part finished with its tests before the next. Its estimate is two days: the night will likely not finish it, and that is expected; what counts is that every part done is clean, tested and recorded, and that the morning file says exactly where it stopped.
+`docs/SESSION/SESSION-M4-orchestrator.md`, whole, version **1.5.0**, decision **D-140**, from lesson **189**. What it lists, in its order; each part finished with its tests before the next. Its estimate is two days of a lot's work: all of it is done in this one session, however long it takes, every part clean, tested and recorded before the next.
 
 - **Decided in advance (chosen):** the plan's numbers as written (`REQUIREMENT_STEPS` 30, `MAX_ATTEMPTS` 2, `MAX_MISSION_ATTEMPTS` 2, `MAX_MISSION_STEPS` 300, missions of 2 requirements or more); where the plan leaves a choice, the simplest that keeps every existing test as it is.
-- **Its measure** (`--arm full`, tasks 50 to 54, three models, five runs, about 2 hours of the server): only once every M4 part is finished and the full suite passes, and only if the night leaves time for all of it before 09:00; the rule written in D-140 before the first run. Otherwise it is owed, and the morning file says so.
-- **Its human test** `docs/human-tests/M4-orchestrator.md` is written, not played: the owner plays it with the agent another day (lesson 147: the agent walks it first in a test profile; that walk may be done during the night if M4 is finished, with the stub only).
+- **Its measure** (`--arm full`, tasks 50 to 54, three models, five runs, about 2 hours of the server): once every M4 part is finished and the full suite passes; the rule written in D-140 before the first run; then its table in D-140. It is run whatever the hour (the owner's go is given in advance); only a server that stays unreachable leaves it owed, and the morning file then says so.
+- **Its human test** `docs/human-tests/M4-orchestrator.md` is written, and **the agent walks it itself** (lesson 147: a separate test profile, the stub, through the DevTools port, as M3's walk), corrects what the walk finds with tests, and writes the walk in the file; the owner's own steps come in the morning, prepared for her.
 - An existing test never edited to pass; the only named exceptions are the version in `test/manifest.test.ts` and `test/bench/context-bench.ts` (and the bench's `--arm`, which gains `full`).
 
 ## Rules that bit before, in one line each
@@ -51,7 +51,7 @@ Written in this file, below, at the end of part 1, at the end of each M4 part, w
 
 ## At the end of the night
 
-1. Write `docs/SESSION/SESSION-M-morning.md`, in English: M3's measure in five lines (the four verdicts); M4's state, part by part; every **(chosen)**; what is owed (M4's measure, its human test). Then the git commands, written after reading `git status` and `git log`, in full (Git Bash, `/c/Users/...`), no attribution: one `docs:` commit for M3's measure, one `feat:` commit for M4's code and tests, one `docs:` commit for M4's records, the push of `feat/m4-orchestrator`; **no merge into `develop`** before M4's human test passed.
+1. Write `docs/SESSION/SESSION-M-morning.md`, in English: M3's measure in five lines (the four verdicts); M4's state, part by part; every **(chosen)**; M4's measure and its verdict; the human test's steps prepared for the owner, one step per message, as in M3. Then the git commands, written after reading `git status` and `git log`, in full (Git Bash, `/c/Users/...`), no attribution: one `docs:` commit for M3's measure, one `feat:` commit for M4's code and tests, one `docs:` commit for M4's records, the push of `feat/m4-orchestrator`; **no merge into `develop`** before M4's human test passed.
 2. Align `docs/SESSION/SESSION-M5-measure.md` (baseline, next numbers, what the night leaves).
 3. Clean up (D-079): the copies of `out/`, the scratchpad, any test profile; `C:\Users\elise\m3-measure\` only once M4's measure used it, else say in the morning file that it stays and why.
 4. The last message, in French and short: what was done, what was not and why, the file to open in the morning (`docs/SESSION/SESSION-M-morning.md`).
