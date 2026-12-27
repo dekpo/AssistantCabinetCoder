@@ -1101,3 +1101,15 @@ Two corrections followed, each measured with 5 runs: refusing an aliased rename 
 **What happened.** 27 December 2026, between two parts of Lot M2. The owner asked to read section 20 of the server's handoff on a branch whose local copy (the remote-tracking reference) stopped at section 19. A `git fetch` in the server's repository would have changed it, which the rules forbid. The file was read through the hosting service's interface into the scratchpad, and the server's repository was left as it was.
 
 **Rule.** When the server's copy on this computer is behind, its file is read with `gh api repos/<owner>/<repo>/contents/<path>?ref=<branch>` into the scratchpad; never `git fetch`, `pull` or `checkout` in a repository this one does not own. Say in the answer which commit was read.
+
+## 183. A sitting of the server for hours, with no word to the owner
+
+**What happened.** 27 December 2026, Lot M2. The measure held the Mac's server from 13:52 to 18:02. The agent gave its length only after the go, and then waited between checks without a word; the owner, who could neither use the server nor start the next lot, had to ask twice whether anyone was there, and said the sitting was a burden.
+
+**Rule.** Before asking the go for a sitting, say how long it holds the server, what it serves in plain words, and offer the smallest sitting that answers the rule (fewer runs or models, a night). During it, a short report about every 30 minutes: the model, how far, what the lines already say about the lot (validated or not) and about the models (succeed or not), and the time the server is free again.
+
+## 184. A request put in front of the work that ends the message when it fails
+
+**What happened.** 27 December 2026, Lot M2's measure. The decomposition request, new in front of every message, met an engine failure (`coder-large` reasoned until its answer was cut, an `empty_answer`): the session treated it as the end of the message, and the six requirements of task 51 were not attempted. The tests had covered an unreadable list (retry, then one requirement) but not a list the engine never wrote.
+
+**Rule.** A request the panel adds in front of the work (a list, a summary, a check) degrades to the behaviour without it when the model fails it; only the user's Stop, a lost connection, the server's line and a licence end the message. Its tests script the engine's failure (`failed` with `empty_answer` and `provider_error`), not only a bad answer.

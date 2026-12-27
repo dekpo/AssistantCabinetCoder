@@ -174,6 +174,9 @@ function wanted(text: string, sentence: number, files: string[] = []): Record<st
 const listed = (...requirements: Record<string, unknown>[]): string =>
   JSON.stringify({ requirements });
 
+/** A decomposition request the engine ends without an answer (the model's reasoning cut). */
+const EMPTY_LIST = "\u0000empty_answer";
+
 interface Script {
   /** The answers of the decomposition requests, in order (the last one again when they run out). */
   lists: string[];
@@ -210,6 +213,15 @@ function model(script: Script, sent: Sent): NonNullable<SessionOptions["send"]> 
       sent.lists.push(copy);
       const answer = script.lists[Math.min(listedAt, script.lists.length - 1)] ?? listed();
       listedAt += 1;
+      if (answer === EMPTY_LIST) {
+        return Promise.resolve({
+          outcome: "failed",
+          phase: "answering",
+          durationMs: 1,
+          code: "empty_answer",
+          reason: "cut_reasoning",
+        });
+      }
       return done(answer);
     }
     if (isSummary(copy)) {
@@ -384,6 +396,20 @@ describe("an answer that cannot be read", () => {
     assert.equal(card.requirements[0]?.text, twoThings, "the request is never lost");
     assert.ok(card.note.startsWith(MISSION_PANEL.missionFallback));
     assert.match(formatCallLine(missionLogs(given)[0]!, new Date(0)), / attempts=2 .*fallback=1/);
+  });
+});
+
+describe("a decomposition the engine ends without an answer", () => {
+  it("does not end the message: one requirement holds the whole message and the work goes on", async () => {
+    const given = await setup({ lists: [EMPTY_LIST], steps: [says("Done.")] });
+    await send(given, twoThings);
+    assert.equal(given.sent.bodies.length, 1, "the work ran");
+    assert.ok(systemOf(given.sent.bodies[0]!).includes(MISSION_STATE_LEAD));
+    const card = given.host.mission();
+    assert.equal(card.requirements.length, 1);
+    assert.equal(card.requirements[0]?.text, twoThings, "the request is never lost");
+    assert.ok(card.note.startsWith(MISSION_PANEL.missionFallback));
+    assert.match(formatCallLine(missionLogs(given)[0]!, new Date(0)), / attempts=1 .*fallback=1/);
   });
 });
 
