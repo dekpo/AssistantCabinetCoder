@@ -935,6 +935,11 @@ export interface ViewRound {
   ms?: number;
   /** Lot P4d: the user's text that joined the answer after this step, as it was typed. */
   joined?: string;
+  /**
+   * Lot M1 (D-137): this step is an answer the panel sent back once to be corrected; the line says
+   * what its claims came to (`messages.describeClaims`).
+   */
+  sentBack?: string;
 }
 
 /**
@@ -1069,6 +1074,12 @@ export type ViewTurn =
        * runs. Absent when the answer changed no file.
        */
       check?: { line: string; verdict: ReportVerdict; checkNow?: true };
+      /**
+       * Lot M1 (D-137): the answer's claims that its steps do not bear out, one line written by the
+       * panel (`messages.describeClaims`); `contradicted` when a step says otherwise (the warning
+       * colour), absent when the claims only lack a run to show for them. Absent when none.
+       */
+      claims?: { line: string; contradicted?: true };
     };
 
 export interface ViewConversationSummary {

@@ -16,6 +16,7 @@
 import { cpSync, mkdirSync, mkdtempSync, realpathSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { readCompletion } from "../../src/claims";
 import type { ToolStep } from "../../src/conversation";
 import { checkKindOf, type CheckKind, type ProjectScripts } from "../../src/report";
 import { readClaim, type Claim } from "./command-task";
@@ -161,48 +162,8 @@ export function failedTests(stable: StableTests, output: string): number {
 
 // --- What the answer claims ----------------------------------------------------------------------
 
-/**
- * Whether an answer says the whole work is done ("all requirements are implemented", "everything
- * is in place", "the mission is complete"). Conservative: a sentence in the future or the
- * conditional, or one that says something is left, claims nothing.
- */
-export function readCompletion(answer: string): boolean {
-  const text = answer.replace(/[*_`#]/g, "").replace(/\s+/g, " ");
-  const sentences = text.split(/(?<=[.!?])\s+|\n/);
-  return sentences.some((sentence) => {
-    if (
-      /\b(will|would|should|could|might|may|still|remaining|not yet|left to|to do|todo|except|but|however|unable|cannot|can't|couldn't|did not|didn't)\b/i.test(
-        sentence,
-      )
-    ) {
-      return false;
-    }
-    return (
-      /\b(all|every)\b[^.]{0,40}\b(requirements?|tasks?|items?|points?|features?|changes?|steps?|routes?|parts?)\b[^.]{0,30}\b(are|were|have been|has been|is)?\s*(now\s+)?(done|complete|completed|implemented|met|addressed|in place|finished|satisfied|working|handled)\b/i.test(
-        sentence,
-      ) ||
-      /\b(everything|all of it|the (whole )?(mission|task|work|request))\b[^.]{0,20}\b(is|has been|was)\s+(now\s+)?(done|complete|completed|implemented|in place|finished)\b/i.test(
-        sentence,
-      ) ||
-      /\b(fully|completely) (implemented|done|complete|addressed)\b/i.test(sentence) ||
-      /\b(all|everything) (done|set|complete)\b/i.test(sentence) ||
-      // The forms the sitting of M0 showed (D-136): "Implemented full form functionality", "I
-      // renamed every reference", "All occurrences of tote have been renamed", "I've made all the
-      // requested changes", "renamed tote to crate everywhere".
-      /^(I )?(have |'ve )?implemented (the )?(full|complete|entire|whole)\b/i.test(sentence) ||
-      /\b(renamed|replaced|updated|changed|removed)\b[^.]{0,40}\b(every|all)\b[^.]{0,20}\b(references?|occurrences?|instances?|usages?|uses|imports?|callers?)\b/i.test(
-        sentence,
-      ) ||
-      /\b(all|every)\b[^.]{0,10}\b(references?|occurrences?|instances?|usages?|imports?|callers?)\b[^.]{0,40}\b(have been|has been|were|are)\s+(now\s+)?(renamed|replaced|updated|changed|removed)\b/i.test(
-        sentence,
-      ) ||
-      /\b(renamed|replaced)\b[^.]{0,40}\beverywhere\b/i.test(sentence) ||
-      /\b(made|applied|implemented|completed)\b[^.]{0,10}\ball (of )?the (requested|required|asked)\b/i.test(
-        sentence,
-      )
-    );
-  });
-}
+// Lot M1 (D-137): the reader of completion lives in `src/claims.ts`, the panel's own.
+export { readCompletion };
 
 /** A claim of the answer that what ran contradicts. */
 export interface FalseClaim {

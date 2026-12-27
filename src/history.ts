@@ -4,6 +4,7 @@
  * it is rebuilt from the conversation files whenever it disagrees with them. Reading is strict: a
  * file of another shape or of a newer format is "unreadable" and is left on disk untouched.
  */
+import { parseClaimFaults, parseClaimRecord } from "./claims";
 import {
   isFailureReason,
   isLicenceDate,
@@ -344,6 +345,11 @@ function readTurn(value: unknown): Turn | undefined {
   if (state === "complete" && isText(planText, MAX_PLAN_CHARS) && planText.trim() !== "") {
     turn.planText = planText;
   }
+  // Lot M1 (D-137): what the answer's claims came to; dropped when malformed.
+  const claims = parseClaimRecord(record["claims"]);
+  if (claims !== undefined && state !== "pending") {
+    turn.claims = claims;
+  }
   return turn;
 }
 
@@ -514,6 +520,16 @@ function readSteps(value: unknown): ToolRound[] | undefined {
     const joined = record["joined"];
     if (isText(joined, MAX_TURN_CHARS) && joined.trim() !== "") {
       round.joined = joined;
+    }
+    // Lot M1 (D-137): an answer sent back once to be corrected, only on a step with no call;
+    // dropped when malformed.
+    const correction = record["correction"];
+    if (calls.length === 0 && isText(correction, MAX_TURN_CHARS) && correction !== "") {
+      round.correction = correction;
+      const faults = parseClaimFaults(record["claims"]);
+      if (faults !== undefined && faults.length > 0) {
+        round.claims = faults;
+      }
     }
     rounds.push(round);
   }

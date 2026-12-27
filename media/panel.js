@@ -2815,6 +2815,10 @@
       last.append(el("span", "step-time", stepTime(round.ms)));
     }
     into.append(calls);
+    // Lot M1: an answer the panel sent back once to be corrected, and why, under its words.
+    if (typeof round.sentBack === "string" && round.sentBack !== "") {
+      into.append(el("div", "table-warning sent-back", round.sentBack));
+    }
     // Lot P4d: the user's message that joined the answer after this step, where it came in.
     if (typeof round.joined === "string" && round.joined !== "") {
       const joined = el("div", "joined");
@@ -3315,6 +3319,16 @@
           "div",
           "last-command" + (turn.lastCommand.passed === true ? " passed" : ""),
           turn.lastCommand.line,
+        ),
+      );
+    }
+    // Lot M1: what the answer claims and its steps do not bear out, said by the panel.
+    if (!turn.pending && turn.claims && typeof turn.claims.line === "string") {
+      node.append(
+        el(
+          "div",
+          "claims-line" + (turn.claims.contradicted === true ? " contradicted" : ""),
+          turn.claims.line,
         ),
       );
     }

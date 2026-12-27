@@ -65,6 +65,9 @@ export const CALL_NAMES = [
   // Lot P7l (D-120): a hook run after a step's edits (`end=`, `exit=`, `files=` the files it
   // changed), never its command, a file name or its output.
   "hook",
+  // Lot M1 (D-137): an answer's claims held against its steps (`contradicted=`, `unproved=` and
+  // `corrected=1` when it was sent back once), counts only, never a claim, a path or a word.
+  "claims",
 ] as const;
 export type CallName = (typeof CALL_NAMES)[number];
 
@@ -322,6 +325,12 @@ export interface CallRecord {
   refused?: number | undefined;
   corrected?: number | undefined;
   /**
+   * Lot M1 (D-137): on `call=claims`, the faults of an answer's claims that its steps contradict,
+   * and those that only lack a run to show for them.
+   */
+  contradicted?: number | undefined;
+  unproved?: number | undefined;
+  /**
    * Lot P4d: on `call=queue`, the messages waiting, or those that joined the open answer; on
    * `call=held`, the characters the request would have had and the limit it was measured against,
    * and `queued=1` when the held message came from the queue. Never a text.
@@ -538,6 +547,8 @@ export function formatCallLine(record: CallRecord, now: Date): string {
     ["changes", count(record.changes)],
     ["refused", count(record.refused)],
     ["corrected", count(record.corrected)],
+    ["contradicted", count(record.contradicted)],
+    ["unproved", count(record.unproved)],
     ["queued", count(record.queued)],
     ["joined", count(record.joined)],
     ["chars", count(record.chars)],
