@@ -20,6 +20,7 @@ import {
   type BackgroundEnd,
   type CommandState,
 } from "./commands";
+import type { ClaimFault, ClaimRecord } from "./claims";
 import type { Mode } from "./modes";
 import type { AnswerNote } from "./protocol";
 import type { QuestionAnswer } from "./questions";
@@ -291,6 +292,12 @@ export interface AssistantTurn {
    * unchanged: an older version ignores the field).
    */
   backgroundEnds?: BackgroundEnd[];
+  /**
+   * Lot M1 (D-137): what the answer's claims came to against what the panel saw when it ended (a
+   * named file's existence and the words left change later, so they are kept as they were then).
+   * Saved (format 2 unchanged: an older version ignores the field).
+   */
+  claims?: ClaimRecord;
 }
 
 /**
@@ -391,6 +398,13 @@ export interface ToolRound {
    * older version ignores the field and loses only that the message joined).
    */
   joined?: string;
+  /**
+   * Lot M1 (D-137): this step is an answer whose claims the panel found false or unproved, with no
+   * call: `correction` is the text the model then read (`claims.correctionText`), `claims` the
+   * faults it says, for the line drawn under it. Saved (format 2 unchanged).
+   */
+  correction?: string;
+  claims?: ClaimFault[];
 }
 
 /** The longest time kept for a step or an answer (Lot P2s): about 11 days, far above any real one. */
@@ -737,6 +751,22 @@ function roundMessages(
     // Lot P2r: the reasoning goes back with its calls, unchanged, only when asked for; Lot P2w:
     // not for the first `reasoningBefore` rounds, when the window needs the room.
     const given = reasoning && place >= (shape.reasoningBefore ?? 0) ? (round.reasoning ?? "") : "";
+    // Lot M1 (D-137): a step with no call is an answer the panel sent back once to be corrected:
+    // the model's words, then what the panel saw, as the next user message. Like a final answer,
+    // it goes back without its reasoning.
+    if (round.calls.length === 0) {
+      messages.push({ role: "assistant", content: text });
+      const correction = [
+        round.correction ?? "",
+        round.joined === undefined ? "" : `${JOINED_LEAD}\n${round.joined}`,
+      ]
+        .filter((part) => part !== "")
+        .join("\n\n");
+      if (correction !== "") {
+        messages.push({ role: "user", content: correction });
+      }
+      continue;
+    }
     messages.push(
       given !== ""
         ? { role: "assistant", content, tool_calls, reasoning: given }

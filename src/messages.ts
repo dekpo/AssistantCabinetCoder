@@ -31,6 +31,7 @@ import type { ServerEdition } from "./platform";
 import type { ComputedTable, TableDoubt, TableFilter, TableMissing, TableReason } from "./tables";
 import type { ToolReason } from "./tools";
 import type { AnswerReport, CheckKind } from "./report";
+import type { ClaimFault, ClaimedCheck } from "./claims";
 import { MAX_IMAGES_PER_REQUEST } from "./conversation";
 import { MAX_IMAGE_BYTES } from "./workspace";
 import { MAX_QUEUED_MESSAGES } from "./protocol";
@@ -1958,6 +1959,10 @@ export function describeLastCommand(command: string, note: string): string {
  * that is not known.
  */
 export function describeReport(report: AnswerReport): string {
+  // Lot M1 (D-137): the line under an answer that changed nothing but claims changes or checks.
+  if (report.files === 0) {
+    return describeUnchangedReport(report);
+  }
   const files = report.files === 1 ? "1 file changed" : `${report.files} files changed`;
   const check = report.check;
   if (check === undefined) {
@@ -2017,6 +2022,111 @@ const REPORT_KINDS: Record<Exclude<CheckKind, "problems">, string> = {
   build: "Build",
   lint: "Lint",
 };
+
+/**
+ * Lot M1 (D-137): what was checked under an answer that changed no file (every check it ran
+ * counts, none can be "before the last change").
+ */
+function describeUnchangedReport(report: AnswerReport): string {
+  const check = report.check;
+  if (check === undefined) {
+    const other = report.other;
+    const ran =
+      other === undefined
+        ? ""
+        : ` ${shownCommand(other.command)}${other.note === undefined ? "" : ` (${other.note})`} ran, but it is not a known test, build or lint.`;
+    return `Not checked: this answer changed no file, and no test, build or lint ran.${ran}`;
+  }
+  if (check.kind === "problems" || (report.verdict !== "passed" && report.verdict !== "failed")) {
+    return `${describeReport({ ...report, files: 1 })} This answer changed no file.`;
+  }
+  const how =
+    check.code !== undefined
+      ? `exit code ${check.code}`
+      : check.note !== undefined
+        ? check.note
+        : check.state === "failed"
+          ? "failed"
+          : "";
+  const command = shownCommand(check.command ?? "");
+  const ended = how === "" ? command : `${command} (${how})`;
+  const name = REPORT_KINDS[check.kind];
+  return `${name} ${report.verdict}: ${ended}. This answer changed no file.`;
+}
+
+// --- Lot M1 (D-137): an answer's claims against what the panel saw -----------------------------
+
+const CLAIMED_CHECKS: Record<ClaimedCheck, { says: string; run: string }> = {
+  tests: { says: "the tests pass", run: "test run" },
+  build: { says: "the build passes", run: "build" },
+  lint: { says: "the lint passes", run: "lint run" },
+};
+
+/** One fault as the two halves of the line: what the answer says, and what the panel saw. */
+function claimHalves(fault: ClaimFault): [string, string] {
+  const check = CLAIMED_CHECKS[fault.check ?? "tests"];
+  const command = fault.command === undefined ? "" : shownCommand(fault.command);
+  switch (fault.kind) {
+    case "no_change":
+      return ["it made changes", "no change was applied in it"];
+    case "not_changed":
+      return [`${fault.subject ?? "a file"} was changed`, "no applied change touched that file"];
+    case "missing":
+      return [`it worked on ${fault.subject ?? "a file"}`, "that file does not exist"];
+    case "still_there":
+      return [`${fault.subject ?? "a file"} was deleted`, "the file is still there"];
+    case "word_left": {
+      const count = fault.count ?? 1;
+      const files = (fault.files ?? []).join(", ");
+      return [
+        `${fault.subject ?? "a name"} is gone`,
+        `${count === 1 ? "1 file still names it" : `${count} files still name it`}${files === "" ? "" : ` (${files}${count > (fault.files ?? []).length ? ", ..." : ""})`}`,
+      ];
+    }
+    case "check_failed":
+      return [
+        check.says,
+        `the last ${check.run} after the last change failed${command === "" ? "" : ` (${command}${fault.code === undefined ? "" : `, exit code ${fault.code}`})`}`,
+      ];
+    case "check_stopped": {
+      const end =
+        fault.state === "running"
+          ? "is still running"
+          : fault.state === "stopped"
+            ? "was stopped before its end"
+            : "ended without a known result";
+      return [
+        check.says,
+        `the last ${check.run} after the last change ${end}${command === "" ? "" : ` (${command})`}`,
+      ];
+    }
+    default:
+      return [
+        check.says,
+        fault.state === "none_found"
+          ? `the test command found no test${command === "" ? "" : ` (${command})`}`
+          : `no ${check.run} happened after the last change`,
+      ];
+  }
+}
+
+/**
+ * The line under an answer whose claims the panel's steps do not bear out: "This answer says X,
+ * but Y." for the first fault, "It also says X, but Y." for each other one.
+ */
+export function describeClaims(faults: readonly ClaimFault[]): string {
+  return faults
+    .map((fault, index) => {
+      const [says, but] = claimHalves(fault);
+      return `${index === 0 ? "This answer says" : "It also says"} ${says}, but ${but}.`;
+    })
+    .join(" ");
+}
+
+/** Lot M1: the texts around an answer the panel sent back once to be corrected. */
+export const CLAIMS_PANEL = {
+  sentBack: "The panel sent this answer back once to be corrected:",
+} as const;
 
 function shownCommand(command: string): string {
   const line = command.replace(/\s+/g, " ");

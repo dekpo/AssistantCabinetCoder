@@ -174,7 +174,22 @@ export type AgentScenario =
   | "agent-big-edit"
   | "agent-problems"
   | "agent-commands"
-  | "agent-licence";
+  | "agent-licence"
+  | "agent-claims";
+
+/**
+ * `agent-claims` (Lot M1, D-137): `read_file` of the path, a `propose_edit` of its first line (as
+ * `agent-edit`), then `STUB_CLAIM_TEXT`, which says the tests pass though none ran. When the panel
+ * sends the answer back (a user message that starts with `STUB_CORRECTION_LEAD`), the scenario
+ * goes on there: `run_command` of `npm test` when the request offers it, then a text that tells
+ * the run's end truly (`STUB_CHECKED_TEXT` after exit code 0, else `STUB_NOT_PASSED_TEXT`).
+ */
+export const STUB_CLAIM_TEXT = "I changed the first line of the file. All tests pass.";
+export const STUB_CHECKED_TEXT = "I ran npm test after the change: the tests pass.";
+export const STUB_NOT_PASSED_TEXT =
+  "I ran npm test after the change: the tests did not pass, its result is above.";
+/** The stub imports nothing from `src/`: a test checks this starts `claims.correctionText`. */
+export const STUB_CORRECTION_LEAD = "[The editor checked your answer against what was really done:";
 
 /**
  * `agent-commands` (Lot P5b, D-073): the model's calls are the lines of the user's message, one per
@@ -265,6 +280,7 @@ export const AGENT_SCENARIOS: readonly AgentScenario[] = [
   "agent-problems",
   "agent-commands",
   "agent-licence",
+  "agent-claims",
 ];
 
 /**
@@ -972,6 +988,29 @@ function agentCall(request: ChatRequest): { name: string; args: string } | undef
         ? { name: "list_problems", args: JSON.stringify({ path: target }) }
         : undefined;
     }
+    case "agent-claims": {
+      if (request.lastUserText.startsWith(STUB_CORRECTION_LEAD)) {
+        return step === 0 && request.tools.some((tool) => tool.name === "run_command")
+          ? { name: "run_command", args: JSON.stringify({ command: "npm test" }) }
+          : undefined;
+      }
+      if (step === 0) {
+        return { name: "read_file", args: JSON.stringify({ path: target }) };
+      }
+      const line = firstReadLine(request.lastToolResult);
+      return step === 1 &&
+        line !== undefined &&
+        request.tools.some((tool) => tool.name === "propose_edit")
+        ? {
+            name: "propose_edit",
+            args: JSON.stringify({
+              path: target,
+              old_text: line,
+              new_text: `${line}${STUB_EDIT_SUFFIX}`,
+            }),
+          }
+        : undefined;
+    }
     case "agent-commands": {
       const call = commandScript(request.lastUserText)[step];
       return call?.name === "run_command" &&
@@ -1244,6 +1283,25 @@ function parseChatRequest(text: string): ChatRequest {
   if (agentMarker !== null && typeof named !== "string") {
     request.scenario = AGENT_SCENARIOS.find((scenario) => scenario === agentMarker[1]);
     request.agentPath = agentMarker[2];
+  }
+  // Lot M1: the panel's correction step carries no marker; `agent-claims` goes on through it.
+  if (
+    agentMarker === null &&
+    typeof named !== "string" &&
+    request.lastUserText.startsWith(STUB_CORRECTION_LEAD)
+  ) {
+    const earlier = messages
+      .slice(0, lastRealUser)
+      .filter((message) => message["role"] === "user")
+      .map((message) =>
+        /\[stub:(agent-claims)(?::([^\]\s]{1,200}))?\]/.exec(textOf(message["content"])),
+      )
+      .filter((found) => found !== null)
+      .pop();
+    if (earlier !== undefined) {
+      request.scenario = "agent-claims";
+      request.agentPath = earlier[2];
+    }
   }
   const after = messages.slice(lastRealUser + 1).filter((message) => message["role"] === "tool");
   request.toolMessages = after.length;
@@ -1568,6 +1626,7 @@ async function chat(
     case "agent-problems":
     case "agent-commands":
     case "agent-licence":
+    case "agent-claims":
     case "agent-reason": {
       // Lot P2w: the scenario of the big edit meets the server's guard, as on the real server.
       if (request.scenario === "agent-big-edit" && request.promptChars / 2 > STUB_GUARD_WINDOW) {
@@ -1625,7 +1684,14 @@ async function chat(
               ? request.tools.some((tool) => tool.name === "run_command")
                 ? `${STUB_READ_LEAD} ${request.lastToolResult.split("\n", 1)[0] ?? ""}`
                 : STUB_NO_COMMAND_TEXT
-              : CLOSING_TEXT;
+              : // Lot M1: `agent-claims` claims a test run, then tells the run it was sent back to make.
+                request.scenario === "agent-claims"
+                ? !request.lastUserText.startsWith(STUB_CORRECTION_LEAD)
+                  ? STUB_CLAIM_TEXT
+                  : request.lastToolResult.includes("exit code 0")
+                    ? STUB_CHECKED_TEXT
+                    : STUB_NOT_PASSED_TEXT
+                : CLOSING_TEXT;
       sse(res);
       res.end(
         call === undefined

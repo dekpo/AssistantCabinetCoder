@@ -163,6 +163,11 @@ const edit = (file: string, from: string, to: string): Call => ({
   args: { path: file, old_text: from, new_text: to },
 });
 const DONE: Step = { text: "Done: the tests pass.", finish: "stop" };
+/**
+ * Lot M1 (D-137, the owner's go-ahead of 26 December 2026): an end that claims no check, where a
+ * claimed test run that never happened would now be sent back once in Accept edits.
+ */
+const UNCLAIMED: Step = { text: "Done.", finish: "stop" };
 
 function model(steps: Step[], bodies: ChatBody[]): NonNullable<SessionOptions["send"]> {
   let at = 0;
@@ -349,7 +354,7 @@ describe("Check now", () => {
   });
 
   it("sends /fix-tests with the project's test command as the user's message", async () => {
-    const setup_ = await setup([...change, DONE, [run("npm test")], DONE]);
+    const setup_ = await setup([...change, UNCLAIMED, [run("npm test")], DONE]);
     await send(setup_, "change a");
     const asked = setup_.bodies.length;
     const clicking = setup_.session.receive({ type: "checkNow", turn: 1 });
@@ -389,7 +394,7 @@ describe("Check now", () => {
 
 describe("the model is told nothing more (the measure of D-092)", () => {
   it("ends an answer with unchecked changes without one more request", async () => {
-    const setup_ = await setup([...change, DONE]);
+    const setup_ = await setup([...change, UNCLAIMED]);
     await send(setup_, "change a");
     assert.equal(setup_.bodies.length, 3, "the read, the edit, the end");
     assert.equal(answerOf(setup_.host.state()).check?.verdict, "unchecked");

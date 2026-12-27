@@ -509,19 +509,27 @@ function changedFiles(calls: readonly ToolStep[]): number {
   return files.size;
 }
 
+/** The checks of an answer, split by its last change, and what it changed. */
+interface SplitChecks {
+  files: number;
+  before: Check[];
+  after: Check[];
+  other: AnswerReport["other"];
+}
+
 /**
- * What an answer changed and what was checked after its last change; `undefined` when it changed
- * no file (no line then). `ends`: every command end in the background the conversation holds (an
- * end is kept on the answer that was the last when it came, maybe a later one).
+ * The checks of an answer before and after its last change. With no change: `undefined`, unless
+ * `unchanged` (Lot M1), where every check counts as after it.
  */
-export function answerReport(
+function splitChecks(
   turn: AssistantTurn,
-  ends: readonly BackgroundEnd[] = [],
-  scripts?: ProjectScripts,
-): AnswerReport | undefined {
+  ends: readonly BackgroundEnd[],
+  scripts: ProjectScripts | undefined,
+  unchanged: boolean,
+): SplitChecks | undefined {
   const calls = callsOf(turn);
   const changes = calls.flatMap((call, index) => (isChange(call) ? [index] : []));
-  const lastChange = changes[changes.length - 1];
+  const lastChange = changes[changes.length - 1] ?? (unchanged ? -1 : undefined);
   if (lastChange === undefined) {
     return undefined;
   }
@@ -551,11 +559,49 @@ export function answerReport(
       (index >= lastChange ? after : before).push(check);
     }
   });
-  // The newest check of each kind after the change decides for that kind.
-  const newest = CHECK_KINDS.flatMap((kind) => {
+  return { files, before, after, other };
+}
+
+/** The newest check of each kind among `after`, in the order of `CHECK_KINDS`. */
+function newestOf(after: readonly Check[]): Check[] {
+  return CHECK_KINDS.flatMap((kind) => {
     const found = after.filter((check) => check.kind === kind).pop();
     return found === undefined ? [] : [found];
   });
+}
+
+/**
+ * Lot M1 (D-137): the newest check of each kind after the answer's last change, or among all its
+ * checks when it changed nothing: what the panel holds an answer's claim of a check against.
+ */
+export function newestChecks(
+  turn: AssistantTurn,
+  ends: readonly BackgroundEnd[] = [],
+  scripts?: ProjectScripts,
+): Check[] {
+  return newestOf(splitChecks(turn, ends, scripts, true)?.after ?? []);
+}
+
+/**
+ * What an answer changed and what was checked after its last change; `undefined` when it changed
+ * no file (no line then). `ends`: every command end in the background the conversation holds (an
+ * end is kept on the answer that was the last when it came, maybe a later one). Lot M1: with
+ * `unchanged`, an answer that changed no file gets a report too (`files` 0, every check after),
+ * for the line under an answer that claims changes or checks.
+ */
+export function answerReport(
+  turn: AssistantTurn,
+  ends: readonly BackgroundEnd[] = [],
+  scripts?: ProjectScripts,
+  unchanged = false,
+): AnswerReport | undefined {
+  const split = splitChecks(turn, ends, scripts, unchanged);
+  if (split === undefined) {
+    return undefined;
+  }
+  const { files, before, after, other } = split;
+  // The newest check of each kind after the change decides for that kind.
+  const newest = newestOf(after);
   for (const state of ["failed", "passed", "running", "stopped", "unknown"] as const) {
     const check = newest.find((each) => each.state === state);
     if (check !== undefined) {

@@ -5,7 +5,23 @@
  * redrawn from here when it is shown again. Conversations are saved through the store (decision
  * D-027); nothing of them reaches the log, which gets codes, durations and counts only.
  */
-import { runAgent, type AgentEnd } from "./agent";
+import { MAX_STEPS, runAgent, type AgentDriver, type AgentEnd } from "./agent";
+import {
+  MAX_CLAIM_RETRIES,
+  allowedNames,
+  changedPathsOf,
+  claimsAnything,
+  compareClaims,
+  correctionText,
+  foundNoTest,
+  isAppliedChange,
+  isContradiction,
+  namesWord,
+  readClaims,
+  type ClaimFault,
+  type SeenCheck,
+  type SeenChecks,
+} from "./claims";
 import {
   STATUS_EVERY_MS,
   WindowLine,
@@ -232,6 +248,8 @@ import {
   describeBackgrounded,
   describeCommandEnd,
   describeLastCommand,
+  describeClaims,
+  CLAIMS_PANEL,
   describeReport,
   describeTerminalMark,
   describeTerminalRow,
@@ -378,7 +396,7 @@ import {
 } from "./protocol";
 import type { LanguageService } from "./navigation";
 import { fixComposerText, problemToFix, type EditorProblem, type ProblemSource } from "./problems";
-import { conversationMarkdown, exportDay, exportFileName } from "./export";
+import { conversationMarkdown, exitCodeOf, exportDay, exportFileName } from "./export";
 import { colouredBlocks } from "./highlight";
 import { renderBlocks } from "./render";
 import {
@@ -386,8 +404,10 @@ import {
   checkKindOf,
   isLostToolCall,
   isUnchecked,
+  newestChecks,
   offeredTools,
   parseScripts,
+  type Check,
   type ProjectScripts,
 } from "./report";
 import {
@@ -528,9 +548,11 @@ import {
   MAX_IMAGE_BYTES,
   WorkspaceError,
   imageTypeOf,
+  isOfficeDocument,
   listFolder,
   readWorkspaceText,
   resolvePath,
+  walkFiles,
   type ImageMediaType,
   type WorkspaceFs,
 } from "./workspace";
@@ -7597,350 +7619,484 @@ export class ChatSession {
             lastAsked?.role === "user" ? lastAsked.text : "",
             this.tableLanguage,
           );
-    return runAgent(
-      {
-        send: async (step) => {
-          // Lot P7l (D-120): the step's hooks run once its calls ended, before the next request,
-          // so that the model reads their line in the result of the step's last edit.
-          if (step > 1) {
-            await hooksAfterStep();
-          }
-          // Lot P4d (D-068): the messages queued while the step's tools ran join the answer now,
-          // after their results, before the next request (the reference's rule).
-          if (step > 1) {
-            this.joinQueued(conversation, answer);
-          }
-          if (step > 1) {
-            this.phase = "reading";
-            this.since = this.host.clock();
-            this.beginStep();
-            this.postState();
-          }
-          return this.sendStep(options, conversation, answer, model, controller, step);
-        },
-        recordCalls: (calls, reasoning) => {
-          this.clearTimers();
-          current = recordCalls(conversation, calls, reasoning, this.stepElapsed());
-          this.liveReasoning = "";
-          this.save(conversation);
-        },
-        runCall: async (call: RawToolCall): Promise<ToolOutcome> => {
-          this.phase = "tool";
+    // Lot M1 (D-137): the steps of the answer before the correction step, so the count goes on.
+    let offset = 0;
+    const driver: AgentDriver = {
+      send: async (given) => {
+        const step = given + offset;
+        // Lot P7l (D-120): the step's hooks run once its calls ended, before the next request,
+        // so that the model reads their line in the result of the step's last edit.
+        if (step > 1) {
+          await hooksAfterStep();
+        }
+        // Lot P4d (D-068): the messages queued while the step's tools ran join the answer now,
+        // after their results, before the next request (the reference's rule).
+        if (step > 1) {
+          this.joinQueued(conversation, answer);
+        }
+        if (step > 1) {
+          this.phase = "reading";
+          this.since = this.host.clock();
+          this.beginStep();
           this.postState();
-          const started = this.host.clock();
-          const waitedBefore = this.waited;
-          // Lot P2d: the calls of one step share a part of the window, and at most
-          // `MAX_CALLS_PER_STEP` of them run; the model makes the others in its next step.
-          const position = current.filter((step) => step.status !== undefined).length;
-          // Lot P2w: a call out of proportion with the window is refused before it runs.
-          const bound = this.oversized(model, call);
-          // Lot P7j (D-115): a tool of another program the request offered; any other name so
-          // shaped is an unknown tool.
-          const foreign = isForeignName(call.name)
-            ? this.foreignOffers.find((offer) => offer.name === call.name)
-            : undefined;
-          // Lot P5b: what `read_file` reads is noted, so that a file changed since is known.
-          const noting = Object.assign(Object.create(workspace.fs) as WorkspaceFs, {
-            readFile: async (target: string): Promise<Uint8Array> => {
-              const bytes = await workspace.fs.readFile(target);
-              this.knownFiles.set(`${conversation.id}\n${target}`, digestOfBytes(bytes));
-              return bytes;
-            },
-          });
-          const outcome: ToolOutcome =
-            position >= MAX_CALLS_PER_STEP
+        }
+        return this.sendStep(options, conversation, answer, model, controller, step);
+      },
+      recordCalls: (calls, reasoning) => {
+        this.clearTimers();
+        current = recordCalls(conversation, calls, reasoning, this.stepElapsed());
+        this.liveReasoning = "";
+        this.save(conversation);
+      },
+      runCall: async (call: RawToolCall): Promise<ToolOutcome> => {
+        this.phase = "tool";
+        this.postState();
+        const started = this.host.clock();
+        const waitedBefore = this.waited;
+        // Lot P2d: the calls of one step share a part of the window, and at most
+        // `MAX_CALLS_PER_STEP` of them run; the model makes the others in its next step.
+        const position = current.filter((step) => step.status !== undefined).length;
+        // Lot P2w: a call out of proportion with the window is refused before it runs.
+        const bound = this.oversized(model, call);
+        // Lot P7j (D-115): a tool of another program the request offered; any other name so
+        // shaped is an unknown tool.
+        const foreign = isForeignName(call.name)
+          ? this.foreignOffers.find((offer) => offer.name === call.name)
+          : undefined;
+        // Lot P5b: what `read_file` reads is noted, so that a file changed since is known.
+        const noting = Object.assign(Object.create(workspace.fs) as WorkspaceFs, {
+          readFile: async (target: string): Promise<Uint8Array> => {
+            const bytes = await workspace.fs.readFile(target);
+            this.knownFiles.set(`${conversation.id}\n${target}`, digestOfBytes(bytes));
+            return bytes;
+          },
+        });
+        const outcome: ToolOutcome =
+          position >= MAX_CALLS_PER_STEP
+            ? {
+                status: "failed",
+                result: tooManyCallsResult(MAX_CALLS_PER_STEP),
+                note: TOOL_NOTES.reason("too_many_calls"),
+                reason: "too_many_calls",
+              }
+            : bound !== undefined
               ? {
                   status: "failed",
-                  result: tooManyCallsResult(MAX_CALLS_PER_STEP),
-                  note: TOOL_NOTES.reason("too_many_calls"),
-                  reason: "too_many_calls",
+                  result: oversizedCallResult(call.name, call.arguments.length, bound),
+                  note: TOOL_NOTES.reason("call_too_large"),
+                  reason: "call_too_large",
                 }
-              : bound !== undefined
+              : timesCalled(answer, call) >= REPEAT_LIMIT
                 ? {
                     status: "failed",
-                    result: oversizedCallResult(call.name, call.arguments.length, bound),
-                    note: TOOL_NOTES.reason("call_too_large"),
-                    reason: "call_too_large",
+                    result: REPEATED_RESULT,
+                    note: TOOL_NOTES.reason("repeated_call"),
+                    reason: "repeated_call",
                   }
-                : timesCalled(answer, call) >= REPEAT_LIMIT
-                  ? {
-                      status: "failed",
-                      result: REPEATED_RESULT,
-                      note: TOOL_NOTES.reason("repeated_call"),
-                      reason: "repeated_call",
-                    }
-                  : foreign !== undefined
-                    ? await this.runForeign(
-                        call,
-                        foreign,
-                        conversation,
-                        this.stepResultLimitChars(model, current.length),
-                        signal,
-                      )
-                    : await runToolCall(call.name, call.arguments, {
-                        fs: call.name === "read_file" ? noting : workspace.fs,
-                        roots: workspace.roots(),
-                        proposeEdit: async (proposal) => {
-                          const decision = await this.decideEdit(
-                            call.id,
-                            proposal,
-                            signal,
-                            mode,
-                            conversation,
-                            risks,
-                          );
-                          // Lot P5c: after a review, the edit applied is what it left of it.
-                          const edit =
-                            typeof decision === "object"
-                              ? reviewedEdit(proposal, decision.review)
-                              : decision === "applied" || decision === "applied_at_once"
-                                ? proposal
-                                : undefined;
-                          if (edit !== undefined) {
-                            applied.set(call.id, { edits: [appliedEdit(edit)], parts: false });
-                            // Lot P5b: the agent knows the file as its own edit left it.
-                            await this.noteFile(conversation, proposal.absolute);
-                          }
-                          return decision;
-                        },
-                        // Lot P7f (D-093): deleting, moving, renaming; never in Plan.
-                        ...(filesTool
-                          ? {
-                              fileOperation: async (operation: FileOperation) => {
-                                const decision = await this.decideOperation(
-                                  call.id,
-                                  operation,
-                                  signal,
-                                  mode,
-                                  risks,
-                                );
-                                if (decision === "applied" || decision === "applied_at_once") {
-                                  const records = operationRecords(operation);
-                                  if (records.length > 0) {
-                                    applied.set(call.id, {
-                                      edits: records,
-                                      parts: operation.kind === "rename",
-                                    });
-                                  }
-                                  for (const record of records) {
-                                    if (record.kind !== "delete") {
-                                      await this.noteFile(
-                                        conversation,
-                                        record.to ?? record.absolute,
-                                      );
-                                    }
+                : foreign !== undefined
+                  ? await this.runForeign(
+                      call,
+                      foreign,
+                      conversation,
+                      this.stepResultLimitChars(model, current.length),
+                      signal,
+                    )
+                  : await runToolCall(call.name, call.arguments, {
+                      fs: call.name === "read_file" ? noting : workspace.fs,
+                      roots: workspace.roots(),
+                      proposeEdit: async (proposal) => {
+                        const decision = await this.decideEdit(
+                          call.id,
+                          proposal,
+                          signal,
+                          mode,
+                          conversation,
+                          risks,
+                        );
+                        // Lot P5c: after a review, the edit applied is what it left of it.
+                        const edit =
+                          typeof decision === "object"
+                            ? reviewedEdit(proposal, decision.review)
+                            : decision === "applied" || decision === "applied_at_once"
+                              ? proposal
+                              : undefined;
+                        if (edit !== undefined) {
+                          applied.set(call.id, { edits: [appliedEdit(edit)], parts: false });
+                          // Lot P5b: the agent knows the file as its own edit left it.
+                          await this.noteFile(conversation, proposal.absolute);
+                        }
+                        return decision;
+                      },
+                      // Lot P7f (D-093): deleting, moving, renaming; never in Plan.
+                      ...(filesTool
+                        ? {
+                            fileOperation: async (operation: FileOperation) => {
+                              const decision = await this.decideOperation(
+                                call.id,
+                                operation,
+                                signal,
+                                mode,
+                                risks,
+                              );
+                              if (decision === "applied" || decision === "applied_at_once") {
+                                const records = operationRecords(operation);
+                                if (records.length > 0) {
+                                  applied.set(call.id, {
+                                    edits: records,
+                                    parts: operation.kind === "rename",
+                                  });
+                                }
+                                for (const record of records) {
+                                  if (record.kind !== "delete") {
+                                    await this.noteFile(conversation, record.to ?? record.absolute);
                                   }
                                 }
-                                return decision;
-                              },
-                              ...(workspace.renameSymbol === undefined
-                                ? {}
-                                : { renameSymbol: workspace.renameSymbol.bind(workspace) }),
-                              // Not offered by default (D-093): then an unknown tool.
-                              renameTool: this.offerRename,
-                            }
-                          : {}),
-                        ...(mode === "plan" ? { planMode: true } : {}),
-                        ...(roleAllowed === undefined ? {} : { roleTools: roleAllowed }),
-                        imageTool: this.visionModels.has(model),
-                        maxResultChars: this.stepResultLimitChars(model, current.length),
-                        ...(workspace.language === undefined
-                          ? {}
-                          : { language: workspace.language }),
-                        ...(workspace.desktop === undefined ? {} : { desktop: workspace.desktop }),
-                        ...(workspace.problems === undefined
-                          ? {}
-                          : { problems: workspace.problems, signal }),
-                        // Lot P6c: given even when the tool was not offered (the application was
-                        // closed), so that a call made anyway reads the true reason.
-                        ...(computeTable === undefined
-                          ? {}
-                          : { computeTable, tableTool: this.tableLanguage !== undefined, signal }),
-                        // Lot P7b: the copies this conversation opened, and the way to open one.
-                        ...(workspace.repositories === undefined
-                          ? {}
-                          : {
-                              repositories: {
-                                folder: workspace.repositories.folder,
-                                opened: openedIn(conversation),
-                                ...(this.repositoriesTool()
-                                  ? {
-                                      open: (url: string) =>
-                                        this.openRepository(
-                                          call,
-                                          current.find(
-                                            (each) =>
-                                              each.id === call.id && each.status === undefined,
-                                          ),
-                                          url,
-                                          conversation,
-                                          this.stepResultLimitChars(model, current.length),
-                                          signal,
+                              }
+                              return decision;
+                            },
+                            ...(workspace.renameSymbol === undefined
+                              ? {}
+                              : { renameSymbol: workspace.renameSymbol.bind(workspace) }),
+                            // Not offered by default (D-093): then an unknown tool.
+                            renameTool: this.offerRename,
+                          }
+                        : {}),
+                      ...(mode === "plan" ? { planMode: true } : {}),
+                      ...(roleAllowed === undefined ? {} : { roleTools: roleAllowed }),
+                      imageTool: this.visionModels.has(model),
+                      maxResultChars: this.stepResultLimitChars(model, current.length),
+                      ...(workspace.language === undefined ? {} : { language: workspace.language }),
+                      ...(workspace.desktop === undefined ? {} : { desktop: workspace.desktop }),
+                      ...(workspace.problems === undefined
+                        ? {}
+                        : { problems: workspace.problems, signal }),
+                      // Lot P6c: given even when the tool was not offered (the application was
+                      // closed), so that a call made anyway reads the true reason.
+                      ...(computeTable === undefined
+                        ? {}
+                        : { computeTable, tableTool: this.tableLanguage !== undefined, signal }),
+                      // Lot P7b: the copies this conversation opened, and the way to open one.
+                      ...(workspace.repositories === undefined
+                        ? {}
+                        : {
+                            repositories: {
+                              folder: workspace.repositories.folder,
+                              opened: openedIn(conversation),
+                              ...(this.repositoriesTool()
+                                ? {
+                                    open: (url: string) =>
+                                      this.openRepository(
+                                        call,
+                                        current.find(
+                                          (each) =>
+                                            each.id === call.id && each.status === undefined,
                                         ),
-                                    }
-                                  : {}),
-                              },
-                            }),
-                        // Lot P7d: a web page, once the application read pages for this answer.
-                        ...(this.webTool && workspace.web !== undefined
-                          ? {
-                              readWebPage: (url: string, part: number) =>
-                                this.readWebPage(call, url, part, conversation, signal),
-                            }
-                          : {}),
-                        // Lot P7k: a search, with the option, once the application read pages.
-                        ...(this.searchTool() && workspace.web !== undefined
-                          ? {
-                              searchWeb: (query: string, site: SearchSite) =>
-                                this.searchWeb(call, query, site, conversation, signal),
-                            }
-                          : {}),
-                        // Lot P8b (D-094): the skills offered, those the conversation used (their
-                        // files are read by `skills/<name>/...`), and the bound of a skill's text.
-                        ...(this.offeredSkills().length === 0
-                          ? {}
-                          : {
-                              skills: {
-                                offered: this.offeredSkills(),
-                                opened: skillsUsedIn(conversation, this.offeredSkills()),
-                                maxChars: memoryLimitChars(
-                                  this.windowOf(model),
-                                  GUARD_CHARS_PER_TOKEN,
+                                        url,
+                                        conversation,
+                                        this.stepResultLimitChars(model, current.length),
+                                        signal,
+                                      ),
+                                  }
+                                : {}),
+                            },
+                          }),
+                      // Lot P7d: a web page, once the application read pages for this answer.
+                      ...(this.webTool && workspace.web !== undefined
+                        ? {
+                            readWebPage: (url: string, part: number) =>
+                              this.readWebPage(call, url, part, conversation, signal),
+                          }
+                        : {}),
+                      // Lot P7k: a search, with the option, once the application read pages.
+                      ...(this.searchTool() && workspace.web !== undefined
+                        ? {
+                            searchWeb: (query: string, site: SearchSite) =>
+                              this.searchWeb(call, query, site, conversation, signal),
+                          }
+                        : {}),
+                      // Lot P8b (D-094): the skills offered, those the conversation used (their
+                      // files are read by `skills/<name>/...`), and the bound of a skill's text.
+                      ...(this.offeredSkills().length === 0
+                        ? {}
+                        : {
+                            skills: {
+                              offered: this.offeredSkills(),
+                              opened: skillsUsedIn(conversation, this.offeredSkills()),
+                              maxChars: memoryLimitChars(
+                                this.windowOf(model),
+                                GUARD_CHARS_PER_TOKEN,
+                              ),
+                            },
+                          }),
+                      // Lot P5b: only where the terminal can run commands; otherwise the tool is
+                      // unknown, as it was before.
+                      ...(workspace.commands?.available() === true
+                        ? {
+                            runCommand: (command: string, background?: true) =>
+                              this.runCommand(
+                                call,
+                                current.find(
+                                  (each) => each.id === call.id && each.status === undefined,
                                 ),
-                              },
-                            }),
-                        // Lot P5b: only where the terminal can run commands; otherwise the tool is
-                        // unknown, as it was before.
-                        ...(workspace.commands?.available() === true
-                          ? {
-                              runCommand: (command: string, background?: true) =>
-                                this.runCommand(
-                                  call,
-                                  current.find(
-                                    (each) => each.id === call.id && each.status === undefined,
-                                  ),
-                                  command,
-                                  mode,
-                                  conversation,
-                                  this.stepResultLimitChars(model, current.length),
-                                  signal,
-                                  background,
-                                ),
-                            }
-                          : {}),
-                        // Lot P7g: once a command of this conversation went to the background.
-                        ...(this.background.of(conversation.id).length > 0
-                          ? {
-                              commandOutput: (number: number) =>
-                                this.commandOutput(
-                                  conversation,
-                                  number,
-                                  this.stepResultLimitChars(model, current.length),
-                                ),
-                            }
-                          : {}),
-                        // Lot P8f (D-100): a question with choices, in the modes chosen.
-                        ...(this.questionsTool(mode)
-                          ? {
-                              askUser: (question: Question) =>
-                                this.askUser(call.id, question, answer, current, signal),
-                            }
-                          : {}),
-                      });
-          // Lot P8g (D-102): the rules of the folder of a file read or changed go with the result,
-          // once while they are in sight of the model.
-          if (
-            this.folderRules &&
-            FOLDER_RULES_TOOLS.has(call.name) &&
-            (outcome.status === "done" || outcome.status === "accepted")
-          ) {
-            const rules = await this.folderRulesOf(conversation, call.arguments, model, current);
-            if (rules !== "") {
-              outcome.result = `${outcome.result}\n\n${rules}`;
-            }
+                                command,
+                                mode,
+                                conversation,
+                                this.stepResultLimitChars(model, current.length),
+                                signal,
+                                background,
+                              ),
+                          }
+                        : {}),
+                      // Lot P7g: once a command of this conversation went to the background.
+                      ...(this.background.of(conversation.id).length > 0
+                        ? {
+                            commandOutput: (number: number) =>
+                              this.commandOutput(
+                                conversation,
+                                number,
+                                this.stepResultLimitChars(model, current.length),
+                              ),
+                          }
+                        : {}),
+                      // Lot P8f (D-100): a question with choices, in the modes chosen.
+                      ...(this.questionsTool(mode)
+                        ? {
+                            askUser: (question: Question) =>
+                              this.askUser(call.id, question, answer, current, signal),
+                          }
+                        : {}),
+                    });
+        // Lot P8g (D-102): the rules of the folder of a file read or changed go with the result,
+        // once while they are in sight of the model.
+        if (
+          this.folderRules &&
+          FOLDER_RULES_TOOLS.has(call.name) &&
+          (outcome.status === "done" || outcome.status === "accepted")
+        ) {
+          const rules = await this.folderRulesOf(conversation, call.arguments, model, current);
+          if (rules !== "") {
+            outcome.result = `${outcome.result}\n\n${rules}`;
           }
-          // Lot P2s: the tool's time (without the user's wait) joins its step's time.
-          addRoundTime(conversation, this.host.clock() - started - (this.waited - waitedBefore));
-          this.host.log({
-            call: "tool",
-            durationMs: this.host.clock() - started,
-            tool: toolNamesForLog([call.name])[0],
-            outcome: outcome.status,
-            reason: outcome.reason,
-            via: outcome.source,
-            ...(mode === "manual" ? {} : { mode }),
-            ...(risks.has(call.id) ? { risk: risks.get(call.id) } : {}),
-            ...(outcome.problems === undefined
-              ? {}
-              : { problems: outcome.problems.problems, errors: outcome.problems.errors }),
-            ...(outcome.review ?? {}),
-          });
-          return outcome;
-        },
-        recordOutcome: (call, outcome) => {
-          const step = current.find(
-            (candidate) => candidate.id === call.id && candidate.status === undefined,
-          );
-          if (step !== undefined) {
-            step.result = outcome.result;
-            step.status = outcome.status;
-            step.note = outcome.note;
-            // Lot P5b: how a command that started ended.
-            if (outcome.command !== undefined) {
-              step.command = outcome.command;
-            }
-            // Lot P6d: the changes of an accepted edit that the user refused in its review.
-            if (outcome.review !== undefined && outcome.review.refused > 0) {
-              step.refused = outcome.review.refused;
-            }
-            // Lot P6c: the figures of a calculation, for its card.
-            if (outcome.table !== undefined) {
-              step.table = outcome.table;
-            }
-            // Lot P8f: what the user answered to a question, for its card.
-            if (outcome.answer !== undefined) {
-              step.answer = savedAnswer(outcome.answer);
-            }
-            // Lot P2t: an edit the panel applied can be undone from its line in this session.
-            const records = applied.get(call.id);
-            applied.delete(call.id);
-            const rounds = answer?.steps ?? [];
-            if (records !== undefined && outcome.status === "accepted" && answer !== undefined) {
-              const place = {
-                turn: conversation.turns.indexOf(answer),
-                round: rounds.length - 1,
-                call: current.indexOf(step),
-              };
-              const key = undoKey(conversation.id, place.turn, place.round, place.call);
-              this.keepUndo(key, records.edits);
-              // Lot P2k: and saved with the conversation, so it survives a reload.
-              this.recordCheckpoint(conversation, place, records.edits, records.parts);
-              // Lot P7l: and given to the step's hooks.
-              stepEdits.push({ key, place, edits: records.edits, parts: records.parts, step });
-            }
-            if (outcome.image !== undefined) {
-              // The image goes to the model in a user message after this step's results.
-              const name = nextImageName(conversation, outcome.image.mediaType);
-              const data = Buffer.from(outcome.image.bytes).toString("base64");
-              step.image = {
-                name,
-                mediaType: outcome.image.mediaType,
-                bytes: outcome.image.bytes.length,
-              };
-              this.imageData.set(name, data);
-              this.saveImage(conversation, name, data);
-            }
-          }
-          this.phase = "tool";
-          this.save(conversation);
-          this.postState();
-        },
+        }
+        // Lot P2s: the tool's time (without the user's wait) joins its step's time.
+        addRoundTime(conversation, this.host.clock() - started - (this.waited - waitedBefore));
+        this.host.log({
+          call: "tool",
+          durationMs: this.host.clock() - started,
+          tool: toolNamesForLog([call.name])[0],
+          outcome: outcome.status,
+          reason: outcome.reason,
+          via: outcome.source,
+          ...(mode === "manual" ? {} : { mode }),
+          ...(risks.has(call.id) ? { risk: risks.get(call.id) } : {}),
+          ...(outcome.problems === undefined
+            ? {}
+            : { problems: outcome.problems.problems, errors: outcome.problems.errors }),
+          ...(outcome.review ?? {}),
+        });
+        return outcome;
       },
-      signal,
-    ).then(async (end) => {
-      // Lot P7l: the edits of a step that was the last one (the step limit) still get their hooks.
-      await hooksAfterStep();
-      return end;
+      recordOutcome: (call, outcome) => {
+        const step = current.find(
+          (candidate) => candidate.id === call.id && candidate.status === undefined,
+        );
+        if (step !== undefined) {
+          step.result = outcome.result;
+          step.status = outcome.status;
+          step.note = outcome.note;
+          // Lot P5b: how a command that started ended.
+          if (outcome.command !== undefined) {
+            step.command = outcome.command;
+          }
+          // Lot P6d: the changes of an accepted edit that the user refused in its review.
+          if (outcome.review !== undefined && outcome.review.refused > 0) {
+            step.refused = outcome.review.refused;
+          }
+          // Lot P6c: the figures of a calculation, for its card.
+          if (outcome.table !== undefined) {
+            step.table = outcome.table;
+          }
+          // Lot P8f: what the user answered to a question, for its card.
+          if (outcome.answer !== undefined) {
+            step.answer = savedAnswer(outcome.answer);
+          }
+          // Lot P2t: an edit the panel applied can be undone from its line in this session.
+          const records = applied.get(call.id);
+          applied.delete(call.id);
+          const rounds = answer?.steps ?? [];
+          if (records !== undefined && outcome.status === "accepted" && answer !== undefined) {
+            const place = {
+              turn: conversation.turns.indexOf(answer),
+              round: rounds.length - 1,
+              call: current.indexOf(step),
+            };
+            const key = undoKey(conversation.id, place.turn, place.round, place.call);
+            this.keepUndo(key, records.edits);
+            // Lot P2k: and saved with the conversation, so it survives a reload.
+            this.recordCheckpoint(conversation, place, records.edits, records.parts);
+            // Lot P7l: and given to the step's hooks.
+            stepEdits.push({ key, place, edits: records.edits, parts: records.parts, step });
+          }
+          if (outcome.image !== undefined) {
+            // The image goes to the model in a user message after this step's results.
+            const name = nextImageName(conversation, outcome.image.mediaType);
+            const data = Buffer.from(outcome.image.bytes).toString("base64");
+            step.image = {
+              name,
+              mediaType: outcome.image.mediaType,
+              bytes: outcome.image.bytes.length,
+            };
+            this.imageData.set(name, data);
+            this.saveImage(conversation, name, data);
+          }
+        }
+        this.phase = "tool";
+        this.save(conversation);
+        this.postState();
+      },
+    };
+    const run = (maxSteps: number): Promise<AgentEnd> =>
+      runAgent(driver, signal, maxSteps).then(async (end) => {
+        // Lot P7l: the edits of a step that was the last one (the step limit) still get their hooks.
+        await hooksAfterStep();
+        return end;
+      });
+    return this.loopWithClaims(conversation, mode, signal, run, (steps) => {
+      offset = steps;
+    });
+  }
+
+  // --- Lot M1 (D-137): the answer's claims against what the panel saw ----------------------------
+
+  /**
+   * The agent loop, then the claims check of its final answer: in Accept edits and Auto, an answer
+   * whose claims the steps do not bear out is sent back once (`MAX_CLAIM_RETRIES`) with what the
+   * panel saw, and the loop goes on; the last answer's faults are kept with it, for the line under
+   * it. Manual and Plan only get the line.
+   */
+  private async loopWithClaims(
+    conversation: Conversation,
+    mode: Mode,
+    signal: AbortSignal,
+    run: (maxSteps: number) => Promise<AgentEnd>,
+    continueFrom: (steps: number) => void,
+  ): Promise<AgentEnd> {
+    let end = await run(MAX_STEPS);
+    let faults = await this.claimsAtEnd(conversation, end, mode, signal);
+    let corrected = false;
+    if (
+      faults.length > 0 &&
+      (mode === "edit" || mode === "auto") &&
+      MAX_CLAIM_RETRIES > 0 &&
+      end.steps < MAX_STEPS
+    ) {
+      const answer = pendingAnswer(conversation);
+      recordCalls(conversation, [], end.last.reasoning, this.stepElapsed());
+      const round = answer?.steps?.[answer.steps.length - 1];
+      if (round !== undefined) {
+        round.correction = correctionText(faults);
+        round.claims = faults;
+      }
+      this.logClaims(faults, true);
+      this.save(conversation);
+      continueFrom(end.steps);
+      const again = await run(MAX_STEPS - end.steps);
+      end = {
+        ...again,
+        steps: end.steps + again.steps,
+        toolsRan: end.toolsRan || again.toolsRan,
+      };
+      faults = await this.claimsAtEnd(conversation, end, mode, signal);
+      corrected = true;
+    }
+    const answer = pendingAnswer(conversation);
+    if (answer !== undefined && (faults.length > 0 || corrected)) {
+      answer.claims = corrected ? { faults, corrected: 1 } : { faults };
+    }
+    if (faults.length > 0 || corrected) {
+      this.logClaims(faults, false);
+    }
+    return end;
+  }
+
+  /** `call=claims`: the faults found, by level, and whether the answer was sent back. Counts only. */
+  private logClaims(faults: readonly ClaimFault[], sentBack: boolean): void {
+    this.host.log({
+      call: "claims",
+      durationMs: 0,
+      contradicted: faults.filter(isContradiction).length,
+      unproved: faults.filter((fault) => !isContradiction(fault)).length,
+      ...(sentBack ? { corrected: 1 } : {}),
+    });
+  }
+
+  /**
+   * The faults of the open answer's final text, once its loop ended with a text: none after a
+   * stop, a failure, the step limit or circles. Reads the files the text names and searches the
+   * words it says are gone, within bounds; what cannot be read is not held against it.
+   */
+  private async claimsAtEnd(
+    conversation: Conversation,
+    end: AgentEnd,
+    mode: Mode,
+    signal: AbortSignal,
+  ): Promise<ClaimFault[]> {
+    const answer = pendingAnswer(conversation);
+    if (
+      answer === undefined ||
+      signal.aborted ||
+      end.outcome !== "complete" ||
+      end.stepLimit ||
+      end.circles === true ||
+      answer.text.trim() === ""
+    ) {
+      return [];
+    }
+    const claims = readClaims(answer.text);
+    if (!claimsAnything(claims)) {
+      return [];
+    }
+    const earlier = conversation.turns.filter(
+      (turn): turn is AssistantTurn => turn.role === "assistant" && turn !== answer,
+    );
+    const calls = (answer.steps ?? []).flatMap((round) => round.calls);
+    const allCalls = [...earlier, answer].flatMap((turn) =>
+      (turn.steps ?? []).flatMap((round) => round.calls),
+    );
+    // The whole conversation as one answer: a check after the last change of any answer counts.
+    const merged: AssistantTurn = { ...answer, steps: [{ text: "", calls: allCalls }] };
+    const checks: SeenChecks = {};
+    for (const check of newestChecks(merged, this.backgroundEndsOf(), this.projectScripts)) {
+      if (check.kind === "problems") {
+        continue;
+      }
+      checks[check.kind] = seenCheck(check);
+    }
+    const workspace = this.host.workspace;
+    const userText = userTexts(conversation).join("\n");
+    return compareClaims(claims, {
+      plan: mode === "plan",
+      changes: calls.filter(isAppliedChange).length,
+      changedBefore: earlier.some((turn) =>
+        (turn.steps ?? []).some((round) => round.calls.some(isAppliedChange)),
+      ),
+      changedPaths: changedPathsOf(allCalls),
+      otherCommands: calls.some(
+        (call) =>
+          call.name === RUN_COMMAND &&
+          call.command !== undefined &&
+          checkKindOf(targetOf(call.name, call.arguments), this.projectScripts) === undefined,
+      ),
+      checks,
+      ...(workspace === undefined
+        ? {}
+        : {
+            exists: await filesExist(
+              workspace,
+              claims.files.map((file) => file.path),
+            ),
+            remaining: await wordsLeft(workspace, claims.gone, userText, () => this.host.clock()),
+          }),
     });
   }
 
@@ -8474,7 +8630,21 @@ export class ChatSession {
       if (view.role !== "assistant" || answer?.role !== "assistant" || answer.state === "pending") {
         return;
       }
-      const report = answerReport(answer, ends, this.projectScripts);
+      // Lot M1 (D-137): the claims the steps do not bear out, as they were when the answer ended.
+      const faults = answer.claims?.faults ?? [];
+      if (faults.length > 0) {
+        view.claims = {
+          line: describeClaims(faults),
+          ...(faults.some(isContradiction) ? { contradicted: true as const } : {}),
+        };
+      }
+      // Lot M1: P8a's line also under an answer that changed nothing, when it claims changes or
+      // checks its steps do not bear out (a claim they bear out needs no line).
+      const report =
+        answerReport(answer, ends, this.projectScripts) ??
+        (answer.state === "complete" && faults.length > 0
+          ? answerReport(answer, ends, this.projectScripts, true)
+          : undefined);
       if (report === undefined) {
         return;
       }
@@ -9414,6 +9584,10 @@ export function viewTurn(turn: Turn, awaitingCallId?: string, context: ViewConte
       if (round.joined !== undefined) {
         shown.joined = round.joined;
       }
+      // Lot M1 (D-137): an answer the panel sent back once, and why.
+      if (round.correction !== undefined) {
+        shown.sentBack = `${CLAIMS_PANEL.sentBack} ${describeClaims(round.claims ?? [])}`.trim();
+      }
       return shown;
     });
     // Lot P2s: an answer that took many steps and is no longer coming closes with one line.
@@ -9531,6 +9705,105 @@ function isAnsweredQuestion(call: ViewCall): boolean {
     question.ask === undefined &&
     (question.chosen !== undefined || question.text !== undefined || question.skipped === true)
   );
+}
+
+// --- Lot M1 (D-137): the facts an answer's claims are held against --------------------------------
+
+/** The most files searched for a word the answer says is gone, and for how long. */
+export const MAX_CLAIM_SEARCH_FILES = 5_000;
+export const CLAIM_SEARCH_MS = 5_000;
+/** A file larger than this is not searched for a word. */
+export const MAX_CLAIM_SEARCH_BYTES = 1_000_000;
+
+/** A check of P8a's report as the claims check reads it: a test run that found no test apart. */
+function seenCheck(check: Check): SeenCheck {
+  const code = check.code ?? exitCodeOf(check.note);
+  const known = {
+    ...(check.command === undefined ? {} : { command: check.command }),
+    ...(code === undefined ? {} : { code }),
+  };
+  if (check.state === "failed") {
+    return {
+      state:
+        check.command !== undefined && foundNoTest(check.command, code) ? "none_found" : "failed",
+      ...known,
+    };
+  }
+  return { state: check.state, ...known };
+}
+
+/** Whether each named file exists now; a path that cannot be resolved is left out (not known). */
+async function filesExist(
+  workspace: SessionWorkspace,
+  paths: readonly string[],
+): Promise<Map<string, boolean>> {
+  const known = new Map<string, boolean>();
+  for (const name of paths) {
+    try {
+      const target = await resolvePath(workspace.fs, workspace.roots(), name, true);
+      try {
+        await workspace.fs.stat(target.absolute);
+        known.set(name, true);
+      } catch {
+        known.set(name, false);
+      }
+    } catch {
+      // Outside the workspace, ambiguous between folders: not known, so never held against it.
+    }
+  }
+  return known;
+}
+
+/**
+ * The files of the first folder that still name each word (`claims.namesWord`), the names the
+ * user's own messages wrote apart. A walk cut by its bounds with nothing found says nothing.
+ */
+async function wordsLeft(
+  workspace: SessionWorkspace,
+  words: readonly string[],
+  userText: string,
+  clock: () => number,
+): Promise<Map<string, string[]>> {
+  const left = new Map<string, string[]>();
+  const root = workspace.roots()[0];
+  if (words.length === 0 || root === undefined) {
+    return left;
+  }
+  const deadline = clock() + CLAIM_SEARCH_MS;
+  const walk = await walkFiles(workspace.fs, root, root, MAX_CLAIM_SEARCH_FILES, deadline, clock);
+  let complete = walk.complete;
+  const found = new Map<string, string[]>(words.map((word) => [word, []]));
+  const allowed = new Map(words.map((word) => [word, allowedNames(userText, word)]));
+  for (const file of walk.files) {
+    if (clock() > deadline) {
+      complete = false;
+      break;
+    }
+    if (isOfficeDocument(file.absolute)) {
+      continue;
+    }
+    let text: string;
+    try {
+      const stat = await workspace.fs.stat(file.absolute);
+      if (stat.size > MAX_CLAIM_SEARCH_BYTES) {
+        continue;
+      }
+      text = (await readWorkspaceText(workspace.fs, file.absolute)).text;
+    } catch {
+      continue;
+    }
+    for (const word of words) {
+      if (namesWord(text, word, allowed.get(word) ?? new Set())) {
+        found.get(word)?.push(file.display);
+      }
+    }
+  }
+  for (const [word, files] of found) {
+    if (files.length > 0 || complete) {
+      left.set(word.toLowerCase(), files);
+    }
+  }
+  return left;
 }
 
 /**
