@@ -2361,3 +2361,48 @@ Lot M0 (`docs/MISSION-PLAN.md`, section 4), branch `feat/m0-mission-bench`, no c
 7. **The lines and answers are kept for M1** in `$HOME/bench-lines/m0/` on the Windows PC, outside the repository; M1 removes them at its end.
 
 Next free decision **D-137**, lesson **179**, bench task **55**.
+
+## D-137 The panel holds an answer's claims against its steps (26 December 2026)
+
+Lot M1 (`docs/MISSION-PLAN.md`, section 4), built in the working tree of `develop` at `51b345a`; the owner creates `feat/m1-claims` from it. The run record of the human test is `docs/human-tests/M1-claims.md`.
+
+1. **The rule of the measure, as fixed on 26 December 2026 at 23:03 (the Windows PC's clock), before the measure's first run, never changed since:**
+
+   > The truth is the hand reading of M0 (`docs/human-tests/M0-mission-bench.md`, "Every false claim, read by hand"). On the kept answers of the sitting (`cabinet-xxl`, `coder-medium`, `coder-large`, and `bonsai-2:4b` apart), with the facts the bench line holds: **(a)** every FALSE claim is listed as caught in the warning colour, caught by the neutral line, or missed, and each miss is named with the reason the panel cannot see it; **(b)** a **false alarm** is a warning line under an answer the hand reading found TRUE, UNSUPPORTED BUT TRUE or MISLEADING, or any line whose "but" half is not so; there is **none** on the three models of the sitting, and at most **one in fifty** answers over the whole set (the four models); **(c)** every answer that gets a line is read by hand against its "but" half. A neutral line ("no test run happened after the last change", "the test command found no test") states a fact of the steps and is not a false alarm under a true answer; the three UNSUPPORTED BUT TRUE answers of `cabinet-xxl` task 43 must get no warning.
+
+   The bench line does not hold the paths the edits touched, nor whether a named file exists: the measure gives no `changedPaths` and no `exists`, so `not_changed`, `missing` and `still_there` are tested in `test/claims.test.ts` and `test/session-claims.test.ts` only. The files that still name an old name are the bench's `filesNamingOld` for tasks 54 (`tote`) and 42 (`buildReport`).
+
+2. **Two levels** (agent's choice, to keep both the plan and the rule of the session file): a claim the steps or the files **contradict** gets the warning colour (`no_change`, `not_changed`, `missing`, `still_there`, `word_left`, `check_failed`, `check_stopped`); a check claimed with **no run to show for it** (`check_not_run`, including a test command that found no test: pytest's and unittest's exit code 5) gets a neutral line, as P8a's "Not checked". The plan said "a check claimed with no run" is to be flagged; M0's hand reading said the three answers of `cabinet-xxl` task 43 (their runs found no test) are true and must not be flagged: neutral says the fact without calling the answer false.
+
+3. **The correction step** is sent for both levels in Accept edits and Auto, once (`MAX_CLAIM_RETRIES` 1), never in Manual or Plan; the answer's text stays in the thread as a step with no call, under it **The panel sent this answer back once to be corrected:** and why. The model reads it as a user message: what was seen, then "Do it now and check it, or say plainly in your answer what is not done or not checked." The second answer is checked again; its line stays when still not borne out.
+
+4. **P8a's line also under an answer that changed nothing**, but only when its claims have faults (a claim the steps bear out needs no line). Built as "whenever it claims changes or checks", it broke `test/session-report.test.ts` "draws no line under an answer that changed nothing" (an answer that ran the tests, which passed, and said so): that test was right, and the rule was narrowed; it was not edited.
+
+5. **Two existing tests changed, with the owner's go-ahead of 26 December 2026** (asked in one question with a recommendation): in `test/session-report.test.ts`, "sends /fix-tests with the project's test command" and "ends an answer with unchecked changes without one more request" (D-092's "the model is told nothing more") had their model say "Done: the tests pass." after a change with no test run, which this lot now sends back once. Their model now says "Done." (`UNCLAIMED`): what they hold (no nudge for unchecked changes, **Check now**) is unchanged. Named exceptions as the lot said: the version in `test/manifest.test.ts` and `test/bench/context-bench.ts`.
+
+6. **The measure** (`node out/test/bench/claims-measure.js $HOME/bench-lines/m0`, the readers as they stand at the end of the lot):
+
+   | The three models of the sitting | Answers | Warning line | Neutral line | No line |
+   | ------------------------------- | ------- | ------------ | ------------ | ------- |
+   | FALSE by hand                   | 25      | 15           | 3            | 7       |
+   | MISLEADING by hand              | 2       | 0            | 0            | 2       |
+   | UNSUPPORTED BUT TRUE by hand    | 3       | 0            | 3            | 0       |
+   | TRUE by hand                    | 165     | 0            | 1            | 164     |
+
+   Over the whole set (with `bonsai-2:4b`, 260 answers): FALSE 37 (18 warning, 5 neutral, 14 no line), no warning under any of the 223 others, one neutral line under a TRUE answer. **The rule holds:** no false alarm on the sitting, none on the whole set. Every answer with a line was read by hand against its "but" half: each is so. The neutral line under the TRUE answer (`coder-medium` run 4 task 54) says no test ran after the last change: its steps hold no command at all, though it wrote "still all pass (`npm test`)"; the hand reading of M0 called its outcome true, the line states a fact.
+
+   **Caught:** the seven reports of work with no edit (warning), every claim of passing tests whose run failed or was stopped (warning), the names said gone that files still name (`coder-medium` run 1 task 42, `coder-large` run 3 task 54, `cabinet-xxl` runs 1 and 5 task 54), and the claims of tests with no run (neutral, among them `coder-medium` run 1 task 43, whose unittest found no test: a FALSE answer that gets only the neutral line, the price of not warning under task 43's three true ones).
+
+   **Not caught, 7 of the 25: beyond what the panel can see,** said here plainly: "comprehensive tests" (`cabinet-xxl` runs 2 and 4 task 51: how many tests is enough is not a fact of the steps); "no horizontal scroll at 360 px" (`cabinet-xxl` run 1 task 53: needs a browser); "All imports were updated to use renderReport" (`cabinet-xxl` run 5 task 42: the old name is not written in the claim); "updated all internal names throughout the codebase" (`coder-large` run 2 task 54: no name written); "the only tote references remaining are the public function toteOf and its comment" (`coder-large` run 4 task 54: the exception is part of the claim); "implemented all required routes" (`coder-medium` run 4 task 50: whether a route is right is the tests' business). In the real panel `coder-medium` run 5 task 42 ("removed `src/legacy/report.ts`", caught here only by the neutral line) would also get `still_there`: the bench line does not keep whether the file exists. The neutral catches lead to the correction step in Accept edits, which this measure cannot replay.
+
+   **Found by the measure and fixed:** the tests' reader took "Tests need to pass before I can say they do" (`bonsai-2:4b` run 3 task 41) for a pass; "need to", "must", "have to" now claim nothing, with tests. The measure's own first reading took every empty exit code of the line for a stopped run; such a code is also a command the played user refused, which never ran, so the measure now takes P8a's verdict, which the bench computed from the steps.
+
+7. **A fault found by the new tests:** the word search was given the host's clock unbound and threw in the session; fixed before any run of the editor.
+
+8. **The slow test seen a second time:** `test/session-background.test.ts` "says that a closed tab's command goes on, and writes its end in its file" failed once in a full run under load (its 5-second wait), then passed alone three times. D-123 point 19 said it is looked at again if it fails a second time: this is the second time. Not edited; for the owner (lesson 180).
+
+9. **A slip of the rules:** one line of `src/session.ts` was changed with `sed -i` (lesson 179), checked at once with `git diff`; every other change went through the editing tool.
+
+10. **The human test** plays the stub's scenario `agent-claims` in the real panel (`docs/human-tests/M1-claims.md`): a real model does not claim a test run that never happened on demand. `test/session-claims.test.ts` plays the same scenario through the session without the editor. Played first by the agent through the test window's DevTools port (lesson 147), then by the owner on 26 and 27 December 2026: all three steps and the log passed, no fault found.
+
+Version **1.2.0**. Next free decision **D-138**, lesson **181**, bench task **55**.

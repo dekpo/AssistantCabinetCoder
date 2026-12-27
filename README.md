@@ -6,7 +6,7 @@ A coding agent for VS Code that works with the models of your own **Assistant Ca
 
 **From the Extensions view** (the usual way): open the Extensions view (**Ctrl+Shift+X**, **Cmd+Shift+X** on macOS), search for **Assistant Cabinet Coder**, and choose **Install**. VS Code finds it in the **Visual Studio Marketplace**; Cursor, VSCodium, Windsurf and the other editors built on VS Code find it in **Open VSX**. The publisher is `assistantcabinet`, in both. Open VSX ranks its results by downloads, so in the editors that use it (Cursor, VSCodium, Windsurf) search for `assistantcabinet`, or for the identifier `assistantcabinet.assistant-cabinet-coder`.
 
-**Without a store**, from the package file: in the Extensions view open the `...` menu, choose **Install from VSIX...** and pick `assistant-cabinet-coder-1.1.0.vsix`. To build that file yourself from this repository:
+**Without a store**, from the package file: in the Extensions view open the `...` menu, choose **Install from VSIX...** and pick `assistant-cabinet-coder-1.2.0.vsix`. To build that file yourself from this repository:
 
 ```bash
 npm ci
@@ -399,7 +399,16 @@ It needs VS Code's **shell integration** (on by default with zsh and bash, and p
 - **Not checked**: no test, build or lint ran after the last change. A command the panel does not recognise is named as a command, never as a test.
 - **Not checked yet** for a command still running in the background, and **not checked** for one that was stopped or whose end the panel did not see. Such an end is never said to have passed.
 
-Tests, builds and type checks, lints, and the editor's problems count as checks; they are recognised by their words (`npm test`, `pytest`, `cargo test`, `go test`, `tsc`, `eslint`...) and by your `package.json` scripts. No line appears when the answer changed nothing. When the last answer's change was not checked, **Check now** puts `/fix-tests` and your project's test command in a message and sends it, as if you had typed it; nothing is sent without that click.
+Tests, builds and type checks, lints, and the editor's problems count as checks; they are recognised by their words (`npm test`, `pytest`, `cargo test`, `go test`, `tsc`, `eslint`...) and by your `package.json` scripts. No line appears when the answer changed nothing, unless it claims changes or checks that its steps do not show (below). When the last answer's change was not checked, **Check now** puts `/fix-tests` and your project's test command in a message and sends it, as if you had typed it; nothing is sent without that click.
+
+**What the answer claims** (1.2.0). The panel also reads what the answer says it did, in English and in French, and holds it against what really happened. A sentence in the future, the conditional, a question or a negation claims nothing. When a claim is not borne out, one line under the answer says so in its own words, for example _This answer says the tests pass, but the last test run after the last change failed (npm test, exit code 1)._ It is in the warning colour when the steps contradict the claim:
+
+- changes reported while no change was applied in this answer;
+- a file said changed that no applied change touched, a file it says it worked on that does not exist, a file said deleted that is still there;
+- an old name said gone ("renamed every occurrence of tote") that files of the project still name (the names your own message asked to keep are not counted);
+- tests, a build or a lint said to pass whose last run after the last change failed, was stopped or did not end.
+
+It is neutral when the claim may be true but nothing shows it: tests said to pass with no run after the last change, or a test command that found no test. In **Accept edits** and **Auto**, such an answer is sent back to the model **once**, with what the panel saw, so that it does the work or says plainly what is not done; the step shows **The panel sent this answer back once to be corrected:** and why, and the next answer is checked again (its line stays if it is still not borne out). **Manual** and **Plan** only get the line. The claims check reads no file outside the workspace, searches at most 5 000 files for 5 seconds, and writes only counts to the log.
 
 **Deleting, moving and renaming** (0.34.0). Besides its edits, the agent has two tools that change files:
 

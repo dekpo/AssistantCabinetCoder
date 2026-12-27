@@ -15,6 +15,14 @@ Branch: `feat/m2-ledger`, from `develop` after M1's merge. Version **1.3.0**. Es
 7. **The card** in the panel (`ViewState.mission`): each requirement and its state; webview messages `missionApprove`, `missionEdit`, `missionDefer`, `missionShow`, validated by `protocol.ts`; keyboard and screen readers as P8j's rules.
 8. **The measure:** tasks 50 to 54 with the ledger on (`--arm ledger`, M1 on too), against M0 and M1; the extra request's cost per message on tasks 38 to 45. The rule, written before the runs: omissions fall, and no model loses more than one run of five on tasks 38 to 45.
 
+## What M1 left for M2 (aligned on 26 December 2026, D-137)
+
+- **The claims check is in place** (`src/claims.ts`, `session.loopWithClaims`): when an answer ends, its claims are held against the steps, the line goes under it, and in Accept edits and Auto it is sent back once. A mission's final answer goes through it as any answer. The ledger's own states (`verified` never set by the model) are the stronger form of the same rule: a requirement the panel did not see checked is not met, whatever the answer says.
+- **What M1 cannot see, and the ledger can:** precise claims about the content of the work ("comprehensive tests", "all required routes", "every internal name") were missed by M1's measure (7 of the 25 FALSE of M0, D-137 point 6). A requirement written in the ledger and checked one by one is where they are caught: the measure of M2 should count them again.
+- **A correction step is a step with no call whose `correction` the model reads as a user message** (`conversation.roundMessages`); the mission state of task 5 must be added to the request in the same way for that step too. `test/session-claims.test.ts` shows how to script a model for it; the stub's `agent-claims` goes on through a correction message.
+- **Search the existing tests first** (lesson 180): the scripted closing texts (`DONE`, the stub's closing texts) and the counts of requests (`bodies.length`) that an extra request of the decomposition would change, and ask for every exception at once.
+- **Next free numbers:** decision D-138, lesson 181, bench task 55. The kept answers of M0 were removed at the end of M1 (D-079): M2's measure runs the missions again.
+
 ## Done means
 
 As every lot: tests, the full suite, lint and format, the decision and lessons, the human test `docs/human-tests/M2-ledger.md` (a mission of four requirements approved in the real panel, a reload in the middle, a fork, a rewind), the measure's table, `SESSION-M3-verification.md` aligned, cleanup, git commands.
