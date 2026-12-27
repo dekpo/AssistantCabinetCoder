@@ -17,6 +17,15 @@ Branch: `feat/m3-verification`, from `develop` after M2's merge. Version **1.4.0
 9. **`docs/SECURITY.md`** gains the new path (a project's script run without a click) and its guard (Workspace Trust, exact commands only), with a test of the guard.
 10. **The measure:** tasks 50 to 54 with `--arm verify` (M1, M2, M3), against M2. The rule, written before the runs, in the decision.
 
+## What M2 left for M3 (aligned on 27 December 2026, D-138)
+
+- **The ledger is in place** (`src/ledger.ts`, `session.missionBefore`, `missionPart`, `missionAfter`): a mission per message with the tools, its requirements with `verification: []` and `evidence: []`, the rules already tested (`setRequirementState` refuses `verified` without an engine and a proof, `hasProof`, `addEvidence` bounded to `MAX_EVIDENCE`, `evidenceLine`). M3 fills `verification` and `evidence`, and is the only caller that may set `verified` (actor `engine`).
+- **Where to hook the runs:** `missionAfter` ends a mission today (`implemented` from the applied edits, then `done` or `stopped`). The checks of a requirement belong between the last step and that end, and the baseline before the first step of a running mission (`missionBefore` is where a mission starts: on Start, Carry out, or at once below three requirements).
+- **The mission state already carries each requirement's last evidence** (`Last check: ...`) and the card's Details show every evidence line (`ViewRequirement.shown.checks`): the text exists, the engine only has to write the evidence.
+- **The bench's arm:** `--arm ledger` exists; add `verify` beside it in `test/bench/context-bench.ts` (the check at the start of the run refuses any other word). The played user clicks Start for three requirements or more.
+- **The measure of M2** (D-138 point 1) is in its decision; its lines and answers, if kept for M3, are in `$HOME/bench-lines/m2/` on the Windows PC.
+- **Next free numbers:** decision D-139, lesson 183, bench task 55.
+
 ## Done means
 
 As every lot: tests, the full suite, lint and format, the decision and lessons, the human test `docs/human-tests/M3-verification.md` (a project whose test fails before and passes after, a project with no test command, an untrusted folder that asks, a stopped run shown as interrupted), the measure's table, `SESSION-M4-orchestrator.md` aligned, cleanup, git commands.

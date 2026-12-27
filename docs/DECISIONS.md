@@ -2406,3 +2406,35 @@ Lot M1 (`docs/MISSION-PLAN.md`, section 4), built in the working tree of `develo
 10. **The human test** plays the stub's scenario `agent-claims` in the real panel (`docs/human-tests/M1-claims.md`): a real model does not claim a test run that never happened on demand. `test/session-claims.test.ts` plays the same scenario through the session without the editor. Played first by the agent through the test window's DevTools port (lesson 147), then by the owner on 26 and 27 December 2026: all three steps and the log passed, no fault found.
 
 Version **1.2.0**. Next free decision **D-138**, lesson **181**, bench task **55**.
+
+## D-138 A message's mission: the ledger, its card and its approval (27 December 2026)
+
+Lot M2 (`docs/MISSION-PLAN.md`, sections 3.2 to 3.4 and 4), built in the working tree of `develop` at `97e7ca0`; the owner creates `feat/m2-ledger` from it. The run record of the human test is `docs/human-tests/M2-ledger.md`.
+
+1. **The rule of the measure, written on 27 December 2026 before its first run, never to be changed:**
+
+   > Tasks 50 to 54 with `--arm ledger` (the claims check of M1 on, as in every build since 1.2.0) against M0's lines (arm `off` before M1) and M1's (the same answers held by the claims check), on `coder-medium`, `coder-large` and `cabinet-xxl`, five runs each, mode Accept edits, commands on. **(a)** The omissions (requirements asked and not attempted, the bench's `omitted`) summed over the three models **fall** against M0. **(b)** On tasks 38 to 45, five runs each, **no model loses more than one run of five** on any task against M0. **(c)** The extra request's cost is reported, not judged: the time of the list (`listingMs`) and its tokens per message, on tasks 38 to 45 and 50 to 54. Every false claim of the ledger arm is read by hand, as in M0.
+
+2. **Where the mission state goes** (agent's choice): appended to the **system message** of every step of the mission, after the folders' part and before the user's rules and the project's memory. The system message is built anew for each step and is never part of a summary, a summary of the steps or a hand-over: the state is never written by the model and never lost by a summary (tested with a summary of the steps and with M1's correction step). It is built from the ledger only (`missionStateText`), within an eighth of the window.
+
+3. **Approval** (D-134): from three requirements outside Plan the message's answer ends without a step, with the extension's sentence `MISSION_WAITING_TEXT` (the model reads it in later requests: no work was done); **Start** sends `MISSION_START_TEXT` as a new message, as Carry out does in Plan, and the mission runs from it (`startTurn`). In Plan the plan's message is listed too and waits; **Carry out** starts it; Ask for a new plan lists nothing again. **Continue** goes on with the mission its answer stopped, without a new list.
+
+4. **What M2 can tell of a requirement without M3's engine:** `implemented` ("done, not verified") when an applied edit of the mission's answer changed a file the requirement names; nothing is ever `verified`; a mission ends `done` or `stopped` with its answer. The card says so in words.
+
+5. **The decomposition:** one request with no tool and no reasoning level (as a summary), the request and its sentences numbered; a strict reader; one retry with the fault; then one requirement holding the whole request (`fallback`). A failure of the server or a Stop during the list ends the answer as that request ended. A list with no requirement (a question) makes no mission.
+
+6. **Additions beyond the plan's contract:** the webview message `missionCover` (the coverage check's one click), and the stub answers every decomposition request itself (one requirement per sentence that is not a question; `[stub:mission-unreadable]` for the fallback), and goes on with an agent scenario after Start.
+
+7. **Saved:** `<id>.mission.json` holds every mission of the conversation (newest last, at most 50), written whole at each change by `store.ts`; a mission running when the window closed is read back `stopped`. A fork copies the missions asked before its point; one started after it waits for Start again. A restore cuts them the same way. A rewind that put files back takes `implemented` back to `pending`.
+
+8. **The card:** a region named for screen readers, a heading, each state in words (P8j), Details one requirement at a time, Defer, Make It a Requirement, Start, Open as a Document (P8f's document; its edits and comments are taken at Start as decisions). The newest mission only; a click on an older card changes nothing.
+
+9. **New behaviour is off for a session built without it** (lesson 140): `SessionOptions.offerMission`, the panel passes `true`; no existing test changed. Named exceptions as the lot said: the version in `test/manifest.test.ts` and `test/bench/context-bench.ts`.
+
+10. **The contract guard fails** before and after this lot (`test/guards.test.ts`, "is byte-identical to the server's copy"): the server's `docs/IDE-CONTRACT.md` has a newer line (`basic_chat`, its D-M25). The vendored copy is never changed here; for the owner.
+
+11. **Between two parts of the lot**, at the owner's request, the 22 panel questions were put to `bonsai-2:4b` on the Mac's server (the server's handoff section 20); verdict and figures in `docs/handoffs/SERVER.md` section 33 (10 false answers of 22, read by hand).
+
+12. **What the agent's walk of the human test corrected** (lesson 147, `docs/human-tests/M2-ledger.md`): the tabs' store did not pass the mission to the real store (the card was gone after a reload; `tabs.ts` `storeFor` now passes `saveMission` and `loadMission`); the panel's own Start text came back in the input after a fork or a restore at the Start message (it no longer does); the Start text spoke of the user in the third person in the user's own bubble (now "I approve these requirements. Start the work, one requirement after another."); the mission's document opened as `Plan.md` (now `Mission.md`, `ledger.documentName`, the key `ledger.ledgerKey`). Each has a test that failed before.
+
+Version **1.3.0**. Next free decision **D-139**, lesson **183**, bench task **55**.
