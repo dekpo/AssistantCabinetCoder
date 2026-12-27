@@ -2819,6 +2819,10 @@
     if (typeof round.sentBack === "string" && round.sentBack !== "") {
       into.append(el("div", "table-warning sent-back", round.sentBack));
     }
+    // Lot M3: the panel ran the new tests of a mission, then asked for the implementation.
+    if (typeof round.nextStep === "string" && round.nextStep !== "") {
+      into.append(el("div", "mission-note next-step", round.nextStep));
+    }
     // Lot P4d: the user's message that joined the answer after this step, where it came in.
     if (typeof round.joined === "string" && round.joined !== "") {
       const joined = el("div", "joined");
@@ -3226,6 +3230,10 @@
       if (typeof requirement.note === "string") {
         item.append(el("div", "requirement-note", requirement.note));
       }
+      // Lot M3: the requirement's newest check, in sight without Details.
+      if (typeof requirement.check === "string" && requirement.check !== "") {
+        item.append(el("div", "requirement-check", requirement.check));
+      }
       const actions = el("div", "requirement-actions");
       const details = el(
         "button",
@@ -3279,6 +3287,14 @@
       list.append(item);
     }
     card.append(list);
+    // Lot M3: the engine's lines about the whole mission, one line each.
+    if (Array.isArray(mission.facts)) {
+      for (const fact of mission.facts) {
+        if (typeof fact === "string" && fact !== "") {
+          card.append(el("div", "mission-fact", fact));
+        }
+      }
+    }
     if (Array.isArray(mission.uncovered) && mission.uncovered.length > 0) {
       const uncovered = el("div", "mission-uncovered");
       uncovered.append(el("div", "mission-uncovered-lead", label("missionUncovered")));

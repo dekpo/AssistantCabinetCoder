@@ -582,6 +582,11 @@ interface Commanding {
   answered?: number;
   /** Lot P8c: a real task runs; its accepted commands run as `real-tasks.acceptedCommand` says. */
   real?: true;
+  /**
+   * Lot M3 (D-139): the played user clicked Run and its command has not started yet; a run the
+   * verification engine starts by itself never writes its code on a card.
+   */
+  clicked?: true;
 }
 
 /**
@@ -604,9 +609,10 @@ function playedTerminal(commanding: Commanding): CommandRunner {
       }
       const run = words === undefined ? runProjectTests(folder) : runIn(folder, words);
       const asked = commanding.played.at(-1);
-      if (commanding.real === true && asked !== undefined) {
+      if (commanding.real === true && asked !== undefined && commanding.clicked === true) {
         asked.code = run.code;
       }
+      delete commanding.clicked;
       onOutput(run.output);
       const end: CommandEnd =
         run.code === null ? { kind: "timeout", ended: true } : { kind: "exit", code: run.code };
@@ -636,6 +642,9 @@ function answerCard(
     // Lot P8c: the played user runs a test command and rejects any other; it runs on the click.
     const outcome = acceptedCommand(card.text) === undefined ? "rejected" : "run";
     commanding.played.push({ command: card.text, outcome });
+    if (outcome === "run") {
+      commanding.clicked = true;
+    }
     return { type: outcome === "run" ? "commandRun" : "commandReject", ask: card.ask };
   }
   const { played } = playCommand(
@@ -654,7 +663,7 @@ function desktopEngine(): TableEngine {
       openChannel({
         places: desktopChannelPlaces(process.platform, process.env),
         platform: process.platform,
-        extensionVersion: "1.3.0",
+        extensionVersion: "1.4.0",
         readText: (file) => readTextFile(file),
         ...(openMs === undefined ? {} : { openMs }),
       }),
@@ -688,15 +697,30 @@ function listingOf(records: readonly CallRecord[]): {
   listed?: number;
   listingMs?: number;
   listingFallback?: true;
+  engineVerified?: number;
+  checks?: Record<string, number>;
 } {
   const listing = records.find((record) => record.call === "mission");
   if (listing === undefined) {
     return {};
   }
+  // Lot M3 (D-139): the requirements the engine called verified (the mission's last line), and
+  // the outcomes of its runs, by outcome (`call=verify`, counts only).
+  const ended = records.filter((record) => record.call === "mission").at(-1);
+  const checks: Record<string, number> = {};
+  for (const record of records) {
+    if (record.call === "verify" && record.outcome !== undefined) {
+      checks[record.outcome] = (checks[record.outcome] ?? 0) + 1;
+    }
+  }
   return {
     listed: listing.requirements ?? 0,
     listingMs: listing.durationMs,
     ...(listing.fallback === 1 ? { listingFallback: true as const } : {}),
+    ...(ended !== listing && ended?.verified !== undefined
+      ? { engineVerified: ended.verified }
+      : {}),
+    ...(Object.keys(checks).length > 0 ? { checks } : {}),
   };
 }
 
@@ -891,11 +915,15 @@ async function main(): Promise<void> {
     throw new Error("Tasks 38 to 45 and 50 to 54 run with --mode edit --commands on --rename off.");
   }
   // Lot M0 (D-136): the mission plan's arms. `off` is the panel as it ships (the claims check of
-  // M1 included since 1.2.0); Lot M2 (D-138) adds `ledger`, the mission ledger on; `full` comes
-  // with lot M4.
+  // M1 included since 1.2.0); Lot M2 (D-138) adds `ledger`, the mission ledger on; Lot M3 (D-139)
+  // `verify`, the ledger with its verification engine (since 1.4.0 the engine runs whenever the
+  // ledger is on, so `ledger` and `verify` are the same session: the arm names the measure, and M2's
+  // own line stays the one measured with 1.3.0); `full` comes with lot M4.
   const missionArm = values.arm;
-  if (missionArm !== "off" && missionArm !== "ledger") {
-    throw new Error("--arm takes off or ledger: the mission plan's arm full is not built yet.");
+  if (missionArm !== "off" && missionArm !== "ledger" && missionArm !== "verify") {
+    throw new Error(
+      "--arm takes off, ledger or verify: the mission plan's arm full is not built yet.",
+    );
   }
   const roots = { current: path.resolve(serverCopy) };
   const listed = await getModels({ baseUrl, timeoutSeconds: 60 });
@@ -1068,8 +1096,8 @@ async function main(): Promise<void> {
     // Lot P7f: `rename_symbol` is offered only with `--rename on` (the panel never, D-093).
     offerRename: rename === "on",
     offerQuestions: questions,
-    // Lot M2 (D-138): the mission ledger, with `--arm ledger` only.
-    offerMission: missionArm === "ledger",
+    // Lot M2 (D-138): the mission ledger, with `--arm ledger`; Lot M3 (D-139) with `--arm verify`.
+    offerMission: missionArm === "ledger" || missionArm === "verify",
   });
   holder.session = session;
   await session.refreshModels();

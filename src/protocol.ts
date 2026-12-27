@@ -979,6 +979,11 @@ export interface ViewRound {
    * what its claims came to (`messages.describeClaims`).
    */
   sentBack?: string;
+  /**
+   * Lot M3 (D-139): this step ended a mission's test step; the line says the panel ran the new
+   * tests, then asked for the implementation (`messages.VERIFY_PANEL.nextStep`).
+   */
+  nextStep?: string;
 }
 
 /**
@@ -1276,6 +1281,11 @@ export interface ViewMission {
   requirements: ViewRequirement[];
   /** The sentences no requirement covers, each with Make It a Requirement while that may help. */
   uncovered?: { index: number; text: string; cover?: true }[];
+  /**
+   * Lot M3 (D-139): the engine's lines about the whole mission (its baseline, a regression, the
+   * files changed outside it, no test command), one line each.
+   */
+  facts?: string[];
 }
 
 /** Lot M2: one line of the mission card. */
@@ -1291,6 +1301,8 @@ export interface ViewRequirement {
   note?: string;
   /** Defer is offered. */
   defer?: true;
+  /** Lot M3 (D-139): the requirement's newest check in one line, shown without Details. */
+  check?: string;
   /** The details asked with Details (one requirement at a time). */
   shown?: { doneWhen: string[]; files: string[]; checks: string[] };
 }

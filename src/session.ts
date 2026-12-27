@@ -253,6 +253,7 @@ import {
   describeMission,
   LEDGER_DOCUMENT,
   MISSION_PANEL,
+  VERIFY_PANEL,
   REQUIREMENT_STATE_WORDS,
   describeReport,
   describeTerminalMark,
@@ -400,7 +401,14 @@ import {
   type WebviewMessage,
 } from "./protocol";
 import type { LanguageService } from "./navigation";
-import { fixComposerText, problemToFix, type EditorProblem, type ProblemSource } from "./problems";
+import {
+  PROBLEMS_SETTLE_MS,
+  PROBLEMS_WAIT_MS,
+  fixComposerText,
+  problemToFix,
+  type EditorProblem,
+  type ProblemSource,
+} from "./problems";
 import { conversationMarkdown, exitCodeOf, exportDay, exportFileName } from "./export";
 import { colouredBlocks } from "./highlight";
 import { renderBlocks } from "./render";
@@ -441,6 +449,7 @@ import {
   evidenceLine,
   ledgerDocument,
   ledgerKey,
+  lowestLevel,
   markImplemented,
   missionLimitChars,
   missionStateText,
@@ -453,8 +462,51 @@ import {
   wholeRequest,
   type DecompositionFault,
   type DecompositionReading,
+  type Evidence,
   type Mission,
 } from "./ledger";
+import {
+  NOT_RUN_REASONS,
+  NO_TEST_WRITTEN_TEXT,
+  PROFILE_FILES,
+  PROFILE_MARKS,
+  afterLaterEdits,
+  beforeEvidence,
+  definitionChanged,
+  engineChecks,
+  fileEvidence,
+  implementationText,
+  isDocPath,
+  missionFacts,
+  shownEvidence,
+  noRunEvidence,
+  outsideOf,
+  plannedCommands,
+  plannedFor,
+  profileCommand,
+  readProfile,
+  runEvidence,
+  samePath,
+  stepRefusal,
+  stepText,
+  testFilesOf,
+  testFirstRequirements,
+  testsChangedOf,
+  touchedDefinitions,
+  unattendedRefusal,
+  withEvidence,
+  withPlans,
+  withTestFiles,
+  withVerdicts,
+  withoutTestFirst,
+  type ChangedFile,
+  type CheckRun,
+  type MissionStep,
+  type Profile,
+  type ProjectFacts,
+  type StepRefusal,
+  type UnattendedRefusal,
+} from "./verify";
 import {
   MAX_PLAN_CHARS,
   isChanged,
@@ -1378,6 +1430,22 @@ export class ChatSession {
   private startsMission: number | undefined;
   private skipMission = false;
   private missionShown: string | undefined;
+  /**
+   * Lot M3 (D-139): the running mission's files that do not exist yet (step 0, for the mission
+   * state); the step of its answer ("fails before, passes after") and its instruction; the files
+   * its work changed, as the changes were applied; the check that runs now (the activity line);
+   * the time of the newest evidence (each later than the one before).
+   */
+  private missionMissing: { id: string; files: Set<string> } | undefined;
+  private missionStep: { id: string; step: MissionStep; text: string } | undefined;
+  private missionChanged: { id: string; files: ChangedFile[] } | undefined;
+  private checking: string | undefined;
+  private evidenceClock = 0;
+  /**
+   * Lot M3 (D-139): the profile files an applied change of the open mission's conversation touched
+   * before its work began: their commands do not run without a click (`verify.touchedDefinitions`).
+   */
+  private definitionsTouched: ReadonlySet<string> = new Set();
   private backgroundTimer: ReturnType<typeof setTimeout> | undefined;
   /**
    * Lot P5b: the digest of each file as the agent last read or wrote it, by conversation and path,
@@ -2600,7 +2668,15 @@ export class ChatSession {
           message.turn === this.current.turns.length - 1 &&
           turn?.role === "assistant" &&
           turn.state !== "pending" &&
-          isUnchecked(answerReport(turn, this.backgroundEndsOf(), this.projectScripts))
+          isUnchecked(
+            answerReport(
+              turn,
+              this.backgroundEndsOf(),
+              this.projectScripts,
+              false,
+              this.engineChecksOf(message.turn),
+            ),
+          )
         ) {
           await this.sendMessage(this.checkNowText());
         }
@@ -4859,6 +4935,25 @@ export class ChatSession {
     return this.missions.id === conversation.id ? this.missions.list : [];
   }
 
+  /**
+   * Lot M3 (D-139): the engine's runs that stand after the mission's last change, as checks of the
+   * answer at `index`, only when it is the mission's newest answer (the one the engine checked).
+   */
+  private engineChecksOf(index: number): Check[] {
+    const answer = this.current.turns[index];
+    if (answer?.role !== "assistant" || answer.mission === undefined) {
+      return [];
+    }
+    const newer = this.current.turns
+      .slice(index + 1)
+      .some((turn) => turn.role === "assistant" && turn.mission === answer.mission);
+    const mission = this.missionsOf(this.current).find((each) => each.turn === answer.mission);
+    if (newer || mission === undefined) {
+      return [];
+    }
+    return engineChecks(mission, (command) => checkKindOf(command, this.projectScripts));
+  }
+
   /** The conversation's missions become `list`, saved in the background after the saves before. */
   private setMissions(conversation: Conversation, list: Mission[]): void {
     this.missions = { id: conversation.id, list };
@@ -4927,7 +5022,29 @@ export class ChatSession {
     if (mission === undefined) {
       return "";
     }
-    return `\n\n${missionStateText(mission, missionLimitChars(this.windowOf(model), GUARD_CHARS_PER_TOKEN))}`;
+    const missing =
+      this.missionMissing?.id === mission.id ? this.missionMissing.files : new Set<string>();
+    const step = this.missionStep?.id === mission.id ? `\n\n${this.missionStep.text}` : "";
+    return `\n\n${missionStateText(mission, missionLimitChars(this.windowOf(model), GUARD_CHARS_PER_TOKEN), missing)}${step}`;
+  }
+
+  /**
+   * Lot M3, step 0 (D-139): which of the running mission's files do not exist yet, read before
+   * each step, so that the mission state says to create them. What cannot be told is not said.
+   */
+  private async noteMissionFiles(conversation: Conversation): Promise<void> {
+    const mission = this.runningMission(conversation);
+    const workspace = this.host.workspace;
+    if (mission === undefined || workspace === undefined) {
+      this.missionMissing = undefined;
+      return;
+    }
+    const paths = [...new Set(mission.requirements.flatMap((requirement) => requirement.files))];
+    const known = await filesExist(workspace, paths);
+    this.missionMissing = {
+      id: mission.id,
+      files: new Set(paths.filter((path) => known.get(path) === false)),
+    };
   }
 
   /**
@@ -5001,12 +5118,16 @@ export class ChatSession {
     let reading: DecompositionReading | undefined;
     let last: ChatResult | undefined;
     let tries = 0;
+    // Lot M3, step 0 (D-139): the lowest level the model's card offers; a refusal of the level
+    // sends the same try again without it, once.
+    let effort = lowestLevel(choosableLevels(this.reasoningCards.get(model)));
     while (tries < MAX_DECOMPOSITION_TRIES) {
       tries += 1;
       let written = "";
+      const sentEffort = effort;
       last = await this.send(
         options,
-        decompositionBody(model, text, sentences, retry),
+        decompositionBody(model, text, sentences, retry, sentEffort),
         {
           onFirstEvent: () => undefined,
           onText: (delta) => {
@@ -5017,6 +5138,16 @@ export class ChatSession {
         (record) => this.host.log(record),
         () => this.host.clock(),
       );
+      if (
+        sentEffort !== undefined &&
+        last.outcome === "failed" &&
+        last.code === "invalid_request" &&
+        !controller.signal.aborted
+      ) {
+        effort = undefined;
+        tries -= 1;
+        continue;
+      }
       if (last.outcome !== "complete") {
         break;
       }
@@ -5076,8 +5207,10 @@ export class ChatSession {
 
   /**
    * When a mission's answer ended: a requirement whose named files an applied edit of the answer
-   * changed is `implemented` (done, not verified: nothing verifies before lot M3), and the mission
-   * is `done`, or `stopped` when the answer was stopped or failed. One log line of counts.
+   * changed is `implemented` (done, not verified; lot M3's engine verified what its checks proved
+   * before this), and the mission is `done`, or `stopped` when the answer was stopped or failed.
+   * One log line of counts. Lot M3 (D-139): an answer outside the mission that changed files makes
+   * the newest mission's evidence older than the last edit (`verified` back to `implemented`).
    */
   private missionAfter(
     conversation: Conversation,
@@ -5085,10 +5218,21 @@ export class ChatSession {
     outcome: ChatResult["outcome"],
   ): void {
     const mission = this.runningMission(conversation);
-    if (mission === undefined || ended === undefined) {
+    if (ended === undefined) {
       return;
     }
     const calls = (ended.steps ?? []).flatMap((round) => round.calls);
+    if (mission === undefined) {
+      const newest = this.newestMission(conversation);
+      if (
+        newest !== undefined &&
+        changedPathsOf(calls).length > 0 &&
+        newest.requirements.some((requirement) => requirement.evidence.length > 0)
+      ) {
+        this.putMission(conversation, afterLaterEdits(newest));
+      }
+      return;
+    }
     const after = endMission(
       markImplemented(mission, changedPathsOf(calls)),
       outcome !== "complete",
@@ -5105,6 +5249,492 @@ export class ChatSession {
       deferred: count("deferred"),
       attempts: after.attempts,
     });
+  }
+
+  // --- Lot M3 (D-139): the verification engine --------------------------------------------------
+
+  /**
+   * The agent loop of a running mission: its checks planned from the project's profile; the
+   * project's tests run once before the first change (the baseline); for the requirements whose
+   * plan holds "fails before, passes after", a test step first (only test files may change), its
+   * run, then the implementation (those tests may not change), the claims check of M1 on its end;
+   * then the mission's checks. Without a running mission, the loop of M1 as before.
+   */
+  private async loopWithMission(
+    conversation: Conversation,
+    mode: Mode,
+    signal: AbortSignal,
+    run: (maxSteps: number) => Promise<AgentEnd>,
+    continueFrom: (steps: number) => void,
+  ): Promise<AgentEnd> {
+    const started = this.runningMission(conversation);
+    if (started === undefined) {
+      return this.loopWithClaims(conversation, mode, signal, run, continueFrom);
+    }
+    this.missionChanged = { id: started.id, files: [] };
+    this.definitionsTouched = touchedDefinitions(
+      changedPathsOf(
+        conversation.turns.flatMap((turn) =>
+          turn.role === "assistant" ? (turn.steps ?? []).flatMap((round) => round.calls) : [],
+        ),
+      ),
+    );
+    try {
+      const refusal = this.unattended(mode);
+      const profile = readProfile(await this.projectFacts());
+      const workspace = this.host.workspace;
+      const paths = [...new Set(started.requirements.flatMap((requirement) => requirement.files))];
+      const known =
+        workspace === undefined ? new Map<string, boolean>() : await filesExist(workspace, paths);
+      let mission = withPlans(
+        started,
+        profile,
+        (path) => known.get(path),
+        workspace?.problems !== undefined,
+      );
+      this.putMission(conversation, mission);
+      // The baseline: the project's tests before the first change, once per mission.
+      const tests = profileCommand(profile, "tests");
+      if (
+        refusal === undefined &&
+        tests !== undefined &&
+        mission.baseline === undefined &&
+        !signal.aborted
+      ) {
+        const ran = await this.runCheck(tests.command, profile, signal);
+        const baseline = runEvidence("command", ran, "tests");
+        this.logVerify(baseline, false);
+        mission = { ...this.missionNow(conversation, mission), baseline: [baseline] };
+        this.putMission(conversation, mission);
+      }
+      // A Stop during the baseline ends the message there: no step is sent after it.
+      if (signal.aborted) {
+        return {
+          outcome: "stopped",
+          last: { outcome: "stopped", phase: "answering", code: "cancelled", durationMs: 0 },
+          steps: 0,
+          stepLimit: false,
+          toolsRan: true,
+        };
+      }
+      // Fails before, passes after: the test step first.
+      const first = refusal === undefined ? testFirstRequirements(mission) : [];
+      let end: AgentEnd;
+      if (first.length > 0 && tests !== undefined && !signal.aborted) {
+        const ids = first.map((requirement) => requirement.id);
+        this.setStep(mission.id, { kind: "tests", requirements: ids });
+        const testEnd = await run(MAX_STEPS);
+        if (
+          testEnd.outcome !== "complete" ||
+          testEnd.stepLimit ||
+          testEnd.circles === true ||
+          signal.aborted
+        ) {
+          return testEnd;
+        }
+        const testFiles = testFilesOf(this.changedFiles(mission.id));
+        let text: string;
+        mission = this.missionNow(conversation, mission);
+        if (testFiles.length === 0) {
+          const at = this.nextEvidenceAt();
+          mission = withEvidence(withoutTestFirst(mission, ids), ids, {
+            kind: "test_first",
+            outcome: "not_run",
+            at,
+            afterLastEdit: true,
+            command: tests.command,
+            reason: NOT_RUN_REASONS.no_test_written,
+          });
+          this.setStep(mission.id, { kind: "work" });
+          text = NO_TEST_WRITTEN_TEXT;
+        } else {
+          const ran = await this.runCheck(tests.command, profile, signal);
+          const before = beforeEvidence(ran);
+          this.logVerify(before, true);
+          mission = withEvidence(withTestFiles(mission, ids, testFiles), ids, before);
+          const step: MissionStep = { kind: "implementation", requirements: ids, testFiles };
+          this.setStep(mission.id, step);
+          text = implementationText(before, step);
+        }
+        this.putMission(conversation, mission);
+        if (signal.aborted) {
+          return { ...testEnd, outcome: "stopped" };
+        }
+        // The editor's message, as a step with no call; the work goes on from there.
+        recordCalls(conversation, [], testEnd.last.reasoning, this.stepElapsed());
+        const answer = pendingAnswer(conversation);
+        const round = answer?.steps?.[answer.steps.length - 1];
+        if (round !== undefined) {
+          round.nextStep = text;
+        }
+        this.save(conversation);
+        continueFrom(testEnd.steps);
+        const rest = await this.loopWithClaims(
+          conversation,
+          mode,
+          signal,
+          run,
+          (steps) => continueFrom(testEnd.steps + steps),
+          MAX_STEPS - testEnd.steps,
+        );
+        end = {
+          ...rest,
+          steps: testEnd.steps + rest.steps,
+          toolsRan: testEnd.toolsRan || rest.toolsRan,
+        };
+      } else {
+        end = await this.loopWithClaims(conversation, mode, signal, run, continueFrom);
+      }
+      this.missionStep = undefined;
+      if (end.outcome === "complete" && !end.stepLimit && !signal.aborted) {
+        await this.checkMission(conversation, signal, profile, refusal);
+      }
+      return end;
+    } finally {
+      this.missionStep = undefined;
+      this.missionChanged = undefined;
+      this.checking = undefined;
+    }
+  }
+
+  /** The newest state of a mission of the open conversation (another may have been saved since). */
+  private missionNow(conversation: Conversation, mission: Mission): Mission {
+    return this.missionsOf(conversation).find((each) => each.id === mission.id) ?? mission;
+  }
+
+  /** The step of the mission's answer, and its instruction in the system message. */
+  private setStep(id: string, step: MissionStep): void {
+    this.missionStep = step.kind === "work" ? undefined : { id, step, text: stepText(step) };
+  }
+
+  /** Why the engine runs no command by itself in this message (`undefined`: it may). */
+  private unattended(mode: Mode): UnattendedRefusal | undefined {
+    const workspace = this.host.workspace;
+    return unattendedRefusal(
+      mode,
+      workspace?.availability() ?? "no_folder",
+      workspace?.commands?.available() === true,
+    );
+  }
+
+  /** The time of a new evidence: the clock, always later than the evidence before. */
+  private nextEvidenceAt(): number {
+    this.evidenceClock = Math.max(this.host.clock(), this.evidenceClock + 1);
+    return this.evidenceClock;
+  }
+
+  /** The files the open mission's work changed so far. */
+  private changedFiles(id: string): ChangedFile[] {
+    return this.missionChanged?.id === id ? this.missionChanged.files : [];
+  }
+
+  /** A change applied during a mission's answer, noted with the step it came in. */
+  private noteMissionChange(path: string, created: boolean): void {
+    if (this.missionChanged === undefined || path === "") {
+      return;
+    }
+    const step =
+      this.missionStep?.id === this.missionChanged.id ? this.missionStep.step.kind : "work";
+    const files = this.missionChanged.files;
+    const known = files.find((file) => samePath(file.path, path) && file.step === step);
+    if (known === undefined) {
+      files.push({ path, created, step });
+    }
+  }
+
+  /** Whether the step of the mission's answer refuses a change of `path`. */
+  private stepRefused(path: string): StepRefusal | undefined {
+    const open = this.missionStep;
+    return open === undefined || this.missionChanged?.id !== open.id
+      ? undefined
+      : stepRefusal(open.step, path);
+  }
+
+  /**
+   * What the project's profile is read from, at the first folder's root: the profile files, the
+   * lock files, and where Python test files are. What cannot be read is absent.
+   */
+  private async projectFacts(): Promise<ProjectFacts> {
+    const workspace = this.host.workspace;
+    const root = workspace?.roots()[0];
+    const python = (this.host.platform ?? process.platform) === "win32" ? "python" : "python3";
+    const files = new Map<string, string>();
+    const marks = new Set<string>();
+    if (workspace === undefined || root === undefined || workspace.availability() !== "on") {
+      return { files, marks, python };
+    }
+    for (const name of PROFILE_FILES) {
+      try {
+        const target = await resolvePath(workspace.fs, [root], name);
+        files.set(name, (await readWorkspaceText(workspace.fs, target.absolute)).text);
+      } catch {
+        // Absent or unreadable: no command from it.
+      }
+    }
+    for (const name of PROFILE_MARKS) {
+      try {
+        const target = await resolvePath(workspace.fs, [root], name);
+        await workspace.fs.stat(target.absolute);
+        marks.add(name);
+      } catch {
+        // Absent.
+      }
+    }
+    const pythonTest = (name: string): boolean => /^test_.+\.py$|_test\.py$/.test(name);
+    let pythonTests: ProjectFacts["pythonTests"];
+    for (const folder of ["tests", "test"] as const) {
+      try {
+        const target = await resolvePath(workspace.fs, [root], folder);
+        const entries = await workspace.fs.readDir(target.absolute);
+        if (entries.some((entry) => entry.kind === "file" && pythonTest(entry.name))) {
+          pythonTests = folder;
+          break;
+        }
+      } catch {
+        // Absent.
+      }
+    }
+    if (pythonTests === undefined) {
+      try {
+        const entries = await workspace.fs.readDir(root);
+        if (entries.some((entry) => entry.kind === "file" && pythonTest(entry.name))) {
+          pythonTests = "root";
+        }
+      } catch {
+        // Unreadable.
+      }
+    }
+    return { files, marks, python, ...(pythonTests === undefined ? {} : { pythonTests }) };
+  }
+
+  /**
+   * One check of the profile, run without a click: in the first folder, through the window's
+   * terminal, after the other commands of the window, bounded by `commandLimitMs`. It never runs
+   * when its definition changed since the mission's start, or when the command rules of a listed
+   * command in Auto would ask or refuse it; then it is `not_run` with its reason.
+   */
+  private async runCheck(command: string, start: Profile, signal: AbortSignal): Promise<CheckRun> {
+    const workspace = this.host.workspace;
+    const runner = workspace?.commands;
+    const roots = workspace?.roots() ?? [];
+    const folder = roots[0];
+    const notRun = (reason: keyof typeof NOT_RUN_REASONS): CheckRun => ({
+      command,
+      end: { kind: "not_run", reason },
+      output: "",
+      at: this.nextEvidenceAt(),
+    });
+    if (workspace === undefined || runner === undefined || folder === undefined) {
+      return notRun("no_terminal");
+    }
+    if (!runner.available()) {
+      return notRun("no_terminal");
+    }
+    if (workspace.availability() !== "on") {
+      return notRun("untrusted");
+    }
+    const source = start.commands.find((each) => each.command === command)?.source;
+    if (
+      (source !== undefined && this.definitionsTouched.has(source)) ||
+      definitionChanged(start, readProfile(await this.projectFacts()), command)
+    ) {
+      return notRun("definition_changed");
+    }
+    const windowsShell = runner.windowsShell?.();
+    const judged = judgeCommand(command, {
+      mode: "auto",
+      allowList: [command],
+      roots,
+      posixShell: runner.posixShell(),
+      ...(windowsShell === undefined ? {} : { windowsShell }),
+    });
+    if (judged.verdict !== "allowed") {
+      return notRun("refused");
+    }
+    const release = await this.commandTurns.take(signal);
+    if (release === undefined) {
+      return {
+        command,
+        end: { kind: "stopped", ended: true },
+        output: "",
+        at: this.nextEvidenceAt(),
+      };
+    }
+    this.checking = command;
+    this.phase = "tool";
+    this.postState();
+    try {
+      const keeper = new OutputKeeper();
+      let running: RunningCommand | undefined;
+      try {
+        running = await runner.start(command, folder, (piece) => keeper.add(piece), signal);
+      } catch {
+        running = undefined;
+      }
+      if (running === undefined) {
+        return signal.aborted
+          ? {
+              command,
+              end: { kind: "stopped", ended: true },
+              output: "",
+              at: this.nextEvidenceAt(),
+            }
+          : notRun("no_terminal");
+      }
+      const said = await this.followHook(running, signal, this.commandLimitMs);
+      const end = windowsShell === "powershell" ? powershellEnd(said, command, keeper) : said;
+      const parts = keeper.parts();
+      return {
+        command,
+        end,
+        output: cleanOutput(parts.end === "" ? parts.start : parts.end),
+        at: this.nextEvidenceAt(),
+      };
+    } finally {
+      this.checking = undefined;
+      release();
+    }
+  }
+
+  /** `call=verify`: one check's kind and outcome, never its command or its output. */
+  private logVerify(evidence: Evidence, before: boolean, durationMs = 0): void {
+    this.host.log({
+      call: "verify",
+      durationMs,
+      kind: evidence.kind,
+      outcome: evidence.outcome,
+      ...(evidence.exit === undefined ? {} : { exit: evidence.exit }),
+      ...(before ? { before: 1 } : {}),
+    });
+  }
+
+  /**
+   * The mission's checks once its work ended: every planned command once (not run, with the reason,
+   * when the guard says so), the files and the editor's problems, the changed tests and the files
+   * changed outside the mission; then the verdicts (`verified` only here).
+   */
+  private async checkMission(
+    conversation: Conversation,
+    signal: AbortSignal,
+    profile: Profile,
+    refusal: UnattendedRefusal | undefined,
+  ): Promise<void> {
+    const open = this.runningMission(conversation);
+    if (open === undefined) {
+      return;
+    }
+    const changed = this.changedFiles(open.id);
+    // What was shown before this work no longer holds for the files it changed.
+    let mission = changed.length > 0 ? afterLaterEdits(open) : open;
+    const testsChanged = testsChangedOf(changed);
+    for (const command of plannedCommands(mission)) {
+      if (signal.aborted) {
+        break;
+      }
+      const started = this.host.clock();
+      const ran: CheckRun =
+        refusal === undefined
+          ? await this.runCheck(command, profile, signal)
+          : {
+              command,
+              end: { kind: "not_run", reason: refusal },
+              output: "",
+              at: this.nextEvidenceAt(),
+            };
+      const targets = plannedFor(mission, command);
+      for (const target of targets) {
+        const evidence = runEvidence(target.kind, ran, target.check, { testsChanged });
+        mission = withEvidence(mission, [target.id], evidence);
+      }
+      const first = targets[0];
+      const shown = runEvidence(first?.kind ?? "command", ran, first?.check ?? "tests");
+      this.logVerify(shown, false, this.host.clock() - started);
+    }
+    if (signal.aborted) {
+      this.putMission(conversation, mission);
+      return;
+    }
+    // No test command: a requirement of code cannot be checked by running it.
+    if (profileCommand(profile, "tests") === undefined) {
+      const at = this.nextEvidenceAt();
+      for (const requirement of mission.requirements) {
+        const docsOnly = requirement.files.length > 0 && requirement.files.every(isDocPath);
+        if (requirement.state !== "deferred" && !docsOnly) {
+          mission = withEvidence(mission, [requirement.id], noRunEvidence("no_test_command", at));
+        }
+      }
+    }
+    // The files and the editor's problems.
+    const workspace = this.host.workspace;
+    const filePaths = mission.requirements.flatMap((requirement) =>
+      requirement.verification.flatMap((kind) => (kind.kind === "file_exists" ? [kind.path] : [])),
+    );
+    const exists =
+      workspace === undefined ? new Map<string, boolean>() : await filesExist(workspace, filePaths);
+    for (const requirement of mission.requirements) {
+      if (requirement.state === "deferred") {
+        continue;
+      }
+      for (const kind of requirement.verification) {
+        const at = this.nextEvidenceAt();
+        const errors =
+          kind.kind === "problems_clean" ? await this.errorsIn(kind.paths, signal) : undefined;
+        const evidence = fileEvidence(
+          kind,
+          {
+            exists: kind.kind === "file_exists" ? exists.get(kind.path) : undefined,
+            changed:
+              kind.kind === "file_changed" &&
+              changed.some((file) => samePath(file.path, kind.path)),
+            errors,
+          },
+          at,
+        );
+        if (evidence !== undefined) {
+          mission = withEvidence(mission, [requirement.id], evidence);
+          this.logVerify(evidence, false);
+        }
+      }
+    }
+    const outside = outsideOf(mission, changed);
+    if (outside.length > 0) {
+      mission = { ...mission, outside };
+    } else if (mission.outside !== undefined) {
+      mission = { ...mission };
+      delete mission.outside;
+    }
+    this.putMission(conversation, withVerdicts(mission, changed));
+  }
+
+  /**
+   * The errors the editor reports in these files, after a short wait for its report; `undefined`
+   * when it cannot be told (no problems, a file it has not checked, a path outside the folders).
+   */
+  private async errorsIn(
+    paths: readonly string[],
+    signal: AbortSignal,
+  ): Promise<number | undefined> {
+    const workspace = this.host.workspace;
+    const problems = workspace?.problems;
+    if (workspace === undefined || problems === undefined) {
+      return undefined;
+    }
+    let errors = 0;
+    const checked = new Set(problems.checked());
+    for (const path of paths) {
+      let absolute: string;
+      try {
+        absolute = (await resolvePath(workspace.fs, workspace.roots(), path)).absolute;
+      } catch {
+        return undefined;
+      }
+      if (!checked.has(absolute)) {
+        return undefined;
+      }
+      await problems.nextReport(absolute, PROBLEMS_SETTLE_MS, PROBLEMS_WAIT_MS, signal);
+      errors += problems.ofFile(absolute).filter((problem) => problem.severity === "error").length;
+    }
+    return errors;
   }
 
   /** The ledger's document key: one per mission. */
@@ -5249,6 +5879,13 @@ export class ChatSession {
         ...(idle && open && requirement.state !== "deferred" && requirement.state !== "verified"
           ? { defer: true as const }
           : {}),
+        // Lot M3 (D-139): one check always in sight (Details keeps them all).
+        ...(() => {
+          const shown = shownEvidence(requirement.evidence, requirement.state === "verified");
+          return shown === undefined
+            ? {}
+            : { check: `${VERIFY_PANEL.lastCheck} ${evidenceLine(shown)}` };
+        })(),
         ...(this.missionShown === requirement.id
           ? {
               shown: {
@@ -5273,6 +5910,30 @@ export class ChatSession {
         text: mission.sentences[index] ?? "",
         ...(idle && open ? { cover: true as const } : {}),
       }));
+    }
+    // Lot M3 (D-139): what the engine says of the whole mission.
+    const facts = missionFacts(mission);
+    const lines: string[] = [];
+    if (facts.noTestCommand) {
+      lines.push(VERIFY_PANEL.noTestCommand);
+    }
+    if (facts.baseline !== undefined) {
+      lines.push(`${VERIFY_PANEL.baseline} ${evidenceLine(facts.baseline)}`);
+    }
+    if (facts.regression.kind === "regression" && facts.baseline?.command !== undefined) {
+      lines.push(`${VERIFY_PANEL.regression} ${facts.baseline.command}`);
+    } else if (facts.regression.kind === "already_failed") {
+      lines.push(
+        facts.regression.more
+          ? `${VERIFY_PANEL.alreadyFailed} ${VERIFY_PANEL.moreFailures}`
+          : VERIFY_PANEL.alreadyFailed,
+      );
+    }
+    if (facts.outside.length > 0) {
+      lines.push(`${VERIFY_PANEL.outside} ${facts.outside.join(", ")}`);
+    }
+    if (lines.length > 0) {
+      view.facts = lines;
     }
     return view;
   }
@@ -8192,6 +8853,8 @@ export class ChatSession {
           this.beginStep();
           this.postState();
         }
+        // Lot M3, step 0 (D-139): the mission state says which of its files are still to create.
+        await this.noteMissionFiles(conversation);
         return this.sendStep(options, conversation, answer, model, controller, step);
       },
       recordCalls: (calls, reasoning) => {
@@ -8257,6 +8920,11 @@ export class ChatSession {
                       fs: call.name === "read_file" ? noting : workspace.fs,
                       roots: workspace.roots(),
                       proposeEdit: async (proposal) => {
+                        // Lot M3 (D-139): a step of "fails before, passes after" refuses the file.
+                        const refused = this.stepRefused(proposal.display);
+                        if (refused !== undefined) {
+                          return refused;
+                        }
                         const decision = await this.decideEdit(
                           call.id,
                           proposal,
@@ -8276,6 +8944,8 @@ export class ChatSession {
                           applied.set(call.id, { edits: [appliedEdit(edit)], parts: false });
                           // Lot P5b: the agent knows the file as its own edit left it.
                           await this.noteFile(conversation, proposal.absolute);
+                          // Lot M3: what the mission's work changed, and in which step.
+                          this.noteMissionChange(proposal.display, proposal.kind === "create");
                         }
                         return decision;
                       },
@@ -8283,6 +8953,13 @@ export class ChatSession {
                       ...(filesTool
                         ? {
                             fileOperation: async (operation: FileOperation) => {
+                              // Lot M3 (D-139): a step of the mission refuses these files too.
+                              const refused = operationPaths(operation)
+                                .map((path) => this.stepRefused(path))
+                                .find((each) => each !== undefined);
+                              if (refused !== undefined) {
+                                return refused;
+                              }
                               const decision = await this.decideOperation(
                                 call.id,
                                 operation,
@@ -8302,6 +8979,13 @@ export class ChatSession {
                                   if (record.kind !== "delete") {
                                     await this.noteFile(conversation, record.to ?? record.absolute);
                                   }
+                                }
+                                // Lot M3: a move makes its new path, the old one changes.
+                                for (const path of operationPaths(operation)) {
+                                  this.noteMissionChange(
+                                    path,
+                                    operation.kind === "move" && path === operation.toDisplay,
+                                  );
                                 }
                               }
                               return decision;
@@ -8513,7 +9197,8 @@ export class ChatSession {
         await hooksAfterStep();
         return end;
       });
-    return this.loopWithClaims(conversation, mode, signal, run, (steps) => {
+    // Lot M3 (D-139): a running mission's steps and checks around the loop of M1.
+    return this.loopWithMission(conversation, mode, signal, run, (steps) => {
       offset = steps;
     });
   }
@@ -8532,15 +9217,17 @@ export class ChatSession {
     signal: AbortSignal,
     run: (maxSteps: number) => Promise<AgentEnd>,
     continueFrom: (steps: number) => void,
+    // Lot M3 (D-139): the steps left after a mission's test step.
+    budget = MAX_STEPS,
   ): Promise<AgentEnd> {
-    let end = await run(MAX_STEPS);
+    let end = await run(budget);
     let faults = await this.claimsAtEnd(conversation, end, mode, signal);
     let corrected = false;
     if (
       faults.length > 0 &&
       (mode === "edit" || mode === "auto") &&
       MAX_CLAIM_RETRIES > 0 &&
-      end.steps < MAX_STEPS
+      end.steps < budget
     ) {
       const answer = pendingAnswer(conversation);
       recordCalls(conversation, [], end.last.reasoning, this.stepElapsed());
@@ -8552,7 +9239,7 @@ export class ChatSession {
       this.logClaims(faults, true);
       this.save(conversation);
       continueFrom(end.steps);
-      const again = await run(MAX_STEPS - end.steps);
+      const again = await run(budget - end.steps);
       end = {
         ...again,
         steps: end.steps + again.steps,
@@ -8804,8 +9491,15 @@ export class ChatSession {
     }
   }
 
-  /** A hook's end: its own, or a stop when it runs too long or the user stops the answer. */
-  private followHook(running: RunningCommand, signal: AbortSignal): Promise<CommandEnd> {
+  /**
+   * A hook's end: its own, or a stop when it runs too long or the user stops the answer. Lot M3
+   * (D-139): a check of the verification engine follows the same way, with its own `limitMs`.
+   */
+  private followHook(
+    running: RunningCommand,
+    signal: AbortSignal,
+    limitMs = this.hookLimitMs,
+  ): Promise<CommandEnd> {
     return new Promise((resolve) => {
       let stopping = false;
       const stop = (kind: "timeout" | "stopped"): void => {
@@ -8821,7 +9515,7 @@ export class ChatSession {
           .then((ended) => resolve({ kind, ended }));
       };
       const onAbort = (): void => stop("stopped");
-      const timer = setTimeout(() => stop("timeout"), this.hookLimitMs);
+      const timer = setTimeout(() => stop("timeout"), limitMs);
       signal.addEventListener("abort", onAbort);
       void running.ended.then((end) => {
         if (!stopping) {
@@ -9057,11 +9751,13 @@ export class ChatSession {
     if (this.phase === "tool") {
       const activity = this.listing
         ? MISSION_PANEL.missionListing
-        : this.hookRunning
-          ? HOOK_PANEL.hookRunning
-          : this.waitingForCommand
-            ? COMMAND_PANEL.commandTurn
-            : activityOf(this.current.turns[this.current.turns.length - 1]);
+        : this.checking !== undefined
+          ? `${VERIFY_PANEL.checking} ${this.checking}`
+          : this.hookRunning
+            ? HOOK_PANEL.hookRunning
+            : this.waitingForCommand
+              ? COMMAND_PANEL.commandTurn
+              : activityOf(this.current.turns[this.current.turns.length - 1]);
       if (activity !== undefined) {
         state.activity = activity;
       }
@@ -9199,10 +9895,12 @@ export class ChatSession {
       }
       // Lot M1: P8a's line also under an answer that changed nothing, when it claims changes or
       // checks its steps do not bear out (a claim they bear out needs no line).
+      // Lot M3 (D-139): the engine's runs count as checks of the mission's newest answer.
+      const engine = this.engineChecksOf(index);
       const report =
-        answerReport(answer, ends, this.projectScripts) ??
+        answerReport(answer, ends, this.projectScripts, false, engine) ??
         (answer.state === "complete" && faults.length > 0
-          ? answerReport(answer, ends, this.projectScripts, true)
+          ? answerReport(answer, ends, this.projectScripts, true, engine)
           : undefined);
       if (report === undefined) {
         return;
@@ -10149,6 +10847,10 @@ export function viewTurn(turn: Turn, awaitingCallId?: string, context: ViewConte
       if (round.correction !== undefined) {
         shown.sentBack = `${CLAIMS_PANEL.sentBack} ${describeClaims(round.claims ?? [])}`.trim();
       }
+      // Lot M3 (D-139): the editor's message after a mission's test step, said in one line.
+      if (round.nextStep !== undefined) {
+        shown.nextStep = VERIFY_PANEL.nextStep;
+      }
       return shown;
     });
     // Lot P2s: an answer that took many steps and is no longer coming closes with one line.
@@ -10291,6 +10993,18 @@ function seenCheck(check: Check): SeenCheck {
     };
   }
   return { state: check.state, ...known };
+}
+
+/** Lot M3 (D-139): the paths a file operation changes, as the panel shows them. */
+function operationPaths(operation: FileOperation): string[] {
+  switch (operation.kind) {
+    case "delete":
+      return [operation.display];
+    case "move":
+      return [operation.display, operation.toDisplay];
+    case "rename":
+      return operation.files.map((file) => file.display);
+  }
 }
 
 /** Whether each named file exists now; a path that cannot be resolved is left out (not known). */

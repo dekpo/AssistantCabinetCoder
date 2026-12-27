@@ -2682,6 +2682,8 @@ body.vscode-reduce-motion .dot {
 
 .mission-line,
 .mission-note,
+.mission-fact,
+.requirement-check,
 .mission-uncovered-lead {
   color: var(--vscode-descriptionForeground);
   margin-top: 2px;

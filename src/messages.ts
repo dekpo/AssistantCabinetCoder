@@ -934,6 +934,9 @@ const TOOL_REASON_NOTES: Record<ToolReason, string> = {
   unsaved_changes: "unsaved changes in the editor",
   not_applied: "could not be applied",
   plan_mode: "no edit in Plan mode",
+  // Lot M3 (D-139): the steps of a mission's "fails before, passes after".
+  tests_only: "not applied: tests only in this step",
+  tests_locked: "not applied: these tests are kept as written",
   // Lot P5b: the note of a refused command names its own reason (`COMMAND_REFUSED_NOTES`).
   command_refused: "not run: never allowed",
   no_terminal: "not run: no terminal for commands in this window",
@@ -2140,7 +2143,8 @@ export const MISSION_PANEL = {
   missionWaiting: "The panel listed what the message asks. Check the list, then Start.",
   missionWaitingPlan: "The plan's requirements. Carry out the plan to start the mission.",
   missionRunning: "The mission is running.",
-  missionDone: "The work ended. Implemented means a change was made; nothing is verified yet.",
+  missionDone:
+    "The work ended. Verified means the panel's own checks passed after the last change; implemented means a change was made without that proof.",
   missionStopped: "The mission stopped before its end.",
   missionFallback: "The list could not be made: one requirement holds the whole message.",
   missionStart: "Start",
@@ -2162,6 +2166,29 @@ export const MISSION_PANEL = {
   missionCoverTitle: "Add this sentence of the message to the list as a requirement",
   missionOptional: "optional",
   missionAfter: "after",
+} as const;
+
+/**
+ * Lot M3 (D-139): the verification engine's lines in the panel. The commands shown are the
+ * project's own, already listed on the card; nothing of them reaches the log.
+ */
+export const VERIFY_PANEL = {
+  /** The phase line while one of the mission's checks runs; the command follows. */
+  checking: "Running a check of the mission:",
+  /** The step's line between the tests written first and the implementation. */
+  nextStep: "The panel ran the new tests, then asked for the implementation.",
+  /** The project's tests before the first change; the evidence line follows. */
+  baseline: "Before the work:",
+  /** The tests passed before the work and fail now; the command follows. */
+  regression: "Failing now, but passing before the work:",
+  alreadyFailed: "These tests already failed before the work.",
+  moreFailures: "More of them fail now than before the work.",
+  /** The files the work changed outside every requirement's files; the paths follow. */
+  outside: "Changed outside the mission's files:",
+  noTestCommand:
+    "This project has no test command the panel can run, so no requirement of code can be verified by a test.",
+  /** A requirement's newest check, before its line. */
+  lastCheck: "Last check:",
 } as const;
 
 /** Lot M2: a requirement's state in the user's words (never the color alone). */

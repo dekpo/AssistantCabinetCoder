@@ -411,6 +411,12 @@ export interface ToolRound {
    */
   correction?: string;
   claims?: ClaimFault[];
+  /**
+   * Lot M3 (D-139): this step, with no call, ended a mission's test step: `nextStep` is the
+   * editor's message the model then read (what the run of the new tests showed, then the
+   * implementation). Saved (format 2 unchanged).
+   */
+  nextStep?: string;
 }
 
 /** The longest time kept for a step or an answer (Lot P2s): about 11 days, far above any real one. */
@@ -764,6 +770,8 @@ function roundMessages(
       messages.push({ role: "assistant", content: text });
       const correction = [
         round.correction ?? "",
+        // Lot M3 (D-139): the editor's message after a mission's test step.
+        round.nextStep ?? "",
         round.joined === undefined ? "" : `${JOINED_LEAD}\n${round.joined}`,
       ]
         .filter((part) => part !== "")
