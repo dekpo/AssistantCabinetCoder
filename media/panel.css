@@ -2684,9 +2684,16 @@ body.vscode-reduce-motion .dot {
 .mission-note,
 .mission-fact,
 .requirement-check,
+.requirement-off-topic,
 .mission-uncovered-lead {
   color: var(--vscode-descriptionForeground);
   margin-top: 2px;
+}
+
+/* Lot M4: the completion gate's verdict, in the text's own colour, so it reads as the conclusion. */
+.mission-gate {
+  font-weight: 600;
+  margin-top: 4px;
 }
 
 .mission-requirements {

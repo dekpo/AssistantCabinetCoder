@@ -2191,6 +2191,52 @@ export const VERIFY_PANEL = {
   lastCheck: "Last check:",
 } as const;
 
+/**
+ * Lot M4 (D-140): the orchestrator's lines in the panel: the step it opened (one line in the
+ * thread), the completion gate's verdict (on the card), a step that changed another requirement's
+ * files, and the call that ends a requirement's step.
+ */
+export const ORCHESTRATOR_PANEL = {
+  focusNext: "The panel moved on to {id}.",
+  focusRetry: "A check of {id} failed: the panel sent it back for one more attempt.",
+  focusNudge: "The step of {id} ended without a change: the panel asked once more.",
+  focusSummary: "The panel ran the mission's checks, then asked for the final answer.",
+  gateVerified: "Done: every required item passed the panel's own checks.",
+  gateUnverified:
+    "Nothing failed, but some requirements are done without proof from the panel's checks.",
+  gateIncomplete: "Not done: some requirements are blocked, failing or not started.",
+  offTopic: "Its step changed the files of {ids} instead.",
+  toolFinish: "Requirement",
+  doingFinish: "Ending the step of a requirement",
+} as const;
+
+/** Lot M4: the line of a step the orchestrator opened. */
+export function describeFocus(focus: {
+  kind: "next" | "retry" | "nudge" | "summary";
+  requirement?: string;
+}): string {
+  const id = focus.requirement ?? "";
+  switch (focus.kind) {
+    case "next":
+      return ORCHESTRATOR_PANEL.focusNext.replace("{id}", id);
+    case "retry":
+      return ORCHESTRATOR_PANEL.focusRetry.replace("{id}", id);
+    case "nudge":
+      return ORCHESTRATOR_PANEL.focusNudge.replace("{id}", id);
+    case "summary":
+      return ORCHESTRATOR_PANEL.focusSummary;
+  }
+}
+
+/** Lot M4: the completion gate's verdict, on the card. */
+export function describeGate(verdict: "verified" | "unverified" | "incomplete"): string {
+  return verdict === "verified"
+    ? ORCHESTRATOR_PANEL.gateVerified
+    : verdict === "unverified"
+      ? ORCHESTRATOR_PANEL.gateUnverified
+      : ORCHESTRATOR_PANEL.gateIncomplete;
+}
+
 /** Lot M2: a requirement's state in the user's words (never the color alone). */
 export const REQUIREMENT_STATE_WORDS: Record<
   "pending" | "in_progress" | "implemented" | "verified" | "blocked" | "deferred",

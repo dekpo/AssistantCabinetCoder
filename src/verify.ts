@@ -828,15 +828,34 @@ function newestFor(requirement: Requirement, kind: VerificationKind): Evidence |
 }
 
 /**
+ * Words that ask for an absence: a file deleted, a name removed or renamed everywhere, nothing of
+ * it left. Found by M3's measure (D-139 point 12, lesson 193): a suite that passes and a file that
+ * changed prove none of them (a file edited instead of deleted, a word left in another file), and
+ * the engine called such a requirement verified while the old file was still there.
+ */
+export const ABSENCE_WORDS =
+  /\b(?:delet(?:e|ed|es|ing)|remov(?:e|ed|es|ing)|renam(?:e|ed|es|ing)|no longer|none left|nowhere)\b|\bno\b[^.;]{0,40}\b(?:left|remains?|mentions?|names?)\b/i;
+
+/** Whether a requirement's words or acceptance ask for an absence (`ABSENCE_WORDS`). */
+export function asksAbsence(requirement: Requirement): boolean {
+  return [requirement.text, ...requirement.acceptance].some((text) => ABSENCE_WORDS.test(text));
+}
+
+/**
  * Whether the engine calls a requirement verified: every check of its plan has a `passed` evidence
  * after the last edit; and the proof is of its own work: "fails before, passes after" (a run
  * before the implementation that failed, then a pass), or the tests passed and the work changed
  * the requirement's own files, or a requirement of documentation whose files exist and changed.
- * A plan with no check, or only the user's, is never verified here.
+ * A plan with no check, or only the user's, is never verified here; nor is a requirement that asks
+ * for an absence (`asksAbsence`): no check of the engine proves that something is gone.
  */
 export function verdictOf(requirement: Requirement, ownFilesChanged: boolean): boolean {
   const plan = requirement.verification.filter((kind) => kind.kind !== "user");
-  if (plan.length === 0 || requirement.verification.some((kind) => kind.kind === "user")) {
+  if (
+    plan.length === 0 ||
+    requirement.verification.some((kind) => kind.kind === "user") ||
+    asksAbsence(requirement)
+  ) {
     return false;
   }
   for (const kind of plan) {
@@ -954,6 +973,8 @@ export function plannedFor(
  */
 export function afterLaterEdits(mission: Mission): Mission {
   const copy = copyMission(mission);
+  // Lot M4 (D-140): the gate's verdict was on the files as they were.
+  delete copy.gate;
   for (const requirement of copy.requirements) {
     requirement.evidence = requirement.evidence.map((evidence) => ({
       ...evidence,

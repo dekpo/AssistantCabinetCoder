@@ -176,7 +176,20 @@ export type AgentScenario =
   | "agent-commands"
   | "agent-licence"
   | "agent-claims"
-  | "agent-verify";
+  | "agent-verify"
+  | "agent-orchestrator";
+
+/**
+ * `agent-orchestrator` (Lot M4, D-140): a mission of several requirements, one at a time. In a
+ * requirement's step (the system message holds `STUB_FOCUS_PATTERN`) it reads the requirement's
+ * first file, adds `STUB_EDIT_SUFFIX` to its first non-empty line (or creates it with
+ * `STUB_CREATED_TEXT`), then calls `finish_requirement` with "implemented"; the editor's messages
+ * of the mission (the next requirement, a failed check, a nudge, the summary) carry no marker and
+ * go on with the scenario of the message that asked for the mission. Outside a requirement's step
+ * it closes with `STUB_ORCHESTRATOR_DONE`. Each answer waits `loopStepMs`, time to click Stop.
+ */
+export const STUB_FOCUS_PATTERN = /This step of the mission: (R[1-9]\d{0,2}) only:/;
+export const STUB_ORCHESTRATOR_DONE = "Each requirement was worked in its own step.";
 
 /**
  * `agent-verify` (Lot M3, D-139): a mission of one requirement, "fails before, passes after". Its
@@ -316,6 +329,7 @@ export const AGENT_SCENARIOS: readonly AgentScenario[] = [
   "agent-licence",
   "agent-claims",
   "agent-verify",
+  "agent-orchestrator",
 ];
 
 /**
@@ -1076,6 +1090,38 @@ function agentCall(request: ChatRequest): { name: string; args: string } | undef
           }
         : undefined;
     }
+    case "agent-orchestrator": {
+      const focus = STUB_FOCUS_PATTERN.exec(request.systemText)?.[1];
+      if (
+        focus === undefined ||
+        !request.tools.some((tool) => tool.name === "finish_requirement")
+      ) {
+        return undefined;
+      }
+      const file = /Its files: (\S+?)[.,](?:\s|$)/.exec(request.systemText)?.[1];
+      const finish = {
+        name: "finish_requirement",
+        args: JSON.stringify({ requirement: focus, state: "implemented", note: "" }),
+      };
+      if (file === undefined) {
+        return step === 0 ? finish : undefined;
+      }
+      if (step === 0) {
+        return { name: "read_file", args: JSON.stringify({ path: file }) };
+      }
+      if (step === 1) {
+        const line = firstReadLine(request.lastToolResult);
+        return {
+          name: "propose_edit",
+          args: JSON.stringify(
+            line === undefined
+              ? { path: file, old_text: "", new_text: STUB_CREATED_TEXT }
+              : { path: file, old_text: line, new_text: `${line}${STUB_EDIT_SUFFIX}` },
+          ),
+        };
+      }
+      return step === 2 ? finish : undefined;
+    }
     case "agent-commands": {
       const call = commandScript(request.lastUserText)[step];
       return call?.name === "run_command" &&
@@ -1453,6 +1499,22 @@ function parseChatRequest(text: string): ChatRequest {
       request.agentPath = earlier[2];
     }
   }
+  // Lot M4: the editor's messages inside a mission carry no marker; `agent-orchestrator` goes on
+  // through them, whatever they say, while a requirement's step or the summary is asked.
+  if (
+    agentMarker === null &&
+    typeof named !== "string" &&
+    request.scenario === undefined &&
+    messages
+      .slice(0, lastRealUser)
+      .some(
+        (message) =>
+          message["role"] === "user" &&
+          textOf(message["content"]).includes("[stub:agent-orchestrator"),
+      )
+  ) {
+    request.scenario = "agent-orchestrator";
+  }
   const after = messages.slice(lastRealUser + 1).filter((message) => message["role"] === "tool");
   request.toolMessages = after.length;
   request.lastToolResult = textOf(after[after.length - 1]?.["content"]);
@@ -1788,6 +1850,7 @@ async function chat(
     case "agent-licence":
     case "agent-claims":
     case "agent-verify":
+    case "agent-orchestrator":
     case "agent-reason": {
       // Lot P2w: the scenario of the big edit meets the server's guard, as on the real server.
       if (request.scenario === "agent-big-edit" && request.promptChars / 2 > STUB_GUARD_WINDOW) {
@@ -1818,7 +1881,11 @@ async function chat(
         res.end(withUsage(reasoningStream(step, rest), usage(CLOSING_TEXT.length)).join(""));
         return;
       }
-      if (request.scenario === "agent-loop" || request.scenario === "agent-licence") {
+      if (
+        request.scenario === "agent-loop" ||
+        request.scenario === "agent-licence" ||
+        request.scenario === "agent-orchestrator"
+      ) {
         await sleep(options.loopStepMs ?? 1000);
         if (res.destroyed) {
           return;
@@ -1859,7 +1926,10 @@ async function chat(
                     : request.systemText.includes(STUB_TEST_STEP_LEAD)
                       ? STUB_TESTS_WRITTEN
                       : STUB_VERIFY_DONE
-                  : CLOSING_TEXT;
+                  : // Lot M4: `agent-orchestrator` says each requirement had its own step.
+                    request.scenario === "agent-orchestrator"
+                    ? STUB_ORCHESTRATOR_DONE
+                    : CLOSING_TEXT;
       sse(res);
       res.end(
         call === undefined

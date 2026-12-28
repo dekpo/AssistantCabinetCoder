@@ -3234,6 +3234,10 @@
       if (typeof requirement.check === "string" && requirement.check !== "") {
         item.append(el("div", "requirement-check", requirement.check));
       }
+      // Lot M4: its step changed another requirement's files instead.
+      if (typeof requirement.offTopic === "string" && requirement.offTopic !== "") {
+        item.append(el("div", "requirement-off-topic", requirement.offTopic));
+      }
       const actions = el("div", "requirement-actions");
       const details = el(
         "button",
@@ -3294,6 +3298,10 @@
           card.append(el("div", "mission-fact", fact));
         }
       }
+    }
+    // Lot M4: the completion gate's verdict, once the work ended.
+    if (typeof mission.gate === "string" && mission.gate !== "") {
+      card.append(el("div", "mission-gate", mission.gate));
     }
     if (Array.isArray(mission.uncovered) && mission.uncovered.length > 0) {
       const uncovered = el("div", "mission-uncovered");

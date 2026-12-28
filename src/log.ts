@@ -11,7 +11,7 @@ import {
 } from "./codes";
 import { CHANNEL_REASONS } from "./channel";
 import { INPLACE_ENDS } from "./inplace";
-import { OUTCOMES, VERIFICATION_KINDS } from "./ledger";
+import { GATE_VERDICTS, OUTCOMES, VERIFICATION_KINDS } from "./ledger";
 import { CHECKPOINT_ACTIONS, EDIT_RISKS, MODES } from "./modes";
 import { MCP_ENDS } from "./programs";
 
@@ -353,6 +353,8 @@ export interface CallRecord {
   deferred?: number | undefined;
   attempts?: number | undefined;
   fallback?: number | undefined;
+  /** Lot M4 (D-140): on `call=mission`, the completion gate's verdict (`GATE_VERDICTS`). */
+  gate?: string | undefined;
   /**
    * Lot P4d: on `call=queue`, the messages waiting, or those that joined the open answer; on
    * `call=held`, the characters the request would have had and the limit it was measured against,
@@ -649,6 +651,7 @@ export function formatCallLine(record: CallRecord, now: Date): string {
     ["mode", oneOf(record.mode, MODES)],
     ["risk", oneOf(record.risk, EDIT_RISKS)],
     ["rung", oneOf(record.rung, LOG_RUNGS)],
+    ["gate", oneOf(record.gate, GATE_VERDICTS)],
     ["licence", oneOf(record.licence, LICENCE_REASONS)],
     [
       "action",

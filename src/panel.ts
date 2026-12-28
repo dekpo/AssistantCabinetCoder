@@ -192,6 +192,8 @@ export function registerChatView(
         offerSearch: true,
         // Lot M2 (D-138): each message with the tools gets its mission and its card.
         offerMission: true,
+        // Lot M4 (D-140): a mission of two requirements or more, one requirement at a time.
+        offerOrchestrator: true,
       }),
     ...(deps.openChannel === undefined
       ? {}
