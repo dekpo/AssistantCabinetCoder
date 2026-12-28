@@ -73,7 +73,8 @@ describe("a requirement that asks for an absence", () => {
       "Hash the passwords with a salt.",
     ]) {
       assert.equal(asksAbsence(requirement(text)), false, text);
-      assert.equal(verdictOf(requirement(text), true), true, text);
+      // Lot M4b (D-142): with a test written for it, the proof the verdict now asks.
+      assert.equal(verdictOf(requirement(text), true, ["test/report.test.ts"]), true, text);
     }
   });
 });

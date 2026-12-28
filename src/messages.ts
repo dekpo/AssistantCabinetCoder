@@ -2144,7 +2144,7 @@ export const MISSION_PANEL = {
   missionWaitingPlan: "The plan's requirements. Carry out the plan to start the mission.",
   missionRunning: "The mission is running.",
   missionDone:
-    "The work ended. Verified means the panel's own checks passed after the last change; implemented means a change was made without that proof.",
+    "The work ended. Verified means the panel's own checks passed after the last change and a test proves the requirement itself (it failed before the work, or it was written for it); implemented means a change was made without that proof.",
   missionStopped: "The mission stopped before its end.",
   missionFallback: "The list could not be made: one requirement holds the whole message.",
   missionStart: "Start",
@@ -2189,6 +2189,15 @@ export const VERIFY_PANEL = {
     "This project has no test command the panel can run, so no requirement of code can be verified by a test.",
   /** A requirement's newest check, before its line. */
   lastCheck: "Last check:",
+  /**
+   * Lot M4b (D-142): after the check of a requirement of code done with every check passed and no
+   * test of its own: the suite passes, it proves nothing of this requirement.
+   */
+  suiteOnly:
+    "The project's tests pass, but no test written for this requirement proves it, so it is not verified.",
+  /** Lot M4b (D-142): after the check of a requirement of documentation whose files changed. */
+  docsOnly:
+    "Its files changed, but no check of the panel reads what they say, so it is not verified.",
 } as const;
 
 /**

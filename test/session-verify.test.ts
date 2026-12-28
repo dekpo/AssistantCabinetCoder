@@ -566,8 +566,10 @@ describe("a file still to create", () => {
     assert.ok(
       String(given.sent.bodies[0]?.messages[0]?.content).includes(`src/mean.js ${TO_CREATE}`),
     );
+    // Lot M4b (D-142): the file exists and the suite passes, but no test was written for it.
     const card = given.host.mission();
-    assert.equal(card.requirements[0]?.state, "verified");
+    assert.equal(card.requirements[0]?.state, "implemented");
+    assert.ok((card.requirements[0]?.check ?? "").endsWith(VERIFY_PANEL.suiteOnly));
   });
 });
 

@@ -513,6 +513,7 @@ import {
   testsChangedOf,
   touchedDefinitions,
   unattendedRefusal,
+  unprovenOf,
   withEvidence,
   withPlans,
   withTestFiles,
@@ -5831,10 +5832,15 @@ export class ChatSession {
     this.focus?.changed.push(path);
     const step =
       this.missionStep?.id === this.missionChanged.id ? this.missionStep.step.kind : "work";
+    // Lot M4b (D-142): the requirement whose own step made the change, for its proof.
+    const requirement =
+      this.focus?.id === this.missionChanged.id ? this.focus.requirement : undefined;
     const files = this.missionChanged.files;
-    const known = files.find((file) => samePath(file.path, path) && file.step === step);
+    const known = files.find(
+      (file) => samePath(file.path, path) && file.step === step && file.requirement === requirement,
+    );
     if (known === undefined) {
-      files.push({ path, created, step });
+      files.push({ path, created, step, ...(requirement === undefined ? {} : { requirement }) });
     }
   }
 
@@ -6306,10 +6312,22 @@ export class ChatSession {
           : {}),
         // Lot M3 (D-139): one check always in sight (Details keeps them all).
         ...(() => {
-          const shown = shownEvidence(requirement.evidence, requirement.state === "verified");
+          // Lot M4b (D-142): done with every check passed, no proof of its own: the passed run
+          // is shown, and the line says why it is not verified.
+          const unproven = unprovenOf(requirement);
+          const shown = shownEvidence(
+            requirement.evidence,
+            requirement.state === "verified" || unproven !== undefined,
+          );
+          const why =
+            unproven === "suite_only"
+              ? `. ${VERIFY_PANEL.suiteOnly}`
+              : unproven === "docs_only"
+                ? `. ${VERIFY_PANEL.docsOnly}`
+                : "";
           return shown === undefined
             ? {}
-            : { check: `${VERIFY_PANEL.lastCheck} ${evidenceLine(shown)}` };
+            : { check: `${VERIFY_PANEL.lastCheck} ${evidenceLine(shown)}${why}` };
         })(),
         // Lot M4 (D-140): a step that changed only another requirement's files.
         ...(requirement.offTopic === undefined || requirement.offTopic.length === 0

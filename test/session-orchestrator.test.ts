@@ -17,7 +17,7 @@ import type { ChatBody, Conversation } from "../src/conversation";
 import { parseConversation, serializeConversation } from "../src/history";
 import { DECOMPOSITION_LEAD, type Requirement } from "../src/ledger";
 import { formatCallLine, type CallRecord } from "../src/log";
-import { ORCHESTRATOR_PANEL, describeFocus } from "../src/messages";
+import { ORCHESTRATOR_PANEL, VERIFY_PANEL, describeFocus } from "../src/messages";
 import { FINISH_REQUIREMENT, INHERITED_NOTE, focusText } from "../src/orchestrator";
 import type { HostMessage, ViewMission, ViewState } from "../src/protocol";
 import {
@@ -405,13 +405,14 @@ describe("a mission of two requirements", () => {
       `export const count = ${LENGTH};\n`,
     );
 
+    // Lot M4b (D-142): the suite passes, but no test was written for either: implemented.
     const card = given.host.mission();
     assert.deepEqual(
       card.requirements.map((requirement) => requirement.state),
-      ["verified", "verified"],
+      ["implemented", "implemented"],
     );
     assert.equal(card.state, "done");
-    assert.equal(card.gate, ORCHESTRATOR_PANEL.gateVerified);
+    assert.equal(card.gate, ORCHESTRATOR_PANEL.gateUnverified);
     const answer = given.host.state().turns.find((turn) => turn.role === "assistant");
     const saved = given.session.conversation.turns.at(-1);
     assert.equal(
@@ -431,13 +432,14 @@ describe("a mission of two requirements", () => {
       .find((call) => call.label === ORCHESTRATOR_PANEL.toolFinish);
     assert.equal(finishing?.target, "R1: implemented");
     // The log: counts and the gate's word only.
-    assert.match(missionLines(given).at(-1) ?? "", /requirements=2 verified=2 .*gate=verified/);
+    assert.match(missionLines(given).at(-1) ?? "", /requirements=2 verified=0 .*gate=unverified/);
     for (const line of missionLines(given)) {
       assert.doesNotMatch(line, /total|count|npm/);
     }
   });
 
-  it("sends a failed check back once with its evidence, and verifies the second attempt", async () => {
+  // Lot M4b (D-142): "verifies" became "passes its check": no test was written for it.
+  it("sends a failed check back once with its evidence, and the second attempt passes its check", async () => {
     const given = await setup(
       TWO,
       [
@@ -465,7 +467,7 @@ describe("a mission of two requirements", () => {
     const card = given.host.mission();
     assert.deepEqual(
       card.requirements.map((requirement) => requirement.state),
-      ["verified", "verified"],
+      ["implemented", "implemented"],
     );
     const answer = given.host.state().turns.find((turn) => turn.role === "assistant");
     assert.ok(
@@ -495,7 +497,8 @@ describe("a mission of two requirements", () => {
     const card = given.host.mission();
     assert.equal(card.requirements[0]?.state, "blocked");
     assert.match(card.requirements[0]?.note ?? "", /npm test: failed \(exit code 1\)/);
-    assert.equal(card.requirements[1]?.state, "verified");
+    // Lot M4b (D-142): no test was written for R2: implemented.
+    assert.equal(card.requirements[1]?.state, "implemented");
     assert.equal(card.gate, ORCHESTRATOR_PANEL.gateIncomplete);
     assert.match(JSON.stringify(given.sent.bodies.at(-1)?.messages), /- R1: blocked/);
     assert.match(missionLines(given).at(-1) ?? "", /blocked=1 .*gate=incomplete/);
@@ -533,7 +536,8 @@ describe("a mission of two requirements", () => {
       JSON.stringify(given.sent.bodies[2]?.messages),
       /Your step ended without a change and without finish_requirement for R1/,
     );
-    assert.equal(given.host.mission().requirements[0]?.state, "verified");
+    // Lot M4b (D-142): no test was written for it: implemented.
+    assert.equal(given.host.mission().requirements[0]?.state, "implemented");
   });
 
   it("refuses a finish of another requirement, and the step goes on", async () => {
@@ -552,10 +556,56 @@ describe("a mission of two requirements", () => {
       JSON.stringify(given.sent.bodies[2]?.messages),
       /the requirement of this step is R1/,
     );
+    // Lot M4b (D-142): no test was written for either: implemented.
     assert.deepEqual(
       given.host.mission().requirements.map((requirement) => requirement.state),
+      ["implemented", "implemented"],
+    );
+  });
+
+  // Lot M4b (D-142): a test written in a requirement's own step is its proof, and nobody else's.
+  it("verifies a requirement whose own step wrote a test for it, and only that one", async () => {
+    const given = await setup(TWO, [
+      [read("src/total.js")],
+      [edit("src/total.js", "() => 0", ADD)],
+      [edit("test/total.test.js", "", "require('node:test');\n")],
+      [finish("R1")],
+      [read("src/count.js")],
+      [edit("src/count.js", "() => 0", LENGTH)],
+      [finish("R2")],
+      says("total adds the numbers and count gives the length."),
+    ]);
+    await given.session.receive({ type: "send", text: REQUEST });
+    const card = given.host.mission();
+    assert.deepEqual(
+      card.requirements.map((requirement) => requirement.state),
+      ["verified", "implemented"],
+    );
+    assert.equal(card.gate, ORCHESTRATOR_PANEL.gateUnverified);
+    assert.match(card.requirements[0]?.check ?? "", /^Last check: npm test: passed/);
+    assert.ok((card.requirements[1]?.check ?? "").endsWith(VERIFY_PANEL.suiteOnly));
+    assert.match(missionLines(given).at(-1) ?? "", /verified=1 .*gate=unverified/);
+  });
+
+  it("says done when each requirement's own step wrote a test for it", async () => {
+    const given = await setup(TWO, [
+      [read("src/total.js")],
+      [edit("src/total.js", "() => 0", ADD)],
+      [edit("test/total.test.js", "", "require('node:test');\n")],
+      [finish("R1")],
+      [read("src/count.js")],
+      [edit("src/count.js", "() => 0", LENGTH)],
+      [edit("test/count.test.js", "", "require('node:test');\n")],
+      [finish("R2")],
+      says("total adds the numbers and count gives the length."),
+    ]);
+    await given.session.receive({ type: "send", text: REQUEST });
+    const card = given.host.mission();
+    assert.deepEqual(
+      card.requirements.map((requirement) => requirement.state),
       ["verified", "verified"],
     );
+    assert.equal(card.gate, ORCHESTRATOR_PANEL.gateVerified);
   });
 
   it("notes on the card a step that changed only another requirement's files", async () => {
@@ -664,7 +714,8 @@ describe("going back inside a mission", () => {
   it("a rewind of the code puts the files back, the requirements pending, the gate gone", async () => {
     const given = await setup(TWO, RIGHT);
     await given.session.receive({ type: "send", text: REQUEST });
-    assert.equal(given.host.mission().gate, ORCHESTRATOR_PANEL.gateVerified);
+    // Lot M4b (D-142): no test was written: the gate is "unverified", then gone after the rewind.
+    assert.equal(given.host.mission().gate, ORCHESTRATOR_PANEL.gateUnverified);
     await given.session.receive({ type: "checkpoint", turn: 0, action: "rewind" });
     assert.equal(await fs.readFile(path.join(given.root, "src", "total.js"), "utf8"), TOTAL);
     assert.equal(await fs.readFile(path.join(given.root, "src", "count.js"), "utf8"), COUNT);
@@ -777,6 +828,29 @@ describe("the stub's agent-orchestrator, for the agent's walk", () => {
     const last = given.session.conversation.turns.at(-1);
     assert.ok(last?.role === "assistant");
     assert.match(last.text, new RegExp(STUB_ORCHESTRATOR_DONE));
+  });
+
+  // Lot M4b (D-142): the stub writes no test, so the human test sees every requirement implemented,
+  // the suite's line on each, and the gate "unverified".
+  it("writes no test: every requirement ends implemented, the gate unverified", async () => {
+    const given = await setup("", [], { real: true });
+    const request = ["one", "two"]
+      .map((name) => `[stub:agent-orchestrator:src/${name}.js] Change ${name}.js.`)
+      .join(" ");
+    for (const name of ["one", "two"]) {
+      await fs.writeFile(path.join(given.root, "src", `${name}.js`), `// ${name}\n`);
+    }
+    await given.session.receive({ type: "send", text: request });
+    await given.session.receive({ type: "missionApprove", turn: 0 });
+    const card = given.host.mission();
+    assert.deepEqual(
+      card.requirements.map((requirement) => requirement.state),
+      ["implemented", "implemented"],
+    );
+    for (const requirement of card.requirements) {
+      assert.ok((requirement.check ?? "").endsWith(VERIFY_PANEL.suiteOnly), requirement.check);
+    }
+    assert.equal(card.gate, ORCHESTRATOR_PANEL.gateUnverified);
   });
 });
 
