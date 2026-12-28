@@ -6,7 +6,7 @@ A coding agent for VS Code that works with the models of your own **Assistant Ca
 
 **From the Extensions view** (the usual way): open the Extensions view (**Ctrl+Shift+X**, **Cmd+Shift+X** on macOS), search for **Assistant Cabinet Coder**, and choose **Install**. VS Code finds it in the **Visual Studio Marketplace**; Cursor, VSCodium, Windsurf and the other editors built on VS Code find it in **Open VSX**. The publisher is `assistantcabinet`, in both. Open VSX ranks its results by downloads, so in the editors that use it (Cursor, VSCodium, Windsurf) search for `assistantcabinet`, or for the identifier `assistantcabinet.assistant-cabinet-coder`.
 
-**Without a store**, from the package file: in the Extensions view open the `...` menu, choose **Install from VSIX...** and pick `assistant-cabinet-coder-1.5.0.vsix`. To build that file yourself from this repository:
+**Without a store**, from the package file: in the Extensions view open the `...` menu, choose **Install from VSIX...** and pick `assistant-cabinet-coder-1.5.1.vsix`. To build that file yourself from this repository:
 
 ```bash
 npm ci
@@ -434,6 +434,7 @@ While the agent works, every request it sends carries your message word for word
 - **A message sent while the work goes on** joins the mission as a decision, read by every following step. **Undo**, the checkpoints and **Rewind** work inside a mission as they did.
 - A single requirement runs as before.
 - **Two changes of the checks (1.4.0)**, from their measure: the tests the agent writes first are no longer locked for good: a second change of them is applied, and the requirement then loses the proof "fails before". And a requirement that asks for something to be gone (a file deleted, a name removed or renamed everywhere) is never marked _Verified_: a passing suite proves that something works, not that something else is gone; it stays _Implemented_.
+- **_Verified_ asks for a test of the requirement itself (1.5.1)**, from the same measure: a project's tests that pass prove nothing of a new feature they never call. A requirement of code is _Verified_ only when a test failed before its work and passes after it, or when a new test file written in that requirement's own work passes after its last change (with its own files changed). Otherwise it stays _Implemented_, and its line says that the suite passes but no test written for it proves it. A requirement of documentation is never _Verified_ by a changed file alone (the panel does not read what the text says); its line says so.
 
 **Deleting, moving and renaming** (0.34.0). Besides its edits, the agent has two tools that change files:
 
