@@ -2,7 +2,7 @@
 
 > **Written on 26 December 2026 (D-134); prepared again on 28 December 2026 by Lot M4b (D-142), aligned on 29 December 2026 by Lot M4c (D-143: the rules per model).** Launch in a new chat tab, on the Windows PC, only once `feat/m4-orchestrator` (M4, M4b and M4c) is merged into `develop`. Read `docs/MISSION-PLAN.md` whole, `AGENTS.md`, `docs/SESSION/COMMON-RULES.md`, `docs/LESSONS.md`, **D-136 point 1** (the rule of P0, written before any run, never changed), D-137 to D-143, `docs/MODEL-PROFILES.md` (what the measures say of each model), and `docs/human-tests/P4b-release.md` section 4 (how a release is published).
 
-Branch: `feat/m5-measure`, from `develop` after M4c's merge (the owner creates it, lesson 155). Version: decided with the owner at the start (2.0.0 recommended: the way the agent works has changed). Next free decision **D-144**, lesson **197**, bench task **55**.
+Branch: `feat/m5-measure`, from `develop` after M4c's merge (the owner creates it, lesson 155). Version: decided with the owner at the start (2.0.0 recommended: the way the agent works has changed). Next free decision **D-144**, lesson **198**, bench task **55**.
 
 ## Where M4c leaves it
 
