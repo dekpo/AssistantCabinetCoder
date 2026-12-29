@@ -34,6 +34,7 @@ import {
   type Evidence,
   type Mission,
   type Outcome,
+  type Proof,
   type Requirement,
   type VerificationCheck,
   type VerificationKind,
@@ -1000,7 +1001,11 @@ export function unprovenOf(requirement: Requirement): Unproven | undefined {
  * changed and that is not verified stays `implemented` ("done, not verified"). Never deferred or
  * blocked ones.
  */
-export function withVerdicts(mission: Mission, changed: readonly ChangedFile[]): Mission {
+export function withVerdicts(
+  mission: Mission,
+  changed: readonly ChangedFile[],
+  verifiedAllowed = true,
+): Mission {
   let current = mission;
   for (const requirement of mission.requirements) {
     if (requirement.state === "deferred" || requirement.state === "blocked") {
@@ -1008,12 +1013,15 @@ export function withVerdicts(mission: Mission, changed: readonly ChangedFile[]):
     }
     const own = touched(requirement, changed);
     const tests = ownTestFiles(mission, requirement.id, changed);
-    if (verdictOf(requirement, own, tests) && requirement.state !== "verified") {
+    if (verifiedAllowed && verdictOf(requirement, own, tests) && requirement.state !== "verified") {
       const set = setRequirementState(current, requirement.id, "verified", "engine");
       if (set.ok) {
-        current = set.mission;
+        current = withProof(set.mission, requirement, tests);
       }
-    } else if (requirement.state === "verified" && !keepsVerified(requirement)) {
+    } else if (
+      requirement.state === "verified" &&
+      (!verifiedAllowed || !keepsVerified(requirement))
+    ) {
       const set = setRequirementState(current, requirement.id, "implemented", "engine");
       if (set.ok) {
         current = set.mission;
@@ -1021,6 +1029,30 @@ export function withVerdicts(mission: Mission, changed: readonly ChangedFile[]):
     }
   }
   return current;
+}
+
+/**
+ * Lot M4c (D-143): the proof of a requirement the engine just verified, kept on it while it stays
+ * verified: "fails before, passes after" when its plan held it (its result decides alone), else a
+ * new test file of its own work; with the new test files of its own work either way (paths only,
+ * at most `MAX_LISTED_PATHS`).
+ */
+export function proofOf(requirement: Requirement, ownTests: readonly string[]): Proof {
+  const planned = requirement.verification.some((kind) => kind.kind === "test_first");
+  return {
+    way: planned ? "fails_before" : "own_test",
+    tests: ownTests.slice(0, MAX_LISTED_PATHS),
+  };
+}
+
+function withProof(
+  mission: Mission,
+  requirement: Requirement,
+  ownTests: readonly string[],
+): Mission {
+  const target = mission.requirements.find((each) => each.id === requirement.id) as Requirement;
+  target.proof = proofOf(requirement, ownTests);
+  return mission;
 }
 
 /** The mission with one evidence added to each named requirement (never a deferred one). */
@@ -1088,6 +1120,7 @@ export function afterLaterEdits(mission: Mission): Mission {
     }));
     if (requirement.state === "verified") {
       requirement.state = "implemented";
+      delete requirement.proof;
     }
   }
   return copy;

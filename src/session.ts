@@ -270,6 +270,7 @@ import {
   ORCHESTRATOR_PANEL,
   LEDGER_DOCUMENT,
   MISSION_PANEL,
+  PROFILE_PANEL,
   VERIFY_PANEL,
   REQUIREMENT_STATE_WORDS,
   describeReport,
@@ -527,6 +528,7 @@ import {
   type StepRefusal,
   type UnattendedRefusal,
 } from "./verify";
+import { PROFILES, modelProfileOf, type ModelProfile } from "./profiles";
 import {
   MAX_PLAN_CHARS,
   isChanged,
@@ -1121,10 +1123,20 @@ export interface SessionOptions {
    * requests the tests of M2 and M3 pin stay as they were; the panel turns it on.
    */
   offerOrchestrator?: boolean;
+  /**
+   * Lot M4c (D-143): whether each message reads its model's profile (`profiles.modelProfileOf`),
+   * whose switches turn the ledger, the orchestrator and the word verified on or off for that
+   * model; off for a session built without it (lesson 140), so every switch stays as the options
+   * above set it; the panel turns it on.
+   */
+  modelProfiles?: boolean;
 }
 
 /** Lot M4: a session made without the option drives no mission itself. */
 export const OFFER_ORCHESTRATOR = false;
+
+/** Lot M4c: a session made without the option reads no model profile (every switch on). */
+export const MODEL_PROFILES = false;
 
 /** Lot M2: a session made without the option makes no mission. */
 export const OFFER_MISSION = false;
@@ -1481,6 +1493,8 @@ export class ChatSession {
    * no requirement for the final text).
    */
   private readonly offerOrchestrator: boolean;
+  /** Lot M4c (D-143): whether each message reads its model's profile. */
+  private readonly modelProfiles: boolean;
   private focus:
     | { id: string; requirement?: string; text: string; finished?: Finish; changed: string[] }
     | undefined;
@@ -1524,6 +1538,7 @@ export class ChatSession {
     this.offerSearch = options.offerSearch ?? OFFER_SEARCH;
     this.offerMission = options.offerMission ?? OFFER_MISSION;
     this.offerOrchestrator = options.offerOrchestrator ?? OFFER_ORCHESTRATOR;
+    this.modelProfiles = options.modelProfiles ?? MODEL_PROFILES;
     // A command that went on, or ended: the line above the message box, and the end in its thread.
     this.leaveBackground = this.background.onChange(() => {
       if (!this.closing) {
@@ -5121,12 +5136,14 @@ export class ChatSession {
     const skip = this.skipMission;
     this.startsMission = undefined;
     this.skipMission = false;
+    // Lot M4c (D-143): this message's model decides the switches of the work it starts.
+    const profile = this.profileFor(model);
     if (starts !== undefined) {
       const mission = this.missionsOf(conversation).find(
         (each) => each.turn === starts && each.state === "proposed",
       );
       if (mission !== undefined) {
-        this.putMission(conversation, approveMission(mission, turn));
+        this.putMission(conversation, this.withProfile(approveMission(mission, turn), profile));
         if (answer !== undefined) {
           answer.mission = mission.turn;
         }
@@ -5144,7 +5161,7 @@ export class ChatSession {
         before.mission === mission.turn
       ) {
         const resumed = { ...mission, state: "running" as const, attempts: mission.attempts + 1 };
-        this.putMission(conversation, resumed);
+        this.putMission(conversation, this.withProfile(resumed, profile));
         if (answer !== undefined) {
           answer.mission = mission.turn;
         }
@@ -5153,6 +5170,7 @@ export class ChatSession {
     }
     if (
       !this.offerMission ||
+      profile?.mission === false ||
       !this.toolsFor(model) ||
       this.roleToolsOf(conversation, model)?.length === 0
     ) {
@@ -5249,12 +5267,27 @@ export class ChatSession {
       return {};
     }
     this.missionShown = undefined;
-    this.putMission(conversation, mission);
+    this.putMission(conversation, this.withProfile(mission, profile));
     if (answer !== undefined) {
       answer.mission = turn;
     }
     this.postState();
     return mission.state === "proposed" && mode !== "plan" ? { waits: true } : {};
+  }
+
+  /** Lot M4c (D-143): the profile of a message's model, when the session reads profiles. */
+  private profileFor(model: string): ModelProfile | undefined {
+    return this.modelProfiles ? modelProfileOf(model) : undefined;
+  }
+
+  /** Lot M4c: the mission marked with the profile of its message's model (unchanged without one). */
+  private withProfile(mission: Mission, profile: ModelProfile | undefined): Mission {
+    return profile === undefined ? mission : { ...mission, profile: profile.name };
+  }
+
+  /** Lot M4c: the switches a mission's work runs under; without a profile, every switch is on. */
+  private switchesOf(mission: Mission | undefined): ModelProfile {
+    return PROFILES[mission?.profile ?? "full"];
   }
 
   /**
@@ -5302,6 +5335,8 @@ export class ChatSession {
       attempts: after.attempts,
       // Lot M4 (D-140): the completion gate's verdict, once the orchestrated work reached it.
       ...(after.gate === undefined ? {} : { gate: after.gate }),
+      // Lot M4c (D-143): the model profile the work ran under.
+      ...(after.profile === undefined ? {} : { profile: after.profile }),
     });
   }
 
@@ -5349,6 +5384,13 @@ export class ChatSession {
         (path) => known.get(path),
         workspace?.problems !== undefined,
       );
+      // Lot M4c (D-143 point 11): no test step when the model's profile turns it off.
+      if (!this.switchesOf(mission).testFirst) {
+        mission = withoutTestFirst(
+          mission,
+          mission.requirements.map((requirement) => requirement.id),
+        );
+      }
       this.putMission(conversation, mission);
       // The baseline: the project's tests before the first change, once per mission.
       const tests = profileCommand(profile, "tests");
@@ -5375,7 +5417,12 @@ export class ChatSession {
         };
       }
       // Lot M4 (D-140): two requirements or more, one at a time, each with its checks, the gate.
-      if (this.offerOrchestrator && isOrchestrated(mission)) {
+      // Lot M4c (D-143): only when the model's profile allows it.
+      if (
+        this.offerOrchestrator &&
+        this.switchesOf(mission).orchestrator &&
+        isOrchestrated(mission)
+      ) {
         return await this.orchestrate(
           conversation,
           mode,
@@ -5740,7 +5787,11 @@ export class ChatSession {
         this.logVerify(evidence, false);
       }
     }
-    this.putMission(conversation, withVerdicts(mission, changed));
+    // Lot M4c (D-143): verified only when the model's profile allows the word.
+    this.putMission(
+      conversation,
+      withVerdicts(mission, changed, this.switchesOf(mission).verified),
+    );
   }
 
   /**
@@ -6134,7 +6185,11 @@ export class ChatSession {
       mission = { ...mission };
       delete mission.outside;
     }
-    this.putMission(conversation, withVerdicts(mission, changed));
+    // Lot M4c (D-143): verified only when the model's profile allows the word.
+    this.putMission(
+      conversation,
+      withVerdicts(mission, changed, this.switchesOf(mission).verified),
+    );
   }
 
   /**
@@ -6285,8 +6340,12 @@ export class ChatSession {
         ? MISSION_PANEL.missionRunning
         : mission.state === "stopped"
           ? MISSION_PANEL.missionStopped
-          : MISSION_PANEL.missionDone;
+          : // Lot M4c (D-143): a model whose profile keeps verified from it.
+            this.switchesOf(mission).verified
+            ? MISSION_PANEL.missionDone
+            : PROFILE_PANEL.missionDoneCareful;
     const open = mission.state !== "done" && mission.state !== "stopped";
+    const careful = !this.switchesOf(mission).verified;
     const view: ViewMission = {
       turn: under,
       request: mission.turn,
@@ -6319,9 +6378,10 @@ export class ChatSession {
             requirement.evidence,
             requirement.state === "verified" || unproven !== undefined,
           );
+          // Lot M4c (D-143): a model whose profile keeps verified from it says so instead.
           const why =
             unproven === "suite_only"
-              ? `. ${VERIFY_PANEL.suiteOnly}`
+              ? `. ${careful ? PROFILE_PANEL.notForThisModel : VERIFY_PANEL.suiteOnly}`
               : unproven === "docs_only"
                 ? `. ${VERIFY_PANEL.docsOnly}`
                 : "";

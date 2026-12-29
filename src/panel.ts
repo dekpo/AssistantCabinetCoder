@@ -194,6 +194,8 @@ export function registerChatView(
         offerMission: true,
         // Lot M4 (D-140): a mission of two requirements or more, one requirement at a time.
         offerOrchestrator: true,
+        // Lot M4c (D-143): each message reads its model's profile (`docs/MODEL-PROFILES.md`).
+        modelProfiles: true,
       }),
     ...(deps.openChannel === undefined
       ? {}

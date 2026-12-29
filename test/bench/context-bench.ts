@@ -271,6 +271,9 @@ import { RUN_COMMAND, type CommandEnd, type CommandRunner } from "../../src/comm
 import { PROBLEMS_AFTER_EDIT_LEAD } from "../../src/problems";
 import { LIST_PROBLEMS_PROMPT, LIST_PROBLEMS_PROMPT_PLAN } from "../../src/tools";
 import type { Mission } from "../../src/ledger";
+import { FINISH_REQUIREMENT } from "../../src/orchestrator";
+import { modelProfileOf } from "../../src/profiles";
+import { proofTraces, type ProofTrace } from "./proof-trace";
 import type { CallRecord } from "../../src/log";
 import { parseWebviewMessage, type HostMessage, type ViewState } from "../../src/protocol";
 import { ChatSession, type SessionHost } from "../../src/session";
@@ -680,7 +683,7 @@ function desktopEngine(): TableEngine {
       openChannel({
         places: desktopChannelPlaces(process.platform, process.env),
         platform: process.platform,
-        extensionVersion: "1.5.1",
+        extensionVersion: "1.6.0",
         readText: (file) => readTextFile(file),
         ...(openMs === undefined ? {} : { openMs }),
       }),
@@ -729,6 +732,24 @@ function missionRequirementsOf(mission: Mission | undefined): {
       state: requirement.state,
       ...(requirement.note === undefined ? {} : { note: requirement.note }),
     })),
+  };
+}
+
+/**
+ * Lot M4c (D-143): the profile the run's mission ran under (absent without `--profiles on`), and
+ * `verifiedProofs`, the trace of each verified requirement's proof (`proof-trace.ts`).
+ */
+function missionProfileOf(
+  mission: Mission | undefined,
+  folder: string,
+): { profile?: string; verifiedProofs?: ProofTrace[] } {
+  if (mission === undefined) {
+    return {};
+  }
+  const traces = proofTraces(mission, folder);
+  return {
+    ...(mission.profile === undefined ? {} : { profile: mission.profile }),
+    ...(traces.length > 0 ? { verifiedProofs: traces } : {}),
   };
 }
 
@@ -828,6 +849,9 @@ async function main(): Promise<void> {
       "keep-pages": { type: "string" },
       // Lot M0: the arm of the mission plan's measure; only `off`, the panel as it ships, exists.
       arm: { type: "string", default: "off" },
+      // Lot M4c (D-143): `on` reads each model's profile as the panel does from 1.6.0; `off` (the
+      // default) keeps the earlier lines' sessions, every switch set by `--arm`.
+      profiles: { type: "string", default: "off" },
       questions: { type: "string", default: "none" },
       "questions-set": { type: "string", default: "main" },
     },
@@ -976,6 +1000,10 @@ async function main(): Promise<void> {
   ) {
     throw new Error("--arm takes off, ledger, verify or full.");
   }
+  const profiles = values.profiles;
+  if (profiles !== "on" && profiles !== "off") {
+    throw new Error("--profiles takes on or off.");
+  }
   const roots = { current: path.resolve(serverCopy) };
   const listed = await getModels({ baseUrl, timeoutSeconds: 60 });
   const info = listed.models.find((entry) => entry.id === model);
@@ -998,6 +1026,11 @@ async function main(): Promise<void> {
       : []),
     // Lot P8f: the question, where `--questions` offers it.
     ...(questioning ? [ASK_USER] : []),
+    // Lot M4c (D-143): the orchestrator's tool, offered by `--arm full` unless the model's profile
+    // turns the orchestrator off; M4b's lines counted it as invented.
+    ...(missionArm === "full" && (profiles === "off" || modelProfileOf(model).orchestrator)
+      ? [FINISH_REQUIREMENT]
+      : []),
   ];
   const logs: CallRecord[] = [];
   let state: ViewState | undefined;
@@ -1151,6 +1184,8 @@ async function main(): Promise<void> {
     offerMission: missionArm === "ledger" || missionArm === "verify" || missionArm === "full",
     // Lot M4 (D-140): the orchestrator, with `--arm full`.
     offerOrchestrator: missionArm === "full",
+    // Lot M4c (D-143): each model's profile, with `--profiles on`.
+    modelProfiles: profiles === "on",
   });
   holder.session = session;
   await session.refreshModels();
@@ -1495,6 +1530,13 @@ async function main(): Promise<void> {
               // bench's own, invented).
               ...missionRequirementsOf(
                 (host.store as MemoryStore).newestMission(session.conversation.id),
+              ),
+              // Lot M4c (D-143): the model profile the mission ran under, and the trace of each
+              // verified requirement's proof (paths and test names only), read before the
+              // project is removed.
+              ...missionProfileOf(
+                (host.store as MemoryStore).newestMission(session.conversation.id),
+                made.folder,
               ),
             };
           },

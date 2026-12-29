@@ -77,6 +77,9 @@
  * (`user_busy` 429), `[stub:completion-licence]` (402), `[stub:completion-fail]` (500),
  * `[stub:completion-empty]` (an empty text), `[stub:completion-slow]` (the text after
  * `completionMs`, or nothing once the client closed); else `STUB_COMPLETION_TEXT` at once.
+ * Lot M4c adds the mode `profiles-server` (`STUB_PROFILE_MODELS`: `coder-large` and
+ * `coder-medium`, the names the panel's profiles know, D-143; `GET /health` names
+ * `STUB_PROFILE_DEFAULT`), for the human test of the profiles.
  */
 import * as http from "node:http";
 import * as https from "node:https";
@@ -96,7 +99,8 @@ export type StubMode =
   | "no-models"
   | "queue-server"
   | "status-server"
-  | "completion-server";
+  | "completion-server"
+  | "profiles-server";
 
 export const STUB_MODES: readonly StubMode[] = [
   "ok",
@@ -114,6 +118,7 @@ export const STUB_MODES: readonly StubMode[] = [
   "queue-server",
   "status-server",
   "completion-server",
+  "profiles-server",
 ];
 
 /** Lot P4f: the longest wait in the line `GET /ide/v1/status` names. */
@@ -190,6 +195,13 @@ export type AgentScenario =
  */
 export const STUB_FOCUS_PATTERN = /This step of the mission: (R[1-9]\d{0,2}) only:/;
 export const STUB_ORCHESTRATOR_DONE = "Each requirement was worked in its own step.";
+/**
+ * Lot M4c (D-143): a mission the orchestrator does not lead (a model of the careful profile).
+ * After the Start, with no step of the orchestrator, `agent-orchestrator` works every
+ * requirement's first file of the mission state (`  Files: ...`) in one loop: it reads it, then
+ * adds `STUB_EDIT_SUFFIX` to its first non-empty line, file after file, then closes.
+ */
+export const STUB_MISSION_FILES_PATTERN = /^ {2}Files: ([^\s,]+)/gm;
 
 /**
  * `agent-verify` (Lot M3, D-139): a mission of one requirement, "fails before, passes after". Its
@@ -678,6 +690,23 @@ export const STUB_RANGE_MODELS = [
   rangeModel("other-model", null),
 ];
 
+/** Lot M4c (D-143): the list of mode `profiles-server`, one model of each measured profile. */
+export const STUB_PROFILE_MODELS = [
+  rangeModel(
+    "coder-large",
+    { profile_gb: 32, rank: 1 },
+    { levels: ["low", "medium", "high"], default: "low", measured: true },
+  ),
+  rangeModel(
+    "coder-medium",
+    { profile_gb: 16, rank: 1 },
+    { levels: ["low", "medium", "high"], default: "low", measured: true },
+  ),
+];
+
+/** Lot M4c: the default model `GET /health` names in mode `profiles-server`. */
+export const STUB_PROFILE_DEFAULT = "coder-medium";
+
 /** Lot P4a: the default model `GET /health` names in mode `range-server` (of the range). */
 export const STUB_RANGE_DEFAULT = "cabinet-tested";
 
@@ -930,6 +959,32 @@ export function firstReadLine(result: string): string | undefined {
   return undefined;
 }
 
+/** Lot M4c: the call of a mission the orchestrator does not lead (`STUB_MISSION_FILES_PATTERN`). */
+function wholeMissionCall(
+  request: ChatRequest,
+  step: number,
+): { name: string; args: string } | undefined {
+  const files = [...request.systemText.matchAll(STUB_MISSION_FILES_PATTERN)].map(
+    (match) => match[1] ?? "",
+  );
+  const file = files[Math.floor(step / 2)];
+  if (file === undefined || file === "") {
+    return undefined;
+  }
+  if (step % 2 === 0) {
+    return { name: "read_file", args: JSON.stringify({ path: file }) };
+  }
+  const line = firstReadLine(request.lastToolResult);
+  return {
+    name: "propose_edit",
+    args: JSON.stringify(
+      line === undefined
+        ? { path: file, old_text: "", new_text: STUB_CREATED_TEXT }
+        : { path: file, old_text: line, new_text: `${line}${STUB_EDIT_SUFFIX}` },
+    ),
+  };
+}
+
 /** The call an agent scenario makes at this step, or `undefined` for the closing text. */
 function agentCall(request: ChatRequest): { name: string; args: string } | undefined {
   const target = request.agentPath ?? "README.md";
@@ -1092,6 +1147,9 @@ function agentCall(request: ChatRequest): { name: string; args: string } | undef
     }
     case "agent-orchestrator": {
       const focus = STUB_FOCUS_PATTERN.exec(request.systemText)?.[1];
+      if (focus === undefined && request.lastUserText.includes(STUB_MISSION_START_LEAD)) {
+        return wholeMissionCall(request, step);
+      }
       if (
         focus === undefined ||
         !request.tools.some((tool) => tool.name === "finish_requirement")
@@ -2151,6 +2209,22 @@ function modelsBody(mode: StubMode, agents = false): string {
             : STUB_RANGE_MODELS,
     });
   }
+  // Lot M4c: the names of the measured profiles.
+  if (mode === "profiles-server") {
+    return JSON.stringify({
+      object: "list",
+      ide_api: 1,
+      default_model: STUB_PROFILE_DEFAULT,
+      features: {
+        agents: false,
+        document_analysis: false,
+        image_description: false,
+        stop_at_every_stage: true,
+        reasoning_round_trip: true,
+      },
+      data: STUB_PROFILE_MODELS,
+    });
+  }
   if (mode === "newer-server" || mode === "reasoning-server") {
     return JSON.stringify({
       object: "list",
@@ -2213,7 +2287,9 @@ async function handle(
           ? { status: "ok", default_model_alias: STUB_RANGE_DEFAULT }
           : mode === "no-models"
             ? { status: "ok", default_model_alias: "" }
-            : { status: "ok" };
+            : mode === "profiles-server"
+              ? { status: "ok", default_model_alias: STUB_PROFILE_DEFAULT }
+              : { status: "ok" };
     sendJson(res, 200, JSON.stringify(health));
     return;
   }

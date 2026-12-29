@@ -852,6 +852,39 @@ describe("the stub's agent-orchestrator, for the agent's walk", () => {
     }
     assert.equal(card.gate, ORCHESTRATOR_PANEL.gateUnverified);
   });
+
+  // Lot M4c (D-143): with the orchestrator off (a careful model), the stub works the whole mission
+  // in one loop after the Start, so the human test sees the same files changed without its steps.
+  it("works the whole mission in one loop when the orchestrator does not lead it", async () => {
+    const given = await setup("", [], { real: true, orchestrator: false });
+    const names = ["one", "two", "three"];
+    for (const name of names) {
+      await fs.writeFile(path.join(given.root, "src", `${name}.js`), `// ${name}\n`);
+    }
+    const request = names
+      .map((name) => `[stub:agent-orchestrator:src/${name}.js] Change ${name}.js.`)
+      .join(" ");
+    await given.session.receive({ type: "send", text: request });
+    await given.session.receive({ type: "missionApprove", turn: 0 });
+    for (const name of names) {
+      assert.equal(
+        await fs.readFile(path.join(given.root, "src", `${name}.js`), "utf8"),
+        `// ${name}${STUB_EDIT_SUFFIX}\n`,
+      );
+    }
+    const card = given.host.mission();
+    assert.deepEqual(
+      card.requirements.map((requirement) => requirement.state),
+      ["implemented", "implemented", "implemented"],
+    );
+    assert.equal(card.gate, undefined);
+    const last = given.session.conversation.turns.at(-1);
+    assert.ok(last?.role === "assistant");
+    assert.equal(
+      (last.steps ?? []).some((round) => round.focus !== undefined),
+      false,
+    );
+  });
 });
 
 describe("a project's suite that a blocked requirement left failing", () => {

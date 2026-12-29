@@ -2201,6 +2201,19 @@ export const VERIFY_PANEL = {
 } as const;
 
 /**
+ * Lot M4c (D-143): the card's words when the model's profile keeps the word verified from it (its
+ * measures, `docs/MODEL-PROFILES.md`), or works without one requirement at a time.
+ */
+export const PROFILE_PANEL = {
+  /** After the check of a requirement whose checks passed, for a model that may not be verified. */
+  notForThisModel:
+    "Its checks passed, but the measures of this model do not let the panel call its work verified: check it yourself.",
+  /** The card's note once the work ended, for such a model. */
+  missionDoneCareful:
+    "The work ended. For this model the panel never says verified, whatever its checks show (its measures, D-143): implemented means a change was made and checked where the panel could; check it yourself.",
+} as const;
+
+/**
  * Lot M4 (D-140): the orchestrator's lines in the panel: the step it opened (one line in the
  * thread), the completion gate's verdict (on the card), a step that changed another requirement's
  * files, and the call that ends a requirement's step.

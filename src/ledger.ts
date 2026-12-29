@@ -17,6 +17,7 @@
  * - every text is bounded (`MAX_REQUIREMENTS` 30 and the limits below).
  */
 import type { ChatBody, RequestMessage } from "./conversation";
+import { isProfileName, type ProfileName } from "./profiles";
 
 // --- Bounds --------------------------------------------------------------------------------------
 
@@ -144,10 +145,29 @@ export interface Requirement {
   /** Lot M3 (D-139): the model proposed "fails before, passes after"; the engine decides. */
   testFirst?: true;
   /**
+   * Lot M4c (D-143): what proved it, kept while it is verified: "fails before, passes after", or
+   * the new test files written in its own work (their paths only, never their content).
+   */
+  proof?: Proof;
+  /**
    * Lot M4 (D-140): the step of this requirement changed only the files of these other
    * requirements (off-topic, noted on the card, never blocking).
    */
   offTopic?: string[];
+}
+
+/**
+ * Lot M4c (D-143): the two ways a requirement of code is verified (D-142): a test that failed before
+ * its work and passes after (`fails_before`), or a new test file written in its own work
+ * (`own_test`).
+ */
+export const PROOF_WAYS = ["fails_before", "own_test"] as const;
+export type ProofWay = (typeof PROOF_WAYS)[number];
+
+/** Lot M4c: what proved a verified requirement; `tests` holds paths only (`MAX_LISTED_PATHS`). */
+export interface Proof {
+  way: ProofWay;
+  tests: string[];
 }
 
 /**
@@ -198,6 +218,11 @@ export interface Mission {
   outside?: string[];
   /** Lot M4 (D-140): the completion gate's verdict, once the orchestrated work ended. */
   gate?: GateVerdict;
+  /**
+   * Lot M4c (D-143): the model profile the mission's work ran under (`profiles.ts`), read from the
+   * model of the message that started or continued it. Absent: no profile (every switch on).
+   */
+  profile?: ProfileName;
 }
 
 /** Lot M3: the most paths kept of the files changed outside the mission, or of changed tests. */
@@ -735,6 +760,10 @@ export function setRequirementState(
   const copy = copyMission(mission);
   const target = copy.requirements.find((requirement) => requirement.id === id) as Requirement;
   target.state = state;
+  // Lot M4c (D-143): a proof is kept only while the requirement is verified.
+  if (state !== "verified") {
+    delete target.proof;
+  }
   if (note !== undefined && note.trim() !== "") {
     target.note = bounded(oneLine(note), MAX_NOTE_CHARS);
   } else if (state !== "blocked" && state !== "deferred") {
@@ -932,6 +961,7 @@ export function cutMissions(
             requirement.evidence = [];
             delete requirement.note;
             delete requirement.offTopic;
+            delete requirement.proof;
           }
         }
       }
@@ -956,6 +986,7 @@ export function rewindMissions(missions: readonly Mission[], index: number): Mis
     for (const requirement of copy.requirements) {
       if (requirement.state === "implemented" || requirement.state === "verified") {
         requirement.state = "pending";
+        delete requirement.proof;
       }
       requirement.evidence = requirement.evidence.map((evidence) => ({
         ...evidence,
@@ -1344,7 +1375,10 @@ function parseMission(value: unknown, conversationId: string): Mission | undefin
     !isIndex(attempts) ||
     !(value["fallback"] === undefined || value["fallback"] === true) ||
     !(value["outside"] === undefined || isPathList(value["outside"])) ||
-    !(value["gate"] === undefined || (GATE_VERDICTS as readonly unknown[]).includes(value["gate"]))
+    !(
+      value["gate"] === undefined || (GATE_VERDICTS as readonly unknown[]).includes(value["gate"])
+    ) ||
+    !(value["profile"] === undefined || isProfileName(value["profile"]))
   ) {
     return undefined;
   }
@@ -1387,7 +1421,18 @@ function parseMission(value: unknown, conversationId: string): Mission | undefin
     ...(value["fallback"] === true ? { fallback: true as const } : {}),
     ...(value["outside"] === undefined ? {} : { outside: value["outside"] as string[] }),
     ...(value["gate"] === undefined ? {} : { gate: value["gate"] as GateVerdict }),
+    ...(value["profile"] === undefined ? {} : { profile: value["profile"] as ProfileName }),
   };
+}
+
+/** Lot M4c (D-143): a requirement's proof, read strictly (a known way, a list of paths). */
+function isProof(value: unknown): value is Proof {
+  return (
+    isRecord(value) &&
+    (PROOF_WAYS as readonly unknown[]).includes(value["way"]) &&
+    isPathList(value["tests"]) &&
+    Object.keys(value).every((key) => key === "way" || key === "tests")
+  );
 }
 
 /** Lot M3: a list of at most `MAX_LISTED_PATHS` paths, each bounded. */
@@ -1438,7 +1483,8 @@ function parseRequirement(value: unknown, sentenceCount: number): Requirement | 
       (isStringList(value["offTopic"]) &&
         value["offTopic"].length <= MAX_REQUIREMENTS &&
         value["offTopic"].every((entry) => /^R[1-9]\d{0,2}$/.test(entry)))
-    )
+    ) ||
+    !(value["proof"] === undefined || isProof(value["proof"]))
   ) {
     return undefined;
   }
@@ -1461,6 +1507,14 @@ function parseRequirement(value: unknown, sentenceCount: number): Requirement | 
     ...(note === undefined ? {} : { note }),
     ...(value["testFirst"] === true ? { testFirst: true as const } : {}),
     ...(value["offTopic"] === undefined ? {} : { offTopic: value["offTopic"] as string[] }),
+    ...(value["proof"] === undefined
+      ? {}
+      : {
+          proof: {
+            way: (value["proof"] as Proof).way,
+            tests: [...(value["proof"] as Proof).tests],
+          },
+        }),
   };
 }
 
