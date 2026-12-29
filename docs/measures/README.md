@@ -4,12 +4,13 @@ The raw lines of every measure of the panel's missions, kept in the repository s
 
 ## What each folder holds
 
-| Folder | Lot, decision | Date                   | Version, server             | What ran                                                                                                     |
-| ------ | ------------- | ---------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `m3/`  | M3, D-139     | 27 to 28 December 2026 | 1.4.0, Mac AI server 0.3.1  | `--arm verify`, `coder-medium`, `cabinet-xxl`, `coder-large`; `rerun/` and `rerun2/` the reruns read by hand |
-| `m4/`  | M4, D-140     | 28 December 2026       | 1.5.0                       | `--arm full`, `coder-medium`, 13 runs                                                                        |
-| `m4b/` | M4b, D-142    | 28 December 2026       | 1.5.1                       | `--arm full`, `coder-medium` and `cabinet-xxl` on 13 tasks, `coder-large` on 3, five runs                    |
-| `m4c/` | M4c, D-143    | 29 December 2026       | 1.6.0 before D-143 point 11 | `--arm full --profiles on`, `coder-medium` careful, 13 tasks, five runs                                      |
+| Folder    | Lot, decision     | Date                   | Version, server             | What ran                                                                                                                                                  |
+| --------- | ----------------- | ---------------------- | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `m3/`     | M3, D-139         | 27 to 28 December 2026 | 1.4.0, Mac AI server 0.3.1  | `--arm verify`, `coder-medium`, `cabinet-xxl`, `coder-large`; `rerun/` and `rerun2/` the reruns read by hand                                              |
+| `m4/`     | M4, D-140         | 28 December 2026       | 1.5.0                       | `--arm full`, `coder-medium`, 13 runs                                                                                                                     |
+| `m4b/`    | M4b, D-142        | 28 December 2026       | 1.5.1                       | `--arm full`, `coder-medium` and `cabinet-xxl` on 13 tasks, `coder-large` on 3, five runs                                                                 |
+| `m4c/`    | M4c, D-143        | 29 December 2026       | 1.6.0 before D-143 point 11 | `--arm full --profiles on`, `coder-medium` careful, 13 tasks, five runs                                                                                   |
+| `trials/` | D-144, first pass | 29 December 2026       | 1.6.0, Mac AI server 0.3.2  | `--arm verify`, eight candidate models, 13 tasks, one run (`qwen3.5:27b` 3 tasks, stopped on the owner's word); `tools/sum.js` prints each model's totals |
 
 M0 (D-136) and M2 (D-138) were run before this archive existed: their lines were kept outside the repository (`$HOME/bench-lines/`), a folder since removed; their figures stay in their decisions, in `docs/human-tests/M0-mission-bench.md` and in `docs/MODEL-PROFILES.md` (lesson 197).
 
