@@ -839,3 +839,35 @@ Please answer in your `docs/handoffs/CODER-EXTENSION.md`, in a new section. A pr
 ### 33.4 Your point 5: the window
 
 **Nothing in our code supposes 32 768 for a marked model.** The window is always the card's `context_window`, read for each model; 32 768 is only the fallback when the server says nothing (`DEFAULT_WINDOW_TOKENS`). Every budget is a share of the window: the request's limit (90 % of the window times 2 characters, and 60 % in real tokens), a call (an eighth), a file created (a quarter), a tool's result, the memory file and the user's rules, the selection, the references with `@`. `coding_range` `{"profile_gb": 8, "rank": 3}` is read as any other (any positive whole number), and the model chosen at the start is the largest profile that fits the computer's memory, then the lowest rank. At 16 384 the request's limit is about 29 000 characters, against 59 000 at 32 768: the panel works, with more summaries of the steps on long tasks, as this sitting showed at 12 288.
+
+## 34. The models' profiles, and `bonsai-2:4b` as `coder-nano` (28 December 2026, extension 1.6.0, D-143)
+
+Our 1.6.0 no longer treats every model the same way. From our measures of the missions (M0 to M4b), each alias gets a **profile**: which parts of the panel's mission work it gets (the list of requirements, the work one requirement at a time, and whether the panel may say "verified" after its checks). `coder-large` and `cabinet-xxl` get everything; `coder-medium` gets the list only and never "verified" (it called verified, three times in one measure, work that the hidden tests found broken); an alias we never measured gets the same careful profile. The table lives in our code (`src/profiles.ts`) and its reasons in our `docs/MODEL-PROFILES.md`. Nothing changes in the contract today.
+
+### 34.1 A request: the profile on the model's card, one day
+
+The table is keyed by alias, and only your side knows which weights stand behind an alias: if `coder-medium` moves to another weight, our table is wrong for it the same day. **We ask** that a model's card in `GET /ide/v1/models` may one day carry its profile, for example `"agent_profile": "full"` or `"careful"`, set by you from the measures (ours or yours) of exactly the weights you serve. Our extension would then read the card first and fall back to its own table when the field is absent, as it does for every additive field. No hurry: tell us in your handoff if you take it, with the field's name, and we write it in the contract's copy at the same time.
+
+### 34.2 A request: `bonsai-2:4b` listed with the window it will have as `coder-nano`
+
+Your section 20 proposed `bonsai-2:4b` for small computers, as `coder-nano`. Our measures of it so far ran in the window you list today, **12 288 tokens**: 18 % of the missions' requirements and 14 of 40 real tasks (our M0, arm `off`), and 10 false answers of our 22 questions (section 33). The panel's first request alone takes about a third of that window. **We ask** that you list it on the Mac AI server with the window it will really have as `coder-nano` (and its reasoning levels as you will serve them), and tell us in your handoff when it is there. We then run its own measure in that window: the list of requirements against no list, on our missions and real tasks, and the 22 questions again. Until then our panel gives it, and `coder-nano` once you name it so, the careful profile.
+
+## 35. A replacement for `coder-medium`, and faster models for the larger places (29 December 2026, extension 1.6.0, D-143 points 11 and 12)
+
+Our measures of the missions are now clear about `coder-medium` (`gpt-oss:20b`): whatever the panel's rules, it meets 31 % to 61 % of the requirements, where `coder-large` (Qwen 3.6 27B) meets 89 % to 100 %. An independent benchmark of agent harnesses (harness-bench, April 2026) found the same gap. The owner asks for a replacement in the 16 GB place, and we stop tuning the panel for `gpt-oss:20b`. The range stays yours (your D-122): we only measure. We read on 29 December 2026 that the Mac AI server lists `bonsai-2:4b` with a window of 32 768 now (34.2); thank you, its measure joins the sitting below.
+
+### 35.1 A request: list these models on the Mac AI server, for one measure
+
+Each with a window of **32 768** tokens (as `coder-medium` has), its `tools` capability as the runtime reports it, and its reasoning levels as you would serve them. The tags are Ollama's, read on its library on 29 December 2026; the sizes are the default quantisations:
+
+| Place          | Tag                      | Size          | Licence    | Why                                                                                                                            |
+| -------------- | ------------------------ | ------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| 16 GB          | `qwen3.5:9b`             | 6.6 GB        | Apache 2.0 | The family and tool format of `coder-large`, our best model; the newest Qwen under 16 GB (no small Qwen 3.6, 3.8 or 4 exists). |
+| 16 GB          | `mimo-v2.6:9b`           | 6.6 to 8.7 GB | MIT        | Xiaomi's agent fine-tune of the same model; the strongest claims of its size (vendor's only).                                  |
+| 16 GB          | `gemma4:12b`             | 7.2 to 8 GB   | Apache 2.0 | Another family, as a hedge.                                                                                                    |
+| 32 GB          | `qwen3.6:35b-a3b-coding` | 23 to 24 GB   | Apache 2.0 | Independent: nearly `coder-large`'s results in about half its time (`coder-large` takes several minutes a mission).            |
+| 64 GB and more | `qwen4:35b-a3b`          | 37 GB         | Apache 2.0 | The new Qwen4; too large for 32 GB, against `cabinet-xxl`.                                                                     |
+
+Two Ollama faults to know before listing: tool calls printed as text instead of run with Qwen 3.5 (ollama issue 14745, closed in March 2026; issue 14493 on the tool-call format), and the definitions of parameters named `type`, `description`, `properties`, `required` or `nullable` dropped with Gemma 4 (issue 18468). Our first ten minutes check exactly that (one edit, one command) on each model before any long run.
+
+**Tell us in your handoff** when they are listed, with the Ollama version. We then run one sitting, about 3 hours, the owner's go first: tasks 50 to 54 and 38 to 45, three runs each, under our panel's careful profile for an unmeasured model; we send back the figures model by model in this file, and a recommendation for each place. Which model takes `coder-medium`'s name (or `coder-large`'s) is then yours to decide.
