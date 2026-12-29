@@ -1137,3 +1137,51 @@ Two corrections followed, each measured with 5 runs: refusing an aliased rename 
 **What happened.** 27 December 2026, Lot M3, the agent's walk of the human test. The engine ran `npm test` after the work and the card said **Verified**; right above it, P8a's line under the answer said "Not checked: no test, build or lint ran after the last change" with a **Check now** button, because that line read only the model's own steps. The card's "Last check" also showed the editor's problems check that could not run, newer than the test that passed. No session test looked at the two lines together.
 
 **Rule.** When a new source of evidence comes in (the engine's runs), every line that speaks of checks reads it, and a test asserts that the lines that sit together on the screen agree; a verified state shows what proved it, never a newer check that proves nothing.
+
+## 189. A fake that lacks a method looks like a fault of the code
+
+**What happened.** 28 December 2026, Lot M4. The new session tests of a rewind and of Undo inside a mission failed: the file was not put back. The orchestrator was suspected first; the cause was the test's own fake workspace, copied from a harness that never undid anything, which had no `revertEdit`, so the session's Undo found nothing to call and said so quietly.
+
+**Rule.** When a test of an existing behaviour fails in a new harness, first compare the harness's fakes with those of the test file that already covers that behaviour (here `session-mission`'s `Project`), method by method, before reading the new code.
+
+## 190. A new tool meets the guards that pin the lists
+
+**What happened.** 28 December 2026, Lot M4. `finish_requirement` is a tool of its own, but `log.LOG_TOOL_NAMES` is held word for word by `test/agent-guards.test.ts`, which this lot could not change; adding the name would have broken an existing test.
+
+**Rule.** Before naming a new tool, read the guard tests that pin the tool lists (`agent-guards`, `roles`) and decide its log name then: here `tool=other`, said in the decision, rather than an edit of a guard found at the end.
+
+## 191. A played terminal that answers by run number hides what a real suite does
+
+**What happened.** 28 December 2026, Lot M4. The session test "blocks a requirement whose check fails twice, goes on with the other" played `npm test` as failing on runs 1 and 2 and passing after, so it passed. A real suite stays red while the blocked requirement's code is wrong: written while preparing the human test, a played terminal that reads the file showed the next requirement, done right, sent back and blocked for the first one's failure.
+
+**Rule.** A played command whose result depends on the project is played from the project's files (read at each run), not from a run counter; and a design that checks the whole project after each part asks, before it is built, what the next part sees when an earlier part is left broken.
+
+## 192. A lock with no way out turns a model's first mistake into the end of its work
+
+**What happened.** 28 December 2026, M3's measure, `coder-medium`. M3 locked the tests the model wrote in the test step ("fails before, passes after") for the whole implementation, with no exception. The model often wrote them wrong (Jest's words in a project run by `node --test`, an expectation the task contradicts), then could not correct them: its answers said "the test file cannot be modified in this step" and it gave the work up. Tasks 40 and 44 fell from 4 of 5 runs passed in M0 to 1 of 5, and the missions' requirements met fell by half. The session tests had only played a model that wrote good tests.
+
+**Rule.** A guard that refuses the model something must leave it a way out that costs the proof, not the work (here: asked a second time, the change is applied and the requirement loses "fails before"); and the tests of a guard play a model that makes the mistake the guard meets, not only one that never does.
+
+## 193. A proof of presence is no proof of absence
+
+**What happened.** 28 December 2026, M3's reruns with the bench that keeps the mission's requirements. `coder-medium`, task 42, run 3: the engine called verified "update all callers and tests to use renderReport, delete `src/legacy/report.ts`, and ..." while the scorer found the old file still there and a file still naming `buildReport`. The engine's proof was "the tests pass and the requirement's own files changed": the model had edited the old file instead of deleting it, and a passing suite says nothing of a word left elsewhere. The first sitting could not show it: its lines kept how many requirements were verified, not which.
+
+**Rule.** Before a verdict says "verified", ask what each check can see: a run and a changed file show that something is there and works, never that something is gone. A requirement that asks for an absence (deleted, removed, renamed everywhere, nothing left) is not verified until a check looks for the absence itself (`verify.asksAbsence`); and a measure keeps the ids of what it judges, so that a wrong verdict can be found by reading.
+
+## 194. A suite that passes proves only what it runs
+
+**What happened.** 28 December 2026, M3's reruns. `cabinet-xxl`, task 39, run 4: the engine verified three new routes of a server (POST, GET by id, DELETE) because "the project's tests passed and the requirement's own file changed". The project's two tests only call the old route; the scorer's hidden tests of the new ones failed. M3 had chosen that proof as the second way to "verified" (D-139 point 6), and its tests and the stub's scenario played models whose code was right, so nothing showed that the proof was empty for a new feature.
+
+**Rule.** A proof must involve the thing it proves: a run counts for a requirement only when something in it exercises that requirement (a test that failed before the work, a test written for it). Before naming a proof, write the case where it holds and the requirement is still not met; if such a case is easy to write, it is not a proof. Changing a proof that existing tests pin is the owner's decision (D-139 point 12).
+
+## 195. A copy of the installed VS Code is not a portable one: the package went into the owner's profile
+
+**What happened.** 28 December 2026, Lot M4b. For the agent's walk (lesson 158), the agent copied the installed VS Code (`AppData/Local/Programs/Microsoft VS Code`, 1.151.1) into the scratchpad, added a `data` folder beside `Code.exe`, and ran the copy's `bin/code --install-extension` with package 1.5.1. The installed build keeps its files in a folder named after its commit (`5333c1dd67/`), so the copy did not take the portable mode, and the command installed 1.5.1 in the owner's normal profile (`~/.vscode/extensions`), where 1.0.0 was. Her VS Code was not open. Seen at once (the copy's `data` had no `extensions`): 1.0.0 was put back by the installed VS Code's own `--install-extension ... --force` from `assistant-cabinet-coder-1.0.0.vsix` (its folder had stayed whole), and the stray 1.5.1 folder, made at 11:09:55 by that command, was removed. One thing differs from before: the entry now says `"source": "vsix"`, `"pinned": true` (the old one, of the older format, said nothing of its source). The scripts the night's walk used were in a scratchpad that is gone.
+
+**Rule.** A walk's VS Code, a copy or not, is always started and given extensions with explicit `--user-data-dir` and `--extensions-dir` in the scratchpad; after the first command that installs, the agent lists both the walk's folder and `~/.vscode/extensions` before anything else runs.
+
+## 196. A switch that turns a path off needs a stub that plays the path left on
+
+**What happened.** 28 December 2026, Lot M4c. The careful profile turns the orchestrator off: a mission of several requirements is then worked in one loop, as before M4. The stub's `agent-orchestrator` scenario only knew the orchestrated path (it answered each focus message); without a focus it ended at once. The unit tests of the profiles passed, since they read the switches; the agent's walk of step 4 showed the card with three requirements left **Not started**. The panel was right, the stub was not: the stub learned the whole mission in one loop (`STUB_MISSION_FILES_PATTERN`), with a test that failed before the fix.
+
+**Rule.** When a lot adds a switch, every path it can choose is played end to end through the stub before the owner's test: for each value of the switch, the stub's scenario is checked to answer what that path sends. The walk is where this is found when the tests only read the switch.

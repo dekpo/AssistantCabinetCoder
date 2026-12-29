@@ -17,7 +17,8 @@
  * - **Tests changed**, **the baseline** and its regressions, **the scope** (`testsChangedOf`,
  *   `regressionOf`, `outsideOf`).
  * - **The verdict** (`verdictOf`, `withVerdicts`): `verified` only here, through the ledger's own
- *   rule (`setRequirementState` with the actor `engine`, which also asks `hasProof`).
+ *   rule (`setRequirementState` with the actor `engine`, which also asks `hasProof`); since M4b
+ *   (D-142) only on a test that proves the requirement itself (`ownTestFiles`, `unprovenOf`).
  * - **The guard** (`unattendedRefusal`): a project's command runs without a click only in Accept
  *   edits and Auto, in a folder the editor trusts, with a terminal; `docs/SECURITY.md`.
  *
@@ -33,6 +34,7 @@ import {
   type Evidence,
   type Mission,
   type Outcome,
+  type Proof,
   type Requirement,
   type VerificationCheck,
   type VerificationKind,
@@ -707,6 +709,11 @@ export interface ChangedFile {
   created: boolean;
   /** The step it was changed in. */
   step: MissionStep["kind"];
+  /**
+   * Lot M4b (D-142): the requirement whose own step changed it (the orchestrator's focus); absent
+   * when the work was not focused on one requirement.
+   */
+  requirement?: string;
 }
 
 /** The test files that existed before the mission and that its implementation changed. */
@@ -762,6 +769,32 @@ export function outsideOf(mission: Mission, changed: readonly ChangedFile[]): st
 /** Whether a requirement's own files were changed by the work (its files named, one changed). */
 export function touched(requirement: Requirement, changed: readonly ChangedFile[]): boolean {
   return requirement.files.some((path) => changed.some((file) => samePath(path, file.path)));
+}
+
+/**
+ * Lot M4b (D-142): the new test files written in a requirement's own work: created in its own step
+ * (the orchestrator's focus), or by the whole work when the mission has that one requirement to do.
+ * A test file that existed before is not counted (its change may weaken it: "tests changed").
+ */
+export function ownTestFiles(
+  mission: Mission,
+  id: string,
+  changed: readonly ChangedFile[],
+): string[] {
+  const open = mission.requirements.filter((requirement) => requirement.state !== "deferred");
+  const sole = open.length === 1 && open[0]?.id === id;
+  const paths: string[] = [];
+  for (const file of changed) {
+    if (
+      file.created &&
+      isTestPath(file.path) &&
+      (file.requirement === id || (file.requirement === undefined && sole)) &&
+      !paths.some((path) => samePath(path, file.path))
+    ) {
+      paths.push(file.path);
+    }
+  }
+  return paths.slice(0, MAX_LISTED_PATHS);
 }
 
 // --- The baseline and the regressions --------------------------------------------------------------
@@ -828,13 +861,29 @@ function newestFor(requirement: Requirement, kind: VerificationKind): Evidence |
 }
 
 /**
- * Whether the engine calls a requirement verified: every check of its plan has a `passed` evidence
- * after the last edit; and the proof is of its own work: "fails before, passes after" (a run
- * before the implementation that failed, then a pass), or the tests passed and the work changed
- * the requirement's own files, or a requirement of documentation whose files exist and changed.
- * A plan with no check, or only the user's, is never verified here.
+ * Words that ask for an absence: a file deleted, a name removed or renamed everywhere, nothing of
+ * it left. Found by M3's measure (D-139 point 12, lesson 193): a suite that passes and a file that
+ * changed prove none of them (a file edited instead of deleted, a word left in another file), and
+ * the engine called such a requirement verified while the old file was still there.
  */
-export function verdictOf(requirement: Requirement, ownFilesChanged: boolean): boolean {
+export const ABSENCE_WORDS =
+  /\b(?:delet(?:e|ed|es|ing)|remov(?:e|ed|es|ing)|renam(?:e|ed|es|ing)|no longer|none left|nowhere)\b|\bno\b[^.;]{0,40}\b(?:left|remains?|mentions?|names?)\b/i;
+
+/** Whether a requirement's words or acceptance ask for an absence (`ABSENCE_WORDS`). */
+export function asksAbsence(requirement: Requirement): boolean {
+  return [requirement.text, ...requirement.acceptance].some((text) => ABSENCE_WORDS.test(text));
+}
+
+/** A requirement of documentation only: every file it names is a document. */
+function isDocsOnly(requirement: Requirement): boolean {
+  return requirement.files.length > 0 && requirement.files.every(isDocPath);
+}
+
+/**
+ * Whether every check of a requirement's plan has a `passed` evidence after the last edit (an
+ * unread problems check apart); a plan with no check, or one holding the user's, never passes here.
+ */
+function checksPassed(requirement: Requirement): boolean {
   const plan = requirement.verification.filter((kind) => kind.kind !== "user");
   if (plan.length === 0 || requirement.verification.some((kind) => kind.kind === "user")) {
     return false;
@@ -849,25 +898,101 @@ export function verdictOf(requirement: Requirement, ownFilesChanged: boolean): b
       return false;
     }
   }
-  const testFirst = plan.find((kind) => kind.kind === "test_first");
+  return true;
+}
+
+/** The newest run of a requirement's tests before its implementation (`stage` `before`). */
+function newestBefore(requirement: Requirement): Evidence | undefined {
+  return requirement.evidence
+    .filter((evidence) => evidence.stage === "before" && evidence.kind === "test_first")
+    .reduce<Evidence | undefined>(
+      (newest, evidence) => (newest === undefined || evidence.at >= newest.at ? evidence : newest),
+      undefined,
+    );
+}
+
+/**
+ * Whether the engine calls a requirement verified (D-142, replacing D-139 point 6's second and
+ * third ways): every check of its plan has a `passed` evidence after the last edit; and a test
+ * proves this requirement itself:
+ * - "fails before, passes after": a run before the implementation that failed, then a pass; or
+ * - a new test file written in the requirement's own work (`ownTests`, `ownTestFiles`), run by the
+ *   project's tests that passed after the last edit, the requirement's own files changed, and no
+ *   run before the implementation that already passed (its tests did not show it).
+ * "The project's tests pass and its files changed" proves nothing of a new feature the tests never
+ * call (lesson 194): such a requirement stays implemented (`unprovenOf`). A requirement of
+ * documentation is never verified (a changed file says nothing of what it says), nor one that asks
+ * for an absence (`asksAbsence`, lesson 193), nor a plan with no check or with the user's.
+ */
+export function verdictOf(
+  requirement: Requirement,
+  ownFilesChanged: boolean,
+  ownTests: readonly string[] = [],
+): boolean {
+  if (!checksPassed(requirement) || asksAbsence(requirement) || isDocsOnly(requirement)) {
+    return false;
+  }
+  const plan = requirement.verification;
+  const testFirst = failsBeforePassesAfter(requirement);
   if (testFirst !== undefined) {
-    const after = newestFor(requirement, testFirst) as Evidence;
-    // The newest run before the implementation must have failed, and come before the pass.
-    const before = requirement.evidence
-      .filter((evidence) => evidence.stage === "before" && evidence.kind === "test_first")
-      .reduce<Evidence | undefined>(
-        (newest, evidence) =>
-          newest === undefined || evidence.at >= newest.at ? evidence : newest,
-        undefined,
-      );
-    return before !== undefined && before.outcome === "failed" && before.at < after.at;
+    return testFirst;
   }
   const tested = plan.some((kind) => kind.kind === "command" && kind.check === "tests");
-  if (tested) {
-    return ownFilesChanged;
+  return (
+    tested &&
+    ownTests.length > 0 &&
+    ownFilesChanged &&
+    newestBefore(requirement)?.outcome !== "passed"
+  );
+}
+
+/**
+ * Whether "fails before, passes after" holds, for a plan that holds it (checks passed): the newest
+ * run before the implementation failed, and came before the pass. `undefined`: not planned.
+ */
+function failsBeforePassesAfter(requirement: Requirement): boolean | undefined {
+  const testFirst = requirement.verification.find((kind) => kind.kind === "test_first");
+  if (testFirst === undefined) {
+    return undefined;
   }
-  const docsOnly = requirement.files.length > 0 && requirement.files.every(isDocPath);
-  return docsOnly && ownFilesChanged;
+  const after = newestFor(requirement, testFirst) as Evidence;
+  const before = newestBefore(requirement);
+  return before !== undefined && before.outcome === "failed" && before.at < after.at;
+}
+
+/**
+ * Whether a requirement already verified stays so: its checks still pass and, with "fails before,
+ * passes after" planned, that proof still holds. A test written in its own work proved it in the
+ * work that verified it, which a later check may not hold (a later change of files takes the state
+ * back by itself, `afterLaterEdits`).
+ */
+function keepsVerified(requirement: Requirement): boolean {
+  if (!checksPassed(requirement) || asksAbsence(requirement) || isDocsOnly(requirement)) {
+    return false;
+  }
+  return failsBeforePassesAfter(requirement) ?? true;
+}
+
+/** Why a requirement done with every check passed is still not verified (D-142), for its line. */
+export type Unproven = "suite_only" | "docs_only";
+
+/**
+ * Lot M4b (D-142): an implemented requirement whose planned checks all passed after the last edit,
+ * and that no proof of its own verified: `docs_only` for documentation (a changed file says
+ * nothing of what it says), `suite_only` when the project's tests pass but none was shown to test
+ * it. `undefined` otherwise (a check failing or not run says so by itself).
+ */
+export function unprovenOf(requirement: Requirement): Unproven | undefined {
+  if (requirement.state !== "implemented" || !checksPassed(requirement)) {
+    return undefined;
+  }
+  if (isDocsOnly(requirement)) {
+    return "docs_only";
+  }
+  const tested = requirement.verification.some(
+    (kind) => kind.kind === "test_first" || (kind.kind === "command" && kind.check === "tests"),
+  );
+  return tested ? "suite_only" : undefined;
 }
 
 /**
@@ -876,19 +1001,27 @@ export function verdictOf(requirement: Requirement, ownFilesChanged: boolean): b
  * changed and that is not verified stays `implemented` ("done, not verified"). Never deferred or
  * blocked ones.
  */
-export function withVerdicts(mission: Mission, changed: readonly ChangedFile[]): Mission {
+export function withVerdicts(
+  mission: Mission,
+  changed: readonly ChangedFile[],
+  verifiedAllowed = true,
+): Mission {
   let current = mission;
   for (const requirement of mission.requirements) {
     if (requirement.state === "deferred" || requirement.state === "blocked") {
       continue;
     }
     const own = touched(requirement, changed);
-    if (verdictOf(requirement, own) && requirement.state !== "verified") {
+    const tests = ownTestFiles(mission, requirement.id, changed);
+    if (verifiedAllowed && verdictOf(requirement, own, tests) && requirement.state !== "verified") {
       const set = setRequirementState(current, requirement.id, "verified", "engine");
       if (set.ok) {
-        current = set.mission;
+        current = withProof(set.mission, requirement, tests);
       }
-    } else if (requirement.state === "verified" && !verdictOf(requirement, true)) {
+    } else if (
+      requirement.state === "verified" &&
+      (!verifiedAllowed || !keepsVerified(requirement))
+    ) {
       const set = setRequirementState(current, requirement.id, "implemented", "engine");
       if (set.ok) {
         current = set.mission;
@@ -896,6 +1029,30 @@ export function withVerdicts(mission: Mission, changed: readonly ChangedFile[]):
     }
   }
   return current;
+}
+
+/**
+ * Lot M4c (D-143): the proof of a requirement the engine just verified, kept on it while it stays
+ * verified: "fails before, passes after" when its plan held it (its result decides alone), else a
+ * new test file of its own work; with the new test files of its own work either way (paths only,
+ * at most `MAX_LISTED_PATHS`).
+ */
+export function proofOf(requirement: Requirement, ownTests: readonly string[]): Proof {
+  const planned = requirement.verification.some((kind) => kind.kind === "test_first");
+  return {
+    way: planned ? "fails_before" : "own_test",
+    tests: ownTests.slice(0, MAX_LISTED_PATHS),
+  };
+}
+
+function withProof(
+  mission: Mission,
+  requirement: Requirement,
+  ownTests: readonly string[],
+): Mission {
+  const target = mission.requirements.find((each) => each.id === requirement.id) as Requirement;
+  target.proof = proofOf(requirement, ownTests);
+  return mission;
 }
 
 /** The mission with one evidence added to each named requirement (never a deferred one). */
@@ -954,6 +1111,8 @@ export function plannedFor(
  */
 export function afterLaterEdits(mission: Mission): Mission {
   const copy = copyMission(mission);
+  // Lot M4 (D-140): the gate's verdict was on the files as they were.
+  delete copy.gate;
   for (const requirement of copy.requirements) {
     requirement.evidence = requirement.evidence.map((evidence) => ({
       ...evidence,
@@ -961,6 +1120,7 @@ export function afterLaterEdits(mission: Mission): Mission {
     }));
     if (requirement.state === "verified") {
       requirement.state = "implemented";
+      delete requirement.proof;
     }
   }
   return copy;

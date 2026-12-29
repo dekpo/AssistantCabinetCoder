@@ -77,6 +77,9 @@
  * (`user_busy` 429), `[stub:completion-licence]` (402), `[stub:completion-fail]` (500),
  * `[stub:completion-empty]` (an empty text), `[stub:completion-slow]` (the text after
  * `completionMs`, or nothing once the client closed); else `STUB_COMPLETION_TEXT` at once.
+ * Lot M4c adds the mode `profiles-server` (`STUB_PROFILE_MODELS`: `coder-large` and
+ * `coder-medium`, the names the panel's profiles know, D-143; `GET /health` names
+ * `STUB_PROFILE_DEFAULT`), for the human test of the profiles.
  */
 import * as http from "node:http";
 import * as https from "node:https";
@@ -96,7 +99,8 @@ export type StubMode =
   | "no-models"
   | "queue-server"
   | "status-server"
-  | "completion-server";
+  | "completion-server"
+  | "profiles-server";
 
 export const STUB_MODES: readonly StubMode[] = [
   "ok",
@@ -114,6 +118,7 @@ export const STUB_MODES: readonly StubMode[] = [
   "queue-server",
   "status-server",
   "completion-server",
+  "profiles-server",
 ];
 
 /** Lot P4f: the longest wait in the line `GET /ide/v1/status` names. */
@@ -176,7 +181,27 @@ export type AgentScenario =
   | "agent-commands"
   | "agent-licence"
   | "agent-claims"
-  | "agent-verify";
+  | "agent-verify"
+  | "agent-orchestrator";
+
+/**
+ * `agent-orchestrator` (Lot M4, D-140): a mission of several requirements, one at a time. In a
+ * requirement's step (the system message holds `STUB_FOCUS_PATTERN`) it reads the requirement's
+ * first file, adds `STUB_EDIT_SUFFIX` to its first non-empty line (or creates it with
+ * `STUB_CREATED_TEXT`), then calls `finish_requirement` with "implemented"; the editor's messages
+ * of the mission (the next requirement, a failed check, a nudge, the summary) carry no marker and
+ * go on with the scenario of the message that asked for the mission. Outside a requirement's step
+ * it closes with `STUB_ORCHESTRATOR_DONE`. Each answer waits `loopStepMs`, time to click Stop.
+ */
+export const STUB_FOCUS_PATTERN = /This step of the mission: (R[1-9]\d{0,2}) only:/;
+export const STUB_ORCHESTRATOR_DONE = "Each requirement was worked in its own step.";
+/**
+ * Lot M4c (D-143): a mission the orchestrator does not lead (a model of the careful profile).
+ * After the Start, with no step of the orchestrator, `agent-orchestrator` works every
+ * requirement's first file of the mission state (`  Files: ...`) in one loop: it reads it, then
+ * adds `STUB_EDIT_SUFFIX` to its first non-empty line, file after file, then closes.
+ */
+export const STUB_MISSION_FILES_PATTERN = /^ {2}Files: ([^\s,]+)/gm;
 
 /**
  * `agent-verify` (Lot M3, D-139): a mission of one requirement, "fails before, passes after". Its
@@ -316,6 +341,7 @@ export const AGENT_SCENARIOS: readonly AgentScenario[] = [
   "agent-licence",
   "agent-claims",
   "agent-verify",
+  "agent-orchestrator",
 ];
 
 /**
@@ -664,6 +690,23 @@ export const STUB_RANGE_MODELS = [
   rangeModel("other-model", null),
 ];
 
+/** Lot M4c (D-143): the list of mode `profiles-server`, one model of each measured profile. */
+export const STUB_PROFILE_MODELS = [
+  rangeModel(
+    "coder-large",
+    { profile_gb: 32, rank: 1 },
+    { levels: ["low", "medium", "high"], default: "low", measured: true },
+  ),
+  rangeModel(
+    "coder-medium",
+    { profile_gb: 16, rank: 1 },
+    { levels: ["low", "medium", "high"], default: "low", measured: true },
+  ),
+];
+
+/** Lot M4c: the default model `GET /health` names in mode `profiles-server`. */
+export const STUB_PROFILE_DEFAULT = "coder-medium";
+
 /** Lot P4a: the default model `GET /health` names in mode `range-server` (of the range). */
 export const STUB_RANGE_DEFAULT = "cabinet-tested";
 
@@ -916,6 +959,32 @@ export function firstReadLine(result: string): string | undefined {
   return undefined;
 }
 
+/** Lot M4c: the call of a mission the orchestrator does not lead (`STUB_MISSION_FILES_PATTERN`). */
+function wholeMissionCall(
+  request: ChatRequest,
+  step: number,
+): { name: string; args: string } | undefined {
+  const files = [...request.systemText.matchAll(STUB_MISSION_FILES_PATTERN)].map(
+    (match) => match[1] ?? "",
+  );
+  const file = files[Math.floor(step / 2)];
+  if (file === undefined || file === "") {
+    return undefined;
+  }
+  if (step % 2 === 0) {
+    return { name: "read_file", args: JSON.stringify({ path: file }) };
+  }
+  const line = firstReadLine(request.lastToolResult);
+  return {
+    name: "propose_edit",
+    args: JSON.stringify(
+      line === undefined
+        ? { path: file, old_text: "", new_text: STUB_CREATED_TEXT }
+        : { path: file, old_text: line, new_text: `${line}${STUB_EDIT_SUFFIX}` },
+    ),
+  };
+}
+
 /** The call an agent scenario makes at this step, or `undefined` for the closing text. */
 function agentCall(request: ChatRequest): { name: string; args: string } | undefined {
   const target = request.agentPath ?? "README.md";
@@ -1075,6 +1144,41 @@ function agentCall(request: ChatRequest): { name: string; args: string } | undef
             }),
           }
         : undefined;
+    }
+    case "agent-orchestrator": {
+      const focus = STUB_FOCUS_PATTERN.exec(request.systemText)?.[1];
+      if (focus === undefined && request.lastUserText.includes(STUB_MISSION_START_LEAD)) {
+        return wholeMissionCall(request, step);
+      }
+      if (
+        focus === undefined ||
+        !request.tools.some((tool) => tool.name === "finish_requirement")
+      ) {
+        return undefined;
+      }
+      const file = /Its files: (\S+?)[.,](?:\s|$)/.exec(request.systemText)?.[1];
+      const finish = {
+        name: "finish_requirement",
+        args: JSON.stringify({ requirement: focus, state: "implemented", note: "" }),
+      };
+      if (file === undefined) {
+        return step === 0 ? finish : undefined;
+      }
+      if (step === 0) {
+        return { name: "read_file", args: JSON.stringify({ path: file }) };
+      }
+      if (step === 1) {
+        const line = firstReadLine(request.lastToolResult);
+        return {
+          name: "propose_edit",
+          args: JSON.stringify(
+            line === undefined
+              ? { path: file, old_text: "", new_text: STUB_CREATED_TEXT }
+              : { path: file, old_text: line, new_text: `${line}${STUB_EDIT_SUFFIX}` },
+          ),
+        };
+      }
+      return step === 2 ? finish : undefined;
     }
     case "agent-commands": {
       const call = commandScript(request.lastUserText)[step];
@@ -1453,6 +1557,22 @@ function parseChatRequest(text: string): ChatRequest {
       request.agentPath = earlier[2];
     }
   }
+  // Lot M4: the editor's messages inside a mission carry no marker; `agent-orchestrator` goes on
+  // through them, whatever they say, while a requirement's step or the summary is asked.
+  if (
+    agentMarker === null &&
+    typeof named !== "string" &&
+    request.scenario === undefined &&
+    messages
+      .slice(0, lastRealUser)
+      .some(
+        (message) =>
+          message["role"] === "user" &&
+          textOf(message["content"]).includes("[stub:agent-orchestrator"),
+      )
+  ) {
+    request.scenario = "agent-orchestrator";
+  }
   const after = messages.slice(lastRealUser + 1).filter((message) => message["role"] === "tool");
   request.toolMessages = after.length;
   request.lastToolResult = textOf(after[after.length - 1]?.["content"]);
@@ -1788,6 +1908,7 @@ async function chat(
     case "agent-licence":
     case "agent-claims":
     case "agent-verify":
+    case "agent-orchestrator":
     case "agent-reason": {
       // Lot P2w: the scenario of the big edit meets the server's guard, as on the real server.
       if (request.scenario === "agent-big-edit" && request.promptChars / 2 > STUB_GUARD_WINDOW) {
@@ -1818,7 +1939,11 @@ async function chat(
         res.end(withUsage(reasoningStream(step, rest), usage(CLOSING_TEXT.length)).join(""));
         return;
       }
-      if (request.scenario === "agent-loop" || request.scenario === "agent-licence") {
+      if (
+        request.scenario === "agent-loop" ||
+        request.scenario === "agent-licence" ||
+        request.scenario === "agent-orchestrator"
+      ) {
         await sleep(options.loopStepMs ?? 1000);
         if (res.destroyed) {
           return;
@@ -1859,7 +1984,10 @@ async function chat(
                     : request.systemText.includes(STUB_TEST_STEP_LEAD)
                       ? STUB_TESTS_WRITTEN
                       : STUB_VERIFY_DONE
-                  : CLOSING_TEXT;
+                  : // Lot M4: `agent-orchestrator` says each requirement had its own step.
+                    request.scenario === "agent-orchestrator"
+                    ? STUB_ORCHESTRATOR_DONE
+                    : CLOSING_TEXT;
       sse(res);
       res.end(
         call === undefined
@@ -2081,6 +2209,22 @@ function modelsBody(mode: StubMode, agents = false): string {
             : STUB_RANGE_MODELS,
     });
   }
+  // Lot M4c: the names of the measured profiles.
+  if (mode === "profiles-server") {
+    return JSON.stringify({
+      object: "list",
+      ide_api: 1,
+      default_model: STUB_PROFILE_DEFAULT,
+      features: {
+        agents: false,
+        document_analysis: false,
+        image_description: false,
+        stop_at_every_stage: true,
+        reasoning_round_trip: true,
+      },
+      data: STUB_PROFILE_MODELS,
+    });
+  }
   if (mode === "newer-server" || mode === "reasoning-server") {
     return JSON.stringify({
       object: "list",
@@ -2143,7 +2287,9 @@ async function handle(
           ? { status: "ok", default_model_alias: STUB_RANGE_DEFAULT }
           : mode === "no-models"
             ? { status: "ok", default_model_alias: "" }
-            : { status: "ok" };
+            : mode === "profiles-server"
+              ? { status: "ok", default_model_alias: STUB_PROFILE_DEFAULT }
+              : { status: "ok" };
     sendJson(res, 200, JSON.stringify(health));
     return;
   }

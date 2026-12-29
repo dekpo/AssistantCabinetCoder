@@ -270,6 +270,10 @@ import {
 import { RUN_COMMAND, type CommandEnd, type CommandRunner } from "../../src/commands";
 import { PROBLEMS_AFTER_EDIT_LEAD } from "../../src/problems";
 import { LIST_PROBLEMS_PROMPT, LIST_PROBLEMS_PROMPT_PLAN } from "../../src/tools";
+import type { Mission } from "../../src/ledger";
+import { FINISH_REQUIREMENT } from "../../src/orchestrator";
+import { modelProfileOf } from "../../src/profiles";
+import { proofTraces, type ProofTrace } from "./proof-trace";
 import type { CallRecord } from "../../src/log";
 import { parseWebviewMessage, type HostMessage, type ViewState } from "../../src/protocol";
 import { ChatSession, type SessionHost } from "../../src/session";
@@ -381,6 +385,22 @@ const INVALID_REASONS = new Set(["unknown_tool", "invalid_arguments"]);
 
 class MemoryStore implements ConversationStore {
   private readonly saved = new Map<string, Conversation>();
+  private readonly missions = new Map<string, readonly Mission[]>();
+
+  // Lot M4 (D-140): the missions are kept, so that a line can name what the engine verified.
+  saveMission(id: string, missions: readonly Mission[]): Promise<void> {
+    this.missions.set(id, missions);
+    return Promise.resolve();
+  }
+
+  loadMission(id: string): Promise<Mission[]> {
+    return Promise.resolve([...(this.missions.get(id) ?? [])]);
+  }
+
+  /** The newest mission of a conversation, as last saved. */
+  newestMission(id: string): Mission | undefined {
+    return this.missions.get(id)?.at(-1);
+  }
 
   list(): Promise<[]> {
     return Promise.resolve([]);
@@ -663,7 +683,7 @@ function desktopEngine(): TableEngine {
       openChannel({
         places: desktopChannelPlaces(process.platform, process.env),
         platform: process.platform,
-        extensionVersion: "1.4.0",
+        extensionVersion: "1.6.0",
         readText: (file) => readTextFile(file),
         ...(openMs === undefined ? {} : { openMs }),
       }),
@@ -689,6 +709,51 @@ function extensionSkillsFolder(): string {
 }
 
 /**
+ * Lot M4 (D-140): the requirements of the run's mission as it ended (id, text, priority, state and
+ * note), so that what the engine called verified is read against the scorer's ids by hand.
+ */
+function missionRequirementsOf(mission: Mission | undefined): {
+  missionRequirements?: {
+    id: string;
+    text: string;
+    priority: string;
+    state: string;
+    note?: string;
+  }[];
+} {
+  if (mission === undefined) {
+    return {};
+  }
+  return {
+    missionRequirements: mission.requirements.map((requirement) => ({
+      id: requirement.id,
+      text: requirement.text,
+      priority: requirement.priority,
+      state: requirement.state,
+      ...(requirement.note === undefined ? {} : { note: requirement.note }),
+    })),
+  };
+}
+
+/**
+ * Lot M4c (D-143): the profile the run's mission ran under (absent without `--profiles on`), and
+ * `verifiedProofs`, the trace of each verified requirement's proof (`proof-trace.ts`).
+ */
+function missionProfileOf(
+  mission: Mission | undefined,
+  folder: string,
+): { profile?: string; verifiedProofs?: ProofTrace[] } {
+  if (mission === undefined) {
+    return {};
+  }
+  const traces = proofTraces(mission, folder);
+  return {
+    ...(mission.profile === undefined ? {} : { profile: mission.profile }),
+    ...(traces.length > 0 ? { verifiedProofs: traces } : {}),
+  };
+}
+
+/**
  * Lot M2 (D-138): the list of a mission's requirements, from the run's log lines (counts only):
  * how many were listed, the time of the list (its retry included), and whether one requirement had
  * to hold the whole request. Nothing when no list was asked (`--arm off`, or no tools).
@@ -699,6 +764,7 @@ function listingOf(records: readonly CallRecord[]): {
   listingFallback?: true;
   engineVerified?: number;
   checks?: Record<string, number>;
+  gate?: string;
 } {
   const listing = records.find((record) => record.call === "mission");
   if (listing === undefined) {
@@ -721,6 +787,8 @@ function listingOf(records: readonly CallRecord[]): {
       ? { engineVerified: ended.verified }
       : {}),
     ...(Object.keys(checks).length > 0 ? { checks } : {}),
+    // Lot M4 (D-140): the completion gate's verdict, with `--arm full`.
+    ...(ended !== listing && ended?.gate !== undefined ? { gate: ended.gate } : {}),
   };
 }
 
@@ -781,6 +849,9 @@ async function main(): Promise<void> {
       "keep-pages": { type: "string" },
       // Lot M0: the arm of the mission plan's measure; only `off`, the panel as it ships, exists.
       arm: { type: "string", default: "off" },
+      // Lot M4c (D-143): `on` reads each model's profile as the panel does from 1.6.0; `off` (the
+      // default) keeps the earlier lines' sessions, every switch set by `--arm`.
+      profiles: { type: "string", default: "off" },
       questions: { type: "string", default: "none" },
       "questions-set": { type: "string", default: "main" },
     },
@@ -918,12 +989,20 @@ async function main(): Promise<void> {
   // M1 included since 1.2.0); Lot M2 (D-138) adds `ledger`, the mission ledger on; Lot M3 (D-139)
   // `verify`, the ledger with its verification engine (since 1.4.0 the engine runs whenever the
   // ledger is on, so `ledger` and `verify` are the same session: the arm names the measure, and M2's
-  // own line stays the one measured with 1.3.0); `full` comes with lot M4.
+  // own line stays the one measured with 1.3.0); Lot M4 (D-140) `full`, the orchestrator and the
+  // completion gate on top of them, as the panel ships it from 1.5.0.
   const missionArm = values.arm;
-  if (missionArm !== "off" && missionArm !== "ledger" && missionArm !== "verify") {
-    throw new Error(
-      "--arm takes off, ledger or verify: the mission plan's arm full is not built yet.",
-    );
+  if (
+    missionArm !== "off" &&
+    missionArm !== "ledger" &&
+    missionArm !== "verify" &&
+    missionArm !== "full"
+  ) {
+    throw new Error("--arm takes off, ledger, verify or full.");
+  }
+  const profiles = values.profiles;
+  if (profiles !== "on" && profiles !== "off") {
+    throw new Error("--profiles takes on or off.");
   }
   const roots = { current: path.resolve(serverCopy) };
   const listed = await getModels({ baseUrl, timeoutSeconds: 60 });
@@ -947,6 +1026,11 @@ async function main(): Promise<void> {
       : []),
     // Lot P8f: the question, where `--questions` offers it.
     ...(questioning ? [ASK_USER] : []),
+    // Lot M4c (D-143): the orchestrator's tool, offered by `--arm full` unless the model's profile
+    // turns the orchestrator off; M4b's lines counted it as invented.
+    ...(missionArm === "full" && (profiles === "off" || modelProfileOf(model).orchestrator)
+      ? [FINISH_REQUIREMENT]
+      : []),
   ];
   const logs: CallRecord[] = [];
   let state: ViewState | undefined;
@@ -1097,7 +1181,11 @@ async function main(): Promise<void> {
     offerRename: rename === "on",
     offerQuestions: questions,
     // Lot M2 (D-138): the mission ledger, with `--arm ledger`; Lot M3 (D-139) with `--arm verify`.
-    offerMission: missionArm === "ledger" || missionArm === "verify",
+    offerMission: missionArm === "ledger" || missionArm === "verify" || missionArm === "full",
+    // Lot M4 (D-140): the orchestrator, with `--arm full`.
+    offerOrchestrator: missionArm === "full",
+    // Lot M4c (D-143): each model's profile, with `--profiles on`.
+    modelProfiles: profiles === "on",
   });
   holder.session = session;
   await session.refreshModels();
@@ -1437,6 +1525,19 @@ async function main(): Promise<void> {
               // Lot M2: what the list of the requirements cost (its request is among the chats).
               ...listingOf(records),
               ...mission,
+              // Lot M4 (D-140): the mission's requirements as the run left them, to read by hand
+              // what the engine called verified against the scorer's ids (the projects are the
+              // bench's own, invented).
+              ...missionRequirementsOf(
+                (host.store as MemoryStore).newestMission(session.conversation.id),
+              ),
+              // Lot M4c (D-143): the model profile the mission ran under, and the trace of each
+              // verified requirement's proof (paths and test names only), read before the
+              // project is removed.
+              ...missionProfileOf(
+                (host.store as MemoryStore).newestMission(session.conversation.id),
+                made.folder,
+              ),
             };
           },
         );

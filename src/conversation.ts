@@ -417,6 +417,20 @@ export interface ToolRound {
    * implementation). Saved (format 2 unchanged).
    */
   nextStep?: string;
+  /**
+   * Lot M4 (D-140): with `nextStep`, the step the orchestrator opened: the requirement it works on
+   * and why (`next`, `retry` after a check that failed, `nudge`), or `summary` for the final text
+   * after the gate. Only for the line in the thread. Saved (format 2 unchanged).
+   */
+  focus?: RoundFocus;
+}
+
+/** Lot M4 (D-140): why the orchestrator opened a step, for its line in the thread. */
+export const FOCUS_KINDS = ["next", "retry", "nudge", "summary"] as const;
+export interface RoundFocus {
+  kind: (typeof FOCUS_KINDS)[number];
+  /** The requirement's id; absent for `summary`. */
+  requirement?: string;
 }
 
 /** The longest time kept for a step or an answer (Lot P2s): about 11 days, far above any real one. */

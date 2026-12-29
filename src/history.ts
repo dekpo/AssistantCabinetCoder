@@ -15,6 +15,7 @@ import {
 } from "./codes";
 import { isCommandState, parseBackgroundEnds } from "./commands";
 import {
+  FOCUS_KINDS,
   IMAGE_NAME_PATTERN,
   MAX_CHECKPOINT_NOTES,
   MAX_MENTION_ENTRY_CHARS,
@@ -32,6 +33,7 @@ import {
   type MentionRecord,
   type MentionState,
   type QueuedMessage,
+  type RoundFocus,
   type ToolRound,
   type ToolStep,
   type ToolStepStatus,
@@ -541,6 +543,20 @@ function readSteps(value: unknown): ToolRound[] | undefined {
     const nextStep = record["nextStep"];
     if (calls.length === 0 && isText(nextStep, MAX_TURN_CHARS) && nextStep !== "") {
       round.nextStep = nextStep;
+      // Lot M4 (D-140): the step the orchestrator opened; dropped when malformed.
+      const focus = asRecord(record["focus"]);
+      const kind = focus?.["kind"];
+      const requirement = focus?.["requirement"];
+      if (
+        (FOCUS_KINDS as readonly unknown[]).includes(kind) &&
+        (requirement === undefined ||
+          (typeof requirement === "string" && /^R[1-9]\d{0,2}$/.test(requirement)))
+      ) {
+        round.focus = {
+          kind: kind as RoundFocus["kind"],
+          ...(requirement === undefined ? {} : { requirement }),
+        };
+      }
     }
     rounds.push(round);
   }

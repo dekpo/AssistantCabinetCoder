@@ -2144,7 +2144,7 @@ export const MISSION_PANEL = {
   missionWaitingPlan: "The plan's requirements. Carry out the plan to start the mission.",
   missionRunning: "The mission is running.",
   missionDone:
-    "The work ended. Verified means the panel's own checks passed after the last change; implemented means a change was made without that proof.",
+    "The work ended. Verified means the panel's own checks passed after the last change and a test proves the requirement itself (it failed before the work, or it was written for it); implemented means a change was made without that proof.",
   missionStopped: "The mission stopped before its end.",
   missionFallback: "The list could not be made: one requirement holds the whole message.",
   missionStart: "Start",
@@ -2189,7 +2189,75 @@ export const VERIFY_PANEL = {
     "This project has no test command the panel can run, so no requirement of code can be verified by a test.",
   /** A requirement's newest check, before its line. */
   lastCheck: "Last check:",
+  /**
+   * Lot M4b (D-142): after the check of a requirement of code done with every check passed and no
+   * test of its own: the suite passes, it proves nothing of this requirement.
+   */
+  suiteOnly:
+    "The project's tests pass, but no test written for this requirement proves it, so it is not verified.",
+  /** Lot M4b (D-142): after the check of a requirement of documentation whose files changed. */
+  docsOnly:
+    "Its files changed, but no check of the panel reads what they say, so it is not verified.",
 } as const;
+
+/**
+ * Lot M4c (D-143): the card's words when the model's profile keeps the word verified from it (its
+ * measures, `docs/MODEL-PROFILES.md`), or works without one requirement at a time.
+ */
+export const PROFILE_PANEL = {
+  /** After the check of a requirement whose checks passed, for a model that may not be verified. */
+  notForThisModel:
+    "Its checks passed, but the measures of this model do not let the panel call its work verified: check it yourself.",
+  /** The card's note once the work ended, for such a model. */
+  missionDoneCareful:
+    "The work ended. For this model the panel never says verified, whatever its checks show (its measures, D-143): implemented means a change was made and checked where the panel could; check it yourself.",
+} as const;
+
+/**
+ * Lot M4 (D-140): the orchestrator's lines in the panel: the step it opened (one line in the
+ * thread), the completion gate's verdict (on the card), a step that changed another requirement's
+ * files, and the call that ends a requirement's step.
+ */
+export const ORCHESTRATOR_PANEL = {
+  focusNext: "The panel moved on to {id}.",
+  focusRetry: "A check of {id} failed: the panel sent it back for one more attempt.",
+  focusNudge: "The step of {id} ended without a change: the panel asked once more.",
+  focusSummary: "The panel ran the mission's checks, then asked for the final answer.",
+  gateVerified: "Done: every required item passed the panel's own checks.",
+  gateUnverified:
+    "Nothing failed, but some requirements are done without proof from the panel's checks.",
+  gateIncomplete: "Not done: some requirements are blocked, failing or not started.",
+  offTopic: "Its step changed the files of {ids} instead.",
+  toolFinish: "Requirement",
+  doingFinish: "Ending the step of a requirement",
+} as const;
+
+/** Lot M4: the line of a step the orchestrator opened. */
+export function describeFocus(focus: {
+  kind: "next" | "retry" | "nudge" | "summary";
+  requirement?: string;
+}): string {
+  const id = focus.requirement ?? "";
+  switch (focus.kind) {
+    case "next":
+      return ORCHESTRATOR_PANEL.focusNext.replace("{id}", id);
+    case "retry":
+      return ORCHESTRATOR_PANEL.focusRetry.replace("{id}", id);
+    case "nudge":
+      return ORCHESTRATOR_PANEL.focusNudge.replace("{id}", id);
+    case "summary":
+      return ORCHESTRATOR_PANEL.focusSummary;
+  }
+}
+
+/** Lot M4: the completion gate's verdict, on the card. */
+export function describeGate(verdict: "verified" | "unverified" | "incomplete"): string {
+  return verdict === "verified"
+    ? ORCHESTRATOR_PANEL.gateVerified
+    : verdict === "unverified"
+      ? ORCHESTRATOR_PANEL.gateUnverified
+      : ORCHESTRATOR_PANEL.gateIncomplete;
+}
 
 /** Lot M2: a requirement's state in the user's words (never the color alone). */
 export const REQUIREMENT_STATE_WORDS: Record<

@@ -1286,6 +1286,8 @@ export interface ViewMission {
    * files changed outside it, no test command), one line each.
    */
   facts?: string[];
+  /** Lot M4 (D-140): the completion gate's verdict in words, once the orchestrated work ended. */
+  gate?: string;
 }
 
 /** Lot M2: one line of the mission card. */
@@ -1303,6 +1305,8 @@ export interface ViewRequirement {
   defer?: true;
   /** Lot M3 (D-139): the requirement's newest check in one line, shown without Details. */
   check?: string;
+  /** Lot M4 (D-140): its step changed another requirement's files instead, in one line. */
+  offTopic?: string;
   /** The details asked with Details (one requirement at a time). */
   shown?: { doneWhen: string[]; files: string[]; checks: string[] };
 }

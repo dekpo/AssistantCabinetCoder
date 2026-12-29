@@ -614,7 +614,9 @@ describe("the verdict", () => {
     }
   });
 
-  it("verifies passing tests only when the requirement's own files changed", () => {
+  // Lot M4b (D-142): passing tests and changed files no longer verify; a test written for the
+  // requirement in its own work does, with its own files changed.
+  it("verifies passing tests only with a test written for it and its own files changed", () => {
     let made = planned(false);
     made = withEvidence(
       made,
@@ -623,14 +625,16 @@ describe("the verdict", () => {
     );
     made = withEvidence(made, ["R1"], buildOk(3));
     made = withEvidence(made, ["R1"], fileOk(4));
-    assert.equal(verdictOf(requirementOf(made), true), true);
-    assert.equal(verdictOf(requirementOf(made), false), false);
+    assert.equal(verdictOf(requirementOf(made), true), false);
+    assert.equal(verdictOf(requirementOf(made), true, ["test/a.test.ts"]), true);
+    assert.equal(verdictOf(requirementOf(made), false, ["test/a.test.ts"]), false);
   });
 
-  it("verifies documentation by its changed files, and never a plan with no check", () => {
+  // Lot M4b (D-142): a changed document says nothing of what it says.
+  it("never verifies documentation by its changed files, nor a plan with no check", () => {
     let docs = planned(false, ["README.md"]);
     docs = withEvidence(docs, ["R1"], { ...fileOk(2), command: "README.md" });
-    assert.equal(verdictOf(requirementOf(docs), true), true);
+    assert.equal(verdictOf(requirementOf(docs), true), false);
     assert.equal(verdictOf(requirementOf(mission(proposed("A", []))), true), false);
   });
 
@@ -652,7 +656,8 @@ describe("the verdict", () => {
         5,
       ) as Evidence,
     );
-    assert.equal(verdictOf(requirementOf(unread), true), true);
+    // Lot M4b (D-142): with a test written for it, the proof the verdict now asks.
+    assert.equal(verdictOf(requirementOf(unread), true, ["test/a.test.ts"]), true);
     const errors = withEvidence(
       made,
       ["R1"],
@@ -662,7 +667,7 @@ describe("the verdict", () => {
         5,
       ) as Evidence,
     );
-    assert.equal(verdictOf(requirementOf(errors), true), false);
+    assert.equal(verdictOf(requirementOf(errors), true, ["test/a.test.ts"]), false);
   });
 
   it("sets verified through the ledger's rule, and takes it back after later edits", () => {
@@ -674,7 +679,11 @@ describe("the verdict", () => {
     );
     made = withEvidence(made, ["R1"], buildOk(3));
     made = withEvidence(made, ["R1"], fileOk(4));
-    const changed: ChangedFile[] = [{ path: "src/a.ts", created: false, step: "work" }];
+    // Lot M4b (D-142): a test written for it in the work, the proof the verdict now asks.
+    const changed: ChangedFile[] = [
+      { path: "src/a.ts", created: false, step: "work" },
+      { path: "test/a.test.ts", created: true, step: "work" },
+    ];
     const verified = withVerdicts(made, changed);
     assert.equal(requirementOf(verified).state, "verified");
     // The model can never set it.

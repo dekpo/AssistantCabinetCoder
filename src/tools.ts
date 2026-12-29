@@ -2000,7 +2000,7 @@ const DECISIONS: Record<
   tests_only:
     "Not applied: in this step of the mission only test files may be changed. Write the tests first; the implementation comes in the next step.",
   tests_locked:
-    "Not applied: the tests written for this requirement cannot be changed while it is implemented. Change the code so that they pass.",
+    "Not applied: the tests written for this requirement cannot be changed while it is implemented. Change the code so that they pass. Only if a test itself is wrong (another test runner, a wrong expectation), propose its change once more: the editor then applies it, and those tests no longer count as proof that the work failed before.",
 };
 
 /** The result given for a call that was not run because the user stopped the request. */
