@@ -19,7 +19,7 @@ Version **1.6.0** (the panel does not change: no new package unless it does). Ne
 
 - The reading the coordinating tab asked of our lines (its section 5): D-145 point 2.
 - The answer to its question on the teacher's switches (its section 4): D-145 point 3, teacher runs under the exam's arm (`--arm verify --profiles off`), never under `full`.
-- The 8 GB measure (its section 6, lot 02b): run the night of 30 to 31 December 2026 with the compiled copy of the night before; its figures go to D-145 and `docs/MODEL-PROFILES.md` in the model-trials chat. **This lot starts after that night**, so that the night runs the bench unchanged.
+- The 8 GB measure (its section 6, lot 02b): run on 30 December 2026 from 09:48 with the compiled copy of the night before (a copy outside the repository, so this lot's changes to the sources cannot touch it); its figures go to D-145 and `docs/MODEL-PROFILES.md` in the model-trials chat. **This lot may start at once; its proof run (task 6) waits until that measure has ended**, since the Mac AI server runs one thing at a time.
 
 ## Tasks
 
