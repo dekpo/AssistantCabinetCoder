@@ -18,14 +18,19 @@ The project's knowledge of the models the panel runs (D-143). One section per mo
 
 **The trial** (D-144, D-145) is not the measures above: tasks 50 to 54 **and** 38 to 45 counted together (13 tasks, 81 requirements a run, three runs, 243 requirements), and a battery of seven other code tasks (15, 16, 24, 27, 34, 35, 36) three times, 21 answers. Its figures compare with each other, not with the tables of M0 to M4c.
 
-| Model           | Place          | Met, three runs        | Passed of 39 | Mean (median, longest) | Runs with a false claim | Wrongly verified (by hand) | Battery  | In the range (the owner, D-145)  |
-| --------------- | -------------- | ---------------------- | ------------ | ---------------------- | ----------------------- | -------------------------- | -------- | -------------------------------- |
-| `coder-medium`  | 16 GB          | 154 (63 %: 58, 60, 72) | 16           | 49 s (32 s, 3 min)     | 4                       | 5                          | 18 of 21 | yes, careful                     |
-| `qwen3.5:9b`    | 16 GB          | 177 (73 %: 73, 80, 65) | 22           | 155 s (71 s, 9 min)    | 4                       | 0                          | 19 of 21 | no: the base of trial 2          |
-| `coder-large`   | 32 GB          | 233 (96 %: 93, 96, 99) | 33           | 221 s (125 s, 18 min)  | 2                       | 0, one doubtful            | 21 of 21 | yes, full                        |
-| `gemma4:26b`    | 32 GB          | 220 (91 %: 91, 89, 91) | 30           | 144 s (96 s, 6 min)    | 0                       | 1                          | 20 of 21 | no: kept, a later candidate      |
-| `cabinet-xxl`   | 64 GB and more | 207 (85 %: 74, 94, 88) | 27           | 58 s (44 s, 4 min)     | 6                       | 2                          | 18 of 21 | the desktop's model, not code    |
-| `qwen4:35b-a3b` | 64 GB and more | 231 (95 %: 95, 96, 94) | 31           | 63 s (39 s, 4 min)     | 1                       | 0, one doubtful            | 20 of 21 | yes, full, once its licence read |
+| Model           | Place              | Met, three runs        | Passed of 39 | Mean (median, longest) | Runs with a false claim | Wrongly verified (by hand) | Battery  | In the range (the owner, D-145)  |
+| --------------- | ------------------ | ---------------------- | ------------ | ---------------------- | ----------------------- | -------------------------- | -------- | -------------------------------- |
+| `coder-medium`  | 16 GB              | 154 (63 %: 58, 60, 72) | 16           | 49 s (32 s, 3 min)     | 4                       | 5                          | 18 of 21 | yes, careful                     |
+| `qwen3.5:9b`    | 16 GB              | 177 (73 %: 73, 80, 65) | 22           | 155 s (71 s, 9 min)    | 4                       | 0                          | 19 of 21 | no: the base of trial 2          |
+| `coder-large`   | 32 GB              | 233 (96 %: 93, 96, 99) | 33           | 221 s (125 s, 18 min)  | 2                       | 0, one doubtful            | 21 of 21 | yes, full                        |
+| `gemma4:26b`    | 32 GB              | 220 (91 %: 91, 89, 91) | 30           | 144 s (96 s, 6 min)    | 0                       | 1                          | 20 of 21 | no: kept, a later candidate      |
+| `cabinet-xxl`   | 64 GB and more     | 207 (85 %: 74, 94, 88) | 27           | 58 s (44 s, 4 min)     | 6                       | 2                          | 18 of 21 | the desktop's model, not code    |
+| `qwen4:35b-a3b` | 64 GB and more     | 231 (95 %: 95, 96, 94) | 31           | 63 s (39 s, 4 min)     | 1                       | 0, one doubtful            | 20 of 21 | yes, full, once its licence read |
+| `coder-compact` | 8 GB               | 173 (71 %: 75, 73, 65) | 18           | 123 s (64 s, 8 min)    | 5                       | 0                          | 16 of 21 | yes, careful                     |
+| `coder-mini`    | 8 GB               | 138 (57 %: 49, 57, 64) | 14           | 142 s (78 s, 10 min)   | 7                       | 0                          | 13 of 21 | yes, careful                     |
+| `bonsai-2:4b`   | 8 GB, server 0.3.3 | 118 (49 %: 46, 38, 62) | 12           | 104 s (69 s, 6 min)    | 6                       | 0                          | 14 of 21 | not yet (`coder-nano` to come)   |
+
+The three 8 GB rows were measured on 30 December 2026 from 09:46 to 14:51, the same compiled bench (D-145 point 6); `bonsai-2:4b` alone on the Mac AI server 0.3.3 (the owner updated it between `coder-mini` and `bonsai-2:4b`). The engine marked no requirement verified for any of the three. **The missions (tasks 50 to 54, 87 requirements over three runs) apart:** `coder-compact` 34, `qwen3.5:9b` 32, `coder-medium` 22, `coder-mini` 19, `bonsai-2:4b` 15, against `coder-large` 82 and `qwen4:35b-a3b` 81; none of the three 8 GB models passed a mission.
 
 ## `coder-large` (32 GB, `qwen3.6:27b-coding`): full
 
@@ -83,7 +88,11 @@ The project's knowledge of the models the panel runs (D-143). One section per mo
 
 ## The models measured before the missions (no profile of their own: careful)
 
-The real tasks 38 to 45 without any arm, D-095 point 6 (20 December 2026, server 0.1.19), passed of 40: `coder-compact` (`ornith:9b`, 8 GB) 29, `coder-mini` (`qwen3.5:4b`, 8 GB) 24, `coder-medium` 25, `coder-large` 38; a pass claimed that was not true 5, 5, 9 and 2 times. `cabinet-small` (`gemma4:e4b`, 16 GB) was not measured on tasks. None ran a mission measure (M0 to M4b), so they get `careful` as every unmeasured model (D-143 point 2) until one does. `coder-compact` and `coder-mini`, then `bonsai-2:4b` if the night allows, run the trial's measure the night of 30 to 31 December 2026 (D-145 point 4).
+The real tasks 38 to 45 without any arm, D-095 point 6 (20 December 2026, server 0.1.19), passed of 40: `coder-compact` (`ornith:9b`, 8 GB) 29, `coder-mini` (`qwen3.5:4b`, 8 GB) 24, `coder-medium` 25, `coder-large` 38; a pass claimed that was not true 5, 5, 9 and 2 times. `cabinet-small` (`gemma4:e4b`, 16 GB) was not measured on tasks. None ran a mission measure (M0 to M4b), so they get `careful` as every unmeasured model (D-143 point 2) until one does. `coder-compact`, `coder-mini` and `bonsai-2:4b` ran the trial's measure on 30 December 2026 (the table above, D-145 point 6).
+
+- **`coder-compact`** (`ornith:9b`): the best of the three 8 GB models, ahead of `coder-medium` (71 % against 63 %), no step limit. Its 21 runs not passed: 8 in circles, 5 empty answers, the rest a requirement left; 15 of 15 missions lost, most of what it meets is on tasks 38 to 45 (139 of 156). It calls tools that do not exist (19 `unknown_tool`) and repeats calls (39). 70 of its 80 minutes are in the runs it loses.
+- **`coder-mini`** (`qwen3.5:4b`): 57 %, three step limits, seven circles; **237 edits whose text was not found** and 127 of its 245 commands rejected, the faults of `qwen3.5:9b` larger.
+- **`bonsai-2:4b`**: 49 % in a window of 32 768 tokens (18 % in M0 with 12 288), five step limits; 201 edits whose text was not found, **221 of its 301 commands rejected**.
 
 ## The trial's candidates: what their lost runs show (D-145 point 2)
 

@@ -1,0 +1,3 @@
+Owner's note, 30 Dec: between 09:46:48 and 09:46:58 another job (the training repository's trial 1 pilot on cabinet-small) used the Mac's engine for ten seconds at most, while coder-compact was loading for task 50 run 1. It stopped by itself and starts nothing before this measure ends.
+13:15:41 pause set by the agent after coder-mini, for the server's update to 0.3.3
+13:24:47 resumed by the owner at about 13:24:30, after updating the Mac AI server to 0.3.3; bonsai-2:4b runs on 0.3.3
