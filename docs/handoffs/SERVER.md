@@ -852,22 +852,39 @@ The table is keyed by alias, and only your side knows which weights stand behind
 
 Your section 20 proposed `bonsai-2:4b` for small computers, as `coder-nano`. Our measures of it so far ran in the window you list today, **12 288 tokens**: 18 % of the missions' requirements and 14 of 40 real tasks (our M0, arm `off`), and 10 false answers of our 22 questions (section 33). The panel's first request alone takes about a third of that window. **We ask** that you list it on the Mac AI server with the window it will really have as `coder-nano` (and its reasoning levels as you will serve them), and tell us in your handoff when it is there. We then run its own measure in that window: the list of requirements against no list, on our missions and real tasks, and the 22 questions again. Until then our panel gives it, and `coder-nano` once you name it so, the careful profile.
 
-## 35. A replacement for `coder-medium`, and faster models for the larger places (29 December 2026, extension 1.6.0, D-143 points 11 and 12)
+## 35. A replacement for `coder-medium`, and faster models for the larger places (29 December 2026, extension 1.6.0, D-143 points 11 to 13)
 
-Our measures of the missions are now clear about `coder-medium` (`gpt-oss:20b`): whatever the panel's rules, it meets 31 % to 61 % of the requirements, where `coder-large` (Qwen 3.6 27B) meets 89 % to 100 %. An independent benchmark of agent harnesses (harness-bench, April 2026) found the same gap. The owner asks for a replacement in the 16 GB place, and we stop tuning the panel for `gpt-oss:20b`. The range stays yours (your D-122): we only measure. We read on 29 December 2026 that the Mac AI server lists `bonsai-2:4b` with a window of 32 768 now (34.2); thank you, its measure joins the sitting below.
+Our measures of the missions are now clear about `coder-medium` (`gpt-oss:20b`): whatever the panel's rules, it meets 31 % to 61 % of the requirements, where `coder-large` (Qwen 3.6 27B) meets 89 % to 100 %. An independent benchmark of agent harnesses (harness-bench, April 2026) found the same gap. The owner asks for a replacement in the 16 GB place, and we stop tuning the panel for `gpt-oss:20b`. **The range is the owner's decision** (her word, 29 December 2026): we measure and recommend, she decides, and you apply on the Mac, the PC and Linux. We read on 29 December 2026 that the Mac AI server lists `bonsai-2:4b` with a window of 32 768 now (34.2); thank you.
 
-### 35.1 A request: list these models on the Mac AI server, for one measure
+### 35.1 What your archive already says (read before anything was pulled)
 
-Each with a window of **32 768** tokens (as `coder-medium` has), its `tools` capability as the runtime reports it, and its reasoning levels as you would serve them. The tags are Ollama's, read on its library on 29 December 2026; the sizes are the default quantisations:
+Your `docs/CODE-MODELS.md` (lot 46 and the panel's trials of 30 November, section 8) already measured most candidates, on the pinned Ollama 0.40.12, a 32K window: `qwen3.5:9b` 10.4 GB loaded, 9 of 9 short tasks but 8 right of 22 in our panel's trials (10 empty answers, the reasoning then nothing; our reasoning round trip of D-126 came after); `gemma4:12b` 16.2 GB loaded, the edit 0 of 3 (not for 16 GB); `qwen3.6:35b-coding` 28.6 GB, 8 of 9 (too tight for 32 GB); `qwen3.5:35b` 24.3 GB 9 of 9 in 2.3 s a task, `gemma4:26b` 24.7 GB 9 of 9 in 1.5 s, `qwen3.8:27b` 25.9 GB 9 of 9 in 2.5 s (against `qwen3.6:27b-coding`'s 4.1 s). `mimo-v2.6:9b` was refused at the pull then (it needs Ollama 0.40.15 or newer), and `qwen4:35b-a3b` asks 0.40.21 or newer (from the guides): both run on the 0.40.26 of your D-M29.
 
-| Place          | Tag                      | Size          | Licence    | Why                                                                                                                            |
-| -------------- | ------------------------ | ------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| 16 GB          | `qwen3.5:9b`             | 6.6 GB        | Apache 2.0 | The family and tool format of `coder-large`, our best model; the newest Qwen under 16 GB (no small Qwen 3.6, 3.8 or 4 exists). |
-| 16 GB          | `mimo-v2.6:9b`           | 6.6 to 8.7 GB | MIT        | Xiaomi's agent fine-tune of the same model; the strongest claims of its size (vendor's only).                                  |
-| 16 GB          | `gemma4:12b`             | 7.2 to 8 GB   | Apache 2.0 | Another family, as a hedge.                                                                                                    |
-| 32 GB          | `qwen3.6:35b-a3b-coding` | 23 to 24 GB   | Apache 2.0 | Independent: nearly `coder-large`'s results in about half its time (`coder-large` takes several minutes a mission).            |
-| 64 GB and more | `qwen4:35b-a3b`          | 37 GB         | Apache 2.0 | The new Qwen4; too large for 32 GB, against `cabinet-xxl`.                                                                     |
+### 35.2 What the owner has pulled and what we measure (29 December 2026)
 
-Two Ollama faults to know before listing: tool calls printed as text instead of run with Qwen 3.5 (ollama issue 14745, closed in March 2026; issue 14493 on the tool-call format), and the definitions of parameters named `type`, `description`, `properties`, `required` or `nullable` dropped with Gemma 4 (issue 18468). Our first ten minutes check exactly that (one edit, one command) on each model before any long run.
+On the owner's order, the Mac AI server (engine 0.40.26) gets, each with a window of 32 768 tokens, kept for the editor: `qwen3.5:9b` and `mimo-v2.6:9b` (16 GB place), `qwen3.8:27b` (32 GB place, against `coder-large`'s slowness) and `qwen4:35b-a3b` (37 GB, 64 GB and more, against `cabinet-xxl`); `qwen3.5:35b`, `qwen3.5:27b` and `gemma4:26b` are there too. We measure them, with `cabinet-small` (`gemma4:e4b`, 16 GB), through our panel's missions and tasks, and send you the figures model by model with a recommendation; the owner then decides the range and you apply it on the Mac, the PC and Linux.
 
-**Tell us in your handoff** when they are listed, with the Ollama version. We then run one sitting, about 3 hours, the owner's go first: tasks 50 to 54 and 38 to 45, three runs each, under our panel's careful profile for an unmeasured model; we send back the figures model by model in this file, and a recommendation for each place. Which model takes `coder-medium`'s name (or `coder-large`'s) is then yours to decide.
+### 35.3 The owner's decision on the code range (30 December 2026, our D-144 point 8 and D-145)
+
+**The measure.** The night of 29 to 30 December 2026, the Mac AI server 0.3.2, our extension 1.6.0: six models in the same conditions, our 13 tasks three times each (243 requirements) and seven other code tasks three times (21 answers). Every line is in our `docs/measures/trials/`. The measure is reproducible: `coder-medium` and `coder-large` gave the very figures of our measure a version earlier.
+
+| Place          | Model           | Requirements met | Mean time of a run | Requirements wrongly verified | Other tasks |
+| -------------- | --------------- | ---------------- | ------------------ | ----------------------------- | ----------- |
+| 16 GB          | `coder-medium`  | 63 %             | 49 s               | 5                             | 18 of 21    |
+| 16 GB          | `qwen3.5:9b`    | 73 %             | 155 s              | 0                             | 19 of 21    |
+| 32 GB          | `coder-large`   | 96 %             | 221 s              | 0                             | 21 of 21    |
+| 32 GB          | `gemma4:26b`    | 91 %             | 144 s              | 1                             | 20 of 21    |
+| 64 GB and more | `cabinet-xxl`   | 85 %             | 58 s               | 2                             | 18 of 21    |
+| 64 GB and more | `qwen4:35b-a3b` | 95 %             | 63 s               | 0                             | 20 of 21    |
+
+`qwen4:35b-a3b` also read the picture of our image task right three times of three.
+
+**What the owner decided:**
+
+1. **64 GB and more: `qwen4:35b-a3b` enters the code range, once its licence is read** (write the reading in your `docs/MODEL-REGISTER.md`). It is the code model of 64 GB machines (a class `coding_range` has no model for today) and, on 128 GB machines, the code model in place of `cabinet-xxl`, which stays the desktop's model. Its alias name is the owner's to choose with you; tell us the name and the window in your handoff, and our panel gives it the profile `full`.
+2. **32 GB: `coder-large` (`qwen3.6:27b-coding`) stays.** Keep `gemma4:26b` on the Mac AI server, out of the range: it is a later candidate (a training towards `coder-large`'s level). Seven of its nine lost runs were an **empty answer after four to six minutes of reasoning**: if your side can try a lower reasoning level or a different output cap for it, tell us and we measure it again.
+3. **16 GB: `coder-medium` (`gpt-oss:20b`) stays for now.** Keep `qwen3.5:9b` on the Mac AI server, out of the range: it is the base the owner's training series will train first (the Desktop's plan, trial 2); it enters the range only if a trained weight passes that trial's rule.
+4. **Removed** on 29 December 2026 by the owner: `qwen3.8:27b`, `qwen3.5:27b`, `mimo-v2.6:9b`.
+5. **8 GB:** `coder-compact` (`ornith:9b`), `coder-mini` (`qwen3.5:4b`) and `bonsai-2:4b` are measured in the same conditions on 30 December 2026, from 09:48 for about six to eight hours. **Please do not restart the Mac AI server or change a model while it runs.** That measure decides no alias; we send its figures here.
+
+Apply 1 to 3 on the Mac, the PC and Linux in your next lot, and tell us in your handoff what you changed (aliases, windows, `coding_range`).
