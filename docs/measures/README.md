@@ -19,11 +19,11 @@ M0 (D-136) and M2 (D-138) were run before this archive existed: their lines were
 
 - `<model>.jsonl`: one line per run, as `test/bench/context-bench.ts` writes it, plus `run` (the run's number). The fields are the bench's (`requirements`, `missionRequirements`, `falseClaims`, `engineVerified`, `gate`, `profile`, `toolFailures`, `ms`, ...).
 - `<model>.answers.jsonl`: the model's final answer of each run, for the hand reading of the claims.
-- `sitting.log`: the driver's start and end of each run, the pauses.
+- `sitting.log`: the driver's start and end of each run, the pauses. **It stays on the machine that ran the sitting**: `.gitignore` excludes every `*.log`, so no folder here holds one.
 - `tools/`: the scripts the sitting was driven and read with (`read.js` prints each run's verdicts and claims: `node docs/measures/m4c/tools/read.js docs/measures/m4c/coder-medium.jsonl`).
 
 ## A traced sitting (Lot L02, D-146)
 
-A sitting run with `--trace <folder>` writes the same lines as any other (the `end` line of each trace repeats the run's line). The lines are archived here as usual, in the sitting's folder. **The trace files themselves are not archived here**: a trace holds every request of a run, some hundreds of kilobytes each, and a teacher's traces by the hundred are the training workshop's data (`AssistantCabinetTraining`), not a measure of ours. What is kept here: the sitting's lines, its `sitting.log` naming the folder the traces went to, and, once, the proof run's one trace as the format's example (`l02/`). A trace without its `end` line is a run that did not finish; its line is not in the sitting's lines either.
+A sitting run with `--trace <folder>` writes the same lines as any other (the `end` line of each trace repeats the run's line). The lines are archived here as usual, in the sitting's folder. **The trace files themselves are not archived here**: a trace holds every request of a run, some hundreds of kilobytes each, and a teacher's traces by the hundred are the training workshop's data (`AssistantCabinetTraining`), not a measure of ours. What is kept here: the sitting's lines and, once, the proof run's one trace as the format's example (`l02/`). The sitting's `sitting.log`, which names the folder the traces went to, stays local. A trace without its `end` line is a run that did not finish; its line is not in the sitting's lines either.
 
 The projects are the bench's invented ones (`test/bench/`); nothing here comes from a user. Every new sitting adds its folder here, in the same commit as its decision, before its scratch folder is removed.
