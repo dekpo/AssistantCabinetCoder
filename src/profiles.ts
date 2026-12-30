@@ -48,11 +48,23 @@ export const PROFILES: Readonly<Record<ProfileName, Readonly<ModelProfile>>> = {
  * - `coder-medium`: the ledger raised it (M2), the orchestrator lowered it and it gave the three
  *   wrong verdicts of M4b;
  * - `bonsai-2:4b`, and `coder-nano` once the server names it so: measured by M0 without any
- *   mission only; an entry of its own so that its own measure changes it alone.
+ *   mission only; an entry of its own so that its own measure changes it alone;
+ * - `coder-xl` (the owner's alias for `qwen4:35b-a3b`, 64 GB and more) and `qwen4:35b-a3b`, the
+ *   raw name the Mac AI server lists until it serves the alias (D-147): 95 % of the missions' and
+ *   tasks' requirements over three runs (95, 96, 94), one run with a false claim of 39, no
+ *   requirement wrongly verified, steady by run, task 26 three of three (D-144 point 8); its
+ *   licence, Apache 2.0, read on the tag (D-147). Same model, same profile: either name may be
+ *   the one a server lists.
+ *
+ * The others the trial measured are not listed on the owner's word (D-147): `coder-compact`,
+ * `coder-mini`, `qwen3.5:9b` and `gemma4:26b` already get the careful profile as models no entry
+ * names, so an entry would change nothing.
  */
 export const MEASURED_PROFILES: Readonly<Record<string, ProfileName>> = {
   "coder-large": "full",
   "cabinet-xxl": "full",
+  "coder-xl": "full",
+  "qwen4:35b-a3b": "full",
   "coder-medium": "careful",
   "bonsai-2:4b": "careful",
   "coder-nano": "careful",
