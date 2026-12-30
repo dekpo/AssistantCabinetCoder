@@ -723,7 +723,7 @@ function desktopEngine(): TableEngine {
       openChannel({
         places: desktopChannelPlaces(process.platform, process.env),
         platform: process.platform,
-        extensionVersion: "1.7.0",
+        extensionVersion: "1.8.0",
         readText: (file) => readTextFile(file),
         ...(openMs === undefined ? {} : { openMs }),
       }),
@@ -1287,6 +1287,8 @@ async function main(): Promise<void> {
     offerOrchestrator: missionArm === "full",
     // Lot M4c (D-143): each model's profile, with `--profiles on`.
     modelProfiles: profiles === "on",
+    // Lot R3 (D-148): as the panel, a rejected command's result says the facts the panel knows.
+    rejectedFacts: true,
   });
   holder.session = session;
   await session.refreshModels();

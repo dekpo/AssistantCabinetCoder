@@ -88,6 +88,7 @@ import {
   REFUSED_RESULTS,
   REJECTED_COMMAND_RESULT,
   RUN_COMMAND,
+  rejectedCommandResult,
   canBeListed,
   cleanOutput,
   commandResult,
@@ -1130,6 +1131,12 @@ export interface SessionOptions {
    * above set it; the panel turns it on.
    */
   modelProfiles?: boolean;
+  /**
+   * Lot R3 (D-148): whether a rejected command's result adds the facts the panel knows
+   * (`commands.rejectedCommandResult`); off for a session built without it (lesson 140), so the
+   * results the tests pin stay as they were; the panel and the bench turn it on.
+   */
+  rejectedFacts?: boolean;
 }
 
 /** Lot M4: a session made without the option drives no mission itself. */
@@ -1137,6 +1144,9 @@ export const OFFER_ORCHESTRATOR = false;
 
 /** Lot M4c: a session made without the option reads no model profile (every switch on). */
 export const MODEL_PROFILES = false;
+
+/** Lot R3: a session made without the option gives a rejected command's result without facts. */
+export const REJECTED_FACTS = false;
 
 /** Lot M2: a session made without the option makes no mission. */
 export const OFFER_MISSION = false;
@@ -1495,6 +1505,7 @@ export class ChatSession {
   private readonly offerOrchestrator: boolean;
   /** Lot M4c (D-143): whether each message reads its model's profile. */
   private readonly modelProfiles: boolean;
+  private readonly rejectedFacts: boolean;
   private focus:
     | { id: string; requirement?: string; text: string; finished?: Finish; changed: string[] }
     | undefined;
@@ -1539,6 +1550,7 @@ export class ChatSession {
     this.offerMission = options.offerMission ?? OFFER_MISSION;
     this.offerOrchestrator = options.offerOrchestrator ?? OFFER_ORCHESTRATOR;
     this.modelProfiles = options.modelProfiles ?? MODEL_PROFILES;
+    this.rejectedFacts = options.rejectedFacts ?? REJECTED_FACTS;
     // A command that went on, or ended: the line above the message box, and the end in its thread.
     this.leaveBackground = this.background.onChange(() => {
       if (!this.closing) {
@@ -4526,7 +4538,13 @@ export class ChatSession {
           if (answer === "rejected") {
             return {
               status: "rejected",
-              result: REJECTED_COMMAND_RESULT,
+              result: this.rejectedFacts
+                ? rejectedCommandResult(command, {
+                    folder,
+                    reasons: judged.reasons,
+                    testCommand: await this.testCommand(),
+                  })
+                : REJECTED_COMMAND_RESULT,
               note: TOOL_NOTES.rejected,
             };
           }
@@ -5930,6 +5948,18 @@ export class ChatSession {
     }
     this.released = undefined;
     return withoutTestFirst(mission, [...released.requirements]);
+  }
+
+  /**
+   * Lot R3 (D-148): the project's test command as the mission's checks read it, for the facts of a
+   * rejected command; `undefined` when none is known or the files cannot be read.
+   */
+  private async testCommand(): Promise<string | undefined> {
+    try {
+      return profileCommand(readProfile(await this.projectFacts()), "tests")?.command;
+    } catch {
+      return undefined;
+    }
   }
 
   /**

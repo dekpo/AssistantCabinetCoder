@@ -707,3 +707,9 @@ The findings of `docs/SECURITY.md` are fixed where the rule already lived, with 
 3. **Saved**: `Mission.profile` and `Requirement.proof` (how the engine verified: `fails_before` or `own_test`, with the test files) in `<id>.mission.json` (format 1 unchanged; the proof dropped whenever the requirement leaves verified).
 4. **The card** under a careful profile: `PROFILE_PANEL.notForThisModel` in place of `VERIFY_PANEL.suiteOnly`, `PROFILE_PANEL.missionDoneCareful` in place of `MISSION_PANEL.missionDone`. The log adds `profile=` to `call=mission`.
 5. **The bench**: `--profiles on|off` (off by default), and on each real line `profile` and `verifiedProofs` (`test/bench/proof-trace.ts`: paths and test names only).
+
+## The facts of a rejected command (Lot R3, D-148)
+
+1. **The pure part** is in `src/commands.ts`: `RejectedFacts`, `REJECTED_FACTS_LEAD`, `REJECTED_FACT_TEXTS` and `rejectedCommandResult(command, facts)`, which keeps `REJECTED_COMMAND_RESULT` and adds the facts that apply to that command (the folder for `outside_project`, one command per call for `chained` or `redirection`, the project's test command when it is another).
+2. **In the session**, with `SessionOptions.rejectedFacts` (the panel's and the bench's `true`; lesson 140), `runCommand` builds the result when the card is rejected, from the judgement's reasons, the first folder and `testCommand()` (`verify.readProfile` over `projectFacts()`, the same reading as the mission's checks). Nothing new is logged or saved beyond the tool's result.
+3. **The measure's reader**: `test/bench/rejected-measure.ts` (rejected commands per run, the same one asked again, requirements met, the runs to read by hand for a wrong verdict).

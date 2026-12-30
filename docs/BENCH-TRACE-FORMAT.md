@@ -116,7 +116,7 @@ A run with an `end` line is a finished run, scored. **A trace without an `end` l
 
 ## The played user
 
-The bench plays the user, as the panel is used in the mode **Accept edits** with the command tool: it accepts every change that waits and every test command (`npm test`, `node --test ...`, Python's `unittest` or `pytest`, a project file run with `node` or `python`), and rejects any other command (an install, a download, a shell's own command, `cd` into a folder that does not exist). A rejected command is a `tool_result` the model reads. The rule is the same for every model and every run.
+The bench plays the user, as the panel is used in the mode **Accept edits** with the command tool: it accepts every change that waits and every test command (`npm test`, `node --test ...`, Python's `unittest` or `pytest`, a project file run with `node` or `python`), and rejects any other command (an install, a download, a shell's own command, `cd` into a folder that does not exist). A rejected command is a `tool_result` the model reads; since extension 1.8.0 (D-148) its `content` is the panel's, word for word, for the played user as for a person: the sentence of the rejection, then, when they apply to that command, the facts the panel knows (the project's folder, one command per call, the project's test command). The line's shape is unchanged, so the format stays at version 1. The rule is the same for every model and every run.
 
 ## Reading a trace, in a few lines
 
