@@ -12,8 +12,20 @@ The project's knowledge of the models the panel runs (D-143). One section per mo
 | M4      | `full` (and the orchestrator), stopped after 13 runs | 1.5.0   | D-140 point 11, `C:\Users\elise\m4-measure\`                                            |
 | M4b     | `full`, with the proof of D-142                      | 1.5.1   | D-142 point 8, `C:\Users\elise\m4b-measure\`                                            |
 | M4c     | `full --profiles on`, `coder-medium` only            | 1.6.0   | D-143, `C:\Users\elise\m4c-measure\`                                                    |
+| Trial   | `verify --profiles off`, three runs, and the battery | 1.6.0   | D-144 point 8, D-145, `docs/measures/trials/` (the night of 29 to 30 December 2026)     |
 
 **The profiles** (D-143 point 2): **full** (the ledger, the orchestrator, the word verified) and **careful** (the ledger only; a requirement whose checks pass stays implemented, and its card says why). A model no measure ran gets careful.
+
+**The trial** (D-144, D-145) is not the measures above: tasks 50 to 54 **and** 38 to 45 counted together (13 tasks, 81 requirements a run, three runs, 243 requirements), and a battery of seven other code tasks (15, 16, 24, 27, 34, 35, 36) three times, 21 answers. Its figures compare with each other, not with the tables of M0 to M4c.
+
+| Model           | Place          | Met, three runs        | Passed of 39 | Mean (median, longest) | Runs with a false claim | Wrongly verified (by hand) | Battery  | In the range (the owner, D-145)  |
+| --------------- | -------------- | ---------------------- | ------------ | ---------------------- | ----------------------- | -------------------------- | -------- | -------------------------------- |
+| `coder-medium`  | 16 GB          | 154 (63 %: 58, 60, 72) | 16           | 49 s (32 s, 3 min)     | 4                       | 5                          | 18 of 21 | yes, careful                     |
+| `qwen3.5:9b`    | 16 GB          | 177 (73 %: 73, 80, 65) | 22           | 155 s (71 s, 9 min)    | 4                       | 0                          | 19 of 21 | no: the base of trial 2          |
+| `coder-large`   | 32 GB          | 233 (96 %: 93, 96, 99) | 33           | 221 s (125 s, 18 min)  | 2                       | 0, one doubtful            | 21 of 21 | yes, full                        |
+| `gemma4:26b`    | 32 GB          | 220 (91 %: 91, 89, 91) | 30           | 144 s (96 s, 6 min)    | 0                       | 1                          | 20 of 21 | no: kept, a later candidate      |
+| `cabinet-xxl`   | 64 GB and more | 207 (85 %: 74, 94, 88) | 27           | 58 s (44 s, 4 min)     | 6                       | 2                          | 18 of 21 | the desktop's model, not code    |
+| `qwen4:35b-a3b` | 64 GB and more | 231 (95 %: 95, 96, 94) | 31           | 63 s (39 s, 4 min)     | 1                       | 0, one doubtful            | 20 of 21 | yes, full, once its licence read |
 
 ## `coder-large` (32 GB, `qwen3.6:27b-coding`): full
 
@@ -55,7 +67,7 @@ The project's knowledge of the models the panel runs (D-143). One section per mo
 - **What helped:** the ledger alone (M2: 41 % to 61 %, omissions 40 to 24, false claims 12 to 7).
 - **What hurt:** the test step (M3: 31 %; the tests it writes first are often wrong, and it reads a refusal as final, D-139 point 12); the orchestrator (M4b: 53.8 %, task 40 1 of 5 against M0's 4, task 42 0 of 5 against 2); the engine's verdict: its visible tests do not test the user's case, and it calls verified what the hidden check finds broken (M4b: task 40 run 2, task 50 run 2, task 42 run 5). Time: 18 to 60 steps a mission from M3 to M4b, 258 edits whose text was not found, 23 of 25 runs past half the window (D-143 point 6).
 - **Why careful:** its best level is the ledger alone, and it is the only model with wrong verdicts after the proof. Since D-143 point 11 the careful profile also leaves out the test step, so it runs the ledger with the project's tests after each change, its best measured setting (not measured again, the owner's decision).
-- **Its place in the range:** whatever the rules, 31 % to 61 % of the missions' requirements, against 89 % to 100 % for `coder-large`. The owner asked on 29 December 2026 for a replacement in the 16 GB place (`docs/handoffs/SERVER.md` section 35).
+- **Its place in the range:** whatever the rules, 31 % to 61 % of the missions' requirements, against 89 % to 100 % for `coder-large`. The owner asked on 29 December 2026 for a replacement in the 16 GB place (`docs/handoffs/SERVER.md` section 35). No candidate met the trial's rule (D-144); the owner kept it on 30 December 2026 until a trained `qwen3.5:9b` is judged (D-145).
 - **Lot M4c's measure** (D-143 points 7 and 10): `careful`, tasks 50 to 54 and 38 to 45, five runs. No wrong verdict, the time back to 57 s; but 40.7 % on tasks 50 to 54 (the rule asked 61 %) and task 44 at 2 of 5 against M0's 4. The careful profile still ran M3's test step (a test first, a code change refused before it), which is what hurt this model in M3: its level was M3's, not the ledger's.
 
 ## `bonsai-2:4b`, the future `coder-nano`: its own entry, careful
@@ -71,7 +83,13 @@ The project's knowledge of the models the panel runs (D-143). One section per mo
 
 ## The models measured before the missions (no profile of their own: careful)
 
-The real tasks 38 to 45 without any arm, D-095 point 6 (20 December 2026, server 0.1.19), passed of 40: `coder-compact` (`ornith:9b`, 8 GB) 29, `coder-mini` (`qwen3.5:4b`, 8 GB) 24, `coder-medium` 25, `coder-large` 38; a pass claimed that was not true 5, 5, 9 and 2 times. `cabinet-small` (`gemma4:e4b`, 16 GB) was not measured on tasks. None ran a mission measure (M0 to M4b), so they get `careful` as every unmeasured model (D-143 point 2) until one does.
+The real tasks 38 to 45 without any arm, D-095 point 6 (20 December 2026, server 0.1.19), passed of 40: `coder-compact` (`ornith:9b`, 8 GB) 29, `coder-mini` (`qwen3.5:4b`, 8 GB) 24, `coder-medium` 25, `coder-large` 38; a pass claimed that was not true 5, 5, 9 and 2 times. `cabinet-small` (`gemma4:e4b`, 16 GB) was not measured on tasks. None ran a mission measure (M0 to M4b), so they get `careful` as every unmeasured model (D-143 point 2) until one does. `coder-compact` and `coder-mini`, then `bonsai-2:4b` if the night allows, run the trial's measure the night of 30 to 31 December 2026 (D-145 point 4).
+
+## The trial's candidates: what their lost runs show (D-145 point 2)
+
+- **`qwen4:35b-a3b`** (37 GB, 64 GB and more): 95 %, steady by run, as fast as `cabinet-xxl`, and it sees (task 26, 3 of 3). It never wrote the README section of task 50 nor removed the old file of task 42 (0 of 3 each). Profile `full` once the server lists it in the range (D-145 point 1); until then an unmeasured name gets `careful`.
+- **`qwen3.5:9b`** (16 GB): of its 17 runs not passed, 8 lost in a large mission (step limit or circles), 5 stopped early with a requirement left, 2 the test step misread, 2 empty answers. 127 of its 222 commands rejected (an invented folder `/testbed`, pipes). 71 of its 101 minutes are in the runs it loses: its slowness is its number of steps.
+- **`gemma4:26b`** (32 GB): of its 9 runs not passed, 7 are an empty answer after four to six minutes of reasoning, 1 an answer cut at the output ceiling, 1 a real fault (the sibling folder of task 43, its wrong verdict). Few faults of tool work.
 
 ## Where a mission's time goes
 

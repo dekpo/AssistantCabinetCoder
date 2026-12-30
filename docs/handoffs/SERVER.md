@@ -863,3 +863,28 @@ Your `docs/CODE-MODELS.md` (lot 46 and the panel's trials of 30 November, sectio
 ### 35.2 What the owner has pulled and what we measure (29 December 2026)
 
 On the owner's order, the Mac AI server (engine 0.40.26) gets, each with a window of 32 768 tokens, kept for the editor: `qwen3.5:9b` and `mimo-v2.6:9b` (16 GB place), `qwen3.8:27b` (32 GB place, against `coder-large`'s slowness) and `qwen4:35b-a3b` (37 GB, 64 GB and more, against `cabinet-xxl`); `qwen3.5:35b`, `qwen3.5:27b` and `gemma4:26b` are there too. We measure them, with `cabinet-small` (`gemma4:e4b`, 16 GB), through our panel's missions and tasks, and send you the figures model by model with a recommendation; the owner then decides the range and you apply it on the Mac, the PC and Linux.
+
+### 35.3 The owner's decision on the code range (30 December 2026, our D-144 point 8 and D-145)
+
+**The measure.** The night of 29 to 30 December 2026, the Mac AI server 0.3.2, our extension 1.6.0: six models in the same conditions, our 13 tasks three times each (243 requirements) and seven other code tasks three times (21 answers). Every line is in our `docs/measures/trials/`. The measure is reproducible: `coder-medium` and `coder-large` gave the very figures of our measure a version earlier.
+
+| Place          | Model           | Requirements met | Mean time of a run | Requirements wrongly verified | Other tasks |
+| -------------- | --------------- | ---------------- | ------------------ | ----------------------------- | ----------- |
+| 16 GB          | `coder-medium`  | 63 %             | 49 s               | 5                             | 18 of 21    |
+| 16 GB          | `qwen3.5:9b`    | 73 %             | 155 s              | 0                             | 19 of 21    |
+| 32 GB          | `coder-large`   | 96 %             | 221 s              | 0                             | 21 of 21    |
+| 32 GB          | `gemma4:26b`    | 91 %             | 144 s              | 1                             | 20 of 21    |
+| 64 GB and more | `cabinet-xxl`   | 85 %             | 58 s               | 2                             | 18 of 21    |
+| 64 GB and more | `qwen4:35b-a3b` | 95 %             | 63 s               | 0                             | 20 of 21    |
+
+`qwen4:35b-a3b` also read the picture of our image task right three times of three.
+
+**What the owner decided:**
+
+1. **64 GB and more: `qwen4:35b-a3b` enters the code range, once its licence is read** (write the reading in your `docs/MODEL-REGISTER.md`). It is the code model of 64 GB machines (a class `coding_range` has no model for today) and, on 128 GB machines, the code model in place of `cabinet-xxl`, which stays the desktop's model. Its alias name is the owner's to choose with you; tell us the name and the window in your handoff, and our panel gives it the profile `full`.
+2. **32 GB: `coder-large` (`qwen3.6:27b-coding`) stays.** Keep `gemma4:26b` on the Mac AI server, out of the range: it is a later candidate (a training towards `coder-large`'s level). Seven of its nine lost runs were an **empty answer after four to six minutes of reasoning**: if your side can try a lower reasoning level or a different output cap for it, tell us and we measure it again.
+3. **16 GB: `coder-medium` (`gpt-oss:20b`) stays for now.** Keep `qwen3.5:9b` on the Mac AI server, out of the range: it is the base the owner's training series will train first (the Desktop's plan, trial 2); it enters the range only if a trained weight passes that trial's rule.
+4. **Removed** on 29 December 2026 by the owner: `qwen3.8:27b`, `qwen3.5:27b`, `mimo-v2.6:9b`.
+5. **8 GB:** `coder-compact` (`ornith:9b`), `coder-mini` (`qwen3.5:4b`) and, if the night allows, `bonsai-2:4b` are measured in the same conditions the night of 30 to 31 December 2026, from 22:00 to about 06:30. **Please do not restart the Mac AI server or change a model during that night.** That measure decides no alias; we send its figures here.
+
+Apply 1 to 3 on the Mac, the PC and Linux in your next lot, and tell us in your handoff what you changed (aliases, windows, `coding_range`).
