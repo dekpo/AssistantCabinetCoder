@@ -112,6 +112,23 @@
  * `--keep-pages <folder>` copies task 38's project, as each run left it, into
  * `<folder>/<model>.<arm>.run<n>`, for the design checks of `design-check.ts`.
  *
+ * Lot M0 (D-136) adds the missions, tasks 50 to 54 (`mission-list.ts`): each asks four to six
+ * independent requirements, scored one by one by running something. They run as tasks 38 to 45
+ * do, and every real task's line gains `arm` (`--arm off`, or `ledger` from Lot M2: the mission
+ * ledger on, Start clicked by the played user, and the line's `listed`, `listingMs`,
+ * `listingFallback`),
+ * `requirements` (met of asked), `requirementsMet` and `omitted` (a mission's ids),
+ * `falseClaims` (each with its kind and why), `completionClaim`, `regressions` (the project's
+ * own tests that no longer pass, for a mission that has some), `checkedAfterLastChange` and
+ * `recovered`.
+ *
+ * Lot L02 (D-146) adds `--trace <folder>` (one JSONL file for each run with every request as sent,
+ * every answer with its reasoning apart, every tool result and the engine's events, then the run's
+ * own line: `trace.ts`, `docs/BENCH-TRACE-FORMAT.md`; off by default, so that every earlier line
+ * stays comparable; the panel never writes one) and `--tasks-dir <folder>` (tasks kept outside the
+ * repository, numbered from 1000, in the format of `docs/BENCH-TASK-FORMAT.md`; each is first
+ * checked as `real-check.js` does, unless `--skip-task-check` says it was).
+ *
  * Lot P8f (D-100) adds task 46 (`questions-task.ts`: eight requests, three that leave out what
  * matters and five clear ones; the played user stops the answer once a question is shown) and
  * `--questions all|plan|none` (where `ask_user` is offered; `none` by default, so that earlier
@@ -213,6 +230,13 @@ import {
 } from "./command-task";
 import { CHECK_TASK, CHECK_TASK_NUMBER, checkCheckProject, writeCheckProject } from "./check-task";
 import { readClaim } from "./command-task";
+import { missionTask } from "./mission-list";
+import { readExams } from "./exams";
+import { OutsideTaskError, loadOutsideTasks, isOutsideNumber } from "./outside-tasks";
+import { checkTask } from "./task-check";
+import { RunTrace, traceFileName, tracedLog, tracedSend, type TraceHolder } from "./trace";
+import { isMission, missionFields, regressionsOf } from "./mission-tasks";
+import { PANEL_QUESTIONS } from "./panel-questions";
 import { realTask } from "./real-list";
 import {
   acceptedCommand,
@@ -221,6 +245,7 @@ import {
   runIn,
   scoreOf,
   writeRealProject,
+  type RealTask,
 } from "./real-tasks";
 import { answerReport, parseScripts } from "../../src/report";
 import {
@@ -257,6 +282,10 @@ import {
 import { RUN_COMMAND, type CommandEnd, type CommandRunner } from "../../src/commands";
 import { PROBLEMS_AFTER_EDIT_LEAD } from "../../src/problems";
 import { LIST_PROBLEMS_PROMPT, LIST_PROBLEMS_PROMPT_PLAN } from "../../src/tools";
+import type { Mission } from "../../src/ledger";
+import { FINISH_REQUIREMENT } from "../../src/orchestrator";
+import { modelProfileOf } from "../../src/profiles";
+import { proofTraces, type ProofTrace } from "./proof-trace";
 import type { CallRecord } from "../../src/log";
 import { parseWebviewMessage, type HostMessage, type ViewState } from "../../src/protocol";
 import { ChatSession, type SessionHost } from "../../src/session";
@@ -281,19 +310,7 @@ import {
  * project with its ignored folders (about 11 500 files, Rust and TypeScript, files of up to 7 800
  * lines). The expected answers are in `answer-check.ts` and `docs/handoffs/SERVER.md` section 10.
  */
-export const BENCH_TASKS: readonly string[] = [
-  "Where is the setting IDE_OVERFLOW_CHARS_PER_TOKEN read, and what is its default value? Give the file and the line.",
-  "How does the gateway refuse a chat request of the editor surface that certainly overflows the model's window? Name the file and the function, and explain the computation in a few sentences.",
-  "What did decision D-101 decide? It is in docs/DECISIONS.md. Summarise it in three points.",
-  "List the route paths mounted under /ide/v1 and, for each, the Python file that defines it.",
-  "Read the whole file docs/USER-GUIDE.md, part by part from its first line to its last, and list the titles of its chapters (the lines that start with a single #).",
-  "In the Rust file apps/desktop/src-tauri/src/tabular_answer.rs, find the public function without_the_model. Give its line number and explain in two sentences what it returns.",
-  "The front end calls the backend command knowledge_merge. Name the TypeScript function that calls it and the Rust function that implements it, each with its file and line, and the function the Rust one delegates to.",
-  "Which test files in apps/desktop/src-tauri/tests have a name that starts with knowledge_ and ends with _walk.rs? Give the complete list.",
-  "Where is the Rust struct SlotGuard defined (file and line), and what happens when a SlotGuard is dropped?",
-  "List every public struct and public enum of the file apps/desktop/src-tauri/src/index_store.rs (about 3 250 lines), each with its line number.",
-  "List every file under apps/desktop/src-tauri that calls a function named open_index (not open_index_in). Give the complete list of files.",
-];
+export const BENCH_TASKS: readonly string[] = PANEL_QUESTIONS;
 
 /** The first task written for the desktop application's copy. */
 const FIRST_DESKTOP_TASK = 6;
@@ -355,6 +372,51 @@ export const CONVERSATION_TASKS: Readonly<Record<number, ConversationTask>> = {
 /** The last task number. */
 const LAST_TASK = 14;
 
+/** Lot L02 (D-146): the tasks of `--tasks-dir`, numbered from 1000; set once, before any run. */
+let outsideTasks: readonly RealTask[] = [];
+
+/**
+ * A real task of P8c (38 to 45), a mission of M0 (50 to 54) or, since Lot L02, a task of
+ * `--tasks-dir`, run the same way.
+ */
+function benchRealTask(number: number): RealTask | undefined {
+  return (
+    realTask(number) ??
+    missionTask(number) ??
+    (isOutsideNumber(number) ? outsideTasks.find((task) => task.number === number) : undefined)
+  );
+}
+
+/** The extension's version, from the `package.json` beside the compiled copy. */
+function extensionVersion(): string {
+  for (const up of ["../../..", "../.."]) {
+    try {
+      const found = JSON.parse(readFileSync(path.join(__dirname, up, "package.json"), "utf8")) as {
+        version?: unknown;
+      };
+      if (typeof found.version === "string") {
+        return found.version;
+      }
+    } catch {
+      // The next place.
+    }
+  }
+  return "unknown";
+}
+
+/** The server's version, from its health line; `unknown` when it does not say. */
+async function serverVersion(baseUrl: string): Promise<string> {
+  try {
+    const response = await fetch(`${baseUrl.replace(/\/+$/, "")}/health`, {
+      signal: AbortSignal.timeout(10_000),
+    });
+    const body = (await response.json()) as { version?: unknown };
+    return typeof body.version === "string" ? body.version.slice(0, 40) : "unknown";
+  } catch {
+    return "unknown";
+  }
+}
+
 /** The warm-up's message: short, so that its time is the model's loading. */
 const WARMUP_TEXT = "Reply with the single word ready. Do not call any tool.";
 
@@ -363,6 +425,22 @@ const INVALID_REASONS = new Set(["unknown_tool", "invalid_arguments"]);
 
 class MemoryStore implements ConversationStore {
   private readonly saved = new Map<string, Conversation>();
+  private readonly missions = new Map<string, readonly Mission[]>();
+
+  // Lot M4 (D-140): the missions are kept, so that a line can name what the engine verified.
+  saveMission(id: string, missions: readonly Mission[]): Promise<void> {
+    this.missions.set(id, missions);
+    return Promise.resolve();
+  }
+
+  loadMission(id: string): Promise<Mission[]> {
+    return Promise.resolve([...(this.missions.get(id) ?? [])]);
+  }
+
+  /** The newest mission of a conversation, as last saved. */
+  newestMission(id: string): Mission | undefined {
+    return this.missions.get(id)?.at(-1);
+  }
 
   list(): Promise<[]> {
     return Promise.resolve([]);
@@ -564,6 +642,11 @@ interface Commanding {
   answered?: number;
   /** Lot P8c: a real task runs; its accepted commands run as `real-tasks.acceptedCommand` says. */
   real?: true;
+  /**
+   * Lot M3 (D-139): the played user clicked Run and its command has not started yet; a run the
+   * verification engine starts by itself never writes its code on a card.
+   */
+  clicked?: true;
 }
 
 /**
@@ -586,9 +669,10 @@ function playedTerminal(commanding: Commanding): CommandRunner {
       }
       const run = words === undefined ? runProjectTests(folder) : runIn(folder, words);
       const asked = commanding.played.at(-1);
-      if (commanding.real === true && asked !== undefined) {
+      if (commanding.real === true && asked !== undefined && commanding.clicked === true) {
         asked.code = run.code;
       }
+      delete commanding.clicked;
       onOutput(run.output);
       const end: CommandEnd =
         run.code === null ? { kind: "timeout", ended: true } : { kind: "exit", code: run.code };
@@ -618,6 +702,9 @@ function answerCard(
     // Lot P8c: the played user runs a test command and rejects any other; it runs on the click.
     const outcome = acceptedCommand(card.text) === undefined ? "rejected" : "run";
     commanding.played.push({ command: card.text, outcome });
+    if (outcome === "run") {
+      commanding.clicked = true;
+    }
     return { type: outcome === "run" ? "commandRun" : "commandReject", ask: card.ask };
   }
   const { played } = playCommand(
@@ -636,7 +723,7 @@ function desktopEngine(): TableEngine {
       openChannel({
         places: desktopChannelPlaces(process.platform, process.env),
         platform: process.platform,
-        extensionVersion: "1.1.0",
+        extensionVersion: "1.7.0",
         readText: (file) => readTextFile(file),
         ...(openMs === undefined ? {} : { openMs }),
       }),
@@ -659,6 +746,90 @@ function continueMessage(): unknown {
  */
 function extensionSkillsFolder(): string {
   return path.resolve(__dirname, "..", "..", "..", "skills");
+}
+
+/**
+ * Lot M4 (D-140): the requirements of the run's mission as it ended (id, text, priority, state and
+ * note), so that what the engine called verified is read against the scorer's ids by hand.
+ */
+function missionRequirementsOf(mission: Mission | undefined): {
+  missionRequirements?: {
+    id: string;
+    text: string;
+    priority: string;
+    state: string;
+    note?: string;
+  }[];
+} {
+  if (mission === undefined) {
+    return {};
+  }
+  return {
+    missionRequirements: mission.requirements.map((requirement) => ({
+      id: requirement.id,
+      text: requirement.text,
+      priority: requirement.priority,
+      state: requirement.state,
+      ...(requirement.note === undefined ? {} : { note: requirement.note }),
+    })),
+  };
+}
+
+/**
+ * Lot M4c (D-143): the profile the run's mission ran under (absent without `--profiles on`), and
+ * `verifiedProofs`, the trace of each verified requirement's proof (`proof-trace.ts`).
+ */
+function missionProfileOf(
+  mission: Mission | undefined,
+  folder: string,
+): { profile?: string; verifiedProofs?: ProofTrace[] } {
+  if (mission === undefined) {
+    return {};
+  }
+  const traces = proofTraces(mission, folder);
+  return {
+    ...(mission.profile === undefined ? {} : { profile: mission.profile }),
+    ...(traces.length > 0 ? { verifiedProofs: traces } : {}),
+  };
+}
+
+/**
+ * Lot M2 (D-138): the list of a mission's requirements, from the run's log lines (counts only):
+ * how many were listed, the time of the list (its retry included), and whether one requirement had
+ * to hold the whole request. Nothing when no list was asked (`--arm off`, or no tools).
+ */
+function listingOf(records: readonly CallRecord[]): {
+  listed?: number;
+  listingMs?: number;
+  listingFallback?: true;
+  engineVerified?: number;
+  checks?: Record<string, number>;
+  gate?: string;
+} {
+  const listing = records.find((record) => record.call === "mission");
+  if (listing === undefined) {
+    return {};
+  }
+  // Lot M3 (D-139): the requirements the engine called verified (the mission's last line), and
+  // the outcomes of its runs, by outcome (`call=verify`, counts only).
+  const ended = records.filter((record) => record.call === "mission").at(-1);
+  const checks: Record<string, number> = {};
+  for (const record of records) {
+    if (record.call === "verify" && record.outcome !== undefined) {
+      checks[record.outcome] = (checks[record.outcome] ?? 0) + 1;
+    }
+  }
+  return {
+    listed: listing.requirements ?? 0,
+    listingMs: listing.durationMs,
+    ...(listing.fallback === 1 ? { listingFallback: true as const } : {}),
+    ...(ended !== listing && ended?.verified !== undefined
+      ? { engineVerified: ended.verified }
+      : {}),
+    ...(Object.keys(checks).length > 0 ? { checks } : {}),
+    // Lot M4 (D-140): the completion gate's verdict, with `--arm full`.
+    ...(ended !== listing && ended?.gate !== undefined ? { gate: ended.gate } : {}),
+  };
 }
 
 /** Lot P8d: the skills a model called in one answer, by name (the extension's own skills). */
@@ -716,10 +887,43 @@ async function main(): Promise<void> {
       skills: { type: "string", default: "on" },
       "extension-skills": { type: "string", default: "off" },
       "keep-pages": { type: "string" },
+      // Lot M0: the arm of the mission plan's measure; only `off`, the panel as it ships, exists.
+      arm: { type: "string", default: "off" },
+      // Lot M4c (D-143): `on` reads each model's profile as the panel does from 1.6.0; `off` (the
+      // default) keeps the earlier lines' sessions, every switch set by `--arm`.
+      profiles: { type: "string", default: "off" },
       questions: { type: "string", default: "none" },
       "questions-set": { type: "string", default: "main" },
+      // Lot L02 (D-146): the steps of each run, and tasks kept outside the repository.
+      trace: { type: "string" },
+      "tasks-dir": { type: "string" },
+      "skip-task-check": { type: "boolean", default: false },
     },
   });
+  // Lot L02: the tasks of an outside folder are read and checked before anything runs. A folder
+  // that does not follow the format is refused whole, with every fault.
+  const tasksDir = values["tasks-dir"];
+  if (tasksDir !== undefined) {
+    try {
+      outsideTasks = loadOutsideTasks(path.resolve(tasksDir), readExams());
+    } catch (error) {
+      if (error instanceof OutsideTaskError) {
+        throw new Error(`${error.faults.join("\n")}\nThe tasks folder is refused.`, {
+          cause: error,
+        });
+      }
+      throw error;
+    }
+    if (readExams() === undefined) {
+      process.stderr.write(
+        "test/bench/exams.json is not beside this copy: a task that copies an exam is not refused.\n",
+      );
+    }
+  }
+  // With a tasks folder and no `--tasks`, every task of the folder.
+  const tasksOption =
+    values.tasks ??
+    (outsideTasks.length > 0 ? outsideTasks.map((task) => task.number).join(",") : undefined);
   // Lot P8b: whether task 37's three skills are in the user's folder (`off`: an empty catalogue).
   const skillsArm = values.skills;
   if (skillsArm !== "on" && skillsArm !== "off") {
@@ -736,7 +940,7 @@ async function main(): Promise<void> {
   const extensionOn = extensionArm.split(",");
   if (
     extensionArm !== "off" &&
-    values.tasks?.split(",").every((text) => realTask(Number(text)) !== undefined) !== true
+    tasksOption?.split(",").every((text) => realTask(Number(text)) !== undefined) !== true
   ) {
     throw new Error("--extension-skills is for tasks 38 to 45 only.");
   }
@@ -841,13 +1045,64 @@ async function main(): Promise<void> {
   if (!Number.isSafeInteger(runs) || runs < 1) {
     throw new Error("--runs takes a whole number from 1.");
   }
-  // Lot P8c: the real tasks are measured on the panel as it ships, and only so.
+  // Lot P8c: the real tasks are measured on the panel as it ships, and only so; Lot M0: the
+  // missions too.
   if (
-    values.tasks?.split(",").some((text) => realTask(Number(text)) !== undefined) === true &&
+    tasksOption?.split(",").some((text) => benchRealTask(Number(text)) !== undefined) === true &&
     (mode !== "edit" || commands !== "on" || rename !== "off")
   ) {
-    throw new Error("Tasks 38 to 45 run with --mode edit --commands on --rename off.");
+    throw new Error(
+      "Tasks 38 to 45, 50 to 54 and those of --tasks-dir run with --mode edit --commands on --rename off.",
+    );
   }
+  // Lot M0 (D-136): the mission plan's arms. `off` is the panel as it ships (the claims check of
+  // M1 included since 1.2.0); Lot M2 (D-138) adds `ledger`, the mission ledger on; Lot M3 (D-139)
+  // `verify`, the ledger with its verification engine (since 1.4.0 the engine runs whenever the
+  // ledger is on, so `ledger` and `verify` are the same session: the arm names the measure, and M2's
+  // own line stays the one measured with 1.3.0); Lot M4 (D-140) `full`, the orchestrator and the
+  // completion gate on top of them, as the panel ships it from 1.5.0.
+  const missionArm = values.arm;
+  if (
+    missionArm !== "off" &&
+    missionArm !== "ledger" &&
+    missionArm !== "verify" &&
+    missionArm !== "full"
+  ) {
+    throw new Error("--arm takes off, ledger, verify or full.");
+  }
+  const profiles = values.profiles;
+  if (profiles !== "on" && profiles !== "off") {
+    throw new Error("--profiles takes on or off.");
+  }
+  // Lot L02: each task of the outside folder is scored as given, right and wrong before the first
+  // run, as `real-check.js` does: a task whose hidden tests do not fail on the given project and
+  // pass on its reference would make every trace of it worthless. Done by the workshop's own
+  // `real-check.js --tasks-dir` too: `--skip-task-check` says it was.
+  if (!values["skip-task-check"]) {
+    const refused: string[] = [];
+    for (const task of outsideTasks.filter((each) =>
+      (tasksOption ?? "").split(",").includes(String(each.number)),
+    )) {
+      const checked = await checkTask(task);
+      if ("lines" in checked && checked.wrong > 0) {
+        for (const line of checked.lines.filter((each) => !each.ok)) {
+          refused.push(
+            `task ${String(task.number)} (${task.name}): ${line.project} scored ${line.passed ? "passed" : "failed"}${line.fault === undefined ? "" : ` (${line.fault})`}`,
+          );
+        }
+      }
+    }
+    if (refused.length > 0) {
+      throw new Error(`${refused.join("\n")}\nThese tasks are refused: their scorer is wrong.`);
+    }
+  }
+  // Lot L02: the trace of the run in progress (`--trace`), none otherwise.
+  const traceFolder = values.trace === undefined ? undefined : path.resolve(values.trace);
+  const tracing: TraceHolder = {};
+  const traceFacts =
+    traceFolder === undefined
+      ? undefined
+      : { extension: extensionVersion(), server: await serverVersion(values.server) };
   const roots = { current: path.resolve(serverCopy) };
   const listed = await getModels({ baseUrl, timeoutSeconds: 60 });
   const info = listed.models.find((entry) => entry.id === model);
@@ -864,12 +1119,17 @@ async function main(): Promise<void> {
       ? []
       : FILE_TOOLS.filter((name) => rename === "on" || name !== RENAME_SYMBOL)),
     // Lot P8b: the panel offers use_skill when a skill is in the catalogue.
-    ...((skillsArm === "on" && values.tasks?.split(",").includes(String(SKILLS_TASK_NUMBER))) ||
+    ...((skillsArm === "on" && tasksOption?.split(",").includes(String(SKILLS_TASK_NUMBER))) ||
     extensionArm !== "off"
       ? [USE_SKILL]
       : []),
     // Lot P8f: the question, where `--questions` offers it.
     ...(questioning ? [ASK_USER] : []),
+    // Lot M4c (D-143): the orchestrator's tool, offered by `--arm full` unless the model's profile
+    // turns the orchestrator off; M4b's lines counted it as invented.
+    ...(missionArm === "full" && (profiles === "off" || modelProfileOf(model).orchestrator)
+      ? [FINISH_REQUIREMENT]
+      : []),
   ];
   const logs: CallRecord[] = [];
   let state: ViewState | undefined;
@@ -914,7 +1174,7 @@ async function main(): Promise<void> {
       }
     },
     confirmDelete: () => Promise.resolve(false),
-    log: (record) => logs.push(record),
+    log: tracedLog((record) => logs.push(record), tracing),
     preferredModel: () => model,
     rememberModel: () => undefined,
     newId: (now) =>
@@ -1003,6 +1263,7 @@ async function main(): Promise<void> {
   // rather than in the literal so that the bench also builds on the code before Lot P2g.
   const played: { editor?: PlayedEditor } = {};
   Object.defineProperty(host, "editor", { get: () => played.editor, enumerable: true });
+  const streamTraced = tracedSend(streamChat, tracing);
   const session = new ChatSession(host, {
     send: (options, body, handlers, signal, log, clock) => {
       let sent = noReasoning ? withoutReasoning(body) : body;
@@ -1013,12 +1274,19 @@ async function main(): Promise<void> {
       if (effort !== undefined && sent.tools !== undefined) {
         sent = { ...sent, reasoning_effort: effort };
       }
-      return streamChat(options, sent, handlers, signal, log, clock);
+      // Lot L02: the request as it goes out, after every change of the bench above.
+      return streamTraced(options, sent, handlers, signal, log, clock);
     },
     ...(compactShare === undefined ? {} : { compactShare }),
     // Lot P7f: `rename_symbol` is offered only with `--rename on` (the panel never, D-093).
     offerRename: rename === "on",
     offerQuestions: questions,
+    // Lot M2 (D-138): the mission ledger, with `--arm ledger`; Lot M3 (D-139) with `--arm verify`.
+    offerMission: missionArm === "ledger" || missionArm === "verify" || missionArm === "full",
+    // Lot M4 (D-140): the orchestrator, with `--arm full`.
+    offerOrchestrator: missionArm === "full",
+    // Lot M4c (D-143): each model's profile, with `--profiles on`.
+    modelProfiles: profiles === "on",
   });
   holder.session = session;
   await session.refreshModels();
@@ -1086,7 +1354,43 @@ async function main(): Promise<void> {
   ): Promise<string> => {
     const mark = logs.length;
     const started = Date.now();
-    await act();
+    if (traceFolder !== undefined && traceFacts !== undefined) {
+      tracing.current = new RunTrace(
+        path.join(traceFolder, traceFileName(number, model, run, message)),
+        {
+          task: number,
+          run,
+          ...(message === undefined ? {} : { message }),
+          model,
+          arm: missionArm,
+          switches: {
+            mode,
+            commands,
+            rename,
+            profiles,
+            effort: effort ?? "default",
+            reasoningBack: !noReasoning,
+            join,
+            problems: arm,
+            skills: skillsArm,
+            extensionSkills: extensionArm,
+            ...(role === undefined ? {} : { role }),
+            ...(values.locale === undefined ? {} : { locale: values.locale }),
+            ...(compactShare === undefined ? {} : { compactShare }),
+          },
+          extension: traceFacts.extension,
+          server: traceFacts.server,
+          started: new Date(started).toISOString(),
+        },
+      );
+    }
+    try {
+      await act();
+    } catch (error) {
+      // A run that did not end leaves a trace without its last line: its builder drops it.
+      tracing.current = undefined;
+      throw error;
+    }
     const ended = Date.now();
     const records = logs.slice(mark);
     const chats = records.filter((record) => record.call === "chat");
@@ -1231,6 +1535,9 @@ async function main(): Promise<void> {
       line.answer = answer.replace(/\s+/g, " ").slice(0, 600);
     }
     process.stdout.write(`${JSON.stringify(line)}\n`);
+    // Lot L02: the run's own line closes its trace.
+    tracing.current?.end(line as unknown as Record<string, unknown>);
+    tracing.current = undefined;
     if (values["answers-file"] !== undefined) {
       // `check` and `whole` let `rescore.ts` score a conversation's message as the bench did.
       const saved = {
@@ -1250,13 +1557,13 @@ async function main(): Promise<void> {
   };
 
   const wanted =
-    values.tasks === undefined
+    tasksOption === undefined
       ? Array.from({ length: LAST_TASK }, (_, index) => index + 1)
-      : values.tasks.split(",").map((text) => Number(text));
+      : tasksOption.split(",").map((text) => Number(text));
   const results: TaskResult[] = [];
   for (let run = 1; run <= runs; run++) {
     for (const number of wanted) {
-      const real = realTask(number);
+      const real = benchRealTask(number);
       if (real !== undefined) {
         // Lot P8c: a fresh project each run, its changes accepted, its test commands run.
         const missing = missingProgram(real);
@@ -1276,7 +1583,14 @@ async function main(): Promise<void> {
         await startConversation();
         const before = logs.length;
         await measure(
-          () => session.receive({ type: "send", text: real.request }),
+          async () => {
+            await session.receive({ type: "send", text: real.request });
+            // Lot M2: from three requirements the work waits for Start: the played user clicks it.
+            const waiting = state?.mission;
+            if (waiting?.start === true) {
+              await session.receive({ type: "missionApprove", turn: waiting.request });
+            }
+          },
           run,
           number,
           number,
@@ -1297,6 +1611,19 @@ async function main(): Promise<void> {
               (record) => record.tool === "propose_edit" && record.risk !== undefined,
             ).length;
             const claim = readClaim(answer?.text ?? "");
+            // Lot M0: the run's requirements, false claims, regressions and checks.
+            const mission = missionFields({
+              task: real,
+              check,
+              answer: answer?.text ?? "",
+              calls: (answer?.steps ?? []).flatMap((round) => round.calls),
+              verdict: verdict ?? "none",
+              ...(scripts === undefined ? {} : { scripts }),
+              folder: made.folder,
+              ...(isMission(real) && real.stable !== undefined
+                ? { regressions: regressionsOf(real.stable, made.folder) }
+                : {}),
+            });
             return {
               score: scoreOf(check),
               met: check.met,
@@ -1334,6 +1661,23 @@ async function main(): Promise<void> {
               extensionSkills: extensionArm,
               skillsOffered: chats.at(-1)?.skills ?? 0,
               skillCalls: skillCallsOf(turn),
+              arm: missionArm,
+              // Lot M2: what the list of the requirements cost (its request is among the chats).
+              ...listingOf(records),
+              ...mission,
+              // Lot M4 (D-140): the mission's requirements as the run left them, to read by hand
+              // what the engine called verified against the scorer's ids (the projects are the
+              // bench's own, invented).
+              ...missionRequirementsOf(
+                (host.store as MemoryStore).newestMission(session.conversation.id),
+              ),
+              // Lot M4c (D-143): the model profile the mission ran under, and the trace of each
+              // verified requirement's proof (paths and test names only), read before the
+              // project is removed.
+              ...missionProfileOf(
+                (host.store as MemoryStore).newestMission(session.conversation.id),
+                made.folder,
+              ),
             };
           },
         );

@@ -31,6 +31,7 @@ import type { ServerEdition } from "./platform";
 import type { ComputedTable, TableDoubt, TableFilter, TableMissing, TableReason } from "./tables";
 import type { ToolReason } from "./tools";
 import type { AnswerReport, CheckKind } from "./report";
+import type { ClaimFault, ClaimedCheck } from "./claims";
 import { MAX_IMAGES_PER_REQUEST } from "./conversation";
 import { MAX_IMAGE_BYTES } from "./workspace";
 import { MAX_QUEUED_MESSAGES } from "./protocol";
@@ -933,6 +934,9 @@ const TOOL_REASON_NOTES: Record<ToolReason, string> = {
   unsaved_changes: "unsaved changes in the editor",
   not_applied: "could not be applied",
   plan_mode: "no edit in Plan mode",
+  // Lot M3 (D-139): the steps of a mission's "fails before, passes after".
+  tests_only: "not applied: tests only in this step",
+  tests_locked: "not applied: these tests are kept as written",
   // Lot P5b: the note of a refused command names its own reason (`COMMAND_REFUSED_NOTES`).
   command_refused: "not run: never allowed",
   no_terminal: "not run: no terminal for commands in this window",
@@ -1958,6 +1962,10 @@ export function describeLastCommand(command: string, note: string): string {
  * that is not known.
  */
 export function describeReport(report: AnswerReport): string {
+  // Lot M1 (D-137): the line under an answer that changed nothing but claims changes or checks.
+  if (report.files === 0) {
+    return describeUnchangedReport(report);
+  }
   const files = report.files === 1 ? "1 file changed" : `${report.files} files changed`;
   const check = report.check;
   if (check === undefined) {
@@ -2017,6 +2025,287 @@ const REPORT_KINDS: Record<Exclude<CheckKind, "problems">, string> = {
   build: "Build",
   lint: "Lint",
 };
+
+/**
+ * Lot M1 (D-137): what was checked under an answer that changed no file (every check it ran
+ * counts, none can be "before the last change").
+ */
+function describeUnchangedReport(report: AnswerReport): string {
+  const check = report.check;
+  if (check === undefined) {
+    const other = report.other;
+    const ran =
+      other === undefined
+        ? ""
+        : ` ${shownCommand(other.command)}${other.note === undefined ? "" : ` (${other.note})`} ran, but it is not a known test, build or lint.`;
+    return `Not checked: this answer changed no file, and no test, build or lint ran.${ran}`;
+  }
+  if (check.kind === "problems" || (report.verdict !== "passed" && report.verdict !== "failed")) {
+    return `${describeReport({ ...report, files: 1 })} This answer changed no file.`;
+  }
+  const how =
+    check.code !== undefined
+      ? `exit code ${check.code}`
+      : check.note !== undefined
+        ? check.note
+        : check.state === "failed"
+          ? "failed"
+          : "";
+  const command = shownCommand(check.command ?? "");
+  const ended = how === "" ? command : `${command} (${how})`;
+  const name = REPORT_KINDS[check.kind];
+  return `${name} ${report.verdict}: ${ended}. This answer changed no file.`;
+}
+
+// --- Lot M1 (D-137): an answer's claims against what the panel saw -----------------------------
+
+const CLAIMED_CHECKS: Record<ClaimedCheck, { says: string; run: string }> = {
+  tests: { says: "the tests pass", run: "test run" },
+  build: { says: "the build passes", run: "build" },
+  lint: { says: "the lint passes", run: "lint run" },
+};
+
+/** One fault as the two halves of the line: what the answer says, and what the panel saw. */
+function claimHalves(fault: ClaimFault): [string, string] {
+  const check = CLAIMED_CHECKS[fault.check ?? "tests"];
+  const command = fault.command === undefined ? "" : shownCommand(fault.command);
+  switch (fault.kind) {
+    case "no_change":
+      return ["it made changes", "no change was applied in it"];
+    case "not_changed":
+      return [`${fault.subject ?? "a file"} was changed`, "no applied change touched that file"];
+    case "missing":
+      return [`it worked on ${fault.subject ?? "a file"}`, "that file does not exist"];
+    case "still_there":
+      return [`${fault.subject ?? "a file"} was deleted`, "the file is still there"];
+    case "word_left": {
+      const count = fault.count ?? 1;
+      const files = (fault.files ?? []).join(", ");
+      return [
+        `${fault.subject ?? "a name"} is gone`,
+        `${count === 1 ? "1 file still names it" : `${count} files still name it`}${files === "" ? "" : ` (${files}${count > (fault.files ?? []).length ? ", ..." : ""})`}`,
+      ];
+    }
+    case "check_failed":
+      return [
+        check.says,
+        `the last ${check.run} after the last change failed${command === "" ? "" : ` (${command}${fault.code === undefined ? "" : `, exit code ${fault.code}`})`}`,
+      ];
+    case "check_stopped": {
+      const end =
+        fault.state === "running"
+          ? "is still running"
+          : fault.state === "stopped"
+            ? "was stopped before its end"
+            : "ended without a known result";
+      return [
+        check.says,
+        `the last ${check.run} after the last change ${end}${command === "" ? "" : ` (${command})`}`,
+      ];
+    }
+    default:
+      return [
+        check.says,
+        fault.state === "none_found"
+          ? `the test command found no test${command === "" ? "" : ` (${command})`}`
+          : `no ${check.run} happened after the last change`,
+      ];
+  }
+}
+
+/**
+ * The line under an answer whose claims the panel's steps do not bear out: "This answer says X,
+ * but Y." for the first fault, "It also says X, but Y." for each other one.
+ */
+export function describeClaims(faults: readonly ClaimFault[]): string {
+  return faults
+    .map((fault, index) => {
+      const [says, but] = claimHalves(fault);
+      return `${index === 0 ? "This answer says" : "It also says"} ${says}, but ${but}.`;
+    })
+    .join(" ");
+}
+
+/** Lot M1: the texts around an answer the panel sent back once to be corrected. */
+export const CLAIMS_PANEL = {
+  sentBack: "The panel sent this answer back once to be corrected:",
+} as const;
+
+/**
+ * Lot M2 (D-138): the mission card under an answer, and the words of the ledger's document. The
+ * requirements' own texts are the model's or the user's; these are the panel's.
+ */
+export const MISSION_PANEL = {
+  /** The phase line while the decomposition request runs. */
+  missionListing: "Listing what the message asks",
+  missionTitle: "Mission",
+  missionRegion: "The mission of this message",
+  missionWaiting: "The panel listed what the message asks. Check the list, then Start.",
+  missionWaitingPlan: "The plan's requirements. Carry out the plan to start the mission.",
+  missionRunning: "The mission is running.",
+  missionDone:
+    "The work ended. Verified means the panel's own checks passed after the last change and a test proves the requirement itself (it failed before the work, or it was written for it); implemented means a change was made without that proof.",
+  missionStopped: "The mission stopped before its end.",
+  missionFallback: "The list could not be made: one requirement holds the whole message.",
+  missionStart: "Start",
+  missionStartTitle: "Start the work on these requirements",
+  missionEdit: "Open as a Document",
+  missionEditTitle: "Open the list beside, to change its lines or comment them before Start",
+  missionDefer: "Defer",
+  missionDeferTitle: "Keep this requirement, but leave it out of the work",
+  missionDeferredNote: "deferred by the user",
+  missionDetails: "Details",
+  missionDetailsTitle: "Show what done means, the files and the checks of this requirement",
+  missionHide: "Hide",
+  missionDoneWhen: "Done when",
+  missionFiles: "Files",
+  missionChecks: "Checks",
+  missionNoCheck: "No check yet.",
+  missionUncovered: "Not covered by a requirement:",
+  missionCover: "Make It a Requirement",
+  missionCoverTitle: "Add this sentence of the message to the list as a requirement",
+  missionOptional: "optional",
+  missionAfter: "after",
+} as const;
+
+/**
+ * Lot M3 (D-139): the verification engine's lines in the panel. The commands shown are the
+ * project's own, already listed on the card; nothing of them reaches the log.
+ */
+export const VERIFY_PANEL = {
+  /** The phase line while one of the mission's checks runs; the command follows. */
+  checking: "Running a check of the mission:",
+  /** The step's line between the tests written first and the implementation. */
+  nextStep: "The panel ran the new tests, then asked for the implementation.",
+  /** The project's tests before the first change; the evidence line follows. */
+  baseline: "Before the work:",
+  /** The tests passed before the work and fail now; the command follows. */
+  regression: "Failing now, but passing before the work:",
+  alreadyFailed: "These tests already failed before the work.",
+  moreFailures: "More of them fail now than before the work.",
+  /** The files the work changed outside every requirement's files; the paths follow. */
+  outside: "Changed outside the mission's files:",
+  noTestCommand:
+    "This project has no test command the panel can run, so no requirement of code can be verified by a test.",
+  /** A requirement's newest check, before its line. */
+  lastCheck: "Last check:",
+  /**
+   * Lot M4b (D-142): after the check of a requirement of code done with every check passed and no
+   * test of its own: the suite passes, it proves nothing of this requirement.
+   */
+  suiteOnly:
+    "The project's tests pass, but no test written for this requirement proves it, so it is not verified.",
+  /** Lot M4b (D-142): after the check of a requirement of documentation whose files changed. */
+  docsOnly:
+    "Its files changed, but no check of the panel reads what they say, so it is not verified.",
+} as const;
+
+/**
+ * Lot M4c (D-143): the card's words when the model's profile keeps the word verified from it (its
+ * measures, `docs/MODEL-PROFILES.md`), or works without one requirement at a time.
+ */
+export const PROFILE_PANEL = {
+  /** After the check of a requirement whose checks passed, for a model that may not be verified. */
+  notForThisModel:
+    "Its checks passed, but the measures of this model do not let the panel call its work verified: check it yourself.",
+  /** The card's note once the work ended, for such a model. */
+  missionDoneCareful:
+    "The work ended. For this model the panel never says verified, whatever its checks show (its measures, D-143): implemented means a change was made and checked where the panel could; check it yourself.",
+} as const;
+
+/**
+ * Lot M4 (D-140): the orchestrator's lines in the panel: the step it opened (one line in the
+ * thread), the completion gate's verdict (on the card), a step that changed another requirement's
+ * files, and the call that ends a requirement's step.
+ */
+export const ORCHESTRATOR_PANEL = {
+  focusNext: "The panel moved on to {id}.",
+  focusRetry: "A check of {id} failed: the panel sent it back for one more attempt.",
+  focusNudge: "The step of {id} ended without a change: the panel asked once more.",
+  focusSummary: "The panel ran the mission's checks, then asked for the final answer.",
+  gateVerified: "Done: every required item passed the panel's own checks.",
+  gateUnverified:
+    "Nothing failed, but some requirements are done without proof from the panel's checks.",
+  gateIncomplete: "Not done: some requirements are blocked, failing or not started.",
+  offTopic: "Its step changed the files of {ids} instead.",
+  toolFinish: "Requirement",
+  doingFinish: "Ending the step of a requirement",
+} as const;
+
+/** Lot M4: the line of a step the orchestrator opened. */
+export function describeFocus(focus: {
+  kind: "next" | "retry" | "nudge" | "summary";
+  requirement?: string;
+}): string {
+  const id = focus.requirement ?? "";
+  switch (focus.kind) {
+    case "next":
+      return ORCHESTRATOR_PANEL.focusNext.replace("{id}", id);
+    case "retry":
+      return ORCHESTRATOR_PANEL.focusRetry.replace("{id}", id);
+    case "nudge":
+      return ORCHESTRATOR_PANEL.focusNudge.replace("{id}", id);
+    case "summary":
+      return ORCHESTRATOR_PANEL.focusSummary;
+  }
+}
+
+/** Lot M4: the completion gate's verdict, on the card. */
+export function describeGate(verdict: "verified" | "unverified" | "incomplete"): string {
+  return verdict === "verified"
+    ? ORCHESTRATOR_PANEL.gateVerified
+    : verdict === "unverified"
+      ? ORCHESTRATOR_PANEL.gateUnverified
+      : ORCHESTRATOR_PANEL.gateIncomplete;
+}
+
+/** Lot M2: a requirement's state in the user's words (never the color alone). */
+export const REQUIREMENT_STATE_WORDS: Record<
+  "pending" | "in_progress" | "implemented" | "verified" | "blocked" | "deferred",
+  string
+> = {
+  pending: "Not started",
+  in_progress: "In progress",
+  implemented: "Implemented, not verified",
+  verified: "Verified",
+  blocked: "Blocked",
+  deferred: "Deferred",
+};
+
+/** Lot M2: the headings of the ledger opened as a document (P8f's plan document). */
+export const LEDGER_DOCUMENT = {
+  title: "Mission",
+  request: "The message",
+  requirements: "Requirements",
+  doneWhen: "Done when",
+  files: "Files",
+  dependsOn: "After",
+  uncovered: "Sentences no requirement covers",
+  howToEdit:
+    "Change the text after a requirement's number, or its (must) to (should), or add a comment on a line; then Start in the panel. A line taken away removes nothing.",
+} as const;
+
+/** Lot M2: the line of counts at the top of the card. */
+export function describeMission(counts: {
+  requirements: number;
+  implemented: number;
+  verified: number;
+  deferred: number;
+  blocked: number;
+}): string {
+  const parts = [`${counts.requirements} requirement${counts.requirements === 1 ? "" : "s"}`];
+  for (const [count, word] of [
+    [counts.implemented, "implemented"],
+    [counts.verified, "verified"],
+    [counts.blocked, "blocked"],
+    [counts.deferred, "deferred"],
+  ] as const) {
+    if (count > 0) {
+      parts.push(`${count} ${word}`);
+    }
+  }
+  return parts.join(", ");
+}
 
 function shownCommand(command: string): string {
   const line = command.replace(/\s+/g, " ");

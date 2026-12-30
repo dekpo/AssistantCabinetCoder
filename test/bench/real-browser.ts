@@ -10,6 +10,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
+import { removeProject } from "./real-tasks";
 
 export interface PageReport {
   /** Every error the page raised, in order. */
@@ -74,6 +75,17 @@ export function errorOf(message: Message): string | undefined {
 }
 
 /**
+ * Lot L02 (D-146, D-144 point 8): removes the browser's profile as `removeProject` removes a
+ * project (lesson 118): `EPERM`, `EBUSY` and `ENOTEMPTY` are tried again, then tolerated, and the
+ * profile is left in the task's temporary folder, which the project's own removal takes away. A
+ * removal that throws here would throw away the page's finished report (lesson 199). `false` when
+ * the profile is still held.
+ */
+export function removeProfile(profile: string, remove: typeof rmSync = rmSync): boolean {
+  return removeProject(profile, remove);
+}
+
+/**
  * Opens `file` in the browser `program` and evaluates `script` (an expression; a promise is
  * awaited, the value returned as JSON). `profile` is a new folder for the browser's own files.
  */
@@ -84,6 +96,8 @@ export async function openPage(
   script: string,
   /** Lot P8j: the page behaves as the focused window (`:focus-visible` matches, as in an editor). */
   focused = false,
+  /** Lot M0: the page's size in CSS pixels (task 53 opens it 360 pixels wide); the browser's own when absent. */
+  viewport?: { width: number; height: number },
 ): Promise<PageReport> {
   mkdirSync(profile, { recursive: true });
   const browser = spawn(
@@ -155,6 +169,14 @@ export async function openPage(
     if (focused) {
       await send("Emulation.setFocusEmulationEnabled", { enabled: true });
     }
+    if (viewport !== undefined) {
+      await send("Emulation.setDeviceMetricsOverride", {
+        width: viewport.width,
+        height: viewport.height,
+        deviceScaleFactor: 1,
+        mobile: false,
+      });
+    }
     const load = new Promise<void>((resolve) => loaded.push(resolve));
     await send("Page.navigate", { url: pathToFileURL(file).href });
     await Promise.race([load, wait(LOAD_MS)]);
@@ -180,7 +202,7 @@ export async function openPage(
     socket?.close();
     browser.kill();
     await wait(500);
-    // The browser may hold its profile's files for a moment after it closed.
-    rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    // The browser may hold its profile's files for a moment after it closed (Windows' `EPERM`).
+    removeProfile(profile);
   }
 }

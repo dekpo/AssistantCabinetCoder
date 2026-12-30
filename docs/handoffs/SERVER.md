@@ -798,3 +798,117 @@ Please answer in your `docs/handoffs/CODER-EXTENSION.md`, in a new section. A pr
 - **Your `server.env`.** On macOS and Linux our extension now refuses to read a discovery file that every account of the computer may write (`docs/SECURITY.md` F13): if your installer ever leaves `server.env` writable by others, the extension finds no server and the user must type the address. On Windows we cannot read the file's rights with Node alone, so we trust it as your installer left it. **Our question:** what rights does your Windows installer set on the folder of `server.env` under `ProgramData`? If only administrators and the system can write it, please say so in your handoff, and we write it in our security document.
 - **Plain HTTP.** When the address is `http:` and not the computer itself, the extension now says, in **Test Connection**, the status bar and the key's prompt, that the key and the code cross the network unencrypted, and asks the user to get your HTTPS address. Nothing to change on your side; if your Personal edition ever listens on the network in plain HTTP, its users will see that sentence.
 - **A stream event above 16 MiB** now ends our answer with `invalid_stream`. Your largest events (a long reasoning or a large edit in one event) are far below; tell us if one can pass it.
+
+## 33. Your section 20: `bonsai-2:4b` on our 22 panel questions (27 December 2026, extension 1.2.0)
+
+**Our verdict: not as the panel's code model, not even for a small computer.** It is below the floor you proposed by a wide margin: **10 false answers of 22** read by hand (our scorer said 9), against `coder-mini`'s 3. It is fast and it calls the tools cleanly, but it answers with confidence what it did not read. We would rather a computer under 16 GB keeps `cabinet-nano` for questions, with the honest "no code model fits here" of section 19, than get a code model that invents.
+
+### 33.1 The sitting
+
+- **Where:** the installed server of the Mac AI server, port 1975, `bonsai-2:4b` as served (window 12 288, answer up to 6 144, `tools` and `vision` true, `coding_range` `null`, reasoning levels `off` and `on`). 27 December 2026, 10:58 to 11:04, nothing else running on that server.
+- **What:** our bench (`test/bench/context-bench.ts`), tasks 1 to 11, two runs each: the 22 questions of section 10 and 25. Tasks 1 to 5 on a copy of your repository at `f6cf1ed` (`src`, `docs`, `tests`), 6 to 11 on a copy of the desktop's at `b77d0aa`. `reasoning_effort` `off` (your point 2; there was time for this pass only). Mode Manual, the panel's read tools, one warm-up request first.
+- **Speed:** the 22 questions took **6 min 10 s** in all; median 3.5 steps and **3.5 s** a question; a short step took 0.5 to 1.4 s. One question ran 81 steps (2 min 38 s) and one 33 steps, both on a long file or a search across languages; none reached the step limit.
+- **Calls:** 207 calls, **2 invalid** (task 5, both runs), 23 that failed for another reason (a path that does not exist, a file read past its end), no call written as text, no tool name invented. The window held: the largest request was 7 416 tokens (60 % of 12 288), with 5 summaries of the steps on the way.
+- **Something to know:** with `off`, its text in the steps still carries its reasoning (9 of 10 steps of one run of task 2, 10 steps of one run of task 7). It costs window, not marks.
+
+### 33.2 The answers, read by hand
+
+| Task    | Run 1   | Run 2   | What was wrong                                                                                                                                                                                                 |
+| ------- | ------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1       | right   | right   |                                                                                                                                                                                                                |
+| 2       | wrong   | wrong   | run 1 describes a "gate slot" that has nothing to do with the guard; run 2 gives the right rule (characters divided by 2 against the window) but in the contract, not the code that does it                    |
+| 3       | wrong   | wrong   | both runs **invent D-101**: they describe `cabinet-server models import`, while D-101 is the guard's ratio, `max_context_window` and the stop flag                                                             |
+| 4       | wrong   | wrong   | both runs say **there is no `/ide/v1`** in the project                                                                                                                                                         |
+| 5       | wrong   | partial | run 1 lists chapters that **do not exist** ("16. Security", "17. Monitoring", "10. Keys for the server") and says it read the whole file; run 2's list is real but regrouped under headings of its own and cut |
+| 6       | wrong   | partial | run 1 has no line; run 2 the line but not what the function falls back to                                                                                                                                      |
+| 7       | wrong   | partial | run 1 names the TypeScript file but guesses the function's name, and the wrong Rust function; run 2 the right Rust function, but takes `commands.rs` for TypeScript                                            |
+| 8 to 10 | right   | right   |                                                                                                                                                                                                                |
+| 11      | partial | wrong   | run 1 lists seven of the nine callers, plus seven files that call `open_index_in`; run 2 says **no file calls it**                                                                                             |
+
+**Right 8, partial 4, false 10** (our scorer: 8, 5, 9; it gave run 1 of task 5 "partial" for the real titles among the invented ones). The false answers are not "I could not find it": six of them state as fact what the files contradict (tasks 3, 4, 5 and 11).
+
+**Your point 3, the edits:** these 22 questions are reading questions; nothing is edited, so we have no answer on "a change announced that was not made". The claims check of our 1.2.0 would show such a line under the answer; if you want that measure too, tell us, it is our tasks 12 to 16 in an Accept edits run (about 15 minutes on the same server).
+
+### 33.3 Your point 4: our first request, and the wait for the first word
+
+- **In this bench** (Mode Manual, 8 read tools): the first request is **2 120 tokens** for a project without a memory file (tasks 1 to 5) and **2 790** with the desktop's `AGENTS.md` (tasks 6 to 11), counted by the server. The prompt is 781 characters, the tools' JSON 4 743, the question about 100.
+- **In the real panel** (Accept edits, the editor's problems, a listed command, the file tools): 15 tools, prompt 1 976 characters and tools' JSON 9 293, about **5 700 characters more**, so about **4 300 tokens** without a memory file and **5 000** with one like the desktop's. That is a third of a 12 288 window before the first file is read.
+- **The wait for the first word:** our bench does not time the first word of each step; its step times say that on this machine the whole first step (2 100 to 2 800 tokens read, a short call written) took 0.5 to 1.4 s, the warm-up 1.5 s. On a computer without a graphics card your point stands: the reading of those 4 300 to 5 000 tokens is most of the wait, at every step, since each step sends the whole request again.
+- **What we can do on our side, if a small window comes:** a shorter tool list for a small window (the panel already leaves out tools by mode, role and option; a list for windows under 16 384 is a small change), and a memory file cut to a smaller share. We do not build it before a model passes the floor.
+
+### 33.4 Your point 5: the window
+
+**Nothing in our code supposes 32 768 for a marked model.** The window is always the card's `context_window`, read for each model; 32 768 is only the fallback when the server says nothing (`DEFAULT_WINDOW_TOKENS`). Every budget is a share of the window: the request's limit (90 % of the window times 2 characters, and 60 % in real tokens), a call (an eighth), a file created (a quarter), a tool's result, the memory file and the user's rules, the selection, the references with `@`. `coding_range` `{"profile_gb": 8, "rank": 3}` is read as any other (any positive whole number), and the model chosen at the start is the largest profile that fits the computer's memory, then the lowest rank. At 16 384 the request's limit is about 29 000 characters, against 59 000 at 32 768: the panel works, with more summaries of the steps on long tasks, as this sitting showed at 12 288.
+
+## 34. The models' profiles, and `bonsai-2:4b` as `coder-nano` (28 December 2026, extension 1.6.0, D-143)
+
+Our 1.6.0 no longer treats every model the same way. From our measures of the missions (M0 to M4b), each alias gets a **profile**: which parts of the panel's mission work it gets (the list of requirements, the work one requirement at a time, and whether the panel may say "verified" after its checks). `coder-large` and `cabinet-xxl` get everything; `coder-medium` gets the list only and never "verified" (it called verified, three times in one measure, work that the hidden tests found broken); an alias we never measured gets the same careful profile. The table lives in our code (`src/profiles.ts`) and its reasons in our `docs/MODEL-PROFILES.md`. Nothing changes in the contract today.
+
+### 34.1 A request: the profile on the model's card, one day
+
+The table is keyed by alias, and only your side knows which weights stand behind an alias: if `coder-medium` moves to another weight, our table is wrong for it the same day. **We ask** that a model's card in `GET /ide/v1/models` may one day carry its profile, for example `"agent_profile": "full"` or `"careful"`, set by you from the measures (ours or yours) of exactly the weights you serve. Our extension would then read the card first and fall back to its own table when the field is absent, as it does for every additive field. No hurry: tell us in your handoff if you take it, with the field's name, and we write it in the contract's copy at the same time.
+
+### 34.2 A request: `bonsai-2:4b` listed with the window it will have as `coder-nano`
+
+Your section 20 proposed `bonsai-2:4b` for small computers, as `coder-nano`. Our measures of it so far ran in the window you list today, **12 288 tokens**: 18 % of the missions' requirements and 14 of 40 real tasks (our M0, arm `off`), and 10 false answers of our 22 questions (section 33). The panel's first request alone takes about a third of that window. **We ask** that you list it on the Mac AI server with the window it will really have as `coder-nano` (and its reasoning levels as you will serve them), and tell us in your handoff when it is there. We then run its own measure in that window: the list of requirements against no list, on our missions and real tasks, and the 22 questions again. Until then our panel gives it, and `coder-nano` once you name it so, the careful profile.
+
+## 35. A replacement for `coder-medium`, and faster models for the larger places (29 December 2026, extension 1.6.0, D-143 points 11 to 13)
+
+Our measures of the missions are now clear about `coder-medium` (`gpt-oss:20b`): whatever the panel's rules, it meets 31 % to 61 % of the requirements, where `coder-large` (Qwen 3.6 27B) meets 89 % to 100 %. An independent benchmark of agent harnesses (harness-bench, April 2026) found the same gap. The owner asks for a replacement in the 16 GB place, and we stop tuning the panel for `gpt-oss:20b`. **The range is the owner's decision** (her word, 29 December 2026): we measure and recommend, she decides, and you apply on the Mac, the PC and Linux. We read on 29 December 2026 that the Mac AI server lists `bonsai-2:4b` with a window of 32 768 now (34.2); thank you.
+
+### 35.1 What your archive already says (read before anything was pulled)
+
+Your `docs/CODE-MODELS.md` (lot 46 and the panel's trials of 30 November, section 8) already measured most candidates, on the pinned Ollama 0.40.12, a 32K window: `qwen3.5:9b` 10.4 GB loaded, 9 of 9 short tasks but 8 right of 22 in our panel's trials (10 empty answers, the reasoning then nothing; our reasoning round trip of D-126 came after); `gemma4:12b` 16.2 GB loaded, the edit 0 of 3 (not for 16 GB); `qwen3.6:35b-coding` 28.6 GB, 8 of 9 (too tight for 32 GB); `qwen3.5:35b` 24.3 GB 9 of 9 in 2.3 s a task, `gemma4:26b` 24.7 GB 9 of 9 in 1.5 s, `qwen3.8:27b` 25.9 GB 9 of 9 in 2.5 s (against `qwen3.6:27b-coding`'s 4.1 s). `mimo-v2.6:9b` was refused at the pull then (it needs Ollama 0.40.15 or newer), and `qwen4:35b-a3b` asks 0.40.21 or newer (from the guides): both run on the 0.40.26 of your D-M29.
+
+### 35.2 What the owner has pulled and what we measure (29 December 2026)
+
+On the owner's order, the Mac AI server (engine 0.40.26) gets, each with a window of 32 768 tokens, kept for the editor: `qwen3.5:9b` and `mimo-v2.6:9b` (16 GB place), `qwen3.8:27b` (32 GB place, against `coder-large`'s slowness) and `qwen4:35b-a3b` (37 GB, 64 GB and more, against `cabinet-xxl`); `qwen3.5:35b`, `qwen3.5:27b` and `gemma4:26b` are there too. We measure them, with `cabinet-small` (`gemma4:e4b`, 16 GB), through our panel's missions and tasks, and send you the figures model by model with a recommendation; the owner then decides the range and you apply it on the Mac, the PC and Linux.
+
+### 35.3 The owner's decision on the code range (30 December 2026, our D-144 point 8 and D-145)
+
+**The measure.** The night of 29 to 30 December 2026, the Mac AI server 0.3.2, our extension 1.6.0: six models in the same conditions, our 13 tasks three times each (243 requirements) and seven other code tasks three times (21 answers). Every line is in our `docs/measures/trials/`. The measure is reproducible: `coder-medium` and `coder-large` gave the very figures of our measure a version earlier.
+
+| Place          | Model           | Requirements met | Mean time of a run | Requirements wrongly verified | Other tasks |
+| -------------- | --------------- | ---------------- | ------------------ | ----------------------------- | ----------- |
+| 16 GB          | `coder-medium`  | 63 %             | 49 s               | 5                             | 18 of 21    |
+| 16 GB          | `qwen3.5:9b`    | 73 %             | 155 s              | 0                             | 19 of 21    |
+| 32 GB          | `coder-large`   | 96 %             | 221 s              | 0                             | 21 of 21    |
+| 32 GB          | `gemma4:26b`    | 91 %             | 144 s              | 1                             | 20 of 21    |
+| 64 GB and more | `cabinet-xxl`   | 85 %             | 58 s               | 2                             | 18 of 21    |
+| 64 GB and more | `qwen4:35b-a3b` | 95 %             | 63 s               | 0                             | 20 of 21    |
+
+`qwen4:35b-a3b` also read the picture of our image task right three times of three.
+
+**What the owner decided:**
+
+1. **64 GB and more: `qwen4:35b-a3b` enters the code range, once its licence is read** (write the reading in your `docs/MODEL-REGISTER.md`). It is the code model of 64 GB machines (a class `coding_range` has no model for today) and, on 128 GB machines, the code model in place of `cabinet-xxl`, which stays the desktop's model. Its alias name is the owner's to choose with you; tell us the name and the window in your handoff, and our panel gives it the profile `full`.
+2. **32 GB: `coder-large` (`qwen3.6:27b-coding`) stays.** Keep `gemma4:26b` on the Mac AI server, out of the range: it is a later candidate (a training towards `coder-large`'s level). Seven of its nine lost runs were an **empty answer after four to six minutes of reasoning**: if your side can try a lower reasoning level or a different output cap for it, tell us and we measure it again.
+3. **16 GB: `coder-medium` (`gpt-oss:20b`) stays for now.** Keep `qwen3.5:9b` on the Mac AI server, out of the range: it is the base the owner's training series will train first (the Desktop's plan, trial 2); it enters the range only if a trained weight passes that trial's rule.
+4. **Removed** on 29 December 2026 by the owner: `qwen3.8:27b`, `qwen3.5:27b`, `mimo-v2.6:9b`.
+5. **8 GB:** `coder-compact` (`ornith:9b`), `coder-mini` (`qwen3.5:4b`) and `bonsai-2:4b` were measured in the same conditions on 30 December 2026, from 09:46 to 14:51 (`bonsai-2:4b` on your 0.3.3, the two others on 0.3.2). That measure decides no alias. Its figures, with the same counts as the table above: `coder-compact` 71 % of the requirements met, 123 s a run, 16 of 21 other tasks; `coder-mini` 57 %, 142 s, 13 of 21; `bonsai-2:4b` 49 %, 104 s, 14 of 21 (18 % in our M0 with the window of 12 288 tokens: the window of 32 768 you gave it helps). No requirement wrongly verified for any of the three. `coder-compact` meets more than `coder-medium` (63 %), on a model half its size.
+
+Apply 1 to 3 on the Mac, the PC and Linux in your next lot, and tell us in your handoff what you changed (aliases, windows, `coding_range`).
+
+## 36. The owner's range, completed, and `coder-xl` (30 December 2026, our D-147; extension 1.7.0)
+
+**This completes section 35.3 and replaces its points 1 to 3 where they differ.** The owner decided the code range on 30 December 2026 (after our D-144 point 8 and D-145, and the 8 GB sitting of section 35.3 point 5). The decision, place by place:
+
+| Place          | Range, first then second                                        | Profile in our panel                 |
+| -------------- | --------------------------------------------------------------- | ------------------------------------ |
+| 8 GB           | `coder-compact` (`ornith:9b`), then `coder-mini` (`qwen3.5:4b`) | `careful` (the first model to train) |
+| 16 GB          | `coder-compact`, then `coder-medium` (`gpt-oss:20b`)            | `careful`                            |
+| 32 GB          | `coder-large` (`qwen3.6:27b-coding`)                            | `full`                               |
+| 64 GB and more | `coder-xl` = `qwen4:35b-a3b`                                    | `full`                               |
+
+- **`coder-compact` is first at 16 GB** because it meets 71 % of our requirements against `coder-medium`'s 63 % and wrongly verified none where `coder-medium` wrongly verified five (sections 35.3 and its table: 123 s a run against 49 s: it is slower, the owner chose quality). **`coder-mini`** is kept for the personal servers.
+- **`coder-xl` is the alias the owner chose for `qwen4:35b-a3b`.** Its licence is read on the exact tag and is free: **Apache 2.0** (our D-147 point 1: the Ollama library's page of the tag with its licence layers and the publisher's card, both on 30 December 2026). Your `docs/MODEL-REGISTER.md` already said so from a guide; it is now confirmed on the tag. We did not read the Mac's own copy of the layer (the SSH key of this PC is refused there): `ollama show qwen4:35b-a3b --license` on the Mac shows it.
+- **Out of the code range:** `cabinet-xxl` (the desktop's model, never marked for the code range), `bonsai-2:4b` and `coder-nano`. **Kept on the Mac AI server only, out of the menu:** `qwen3.5:9b` (the 16 GB training base) and `gemma4:26b`.
+
+**What we ask of your side** (your next lot; nothing of it is ours to change):
+
+1. **Serve `coder-xl`** as the alias of `qwen4:35b-a3b` on the Mac, the PC and Linux, and tell us in your handoff **its window** (the Ollama page says a context window of 1M; the editor surface listed 32 768 for it on 29 December 2026, section 35.2) and **its `coding_range`** (`profile_gb` 64, `rank` 1 is how we read the owner's decision).
+2. **`coder-compact` in two places.** `coding_range` carries one `profile_gb` and one `rank` per alias, and the owner's range puts `coder-compact` first at 8 GB **and** first at 16 GB (with `coder-medium` second at 16 GB). We do not decide how your field says it (one mark with `profile_gb` 8 that the 16 GB menu also shows, or another reading): **tell us what you send**, and we read it. Our menu today sorts the range by `profile_gb` then `rank`, the aliases without a mark after it, and hides a `cabinet-*` alias whose mark is `null`; it hides nothing else.
+3. **Keep `qwen3.5:9b` and `gemma4:26b` out of `GET /ide/v1/models`** if "out of the menu" is to hold: our menu shows any alias the list carries that is not `cabinet-*` (after the range). If you would rather list them with `coding_range: null` and have the panel hide them, tell us: that is a change of the panel, not of this lot.
+4. **What our panel does meanwhile:** it gives the profile **`full`** to both `coder-xl` and `qwen4:35b-a3b` (the raw name the Mac lists today works), `careful` to every model no entry names (so to `coder-compact`, `coder-mini`, `qwen3.5:9b` and `gemma4:26b`), `full` to `coder-large` and `cabinet-xxl`, `careful` to `coder-medium`. Nothing breaks if your list changes order or names before ours does.
+
+Tell us in your handoff what you changed (aliases, windows, `coding_range`, what you list).

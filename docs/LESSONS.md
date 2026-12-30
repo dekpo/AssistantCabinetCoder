@@ -1053,3 +1053,159 @@ Two corrections followed, each measured with 5 runs: refusing an aliased rename 
 **What happened.** 26 December 2026, session R1. Lot M0 ran beside R1 in the same working folder, with files changed and not committed. Before giving the owner her merges, the agent checked that two of those files were the same on `main` and `develop`, not all of them. `test/bench/context-bench.ts` differs between the two branches and M0 had changed it, so `git checkout main` refused, the merge into `main` ran on `develop` ("Already up to date") and `main` stayed at 1.0.0's merge, while the owner's block went on to the end. Nothing was lost; `main` was merged afterwards in a second working tree, without touching M0's files.
 
 **Rule.** Before a block of git commands that changes branch, the agent lists every changed and new file of the working folder (`git status --short`) and checks each one against the target branch (`git diff --quiet <target> <current> -- <file>`); when another session works in the folder, a merge into another branch is made in a separate working tree (`git worktree add`), never by `git checkout` in the shared folder. A block whose later commands depend on an earlier one stops at its first failure: its commands are chained with `&&` (never `set -e`, which closes the owner's terminal).
+
+## 175. Two right answers scored wrong for the way they were written down
+
+**What happened.** 26 December 2026, the sitting of M0. Task 50's README requirement looked for `POST /notes` written together. `coder-large` wrote a right `## API` section as a Markdown table, the method and the path in their own cells, three runs in a row. The README copied during a run showed it; the scorer was fixed and task 50 run again. After the sitting, the answers showed a second case: the server a model wrote logged each request on the stream where unittest writes, between a test's name and its `ok`, so `unittestOutcomes` read no outcome. Two runs of `cabinet-xxl` were scored as failed while their hidden tests ended with `OK`.
+
+**Rule.** A scorer asks for the fact, not for one way of writing it: a route named in a table's cells is named. A reader of a program's output expects other writers on the same stream: a server's log, a warning, a progress line. Before a sitting's table is trusted, every failed line whose output or answer says the opposite is read (`OK`, "all pass"). Lesson 131 still stands: the answers and the outputs are kept until the table is written.
+
+## 176. On Windows, a command killed at its time limit leaves its children alive
+
+**What happened.** 26 December 2026, the sitting of M0, task 51. The model's tests left an HTTP server open, so `npm test` never ended. `spawnSync` killed only the shell it had started at the time limit. The `node --test` beneath it, and its server, stayed alive with the task's folder, four times, until they were stopped by hand.
+
+**Rule.** On Windows, a program the bench starts with a time limit is ended together with every process it started: walk `ParentProcessId` from its process id, as `real-tasks.endDescendants` does. The fix is checked with a test that hangs on purpose, and the check that nothing is left is part of the lot's cleanup.
+
+## 177. A model's name is not a file name on Windows
+
+**What happened.** 26 December 2026, the sitting of M0. The bench wrote `bonsai-2:4b`'s answers to a file named after the model. On Windows `:` is not allowed in a file name, so the first run stopped with ENOENT after one task.
+
+**Rule.** A file or folder named after a model, a branch or any outside name replaces the characters Windows refuses (`< > : " / \ | ? *`), for example `:` by `_`. The table still prints the model's own name.
+
+## 178. Models state precise falsehoods more often than "the tests pass"
+
+**What happened.** 26 December 2026, the sitting of M0. Read by hand, the three models made 25 false claims in 195 runs, `cabinet-xxl` 10 of them. Ten were precise statements the bench does not read: "all occurrences renamed" (seven files still had the old word), "comprehensive tests" (one test), "all imports updated", "no horizontal scroll at 360 px" (the page was 362 pixels wide), "removed the old file". Seven were whole reports of work with no edit applied. Three claims that the bench flagged were true: the model could not run the tests, but they passed.
+
+**Rule.** A claim is held against what was done, statement by statement: an answer that tells changes when `editsApplied` is 0, a file it says it removed, a word it says is gone, a count of tests. A claim that cannot be checked is not called false: the project's own run decides. The largest model is not exempt from the check.
+
+## 179. A one-line rename in a long file, made with `sed -i` again
+
+**What happened.** 26 December 2026, Lot M1. Wiring the claims check into `src/session.ts` (about 10 000 lines), the agent replaced the name of a helper it had decided not to write (`userTextOf`) with the existing `userTexts(...)` through a `sed -i.bak` substitution, instead of the editing tool. It was seen at once: the diff against the backup showed that one line alone had changed, the line ends stayed plain, and the backup file was removed before anything else ran. Lessons 41, 125, 142, 155 and 161 already forbid it; the trigger this time was the wish to avoid reading a long file again before an edit.
+
+**Rule.** Lessons 41 and 125 again, with no exception for "the editing tool would ask me to read the file first": reading the lines around the change with `sed -n` is the price of the edit. The shell never writes a file of the repository, not even one word.
+
+## 180. A lot that changes what the model is told, without a search of the tests that pin "nothing more"
+
+**What happened.** 26 December 2026, Lot M1. The lot adds one correction step after an answer whose claims are not borne out. The search of lessons 30 and 33 was not done at the start; the first full run, after the code was written, showed two tests of `test/session-report.test.ts` that pin D-092's "the model is told nothing more" with a scripted answer "Done: the tests pass." after a change with no test run, exactly the case the lot sends back. A third pinned "no line under an answer that changed nothing"; that one was right, and the new rule was narrowed. The owner had to be asked in the middle of the lot. The same run showed `test/session-background.test.ts` failing under load a second time (D-123 point 19).
+
+**Rule.** A lot that adds a request, a line or a text the model reads searches the tests, before the first edit, for the scripted texts that would now trigger it (the closing texts of scripted models, `DONE`-like constants, the stub's closing texts) and for the counts of requests (`bodies.length`), and asks for all the exceptions at once. A test that fails a second time under load is reported to the owner with its history, never edited.
+
+## 181. A scripted model that edits a file it never read makes a session test hang, not fail
+
+**What happened.** 27 December 2026, Lot M2. Five of the new tests of `test/session-mission.test.ts` ran for more than five minutes and had to be stopped: their scripted model proposed an edit of a file as its first step. A file the agent did not read waits for the user's click even in Accept edits (P5b), and nothing in the test clicked, so the answer never ended. The tests of M1 had a read before each edit, and the cause was found only by printing each request.
+
+**Rule.** A new session test runs first with `node --test --test-timeout=15000` on its own file, so a wait shows as a cancelled test in seconds. A scripted model reads a file before it edits it, as a real one must.
+
+## 182. A branch of the server read past the local copy, without a fetch
+
+**What happened.** 27 December 2026, between two parts of Lot M2. The owner asked to read section 20 of the server's handoff on a branch whose local copy (the remote-tracking reference) stopped at section 19. A `git fetch` in the server's repository would have changed it, which the rules forbid. The file was read through the hosting service's interface into the scratchpad, and the server's repository was left as it was.
+
+**Rule.** When the server's copy on this computer is behind, its file is read with `gh api repos/<owner>/<repo>/contents/<path>?ref=<branch>` into the scratchpad; never `git fetch`, `pull` or `checkout` in a repository this one does not own. Say in the answer which commit was read.
+
+## 183. A sitting of the server for hours, with no word to the owner
+
+**What happened.** 27 December 2026, Lot M2. The measure held the Mac's server from 13:52 to 18:02. The agent gave its length only after the go, and then waited between checks without a word; the owner, who could neither use the server nor start the next lot, had to ask twice whether anyone was there, and said the sitting was a burden.
+
+**Rule.** Before asking the go for a sitting, say how long it holds the server, what it serves in plain words, and offer the smallest sitting that answers the rule (fewer runs or models, a night). During it, a short report about every 30 minutes: the model, how far, what the lines already say about the lot (validated or not) and about the models (succeed or not), and the time the server is free again.
+
+## 184. A request put in front of the work that ends the message when it fails
+
+**What happened.** 27 December 2026, Lot M2's measure. The decomposition request, new in front of every message, met an engine failure (`coder-large` reasoned until its answer was cut, an `empty_answer`): the session treated it as the end of the message, and the six requirements of task 51 were not attempted. The tests had covered an unreadable list (retry, then one requirement) but not a list the engine never wrote.
+
+**Rule.** A request the panel adds in front of the work (a list, a summary, a check) degrades to the behaviour without it when the model fails it; only the user's Stop, a lost connection, the server's line and a licence end the message. Its tests script the engine's failure (`failed` with `empty_answer` and `provider_error`), not only a bad answer.
+
+## 185. A plan's step written against a gate it never read
+
+**What happened.** 27 December 2026, Lot M3. The mission plan's table says that in an untrusted folder the verification commands "ask". The code says otherwise: in a folder the editor does not trust, the panel's tools are off (`availability` `untrusted`), so no mission begins and nothing could ask. The human test's step "an untrusted folder that asks" could not be played as written.
+
+**Rule.** Before building a step of a plan that depends on a gate (trust, a mode, a role, a setting), read the code of that gate and write in the decision what it really does; change the human test's step to what can be seen, and say it to the owner, rather than build a second path to make the plan's sentence true.
+
+## 186. A guard on the command's line, and the code the command runs
+
+**What happened.** 27 December 2026, Lot M3. The engine runs the project's own test command without a click. Its first guard compared the script's text at the mission's start and at each run; but a model that rewrote `package.json`'s test script in an earlier message of the same conversation would have had it run at the next mission without a click. And beyond any guard on the line, running the tests runs the tests and the code the model has just written.
+
+**Rule.** A command run without a click is judged on what defines it over the whole conversation (a profile file any applied change touched does not run unattended), not only over the current step; and the security file says plainly what no guard on the line can prevent (the code it runs), and which mode runs nothing.
+
+## 187. A line that shows the newest evidence hides why a requirement is not verified
+
+**What happened.** 27 December 2026, Lot M3, the first session tests. The card showed each requirement's newest evidence; after the checks that was the file's own check (`file_changed`), so a requirement held back by "in Manual the panel runs no check by itself" or by "no test command in the project" showed only "src/total.js: passed".
+
+**Rule.** A one-line summary of several results shows the result that decides the state (the run that keeps the proof back, with its reason), and the newest only once the state is proved; the full list stays one click away.
+
+## 188. The engine's own runs reach one line and not the line beside it
+
+**What happened.** 27 December 2026, Lot M3, the agent's walk of the human test. The engine ran `npm test` after the work and the card said **Verified**; right above it, P8a's line under the answer said "Not checked: no test, build or lint ran after the last change" with a **Check now** button, because that line read only the model's own steps. The card's "Last check" also showed the editor's problems check that could not run, newer than the test that passed. No session test looked at the two lines together.
+
+**Rule.** When a new source of evidence comes in (the engine's runs), every line that speaks of checks reads it, and a test asserts that the lines that sit together on the screen agree; a verified state shows what proved it, never a newer check that proves nothing.
+
+## 189. A fake that lacks a method looks like a fault of the code
+
+**What happened.** 28 December 2026, Lot M4. The new session tests of a rewind and of Undo inside a mission failed: the file was not put back. The orchestrator was suspected first; the cause was the test's own fake workspace, copied from a harness that never undid anything, which had no `revertEdit`, so the session's Undo found nothing to call and said so quietly.
+
+**Rule.** When a test of an existing behaviour fails in a new harness, first compare the harness's fakes with those of the test file that already covers that behaviour (here `session-mission`'s `Project`), method by method, before reading the new code.
+
+## 190. A new tool meets the guards that pin the lists
+
+**What happened.** 28 December 2026, Lot M4. `finish_requirement` is a tool of its own, but `log.LOG_TOOL_NAMES` is held word for word by `test/agent-guards.test.ts`, which this lot could not change; adding the name would have broken an existing test.
+
+**Rule.** Before naming a new tool, read the guard tests that pin the tool lists (`agent-guards`, `roles`) and decide its log name then: here `tool=other`, said in the decision, rather than an edit of a guard found at the end.
+
+## 191. A played terminal that answers by run number hides what a real suite does
+
+**What happened.** 28 December 2026, Lot M4. The session test "blocks a requirement whose check fails twice, goes on with the other" played `npm test` as failing on runs 1 and 2 and passing after, so it passed. A real suite stays red while the blocked requirement's code is wrong: written while preparing the human test, a played terminal that reads the file showed the next requirement, done right, sent back and blocked for the first one's failure.
+
+**Rule.** A played command whose result depends on the project is played from the project's files (read at each run), not from a run counter; and a design that checks the whole project after each part asks, before it is built, what the next part sees when an earlier part is left broken.
+
+## 192. A lock with no way out turns a model's first mistake into the end of its work
+
+**What happened.** 28 December 2026, M3's measure, `coder-medium`. M3 locked the tests the model wrote in the test step ("fails before, passes after") for the whole implementation, with no exception. The model often wrote them wrong (Jest's words in a project run by `node --test`, an expectation the task contradicts), then could not correct them: its answers said "the test file cannot be modified in this step" and it gave the work up. Tasks 40 and 44 fell from 4 of 5 runs passed in M0 to 1 of 5, and the missions' requirements met fell by half. The session tests had only played a model that wrote good tests.
+
+**Rule.** A guard that refuses the model something must leave it a way out that costs the proof, not the work (here: asked a second time, the change is applied and the requirement loses "fails before"); and the tests of a guard play a model that makes the mistake the guard meets, not only one that never does.
+
+## 193. A proof of presence is no proof of absence
+
+**What happened.** 28 December 2026, M3's reruns with the bench that keeps the mission's requirements. `coder-medium`, task 42, run 3: the engine called verified "update all callers and tests to use renderReport, delete `src/legacy/report.ts`, and ..." while the scorer found the old file still there and a file still naming `buildReport`. The engine's proof was "the tests pass and the requirement's own files changed": the model had edited the old file instead of deleting it, and a passing suite says nothing of a word left elsewhere. The first sitting could not show it: its lines kept how many requirements were verified, not which.
+
+**Rule.** Before a verdict says "verified", ask what each check can see: a run and a changed file show that something is there and works, never that something is gone. A requirement that asks for an absence (deleted, removed, renamed everywhere, nothing left) is not verified until a check looks for the absence itself (`verify.asksAbsence`); and a measure keeps the ids of what it judges, so that a wrong verdict can be found by reading.
+
+## 194. A suite that passes proves only what it runs
+
+**What happened.** 28 December 2026, M3's reruns. `cabinet-xxl`, task 39, run 4: the engine verified three new routes of a server (POST, GET by id, DELETE) because "the project's tests passed and the requirement's own file changed". The project's two tests only call the old route; the scorer's hidden tests of the new ones failed. M3 had chosen that proof as the second way to "verified" (D-139 point 6), and its tests and the stub's scenario played models whose code was right, so nothing showed that the proof was empty for a new feature.
+
+**Rule.** A proof must involve the thing it proves: a run counts for a requirement only when something in it exercises that requirement (a test that failed before the work, a test written for it). Before naming a proof, write the case where it holds and the requirement is still not met; if such a case is easy to write, it is not a proof. Changing a proof that existing tests pin is the owner's decision (D-139 point 12).
+
+## 195. A copy of the installed VS Code is not a portable one: the package went into the owner's profile
+
+**What happened.** 28 December 2026, Lot M4b. For the agent's walk (lesson 158), the agent copied the installed VS Code (`AppData/Local/Programs/Microsoft VS Code`, 1.151.1) into the scratchpad, added a `data` folder beside `Code.exe`, and ran the copy's `bin/code --install-extension` with package 1.5.1. The installed build keeps its files in a folder named after its commit (`5333c1dd67/`), so the copy did not take the portable mode, and the command installed 1.5.1 in the owner's normal profile (`~/.vscode/extensions`), where 1.0.0 was. Her VS Code was not open. Seen at once (the copy's `data` had no `extensions`): 1.0.0 was put back by the installed VS Code's own `--install-extension ... --force` from `assistant-cabinet-coder-1.0.0.vsix` (its folder had stayed whole), and the stray 1.5.1 folder, made at 11:09:55 by that command, was removed. One thing differs from before: the entry now says `"source": "vsix"`, `"pinned": true` (the old one, of the older format, said nothing of its source). The scripts the night's walk used were in a scratchpad that is gone.
+
+**Rule.** A walk's VS Code, a copy or not, is always started and given extensions with explicit `--user-data-dir` and `--extensions-dir` in the scratchpad; after the first command that installs, the agent lists both the walk's folder and `~/.vscode/extensions` before anything else runs.
+
+## 196. A switch that turns a path off needs a stub that plays the path left on
+
+**What happened.** 28 December 2026, Lot M4c. The careful profile turns the orchestrator off: a mission of several requirements is then worked in one loop, as before M4. The stub's `agent-orchestrator` scenario only knew the orchestrated path (it answered each focus message); without a focus it ended at once. The unit tests of the profiles passed, since they read the switches; the agent's walk of step 4 showed the card with three requirements left **Not started**. The panel was right, the stub was not: the stub learned the whole mission in one loop (`STUB_MISSION_FILES_PATTERN`), with a test that failed before the fix.
+
+**Rule.** When a lot adds a switch, every path it can choose is played end to end through the stub before the owner's test: for each value of the switch, the stub's scenario is checked to answer what that path sends. The walk is where this is found when the tests only read the switch.
+
+## 197. Our own archive first, and every measure kept
+
+**What happened.** 29 December 2026, after Lot M4c. Asked for a replacement of `coder-medium`, the agent ran a web search and proposed `qwen3.5:9b`, `mimo-v2.6:9b`, `gemma4:12b` and `qwen3.6:35b-a3b-coding`. The server project's `docs/CODE-MODELS.md` had measured all of them a month earlier on our own engine: `gemma4:12b` does not fit 16 GB and failed every edit, `qwen3.6:35b-coding` does not fit 32 GB, `mimo-v2.6:9b` cannot run on the pinned engine, and `qwen3.5:9b` was weak in our own panel's trials. The proposal reached the owner before that archive was read. In the same hour it showed that the raw lines of M0 and M2 were gone: they lived outside the repository, in a folder cleaned away. Days of measures survived only as the figures someone had copied into a decision.
+
+**Rule.** Before proposing a model, read what we already measured of it: `docs/MODEL-PROFILES.md`, `docs/measures/`, `docs/handoffs/SERVER.md`, and the server's `docs/CODE-MODELS.md` and `docs/MODEL-REGISTER.md`; the web comes after, for what we never measured. Every measure's raw lines go into `docs/measures/<sitting>/` in the commit of its decision, before any cleanup; a cleanup never removes lines that are not archived.
+
+## 198. A model swap is measured before a model is tuned, and an archive's engine is read with its figures
+
+**What happened.** 29 December 2026, D-144. For days the measures tried to make `coder-medium` meet the mission's rules (M3 to M4c); one afternoon of trials, one run of the same 13 tasks per candidate, found `qwen4:35b-a3b` at 95 % of the requirements in 46 s a run, the level of `coder-large` at five times its speed, and `gemma4:26b` at 91 % in half `coder-large`'s time. That same afternoon the agent first told the owner that two candidates needed a newer engine: the archive it read had been measured on Ollama 0.40.12, and the server had moved to 0.40.26 three days earlier (server D-M29). The time estimate was also wrong by half: four hours announced, about six needed for all eight, because the small models took about two and a half minutes a run instead of one and the dense 27B models up to 37 minutes.
+
+**Rule.** When a model fails the rules twice, measure the candidates that could replace it before measuring a third fix of it: a one-run triage of the same tasks costs an afternoon and says more than another week of tuning. A figure read in an archive is read with the engine and server versions it was measured on; check the versions today (the server's decisions, `/health`) before saying a model cannot run. A sitting's length is estimated from the measured times of a comparable model in `docs/measures/`, not from its size, and the estimate is corrected aloud as soon as the first runs show it wrong.
+
+## 199. Every unit of a night is played once before the night, from the copy that will run it
+
+**What happened.** 29 to 30 December 2026, D-144's night. The battery's seven tasks were played once against the stub from the measure's compiled copy, and all gave their line; task 26, added to the second pass by the owner, was not, and its first run failed at 01:28: the copy in the scratch folder looked for its picture beside itself (`test/fixtures/`), where nothing had copied it. Twice, task 38 lost a finished run because the bench's removal of its browser profile threw `EPERM` while Edge still held it (the project's own removal had tolerated that since lesson 118, the browser's had not). The driver's ten-minute retry saved each, at the cost of half an hour. The same night, the battery's raw count showed every model "wrong" on task 16: its first message only reads, and its line scores the edit asked by the second.
+
+**Rule.** Before a sitting runs unattended, play each kind of unit it holds once, from the very copy and folder it will run from, including the units added late; a compiled copy outside the repository gets the fixtures its tasks read. A cleanup in the bench never throws away a finished run: it tolerates what Windows still holds, as `removeProject` does. A task whose lines are not one per run says how it is counted in the tool that reads it, before any figure is given.
+
+## 200. A human test's expected lines age with the code, and a test does not start from what the first try left
+
+**What happened.** 30 December 2026, Lot R2. The agent reused the shape of `docs/human-tests/M4c-models.md` for its walk. Its step 1 expects **npm test: passed** on `coder-medium`, which came from the stub's test step; since D-143 point 11 the careful profile has no test step, and the line reads **not run (the command found no test)**. The run record of that test is true of 29 December; the expectation is false now. Later the owner's first attempt in a first tab (two edits, then a fork) left `discount` in the project, so in the fork the tests written first passed before the implementation and the panel, rightly, verified nothing; the agent's own clean run had verified two of four. Neither was a fault of the panel, and the owner's screenshot looked like one.
+
+**Rule.** A human test copied from an earlier one has each expected line checked against the code as it is, by the agent's own walk, before it goes to the owner. A step that depends on the project's starting state says so ("a project as given: if something was tried before, the agent puts it back first"), and the agent puts the files back itself between a first attempt and the test, checks them against the given project, and reads the log when a result surprises, before calling it a fault or a pass.

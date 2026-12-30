@@ -3,7 +3,8 @@
  *
  *   npm run stub -- --mode ok|version-mismatch|off|key-needed|oversize|redirect|small-model|newer-server
  *                   (or, since Lot P2r, reasoning-server; since Lot P4a, range-server,
- *                   runtime-down, no-models; since Lot P4f, queue-server, status-server)
+ *                   runtime-down, no-models; since Lot P4f, queue-server, status-server;
+ *                   since Lot M4c, profiles-server)
  *                   [--port 8099] [--key SECRET] [--https FOLDER] [--agents FILE]
  *
  * With `--https FOLDER` the stub speaks HTTPS with a throw-away authority and writes the public

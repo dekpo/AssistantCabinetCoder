@@ -11,8 +11,10 @@ import {
 } from "./codes";
 import { CHANNEL_REASONS } from "./channel";
 import { INPLACE_ENDS } from "./inplace";
+import { GATE_VERDICTS, OUTCOMES, VERIFICATION_KINDS } from "./ledger";
 import { CHECKPOINT_ACTIONS, EDIT_RISKS, MODES } from "./modes";
 import { MCP_ENDS } from "./programs";
+import { PROFILE_NAMES } from "./profiles";
 
 export const CALL_NAMES = [
   "health",
@@ -65,6 +67,17 @@ export const CALL_NAMES = [
   // Lot P7l (D-120): a hook run after a step's edits (`end=`, `exit=`, `files=` the files it
   // changed), never its command, a file name or its output.
   "hook",
+  // Lot M1 (D-137): an answer's claims held against its steps (`contradicted=`, `unproved=` and
+  // `corrected=1` when it was sent back once), counts only, never a claim, a path or a word.
+  "claims",
+  // Lot M2 (D-138): a mission's ledger (`requirements=`, `verified=`, `blocked=`, `deferred=`,
+  // `attempts=` the decomposition's requests, `fallback=1` when its answer could not be read),
+  // counts only, never a requirement, a sentence or a path.
+  "mission",
+  // Lot M3 (D-139): one check of a mission's verification engine (`kind=` the check's kind,
+  // `outcome=` one of the six, `before=1` for the run before an implementation, `exit=`), never
+  // its command, a path or its output.
+  "verify",
 ] as const;
 export type CallName = (typeof CALL_NAMES)[number];
 
@@ -142,6 +155,9 @@ export const LOG_TOOL_REASONS = [
   "not_applied",
   // Lot P2t: a `propose_edit` in the mode `plan`.
   "plan_mode",
+  // Lot M3 (D-139): a file a step of the mission's "fails before, passes after" refuses.
+  "tests_only",
+  "tests_locked",
   // Lot P3: a tool the conversation's role does not allow.
   "role_tool",
   // Lot P2w: a call whose arguments are out of proportion with the window.
@@ -322,6 +338,27 @@ export interface CallRecord {
   refused?: number | undefined;
   corrected?: number | undefined;
   /**
+   * Lot M1 (D-137): on `call=claims`, the faults of an answer's claims that its steps contradict,
+   * and those that only lack a run to show for them.
+   */
+  contradicted?: number | undefined;
+  unproved?: number | undefined;
+  /**
+   * Lot M2 (D-138): on `call=mission`, the requirements of the ledger and how many are verified,
+   * blocked and deferred, the decomposition's requests, and `fallback=1` when its answer could
+   * not be read and one requirement holds the request.
+   */
+  requirements?: number | undefined;
+  verified?: number | undefined;
+  blocked?: number | undefined;
+  deferred?: number | undefined;
+  attempts?: number | undefined;
+  fallback?: number | undefined;
+  /** Lot M4 (D-140): on `call=mission`, the completion gate's verdict (`GATE_VERDICTS`). */
+  gate?: string | undefined;
+  /** Lot M4c (D-143): on `call=mission`, the model profile its work ran under (`PROFILE_NAMES`). */
+  profile?: string | undefined;
+  /**
    * Lot P4d: on `call=queue`, the messages waiting, or those that joined the open answer; on
    * `call=held`, the characters the request would have had and the limit it was measured against,
    * and `queued=1` when the held message came from the queue. Never a text.
@@ -377,6 +414,10 @@ export interface CallRecord {
   slowMs?: number | undefined;
   /** Lot P7l: on `call=hook`, the exit code the terminal gave. */
   exit?: number | undefined;
+  /** Lot M3 (D-139): on `call=verify`, the check's kind (`ledger.VERIFICATION_KINDS`). */
+  kind?: string | undefined;
+  /** Lot M3: on `call=verify`, 1 for the run of the new tests before an implementation. */
+  before?: number | undefined;
 }
 
 /**
@@ -538,6 +579,14 @@ export function formatCallLine(record: CallRecord, now: Date): string {
     ["changes", count(record.changes)],
     ["refused", count(record.refused)],
     ["corrected", count(record.corrected)],
+    ["contradicted", count(record.contradicted)],
+    ["unproved", count(record.unproved)],
+    ["requirements", count(record.requirements)],
+    ["verified", count(record.verified)],
+    ["blocked", count(record.blocked)],
+    ["deferred", count(record.deferred)],
+    ["attempts", count(record.attempts)],
+    ["fallback", count(record.fallback)],
     ["queued", count(record.queued)],
     ["joined", count(record.joined)],
     ["chars", count(record.chars)],
@@ -561,6 +610,7 @@ export function formatCallLine(record: CallRecord, now: Date): string {
     ["paused", count(record.paused)],
     ["slow_ms", count(record.slowMs)],
     ["exit", count(record.exit)],
+    ["before", count(record.before)],
   ];
   for (const [name, value] of tokens) {
     if (value !== undefined) {
@@ -591,12 +641,21 @@ export function formatCallLine(record: CallRecord, now: Date): string {
   }
   const named: [string, string | undefined][] = [
     ["tool", oneOf(record.tool, LOG_TOOL_NAMES)],
-    ["outcome", oneOf(record.outcome, LOG_TOOL_OUTCOMES)],
+    // Lot M3 (D-139): a check's kind and its outcome, one of the six.
+    ["kind", record.call === "verify" ? oneOf(record.kind, VERIFICATION_KINDS) : undefined],
+    [
+      "outcome",
+      record.call === "verify"
+        ? oneOf(record.outcome, OUTCOMES)
+        : oneOf(record.outcome, LOG_TOOL_OUTCOMES),
+    ],
     ["reason", oneOf(record.reason, LOG_TOOL_REASONS)],
     ["via", oneOf(record.via, LOG_TOOL_SOURCES)],
     ["mode", oneOf(record.mode, MODES)],
     ["risk", oneOf(record.risk, EDIT_RISKS)],
     ["rung", oneOf(record.rung, LOG_RUNGS)],
+    ["gate", oneOf(record.gate, GATE_VERDICTS)],
+    ["profile", oneOf(record.profile, PROFILE_NAMES)],
     ["licence", oneOf(record.licence, LICENCE_REASONS)],
     [
       "action",

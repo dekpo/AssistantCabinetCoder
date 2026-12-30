@@ -918,6 +918,15 @@ export class ConversationTabs {
       const loadCheckpoints = store.loadCheckpoints.bind(store);
       wrapped.loadCheckpoints = (id) => loadCheckpoints(id);
     }
+    // Lot M2 (D-138): a conversation's missions, in their own file beside it.
+    if (store.saveMission !== undefined) {
+      const saveMission = store.saveMission.bind(store);
+      wrapped.saveMission = (id, missions) => saveMission(id, missions);
+    }
+    if (store.loadMission !== undefined) {
+      const loadMission = store.loadMission.bind(store);
+      wrapped.loadMission = (id) => loadMission(id);
+    }
     return wrapped;
   }
 

@@ -814,6 +814,9 @@ export type ToolReason =
   | "repeated_call"
   | "too_many_calls"
   | "plan_mode"
+  // Lot M3 (D-139): a file a step of the mission's "fails before, passes after" refuses.
+  | "tests_only"
+  | "tests_locked"
   // Lot P3: a tool the conversation's role does not allow.
   | "role_tool"
   // Lot P2w: a call whose arguments are out of proportion with the window, not run.
@@ -1420,6 +1423,9 @@ export type EditDecision =
   | "file_changed"
   | "unsaved_changes"
   | "not_applied"
+  // Lot M3 (D-139): a step of a mission's "fails before, passes after" refuses the file.
+  | "tests_only"
+  | "tests_locked"
   | ReviewedDecision;
 
 /**
@@ -1990,6 +1996,11 @@ const DECISIONS: Record<
   unsaved_changes:
     "Not applied: the file has unsaved changes in the editor. Ask the user to save or discard them.",
   not_applied: "Not applied: the editor could not apply the change.",
+  // Lot M3 (D-139): the steps of "fails before, passes after".
+  tests_only:
+    "Not applied: in this step of the mission only test files may be changed. Write the tests first; the implementation comes in the next step.",
+  tests_locked:
+    "Not applied: the tests written for this requirement cannot be changed while it is implemented. Change the code so that they pass. Only if a test itself is wrong (another test runner, a wrong expectation), propose its change once more: the editor then applies it, and those tests no longer count as proof that the work failed before.",
 };
 
 /** The result given for a call that was not run because the user stopped the request. */

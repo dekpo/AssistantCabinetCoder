@@ -17,6 +17,16 @@ Branch: `feat/m3-verification`, from `develop` after M2's merge. Version **1.4.0
 9. **`docs/SECURITY.md`** gains the new path (a project's script run without a click) and its guard (Workspace Trust, exact commands only), with a test of the guard.
 10. **The measure:** tasks 50 to 54 with `--arm verify` (M1, M2, M3), against M2. The rule, written before the runs, in the decision.
 
+## What M2 left for M3 (aligned on 27 December 2026, D-138)
+
+- **The ledger is in place** (`src/ledger.ts`, `session.missionBefore`, `missionPart`, `missionAfter`): a mission per message with the tools, its requirements with `verification: []` and `evidence: []`, the rules already tested (`setRequirementState` refuses `verified` without an engine and a proof, `hasProof`, `addEvidence` bounded to `MAX_EVIDENCE`, `evidenceLine`). M3 fills `verification` and `evidence`, and is the only caller that may set `verified` (actor `engine`).
+- **Where to hook the runs:** `missionAfter` ends a mission today (`implemented` from the applied edits, then `done` or `stopped`). The checks of a requirement belong between the last step and that end, and the baseline before the first step of a running mission (`missionBefore` is where a mission starts: on Start, Carry out, or at once below three requirements).
+- **The mission state already carries each requirement's last evidence** (`Last check: ...`) and the card's Details show every evidence line (`ViewRequirement.shown.checks`): the text exists, the engine only has to write the evidence.
+- **The bench's arm:** `--arm ledger` exists; add `verify` beside it in `test/bench/context-bench.ts` (the check at the start of the run refuses any other word). The played user clicks Start for three requirements or more.
+- **The measure of M2** is D-138 points 13 and 14: rule (a) holds (omissions 57 to 39, requirements met 69.7% to 77.2%), (b) fails once (`coder-large` task 38, 3 of 5 against 5), (c) the list takes 42 to 56 seconds on `coder-large`. Its lines and answers were not kept (D-079): M3's measure runs its own sitting.
+- **Step 0 of M3, before the verification engine** (D-138 point 15, the owner's direction of 27 December 2026: harder methods, the model made to go to the end): (1) the decomposition prompt keeps a constraint with the thing it constrains (no requirement "every field and button must have a label" of its own); (2) the mission state says which of a requirement's `files` do not exist yet, to be created; (3) the list request asks the lowest level of `models.choosableLevels` for the model, never the default. Each with a test; then task 38 for `coder-large`, five runs with `--arm ledger` (about 12 minutes of the server, the owner's go asked with that figure, lesson 183).
+- **Next free numbers:** decision D-139, lesson 185, bench task 55.
+
 ## Done means
 
 As every lot: tests, the full suite, lint and format, the decision and lessons, the human test `docs/human-tests/M3-verification.md` (a project whose test fails before and passes after, a project with no test command, an untrusted folder that asks, a stopped run shown as interrupted), the measure's table, `SESSION-M4-orchestrator.md` aligned, cleanup, git commands.

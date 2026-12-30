@@ -7,5 +7,8 @@ package-lock.json
 docs/IDE-CONTRACT.md
 docs/VIBE-CODING-PRACTICES.md
 
+# The measures' raw lines and the scripts they were read with, kept as they ran (D-143 point 13)
+docs/measures/*/
+
 # Local session prompts
 docs/SESSION/

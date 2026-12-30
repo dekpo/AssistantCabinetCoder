@@ -5,7 +5,23 @@
  * redrawn from here when it is shown again. Conversations are saved through the store (decision
  * D-027); nothing of them reaches the log, which gets codes, durations and counts only.
  */
-import { runAgent, type AgentEnd } from "./agent";
+import { MAX_STEPS, runAgent, type AgentDriver, type AgentEnd } from "./agent";
+import {
+  MAX_CLAIM_RETRIES,
+  allowedNames,
+  changedPathsOf,
+  claimsAnything,
+  compareClaims,
+  correctionText,
+  foundNoTest,
+  isAppliedChange,
+  isContradiction,
+  namesWord,
+  readClaims,
+  type ClaimFault,
+  type SeenCheck,
+  type SeenChecks,
+} from "./claims";
 import {
   STATUS_EVERY_MS,
   WindowLine,
@@ -140,9 +156,23 @@ import {
   type RequestImages,
   type RequestShape,
   type ResultsCut,
+  type RoundFocus,
   type ToolStep,
   type Turn,
 } from "./conversation";
+import {
+  FINISH_REQUIREMENT,
+  FINISH_REQUIREMENT_DEFINITION,
+  NO_FOCUS_RESULT,
+  askText,
+  focusText,
+  isOrchestrated,
+  readFinish,
+  runMission,
+  wantsFreshWindow,
+  type Finish,
+  type MissionDriver,
+} from "./orchestrator";
 import type { NoServerReason } from "./discovery";
 import { sortSummaries, summaryOf, type ConversationSummary } from "./history";
 import { LOG_RUNGS, toolNamesForLog, type CallRecord } from "./log";
@@ -232,6 +262,17 @@ import {
   describeBackgrounded,
   describeCommandEnd,
   describeLastCommand,
+  describeClaims,
+  CLAIMS_PANEL,
+  describeMission,
+  describeFocus,
+  describeGate,
+  ORCHESTRATOR_PANEL,
+  LEDGER_DOCUMENT,
+  MISSION_PANEL,
+  PROFILE_PANEL,
+  VERIFY_PANEL,
+  REQUIREMENT_STATE_WORDS,
   describeReport,
   describeTerminalMark,
   describeTerminalRow,
@@ -369,6 +410,7 @@ import {
   type ViewImage,
   type ViewMenuItem,
   type ViewMention,
+  type ViewMission,
   type ViewRound,
   type ViewState,
   type ViewQuestion,
@@ -377,8 +419,15 @@ import {
   type WebviewMessage,
 } from "./protocol";
 import type { LanguageService } from "./navigation";
-import { fixComposerText, problemToFix, type EditorProblem, type ProblemSource } from "./problems";
-import { conversationMarkdown, exportDay, exportFileName } from "./export";
+import {
+  PROBLEMS_SETTLE_MS,
+  PROBLEMS_WAIT_MS,
+  fixComposerText,
+  problemToFix,
+  type EditorProblem,
+  type ProblemSource,
+} from "./problems";
+import { conversationMarkdown, exitCodeOf, exportDay, exportFileName } from "./export";
 import { colouredBlocks } from "./highlight";
 import { renderBlocks } from "./render";
 import {
@@ -386,8 +435,10 @@ import {
   checkKindOf,
   isLostToolCall,
   isUnchecked,
+  newestChecks,
   offeredTools,
   parseScripts,
+  type Check,
   type ProjectScripts,
 } from "./report";
 import {
@@ -403,6 +454,81 @@ import {
   repositoryRoot,
   type RepositoryLibrary,
 } from "./repositories";
+import {
+  MAX_DECOMPOSITION_TRIES,
+  MISSION_START_TEXT,
+  MISSION_WAITING_TEXT,
+  approveMission,
+  coverSentence,
+  cutMissions,
+  decompositionBody,
+  deferRequirement,
+  endMission,
+  evidenceLine,
+  ledgerDocument,
+  ledgerKey,
+  lowestLevel,
+  markImplemented,
+  missionLimitChars,
+  missionStateText,
+  newMission,
+  readDecomposition,
+  readLedgerEdit,
+  rewindMissions,
+  splitRequest,
+  uncoveredSentences,
+  wholeRequest,
+  withDecision,
+  type DecompositionFault,
+  type DecompositionReading,
+  type Evidence,
+  type Mission,
+} from "./ledger";
+import {
+  NOT_RUN_REASONS,
+  NO_TEST_WRITTEN_TEXT,
+  PROFILE_FILES,
+  PROFILE_MARKS,
+  afterLaterEdits,
+  beforeEvidence,
+  definitionChanged,
+  engineChecks,
+  fileEvidence,
+  implementationText,
+  isDocPath,
+  missionFacts,
+  shownEvidence,
+  noRunEvidence,
+  outsideOf,
+  plainPath,
+  plannedCommands,
+  plannedFor,
+  profileCommand,
+  readProfile,
+  runEvidence,
+  samePath,
+  stepRefusal,
+  stepText,
+  testFilesOf,
+  testFirstRequirements,
+  testsChangedOf,
+  touchedDefinitions,
+  unattendedRefusal,
+  unprovenOf,
+  withEvidence,
+  withPlans,
+  withTestFiles,
+  withVerdicts,
+  withoutTestFirst,
+  type ChangedFile,
+  type CheckRun,
+  type MissionStep,
+  type Profile,
+  type ProjectFacts,
+  type StepRefusal,
+  type UnattendedRefusal,
+} from "./verify";
+import { PROFILES, modelProfileOf, type ModelProfile } from "./profiles";
 import {
   MAX_PLAN_CHARS,
   isChanged,
@@ -528,9 +654,11 @@ import {
   MAX_IMAGE_BYTES,
   WorkspaceError,
   imageTypeOf,
+  isOfficeDocument,
   listFolder,
   readWorkspaceText,
   resolvePath,
+  walkFiles,
   type ImageMediaType,
   type WorkspaceFs,
 } from "./workspace";
@@ -983,7 +1111,35 @@ export interface SessionOptions {
    * panel turns it on.
    */
   offerSearch?: boolean;
+  /**
+   * Lot M2 (D-138): whether a message with the tools gets its mission (the decomposition request,
+   * the ledger, the card); off for a session built without it (lesson 140), so the requests and
+   * their counts the tests pin stay as they were; the panel turns it on.
+   */
+  offerMission?: boolean;
+  /**
+   * Lot M4 (D-140): whether a running mission of two requirements or more is driven one requirement
+   * at a time (`orchestrator.runMission`); off for a session built without it (lesson 140), so the
+   * requests the tests of M2 and M3 pin stay as they were; the panel turns it on.
+   */
+  offerOrchestrator?: boolean;
+  /**
+   * Lot M4c (D-143): whether each message reads its model's profile (`profiles.modelProfileOf`),
+   * whose switches turn the ledger, the orchestrator and the word verified on or off for that
+   * model; off for a session built without it (lesson 140), so every switch stays as the options
+   * above set it; the panel turns it on.
+   */
+  modelProfiles?: boolean;
 }
+
+/** Lot M4: a session made without the option drives no mission itself. */
+export const OFFER_ORCHESTRATOR = false;
+
+/** Lot M4c: a session made without the option reads no model profile (every switch on). */
+export const MODEL_PROFILES = false;
+
+/** Lot M2: a session made without the option makes no mission. */
+export const OFFER_MISSION = false;
 
 /** Lot P7j: a session made without the option offers no tool of another program. */
 export const OFFER_PROGRAMS = false;
@@ -1303,6 +1459,55 @@ export class ChatSession {
   private readonly folderRules: boolean;
   private readonly offerPrograms: boolean;
   private readonly offerSearch: boolean;
+  /**
+   * Lot M2 (D-138): whether messages get missions; the open conversation's missions, newest last,
+   * as its file holds them; whether the decomposition request runs (the activity line); the
+   * mission the next message sent starts (Start, Carry out); the requirement whose details the
+   * card shows.
+   */
+  private readonly offerMission: boolean;
+  private missions: { id: string; list: Mission[] } = { id: "", list: [] };
+  private listing = false;
+  private startsMission: number | undefined;
+  private skipMission = false;
+  private missionShown: string | undefined;
+  /**
+   * Lot M3 (D-139): the running mission's files that do not exist yet (step 0, for the mission
+   * state); the step of its answer ("fails before, passes after") and its instruction; the files
+   * its work changed, as the changes were applied; the check that runs now (the activity line);
+   * the time of the newest evidence (each later than the one before).
+   */
+  private missionMissing: { id: string; files: Set<string> } | undefined;
+  private missionStep: { id: string; step: MissionStep; text: string } | undefined;
+  private missionChanged: { id: string; files: ChangedFile[] } | undefined;
+  /**
+   * Lot M4 (D-140, M3's measure): the tests written first whose change the implementation already
+   * asked once (refused `tests_locked`); a second change is applied, and the requirements of that
+   * step lose the proof of "fails before" (`released`, applied before the next verdicts).
+   */
+  private lockedTried = new Set<string>();
+  private released: { id: string; requirements: Set<string> } | undefined;
+  /**
+   * Lot M4 (D-140): whether missions are driven one requirement at a time; the step that runs now
+   * (the mission, its requirement, the words of the system message, how the model finished it;
+   * no requirement for the final text).
+   */
+  private readonly offerOrchestrator: boolean;
+  /** Lot M4c (D-143): whether each message reads its model's profile. */
+  private readonly modelProfiles: boolean;
+  private focus:
+    | { id: string; requirement?: string; text: string; finished?: Finish; changed: string[] }
+    | undefined;
+  /** Lot M4: the changes applied in the mission's answer, and how many its last check saw. */
+  private missionEdits = 0;
+  private checkedEdits = 0;
+  private checking: string | undefined;
+  private evidenceClock = 0;
+  /**
+   * Lot M3 (D-139): the profile files an applied change of the open mission's conversation touched
+   * before its work began: their commands do not run without a click (`verify.touchedDefinitions`).
+   */
+  private definitionsTouched: ReadonlySet<string> = new Set();
   private backgroundTimer: ReturnType<typeof setTimeout> | undefined;
   /**
    * Lot P5b: the digest of each file as the agent last read or wrote it, by conversation and path,
@@ -1331,6 +1536,9 @@ export class ChatSession {
     this.folderRules = options.folderRules === true;
     this.offerPrograms = options.offerPrograms ?? OFFER_PROGRAMS;
     this.offerSearch = options.offerSearch ?? OFFER_SEARCH;
+    this.offerMission = options.offerMission ?? OFFER_MISSION;
+    this.offerOrchestrator = options.offerOrchestrator ?? OFFER_ORCHESTRATOR;
+    this.modelProfiles = options.modelProfiles ?? MODEL_PROFILES;
     // A command that went on, or ended: the line above the message box, and the end in its thread.
     this.leaveBackground = this.background.onChange(() => {
       if (!this.closing) {
@@ -2439,6 +2647,13 @@ export class ChatSession {
       case "selectEffort":
         this.selectEffort(message.level);
         return;
+      case "missionApprove":
+      case "missionEdit":
+      case "missionDefer":
+      case "missionShow":
+      case "missionCover":
+        await this.missionClick(message);
+        return;
       case "acceptEdit":
         await this.decide(true);
         return;
@@ -2517,7 +2732,15 @@ export class ChatSession {
           message.turn === this.current.turns.length - 1 &&
           turn?.role === "assistant" &&
           turn.state !== "pending" &&
-          isUnchecked(answerReport(turn, this.backgroundEndsOf(), this.projectScripts))
+          isUnchecked(
+            answerReport(
+              turn,
+              this.backgroundEndsOf(),
+              this.projectScripts,
+              false,
+              this.engineChecksOf(message.turn),
+            ),
+          )
         ) {
           await this.sendMessage(this.checkNowText());
         }
@@ -2585,7 +2808,10 @@ export class ChatSession {
       case "continue":
         // Lot P2d: only the last answer, stopped at the step limit or by the engine, goes on.
         if (!this.busy && canGoOn(this.current.turns[this.current.turns.length - 1])) {
+          // Lot M2: Continue goes on with the answer's mission, never lists a new one.
+          this.skipMission = true;
           await this.sendMessage(CONTINUE_TEXT);
+          this.skipMission = false;
         }
         return;
       case "selectMode":
@@ -2603,7 +2829,10 @@ export class ChatSession {
           const text = (await this.planMessage("start")) ?? CARRY_OUT_PLAN_TEXT;
           this.mode = message.mode;
           this.lastPick = message.mode;
+          // Lot M2 (D-138): in Plan the plan is the ledger: Carry out starts its mission.
+          this.startsMission = this.planMission()?.turn;
           await this.sendMessage(text);
+          this.startsMission = undefined;
         }
         return;
       case "openPlan":
@@ -2618,7 +2847,10 @@ export class ChatSession {
           const text = await this.planMessage("revise");
           if (text !== undefined) {
             this.mode = "plan";
+            // Lot M2: a new plan for the same request: its mission stays the one listed.
+            this.skipMission = true;
             await this.sendMessage(text);
+            this.skipMission = false;
           }
         }
         return;
@@ -3030,6 +3262,12 @@ export class ChatSession {
     let rewind: RewindReport | undefined;
     if (CODE_ACTIONS.has(action)) {
       rewind = await this.rewindCode(conversation, index);
+      // Lot M2 (D-138): what the files showed after that point is gone with the code (only when
+      // a file was put back: a rewind that changed nothing leaves the ledger as it was).
+      const missions = this.missionsOf(conversation);
+      if (missions.length > 0 && rewind.files > 0) {
+        this.setMissions(conversation, rewindMissions(missions, index));
+      }
     }
     let fork = 0;
     // Lot P5b: what a command changed after that point is not undone, and both are told so.
@@ -3199,6 +3437,11 @@ export class ChatSession {
     if (message?.role !== "user") {
       return;
     }
+    // Lot M2 (D-138): the panel's own Start message is not the user's text; the card's Start
+    // sends it again.
+    if (message.text === MISSION_START_TEXT) {
+      return;
+    }
     this.draft = message.text;
     // Lot P2f: the text put back has its references marked again, as if typed (the human test).
     void this.markDraft(message.text).catch(() => undefined);
@@ -3256,9 +3499,13 @@ export class ChatSession {
         ? this.changedAfter(conversation, index).paths
         : [...rewound.changed, ...rewound.missing];
     const edits = this.checkpoints.edits.filter((edit) => edit.turn < index);
+    // Lot M2 (D-138): the fork has the missions asked before that point, as they stood then.
+    const missions = cutMissions(this.missionsOf(conversation), index, fork.id);
     this.current = fork;
     this.pendingNotes = undefined;
+    this.missionShown = undefined;
     this.useCheckpoints(fork, edits);
+    this.missions = { id: fork.id, list: missions };
     if (changed.length > 0) {
       this.keepNote(fork, { kind: "kept", back: [], removed: [], changed, missing: [] });
     }
@@ -3270,6 +3517,9 @@ export class ChatSession {
     if (fork.turns.length > 0) {
       this.save(fork);
       this.saveCheckpoints(fork.id, edits);
+      if (missions.length > 0) {
+        this.saveMissions(fork.id, missions);
+      }
       this.upsertSummary(fork);
     }
   }
@@ -3293,6 +3543,12 @@ export class ChatSession {
       }
     }
     this.dropCheckpoints(conversation, (edit) => edit.turn >= index);
+    // Lot M2 (D-138): a mission asked after that point goes with its message; one started after
+    // it waits again for its approval.
+    const missions = this.missionsOf(conversation);
+    if (missions.length > 0) {
+      this.setMissions(conversation, cutMissions(missions, index, conversation.id));
+    }
     const note =
       rewound ??
       (changed.length > 0
@@ -4736,6 +4992,1468 @@ export class ChatSession {
     return workspace?.repositories !== undefined && workspace.commands?.available() === true;
   }
 
+  // --- Lot M2 (D-138): the mission ledger --------------------------------------------------------
+
+  /** The open conversation's missions (none for another conversation). */
+  private missionsOf(conversation: Conversation): Mission[] {
+    return this.missions.id === conversation.id ? this.missions.list : [];
+  }
+
+  /**
+   * Lot M3 (D-139): the engine's runs that stand after the mission's last change, as checks of the
+   * answer at `index`, only when it is the mission's newest answer (the one the engine checked).
+   */
+  private engineChecksOf(index: number): Check[] {
+    const answer = this.current.turns[index];
+    if (answer?.role !== "assistant" || answer.mission === undefined) {
+      return [];
+    }
+    const newer = this.current.turns
+      .slice(index + 1)
+      .some((turn) => turn.role === "assistant" && turn.mission === answer.mission);
+    const mission = this.missionsOf(this.current).find((each) => each.turn === answer.mission);
+    if (newer || mission === undefined) {
+      return [];
+    }
+    return engineChecks(mission, (command) => checkKindOf(command, this.projectScripts));
+  }
+
+  /** The conversation's missions become `list`, saved in the background after the saves before. */
+  private setMissions(conversation: Conversation, list: Mission[]): void {
+    this.missions = { id: conversation.id, list };
+    this.saveMissions(conversation.id, list);
+  }
+
+  /** Saves a conversation's missions in the background (`store.saveMission`, the only writer). */
+  private saveMissions(id: string, list: readonly Mission[]): void {
+    const copy = [...list];
+    const started = this.host.clock();
+    this.saving = this.saving
+      .then(() => this.host.store.saveMission?.(id, copy))
+      .catch((error: unknown) => this.storeFailed(error, PANEL.saveFailed, started));
+  }
+
+  /** One mission of the open conversation replaced by its new state. */
+  private putMission(conversation: Conversation, mission: Mission): void {
+    const list = this.missionsOf(conversation);
+    const index = list.findIndex((each) => each.id === mission.id);
+    this.setMissions(
+      conversation,
+      index < 0 ? [...list, mission] : list.map((each, at) => (at === index ? mission : each)),
+    );
+  }
+
+  /**
+   * A conversation's missions read back from the store: a mission whose answer was running when
+   * the window closed or reloaded ended with it, as its answer did (`stopped`).
+   */
+  private async loadMissions(conversation: Conversation): Promise<Mission[]> {
+    let saved: Mission[];
+    try {
+      saved = (await this.host.store.loadMission?.(conversation.id)) ?? [];
+    } catch {
+      saved = [];
+    }
+    return saved
+      .filter((mission) => conversation.turns[mission.turn]?.role === "user")
+      .map((mission) => (mission.state === "running" ? endMission(mission, true) : mission));
+  }
+
+  /** The newest mission, the one the card shows and the next messages may start. */
+  private newestMission(conversation: Conversation): Mission | undefined {
+    const list = this.missionsOf(conversation);
+    return list[list.length - 1];
+  }
+
+  /** The mission the open answer works on: the newest, while it runs. */
+  private runningMission(conversation: Conversation): Mission | undefined {
+    const mission = this.newestMission(conversation);
+    return mission?.state === "running" ? mission : undefined;
+  }
+
+  /** The plan's mission that Carry out starts: the newest, waiting, asked in Plan. */
+  private planMission(): Mission | undefined {
+    const mission = this.newestMission(this.current);
+    const asked = mission === undefined ? undefined : this.current.turns[mission.turn];
+    return mission?.state === "proposed" && asked?.role === "user" && asked.mode === "plan"
+      ? mission
+      : undefined;
+  }
+
+  /** The mission state for the system message of each step, within its share of the window. */
+  private missionPart(conversation: Conversation, model: string): string {
+    const mission = this.runningMission(conversation);
+    if (mission === undefined) {
+      return "";
+    }
+    const missing =
+      this.missionMissing?.id === mission.id ? this.missionMissing.files : new Set<string>();
+    const step = this.missionStep?.id === mission.id ? `\n\n${this.missionStep.text}` : "";
+    // Lot M4 (D-140): the requirement of this step, after the state and the test step's words.
+    const focus =
+      this.focus?.id === mission.id && this.focus.text !== "" ? `\n\n${this.focus.text}` : "";
+    return `\n\n${missionStateText(mission, missionLimitChars(this.windowOf(model), GUARD_CHARS_PER_TOKEN), missing)}${step}${focus}`;
+  }
+
+  /**
+   * Lot M3, step 0 (D-139): which of the running mission's files do not exist yet, read before
+   * each step, so that the mission state says to create them. What cannot be told is not said.
+   */
+  private async noteMissionFiles(conversation: Conversation): Promise<void> {
+    const mission = this.runningMission(conversation);
+    const workspace = this.host.workspace;
+    if (mission === undefined || workspace === undefined) {
+      this.missionMissing = undefined;
+      return;
+    }
+    const paths = [...new Set(mission.requirements.flatMap((requirement) => requirement.files))];
+    const known = await filesExist(workspace, paths);
+    this.missionMissing = {
+      id: mission.id,
+      files: new Set(paths.filter((path) => known.get(path) === false)),
+    };
+  }
+
+  /**
+   * Before the first step of a message: the mission it starts (Start, Carry out), the one it goes
+   * on with (Continue), or the one it asks for, listed by the decomposition request (one try, one
+   * retry on an answer that cannot be read, then one requirement holding the whole message). A
+   * message without the tools, or a question (no requirement), gets none. `end`: the list was
+   * stopped or refused, and the answer ends as that request did; `waits`: from three requirements
+   * outside Plan, the work waits for **Start**.
+   */
+  private async missionBefore(
+    options: ClientOptions,
+    conversation: Conversation,
+    text: string,
+    model: string,
+    mode: Mode,
+    controller: AbortController,
+  ): Promise<{ end?: ChatResult; waits?: true }> {
+    const turn = conversation.turns.length - 2;
+    const answer = pendingAnswer(conversation);
+    const starts = this.startsMission;
+    const skip = this.skipMission;
+    this.startsMission = undefined;
+    this.skipMission = false;
+    // Lot M4c (D-143): this message's model decides the switches of the work it starts.
+    const profile = this.profileFor(model);
+    if (starts !== undefined) {
+      const mission = this.missionsOf(conversation).find(
+        (each) => each.turn === starts && each.state === "proposed",
+      );
+      if (mission !== undefined) {
+        this.putMission(conversation, this.withProfile(approveMission(mission, turn), profile));
+        if (answer !== undefined) {
+          answer.mission = mission.turn;
+        }
+      }
+      return {};
+    }
+    if (skip) {
+      // Continue: the mission of the answer that stopped goes on, once more.
+      const mission = this.newestMission(conversation);
+      const before = conversation.turns[turn - 1];
+      if (
+        text === CONTINUE_TEXT &&
+        mission?.state === "stopped" &&
+        before?.role === "assistant" &&
+        before.mission === mission.turn
+      ) {
+        const resumed = { ...mission, state: "running" as const, attempts: mission.attempts + 1 };
+        this.putMission(conversation, this.withProfile(resumed, profile));
+        if (answer !== undefined) {
+          answer.mission = mission.turn;
+        }
+      }
+      return {};
+    }
+    if (
+      !this.offerMission ||
+      profile?.mission === false ||
+      !this.toolsFor(model) ||
+      this.roleToolsOf(conversation, model)?.length === 0
+    ) {
+      return {};
+    }
+    const sentences = splitRequest(text);
+    if (sentences.length === 0) {
+      return {};
+    }
+    const started = this.host.clock();
+    this.listing = true;
+    this.phase = "tool";
+    this.postState();
+    let retry: { answer: string; fault: DecompositionFault } | undefined;
+    let reading: DecompositionReading | undefined;
+    let last: ChatResult | undefined;
+    let tries = 0;
+    // Lot M3, step 0 (D-139): the lowest level the model's card offers; a refusal of the level
+    // sends the same try again without it, once.
+    let effort = lowestLevel(choosableLevels(this.reasoningCards.get(model)));
+    while (tries < MAX_DECOMPOSITION_TRIES) {
+      tries += 1;
+      let written = "";
+      const sentEffort = effort;
+      last = await this.send(
+        options,
+        decompositionBody(model, text, sentences, retry, sentEffort),
+        {
+          onFirstEvent: () => undefined,
+          onText: (delta) => {
+            written += delta;
+          },
+        },
+        controller.signal,
+        (record) => this.host.log(record),
+        () => this.host.clock(),
+      );
+      if (
+        sentEffort !== undefined &&
+        last.outcome === "failed" &&
+        last.code === "invalid_request" &&
+        !controller.signal.aborted
+      ) {
+        effort = undefined;
+        tries -= 1;
+        continue;
+      }
+      if (last.outcome !== "complete") {
+        break;
+      }
+      reading = readDecomposition(written, sentences.length);
+      if (reading.ok) {
+        break;
+      }
+      retry = { answer: written, fault: reading.fault };
+    }
+    this.listing = false;
+    this.phase = "reading";
+    // An engine that ends the list without an answer (a reasoning cut, an empty or failed answer)
+    // does not end the message: one requirement holds it, as for an answer that cannot be read.
+    // A Stop, a lost connection, the server's line or a licence still end it.
+    if (
+      last !== undefined &&
+      last.outcome !== "complete" &&
+      !(
+        last.outcome === "failed" &&
+        last.code !== undefined &&
+        RESENT_CODES.has(last.code) &&
+        !controller.signal.aborted
+      )
+    ) {
+      return { end: last };
+    }
+    const fallback = reading?.ok !== true;
+    const mission = newMission({
+      conversationId: conversation.id,
+      turn,
+      request: text,
+      sentences,
+      createdAt: started,
+      requirements: reading?.ok === true ? reading.requirements : [wholeRequest(text, sentences)],
+      plan: mode === "plan",
+      fallback,
+    });
+    this.host.log({
+      call: "mission",
+      durationMs: this.host.clock() - started,
+      requirements: mission?.requirements.length ?? 0,
+      attempts: tries,
+      ...(fallback ? { fallback: 1 } : {}),
+    });
+    if (mission === undefined) {
+      this.postState();
+      return {};
+    }
+    this.missionShown = undefined;
+    this.putMission(conversation, this.withProfile(mission, profile));
+    if (answer !== undefined) {
+      answer.mission = turn;
+    }
+    this.postState();
+    return mission.state === "proposed" && mode !== "plan" ? { waits: true } : {};
+  }
+
+  /** Lot M4c (D-143): the profile of a message's model, when the session reads profiles. */
+  private profileFor(model: string): ModelProfile | undefined {
+    return this.modelProfiles ? modelProfileOf(model) : undefined;
+  }
+
+  /** Lot M4c: the mission marked with the profile of its message's model (unchanged without one). */
+  private withProfile(mission: Mission, profile: ModelProfile | undefined): Mission {
+    return profile === undefined ? mission : { ...mission, profile: profile.name };
+  }
+
+  /** Lot M4c: the switches a mission's work runs under; without a profile, every switch is on. */
+  private switchesOf(mission: Mission | undefined): ModelProfile {
+    return PROFILES[mission?.profile ?? "full"];
+  }
+
+  /**
+   * When a mission's answer ended: a requirement whose named files an applied edit of the answer
+   * changed is `implemented` (done, not verified; lot M3's engine verified what its checks proved
+   * before this), and the mission is `done`, or `stopped` when the answer was stopped or failed.
+   * One log line of counts. Lot M3 (D-139): an answer outside the mission that changed files makes
+   * the newest mission's evidence older than the last edit (`verified` back to `implemented`).
+   */
+  private missionAfter(
+    conversation: Conversation,
+    ended: AssistantTurn | undefined,
+    outcome: ChatResult["outcome"],
+  ): void {
+    const mission = this.runningMission(conversation);
+    if (ended === undefined) {
+      return;
+    }
+    const calls = (ended.steps ?? []).flatMap((round) => round.calls);
+    if (mission === undefined) {
+      const newest = this.newestMission(conversation);
+      if (
+        newest !== undefined &&
+        changedPathsOf(calls).length > 0 &&
+        newest.requirements.some((requirement) => requirement.evidence.length > 0)
+      ) {
+        this.putMission(conversation, afterLaterEdits(newest));
+      }
+      return;
+    }
+    const after = endMission(
+      markImplemented(mission, changedPathsOf(calls)),
+      outcome !== "complete",
+    );
+    this.putMission(conversation, after);
+    const count = (state: string): number =>
+      after.requirements.filter((requirement) => requirement.state === state).length;
+    this.host.log({
+      call: "mission",
+      durationMs: 0,
+      requirements: after.requirements.length,
+      verified: count("verified"),
+      blocked: count("blocked"),
+      deferred: count("deferred"),
+      attempts: after.attempts,
+      // Lot M4 (D-140): the completion gate's verdict, once the orchestrated work reached it.
+      ...(after.gate === undefined ? {} : { gate: after.gate }),
+      // Lot M4c (D-143): the model profile the work ran under.
+      ...(after.profile === undefined ? {} : { profile: after.profile }),
+    });
+  }
+
+  // --- Lot M3 (D-139): the verification engine --------------------------------------------------
+
+  /**
+   * The agent loop of a running mission: its checks planned from the project's profile; the
+   * project's tests run once before the first change (the baseline); for the requirements whose
+   * plan holds "fails before, passes after", a test step first (only test files may change), its
+   * run, then the implementation (those tests may not change), the claims check of M1 on its end;
+   * then the mission's checks. Without a running mission, the loop of M1 as before.
+   */
+  private async loopWithMission(
+    conversation: Conversation,
+    mode: Mode,
+    signal: AbortSignal,
+    run: (maxSteps: number) => Promise<AgentEnd>,
+    continueFrom: (steps: number) => void,
+    model = "",
+  ): Promise<AgentEnd> {
+    const started = this.runningMission(conversation);
+    if (started === undefined) {
+      return this.loopWithClaims(conversation, mode, signal, run, continueFrom);
+    }
+    this.missionChanged = { id: started.id, files: [] };
+    this.lockedTried = new Set();
+    this.released = undefined;
+    this.definitionsTouched = touchedDefinitions(
+      changedPathsOf(
+        conversation.turns.flatMap((turn) =>
+          turn.role === "assistant" ? (turn.steps ?? []).flatMap((round) => round.calls) : [],
+        ),
+      ),
+    );
+    try {
+      const refusal = this.unattended(mode);
+      const profile = readProfile(await this.projectFacts());
+      const workspace = this.host.workspace;
+      const paths = [...new Set(started.requirements.flatMap((requirement) => requirement.files))];
+      const known =
+        workspace === undefined ? new Map<string, boolean>() : await filesExist(workspace, paths);
+      let mission = withPlans(
+        started,
+        profile,
+        (path) => known.get(path),
+        workspace?.problems !== undefined,
+      );
+      // Lot M4c (D-143 point 11): no test step when the model's profile turns it off.
+      if (!this.switchesOf(mission).testFirst) {
+        mission = withoutTestFirst(
+          mission,
+          mission.requirements.map((requirement) => requirement.id),
+        );
+      }
+      this.putMission(conversation, mission);
+      // The baseline: the project's tests before the first change, once per mission.
+      const tests = profileCommand(profile, "tests");
+      if (
+        refusal === undefined &&
+        tests !== undefined &&
+        mission.baseline === undefined &&
+        !signal.aborted
+      ) {
+        const ran = await this.runCheck(tests.command, profile, signal);
+        const baseline = runEvidence("command", ran, "tests");
+        this.logVerify(baseline, false);
+        mission = { ...this.missionNow(conversation, mission), baseline: [baseline] };
+        this.putMission(conversation, mission);
+      }
+      // A Stop during the baseline ends the message there: no step is sent after it.
+      if (signal.aborted) {
+        return {
+          outcome: "stopped",
+          last: { outcome: "stopped", phase: "answering", code: "cancelled", durationMs: 0 },
+          steps: 0,
+          stepLimit: false,
+          toolsRan: true,
+        };
+      }
+      // Lot M4 (D-140): two requirements or more, one at a time, each with its checks, the gate.
+      // Lot M4c (D-143): only when the model's profile allows it.
+      if (
+        this.offerOrchestrator &&
+        this.switchesOf(mission).orchestrator &&
+        isOrchestrated(mission)
+      ) {
+        return await this.orchestrate(
+          conversation,
+          mode,
+          signal,
+          run,
+          continueFrom,
+          model,
+          profile,
+          refusal,
+        );
+      }
+      // Fails before, passes after: the test step first.
+      const first = refusal === undefined ? testFirstRequirements(mission) : [];
+      let end: AgentEnd;
+      if (first.length > 0 && tests !== undefined && !signal.aborted) {
+        const ids = first.map((requirement) => requirement.id);
+        this.setStep(mission.id, { kind: "tests", requirements: ids });
+        const testEnd = await run(MAX_STEPS);
+        if (
+          testEnd.outcome !== "complete" ||
+          testEnd.stepLimit ||
+          testEnd.circles === true ||
+          signal.aborted
+        ) {
+          return testEnd;
+        }
+        const testFiles = testFilesOf(this.changedFiles(mission.id));
+        let text: string;
+        mission = this.missionNow(conversation, mission);
+        if (testFiles.length === 0) {
+          const at = this.nextEvidenceAt();
+          mission = withEvidence(withoutTestFirst(mission, ids), ids, {
+            kind: "test_first",
+            outcome: "not_run",
+            at,
+            afterLastEdit: true,
+            command: tests.command,
+            reason: NOT_RUN_REASONS.no_test_written,
+          });
+          this.setStep(mission.id, { kind: "work" });
+          text = NO_TEST_WRITTEN_TEXT;
+        } else {
+          const ran = await this.runCheck(tests.command, profile, signal);
+          const before = beforeEvidence(ran);
+          this.logVerify(before, true);
+          mission = withEvidence(withTestFiles(mission, ids, testFiles), ids, before);
+          const step: MissionStep = { kind: "implementation", requirements: ids, testFiles };
+          this.setStep(mission.id, step);
+          text = implementationText(before, step);
+        }
+        this.putMission(conversation, mission);
+        if (signal.aborted) {
+          return { ...testEnd, outcome: "stopped" };
+        }
+        // The editor's message, as a step with no call; the work goes on from there.
+        recordCalls(conversation, [], testEnd.last.reasoning, this.stepElapsed());
+        const answer = pendingAnswer(conversation);
+        const round = answer?.steps?.[answer.steps.length - 1];
+        if (round !== undefined) {
+          round.nextStep = text;
+        }
+        this.save(conversation);
+        continueFrom(testEnd.steps);
+        const rest = await this.loopWithClaims(
+          conversation,
+          mode,
+          signal,
+          run,
+          (steps) => continueFrom(testEnd.steps + steps),
+          MAX_STEPS - testEnd.steps,
+        );
+        end = {
+          ...rest,
+          steps: testEnd.steps + rest.steps,
+          toolsRan: testEnd.toolsRan || rest.toolsRan,
+        };
+      } else {
+        end = await this.loopWithClaims(conversation, mode, signal, run, continueFrom);
+      }
+      this.missionStep = undefined;
+      if (end.outcome === "complete" && !end.stepLimit && !signal.aborted) {
+        await this.checkMission(conversation, signal, profile, refusal);
+      }
+      return end;
+    } finally {
+      this.missionStep = undefined;
+      this.missionChanged = undefined;
+      this.checking = undefined;
+      this.focus = undefined;
+    }
+  }
+
+  // --- Lot M4 (D-140): the orchestrator and the completion gate ----------------------------------
+
+  /**
+   * The work of a running mission of two requirements or more, driven by `orchestrator.runMission`:
+   * each requirement's step in a focused request (its "fails before, passes after" when planned),
+   * then its checks; then every check once, the gate, and the final text, which the claims check
+   * of M1 reads. Returns the loop's end as one stretch of the answer.
+   */
+  private async orchestrate(
+    conversation: Conversation,
+    mode: Mode,
+    signal: AbortSignal,
+    run: (maxSteps: number) => Promise<AgentEnd>,
+    continueFrom: (steps: number) => void,
+    model: string,
+    profile: Profile,
+    refusal: UnattendedRefusal | undefined,
+  ): Promise<AgentEnd> {
+    const id = (this.runningMission(conversation) as Mission).id;
+    let steps = 0;
+    let previous: AgentEnd | undefined;
+    let opened = false;
+    let toolsRan = false;
+    this.missionEdits = 0;
+    this.checkedEdits = 0;
+    const mission = (): Mission =>
+      this.missionsOf(conversation).find((each) => each.id === id) as Mission;
+    const stretch = async (budget: number): Promise<AgentEnd> => {
+      continueFrom(steps);
+      const end = await run(Math.max(1, budget));
+      steps += end.steps;
+      toolsRan ||= end.toolsRan;
+      previous = end;
+      return end;
+    };
+    // The editor's message that opens a step, after the step before (a fresh window first when
+    // the answer's steps fill half of it).
+    const open = (text: string, focus: RoundFocus): void => {
+      const answer = pendingAnswer(conversation);
+      if (answer === undefined) {
+        return;
+      }
+      this.handOverIfFull(answer, model);
+      recordCalls(conversation, [], previous?.last.reasoning, this.stepElapsed());
+      const round = answer.steps?.[answer.steps.length - 1];
+      if (round !== undefined) {
+        round.nextStep = text;
+        round.focus = focus;
+      }
+      this.save(conversation);
+    };
+    const driver: MissionDriver<AgentEnd> = {
+      mission,
+      put: (changed) => this.putMission(conversation, changed),
+      aborted: () => signal.aborted,
+      work: async (requirement, ask, budget) => {
+        if (opened || ask.kind !== "first") {
+          open(askText(requirement, ask), {
+            kind: ask.kind === "first" ? "next" : ask.kind,
+            requirement: requirement.id,
+          });
+        }
+        opened = true;
+        const changed: string[] = [];
+        this.focus = { id, requirement: requirement.id, text: focusText(requirement), changed };
+        const tests = profileCommand(profile, "tests");
+        const testFirst =
+          (ask.kind === "first" || ask.kind === "next") &&
+          refusal === undefined &&
+          tests !== undefined &&
+          requirement.verification.some((kind) => kind.kind === "test_first") &&
+          !requirement.evidence.some((evidence) => evidence.stage === "before");
+        let end: AgentEnd;
+        if (testFirst) {
+          // Lot M3's "fails before, passes after", for this requirement alone.
+          const ids = [requirement.id];
+          const from = this.changedFiles(id).length;
+          this.setStep(id, { kind: "tests", requirements: ids });
+          const testEnd = await stretch(budget);
+          const said = this.focus?.finished;
+          if (
+            testEnd.outcome !== "complete" ||
+            testEnd.stepLimit ||
+            testEnd.circles === true ||
+            signal.aborted ||
+            said?.state === "blocked"
+          ) {
+            this.missionStep = undefined;
+            return { end: testEnd, ...(said === undefined ? {} : { finished: said }), changed };
+          }
+          this.focus = { id, requirement: requirement.id, text: focusText(requirement), changed };
+          const testFiles = testFilesOf(this.changedFiles(id).slice(from));
+          let current = mission();
+          let text: string;
+          if (testFiles.length === 0) {
+            current = withEvidence(withoutTestFirst(current, ids), ids, {
+              kind: "test_first",
+              outcome: "not_run",
+              at: this.nextEvidenceAt(),
+              afterLastEdit: true,
+              command: tests.command,
+              reason: NOT_RUN_REASONS.no_test_written,
+            });
+            this.setStep(id, { kind: "work" });
+            text = NO_TEST_WRITTEN_TEXT;
+          } else {
+            const ran = await this.runCheck(tests.command, profile, signal);
+            const before = beforeEvidence(ran);
+            this.logVerify(before, true);
+            current = withEvidence(withTestFiles(current, ids, testFiles), ids, before);
+            const step: MissionStep = { kind: "implementation", requirements: ids, testFiles };
+            this.setStep(id, step);
+            text = implementationText(before, step);
+          }
+          this.putMission(conversation, current);
+          if (signal.aborted) {
+            this.missionStep = undefined;
+            return { end: { ...testEnd, outcome: "stopped" }, changed };
+          }
+          recordCalls(conversation, [], testEnd.last.reasoning, this.stepElapsed());
+          const answer = pendingAnswer(conversation);
+          const round = answer?.steps?.[answer.steps.length - 1];
+          if (round !== undefined) {
+            round.nextStep = text;
+          }
+          this.save(conversation);
+          const rest = await stretch(budget - testEnd.steps);
+          end = {
+            ...rest,
+            steps: testEnd.steps + rest.steps,
+            toolsRan: testEnd.toolsRan || rest.toolsRan,
+          };
+        } else {
+          end = await stretch(budget);
+        }
+        this.missionStep = undefined;
+        const finished = this.focus?.finished;
+        return { end, ...(finished === undefined ? {} : { finished }), changed };
+      },
+      check: (requirement) =>
+        this.checkRequirement(conversation, signal, profile, refusal, requirement),
+      checkAll: () => this.checkMission(conversation, signal, profile, refusal),
+      summary: async (text, budget) => {
+        this.focus = { id, text: "", changed: [] };
+        this.missionStep = undefined;
+        open(text, { kind: "summary" });
+        continueFrom(steps);
+        const end = await this.loopWithClaims(
+          conversation,
+          mode,
+          signal,
+          run,
+          (more) => continueFrom(steps + more),
+          budget,
+        );
+        steps += end.steps;
+        toolsRan ||= end.toolsRan;
+        previous = end;
+        return end;
+      },
+    };
+    const ran = await runMission(driver);
+    this.focus = undefined;
+    this.missionStep = undefined;
+    const end: AgentEnd = ran.end ?? {
+      outcome: "stopped",
+      last: { outcome: "stopped", phase: "answering", code: "cancelled", durationMs: 0 },
+      steps: 0,
+      stepLimit: false,
+      toolsRan,
+    };
+    return {
+      ...end,
+      steps,
+      toolsRan: toolsRan || end.toolsRan,
+      ...(signal.aborted && end.outcome === "complete" ? { outcome: "stopped" as const } : {}),
+    };
+  }
+
+  /**
+   * Lot M4 (D-140): one requirement's checks after its step (the engine of M3, for its plan only):
+   * each of its commands once (not run, with the reason, when the guard says so), its files and
+   * the editor's problems; then the verdicts. The evidence of every requirement is older than the
+   * last edit once a file changed since the last check.
+   */
+  private async checkRequirement(
+    conversation: Conversation,
+    signal: AbortSignal,
+    profile: Profile,
+    refusal: UnattendedRefusal | undefined,
+    id: string,
+  ): Promise<void> {
+    const open = this.runningMission(conversation);
+    if (open === undefined) {
+      return;
+    }
+    const changed = this.changedFiles(open.id);
+    let mission = this.withReleased(
+      this.missionEdits !== this.checkedEdits ? afterLaterEdits(open) : open,
+    );
+    this.checkedEdits = this.missionEdits;
+    const requirement = mission.requirements.find((each) => each.id === id);
+    if (requirement === undefined || requirement.state === "deferred") {
+      return;
+    }
+    const testsChanged = testsChangedOf(changed);
+    const runs = new Map<string, CheckRun>();
+    for (const kind of requirement.verification) {
+      if ((kind.kind !== "command" && kind.kind !== "test_first") || signal.aborted) {
+        continue;
+      }
+      const started = this.host.clock();
+      let ran = runs.get(kind.command);
+      if (ran === undefined) {
+        ran =
+          refusal === undefined
+            ? await this.runCheck(kind.command, profile, signal)
+            : {
+                command: kind.command,
+                end: { kind: "not_run", reason: refusal },
+                output: "",
+                at: this.nextEvidenceAt(),
+              };
+        runs.set(kind.command, ran);
+      }
+      const evidence = runEvidence(
+        kind.kind,
+        ran,
+        kind.kind === "command" ? kind.check : "test_first",
+        { testsChanged },
+      );
+      mission = withEvidence(mission, [id], evidence);
+      this.logVerify(evidence, false, this.host.clock() - started);
+    }
+    if (signal.aborted) {
+      this.putMission(conversation, mission);
+      return;
+    }
+    const docsOnly = requirement.files.length > 0 && requirement.files.every(isDocPath);
+    if (profileCommand(profile, "tests") === undefined && !docsOnly) {
+      mission = withEvidence(
+        mission,
+        [id],
+        noRunEvidence("no_test_command", this.nextEvidenceAt()),
+      );
+    }
+    const workspace = this.host.workspace;
+    for (const kind of requirement.verification) {
+      if (kind.kind === "command" || kind.kind === "test_first") {
+        continue;
+      }
+      const exists =
+        kind.kind === "file_exists" && workspace !== undefined
+          ? (await filesExist(workspace, [kind.path])).get(kind.path)
+          : undefined;
+      const errors =
+        kind.kind === "problems_clean" ? await this.errorsIn(kind.paths, signal) : undefined;
+      const evidence = fileEvidence(
+        kind,
+        {
+          exists,
+          changed:
+            kind.kind === "file_changed" && changed.some((file) => samePath(file.path, kind.path)),
+          errors,
+        },
+        this.nextEvidenceAt(),
+      );
+      if (evidence !== undefined) {
+        mission = withEvidence(mission, [id], evidence);
+        this.logVerify(evidence, false);
+      }
+    }
+    // Lot M4c (D-143): verified only when the model's profile allows the word.
+    this.putMission(
+      conversation,
+      withVerdicts(mission, changed, this.switchesOf(mission).verified),
+    );
+  }
+
+  /**
+   * Lot M4 (D-140): a fresh window between two requirements, when the open answer's steps fill half
+   * of it: every step so far is handed over in one short text (P2w's `handOver`), and the mission
+   * state, in the system message, carries the ledger.
+   */
+  private handOverIfFull(answer: AssistantTurn, model: string): void {
+    const rounds = answer.steps ?? [];
+    const from = answer.stepsSummary?.rounds ?? 0;
+    if (rounds.length <= from) {
+      return;
+    }
+    const windowChars = this.windowOf(model) * GUARD_CHARS_PER_TOKEN;
+    const chars = JSON.stringify(rounds.slice(from)).length + answer.text.length;
+    if (!wantsFreshWindow(chars, windowChars)) {
+      return;
+    }
+    const share = Math.floor(windowChars / HANDOVER_SHARE);
+    answer.stepsSummary = { text: handOver(answer, rounds.length, share), rounds: rounds.length };
+  }
+
+  /** Lot M4 (D-140): a call of `finish_requirement` in a requirement's step. */
+  private finishRequirement(argumentsText: string): ToolOutcome {
+    const focus = this.focus;
+    if (focus?.requirement === undefined) {
+      return {
+        status: "failed",
+        result: NO_FOCUS_RESULT,
+        note: TOOL_NOTES.reason("unknown_tool"),
+        reason: "unknown_tool",
+      };
+    }
+    const read = readFinish(argumentsText, focus.requirement);
+    if (!read.ok) {
+      return {
+        status: "failed",
+        result: read.result,
+        note: TOOL_NOTES.reason("invalid_arguments"),
+        reason: "invalid_arguments",
+      };
+    }
+    focus.finished = read.finish;
+    return {
+      status: "done",
+      result: read.result,
+      note: REQUIREMENT_STATE_WORDS[read.finish.state],
+    };
+  }
+
+  /** The newest state of a mission of the open conversation (another may have been saved since). */
+  private missionNow(conversation: Conversation, mission: Mission): Mission {
+    return this.missionsOf(conversation).find((each) => each.id === mission.id) ?? mission;
+  }
+
+  /** The step of the mission's answer, and its instruction in the system message. */
+  private setStep(id: string, step: MissionStep): void {
+    this.missionStep = step.kind === "work" ? undefined : { id, step, text: stepText(step) };
+  }
+
+  /** Why the engine runs no command by itself in this message (`undefined`: it may). */
+  private unattended(mode: Mode): UnattendedRefusal | undefined {
+    const workspace = this.host.workspace;
+    return unattendedRefusal(
+      mode,
+      workspace?.availability() ?? "no_folder",
+      workspace?.commands?.available() === true,
+    );
+  }
+
+  /** The time of a new evidence: the clock, always later than the evidence before. */
+  private nextEvidenceAt(): number {
+    this.evidenceClock = Math.max(this.host.clock(), this.evidenceClock + 1);
+    return this.evidenceClock;
+  }
+
+  /** The files the open mission's work changed so far. */
+  private changedFiles(id: string): ChangedFile[] {
+    return this.missionChanged?.id === id ? this.missionChanged.files : [];
+  }
+
+  /** A change applied during a mission's answer, noted with the step it came in. */
+  private noteMissionChange(path: string, created: boolean): void {
+    if (this.missionChanged === undefined || path === "") {
+      return;
+    }
+    // Lot M4 (D-140): every change counts, for the requirement's step and for its checks.
+    this.missionEdits += 1;
+    this.focus?.changed.push(path);
+    const step =
+      this.missionStep?.id === this.missionChanged.id ? this.missionStep.step.kind : "work";
+    // Lot M4b (D-142): the requirement whose own step made the change, for its proof.
+    const requirement =
+      this.focus?.id === this.missionChanged.id ? this.focus.requirement : undefined;
+    const files = this.missionChanged.files;
+    const known = files.find(
+      (file) => samePath(file.path, path) && file.step === step && file.requirement === requirement,
+    );
+    if (known === undefined) {
+      files.push({ path, created, step, ...(requirement === undefined ? {} : { requirement }) });
+    }
+  }
+
+  /** Whether the step of the mission's answer refuses a change of `path`. */
+  private stepRefused(path: string): StepRefusal | undefined {
+    const open = this.missionStep;
+    if (open === undefined || this.missionChanged?.id !== open.id) {
+      return undefined;
+    }
+    const refusal = stepRefusal(open.step, path);
+    // Lot M4 (D-140, found by M3's measure): a test written first may be wrong (another test
+    // runner, a wrong expectation), and a model that cannot correct it gives the work up. The first
+    // change is refused; asked again, it is applied, and those tests no longer prove anything.
+    if (refusal === "tests_locked" && open.step.kind === "implementation") {
+      const key = `${open.id}\n${plainPath(path)}`;
+      if (!this.lockedTried.has(key)) {
+        this.lockedTried.add(key);
+        return refusal;
+      }
+      const step = open.step;
+      open.step = { ...step, testFiles: step.testFiles.filter((file) => !samePath(file, path)) };
+      if (this.released?.id !== open.id) {
+        this.released = { id: open.id, requirements: new Set() };
+      }
+      step.requirements.forEach((id) => this.released?.requirements.add(id));
+      return undefined;
+    }
+    return refusal;
+  }
+
+  /** The mission with the proof of "fails before" dropped where its tests were changed after. */
+  private withReleased(mission: Mission): Mission {
+    const released = this.released;
+    if (released === undefined || released.id !== mission.id) {
+      return mission;
+    }
+    this.released = undefined;
+    return withoutTestFirst(mission, [...released.requirements]);
+  }
+
+  /**
+   * What the project's profile is read from, at the first folder's root: the profile files, the
+   * lock files, and where Python test files are. What cannot be read is absent.
+   */
+  private async projectFacts(): Promise<ProjectFacts> {
+    const workspace = this.host.workspace;
+    const root = workspace?.roots()[0];
+    const python = (this.host.platform ?? process.platform) === "win32" ? "python" : "python3";
+    const files = new Map<string, string>();
+    const marks = new Set<string>();
+    if (workspace === undefined || root === undefined || workspace.availability() !== "on") {
+      return { files, marks, python };
+    }
+    for (const name of PROFILE_FILES) {
+      try {
+        const target = await resolvePath(workspace.fs, [root], name);
+        files.set(name, (await readWorkspaceText(workspace.fs, target.absolute)).text);
+      } catch {
+        // Absent or unreadable: no command from it.
+      }
+    }
+    for (const name of PROFILE_MARKS) {
+      try {
+        const target = await resolvePath(workspace.fs, [root], name);
+        await workspace.fs.stat(target.absolute);
+        marks.add(name);
+      } catch {
+        // Absent.
+      }
+    }
+    const pythonTest = (name: string): boolean => /^test_.+\.py$|_test\.py$/.test(name);
+    let pythonTests: ProjectFacts["pythonTests"];
+    for (const folder of ["tests", "test"] as const) {
+      try {
+        const target = await resolvePath(workspace.fs, [root], folder);
+        const entries = await workspace.fs.readDir(target.absolute);
+        if (entries.some((entry) => entry.kind === "file" && pythonTest(entry.name))) {
+          pythonTests = folder;
+          break;
+        }
+      } catch {
+        // Absent.
+      }
+    }
+    if (pythonTests === undefined) {
+      try {
+        const entries = await workspace.fs.readDir(root);
+        if (entries.some((entry) => entry.kind === "file" && pythonTest(entry.name))) {
+          pythonTests = "root";
+        }
+      } catch {
+        // Unreadable.
+      }
+    }
+    return { files, marks, python, ...(pythonTests === undefined ? {} : { pythonTests }) };
+  }
+
+  /**
+   * One check of the profile, run without a click: in the first folder, through the window's
+   * terminal, after the other commands of the window, bounded by `commandLimitMs`. It never runs
+   * when its definition changed since the mission's start, or when the command rules of a listed
+   * command in Auto would ask or refuse it; then it is `not_run` with its reason.
+   */
+  private async runCheck(command: string, start: Profile, signal: AbortSignal): Promise<CheckRun> {
+    const workspace = this.host.workspace;
+    const runner = workspace?.commands;
+    const roots = workspace?.roots() ?? [];
+    const folder = roots[0];
+    const notRun = (reason: keyof typeof NOT_RUN_REASONS): CheckRun => ({
+      command,
+      end: { kind: "not_run", reason },
+      output: "",
+      at: this.nextEvidenceAt(),
+    });
+    if (workspace === undefined || runner === undefined || folder === undefined) {
+      return notRun("no_terminal");
+    }
+    if (!runner.available()) {
+      return notRun("no_terminal");
+    }
+    if (workspace.availability() !== "on") {
+      return notRun("untrusted");
+    }
+    const source = start.commands.find((each) => each.command === command)?.source;
+    if (
+      (source !== undefined && this.definitionsTouched.has(source)) ||
+      definitionChanged(start, readProfile(await this.projectFacts()), command)
+    ) {
+      return notRun("definition_changed");
+    }
+    const windowsShell = runner.windowsShell?.();
+    const judged = judgeCommand(command, {
+      mode: "auto",
+      allowList: [command],
+      roots,
+      posixShell: runner.posixShell(),
+      ...(windowsShell === undefined ? {} : { windowsShell }),
+    });
+    if (judged.verdict !== "allowed") {
+      return notRun("refused");
+    }
+    const release = await this.commandTurns.take(signal);
+    if (release === undefined) {
+      return {
+        command,
+        end: { kind: "stopped", ended: true },
+        output: "",
+        at: this.nextEvidenceAt(),
+      };
+    }
+    this.checking = command;
+    this.phase = "tool";
+    this.postState();
+    try {
+      const keeper = new OutputKeeper();
+      let running: RunningCommand | undefined;
+      try {
+        running = await runner.start(command, folder, (piece) => keeper.add(piece), signal);
+      } catch {
+        running = undefined;
+      }
+      if (running === undefined) {
+        return signal.aborted
+          ? {
+              command,
+              end: { kind: "stopped", ended: true },
+              output: "",
+              at: this.nextEvidenceAt(),
+            }
+          : notRun("no_terminal");
+      }
+      const said = await this.followHook(running, signal, this.commandLimitMs);
+      const end = windowsShell === "powershell" ? powershellEnd(said, command, keeper) : said;
+      const parts = keeper.parts();
+      return {
+        command,
+        end,
+        output: cleanOutput(parts.end === "" ? parts.start : parts.end),
+        at: this.nextEvidenceAt(),
+      };
+    } finally {
+      this.checking = undefined;
+      release();
+    }
+  }
+
+  /** `call=verify`: one check's kind and outcome, never its command or its output. */
+  private logVerify(evidence: Evidence, before: boolean, durationMs = 0): void {
+    this.host.log({
+      call: "verify",
+      durationMs,
+      kind: evidence.kind,
+      outcome: evidence.outcome,
+      ...(evidence.exit === undefined ? {} : { exit: evidence.exit }),
+      ...(before ? { before: 1 } : {}),
+    });
+  }
+
+  /**
+   * The mission's checks once its work ended: every planned command once (not run, with the reason,
+   * when the guard says so), the files and the editor's problems, the changed tests and the files
+   * changed outside the mission; then the verdicts (`verified` only here).
+   */
+  private async checkMission(
+    conversation: Conversation,
+    signal: AbortSignal,
+    profile: Profile,
+    refusal: UnattendedRefusal | undefined,
+  ): Promise<void> {
+    const open = this.runningMission(conversation);
+    if (open === undefined) {
+      return;
+    }
+    const changed = this.changedFiles(open.id);
+    // What was shown before this work no longer holds for the files it changed.
+    let mission = this.withReleased(changed.length > 0 ? afterLaterEdits(open) : open);
+    const testsChanged = testsChangedOf(changed);
+    for (const command of plannedCommands(mission)) {
+      if (signal.aborted) {
+        break;
+      }
+      const started = this.host.clock();
+      const ran: CheckRun =
+        refusal === undefined
+          ? await this.runCheck(command, profile, signal)
+          : {
+              command,
+              end: { kind: "not_run", reason: refusal },
+              output: "",
+              at: this.nextEvidenceAt(),
+            };
+      const targets = plannedFor(mission, command);
+      for (const target of targets) {
+        const evidence = runEvidence(target.kind, ran, target.check, { testsChanged });
+        mission = withEvidence(mission, [target.id], evidence);
+      }
+      const first = targets[0];
+      const shown = runEvidence(first?.kind ?? "command", ran, first?.check ?? "tests");
+      this.logVerify(shown, false, this.host.clock() - started);
+    }
+    if (signal.aborted) {
+      this.putMission(conversation, mission);
+      return;
+    }
+    // No test command: a requirement of code cannot be checked by running it.
+    if (profileCommand(profile, "tests") === undefined) {
+      const at = this.nextEvidenceAt();
+      for (const requirement of mission.requirements) {
+        const docsOnly = requirement.files.length > 0 && requirement.files.every(isDocPath);
+        if (requirement.state !== "deferred" && !docsOnly) {
+          mission = withEvidence(mission, [requirement.id], noRunEvidence("no_test_command", at));
+        }
+      }
+    }
+    // The files and the editor's problems.
+    const workspace = this.host.workspace;
+    const filePaths = mission.requirements.flatMap((requirement) =>
+      requirement.verification.flatMap((kind) => (kind.kind === "file_exists" ? [kind.path] : [])),
+    );
+    const exists =
+      workspace === undefined ? new Map<string, boolean>() : await filesExist(workspace, filePaths);
+    for (const requirement of mission.requirements) {
+      if (requirement.state === "deferred") {
+        continue;
+      }
+      for (const kind of requirement.verification) {
+        const at = this.nextEvidenceAt();
+        const errors =
+          kind.kind === "problems_clean" ? await this.errorsIn(kind.paths, signal) : undefined;
+        const evidence = fileEvidence(
+          kind,
+          {
+            exists: kind.kind === "file_exists" ? exists.get(kind.path) : undefined,
+            changed:
+              kind.kind === "file_changed" &&
+              changed.some((file) => samePath(file.path, kind.path)),
+            errors,
+          },
+          at,
+        );
+        if (evidence !== undefined) {
+          mission = withEvidence(mission, [requirement.id], evidence);
+          this.logVerify(evidence, false);
+        }
+      }
+    }
+    const outside = outsideOf(mission, changed);
+    if (outside.length > 0) {
+      mission = { ...mission, outside };
+    } else if (mission.outside !== undefined) {
+      mission = { ...mission };
+      delete mission.outside;
+    }
+    // Lot M4c (D-143): verified only when the model's profile allows the word.
+    this.putMission(
+      conversation,
+      withVerdicts(mission, changed, this.switchesOf(mission).verified),
+    );
+  }
+
+  /**
+   * The errors the editor reports in these files, after a short wait for its report; `undefined`
+   * when it cannot be told (no problems, a file it has not checked, a path outside the folders).
+   */
+  private async errorsIn(
+    paths: readonly string[],
+    signal: AbortSignal,
+  ): Promise<number | undefined> {
+    const workspace = this.host.workspace;
+    const problems = workspace?.problems;
+    if (workspace === undefined || problems === undefined) {
+      return undefined;
+    }
+    let errors = 0;
+    const checked = new Set(problems.checked());
+    for (const path of paths) {
+      let absolute: string;
+      try {
+        absolute = (await resolvePath(workspace.fs, workspace.roots(), path)).absolute;
+      } catch {
+        return undefined;
+      }
+      if (!checked.has(absolute)) {
+        return undefined;
+      }
+      await problems.nextReport(absolute, PROBLEMS_SETTLE_MS, PROBLEMS_WAIT_MS, signal);
+      errors += problems.ofFile(absolute).filter((problem) => problem.severity === "error").length;
+    }
+    return errors;
+  }
+
+  /** The ledger's document key: one per mission. */
+  private ledgerKey(mission: Mission): string {
+    return ledgerKey(mission.id);
+  }
+
+  /** What the user left in the mission's document, taken into the ledger (and kept as decisions). */
+  private takeLedgerEdit(conversation: Conversation, mission: Mission): Mission {
+    const edit = this.host.workspace?.plans?.read(this.ledgerKey(mission));
+    if (edit === undefined) {
+      return mission;
+    }
+    const original = ledgerDocument(mission, LEDGER_DOCUMENT);
+    if (edit.text === original && edit.comments.length === 0) {
+      return mission;
+    }
+    const changed = readLedgerEdit(mission, edit.text, edit.comments, this.host.clock());
+    this.putMission(conversation, changed);
+    return changed;
+  }
+
+  /** A click on the mission card, while nothing runs; a click on an older card changes nothing. */
+  private async missionClick(
+    message: Extract<
+      WebviewMessage,
+      { type: "missionApprove" | "missionEdit" | "missionDefer" | "missionShow" | "missionCover" }
+    >,
+  ): Promise<void> {
+    const conversation = this.current;
+    const mission = this.newestMission(conversation);
+    if (mission === undefined || mission.turn !== message.turn) {
+      this.postState();
+      return;
+    }
+    if (message.type === "missionShow") {
+      // The details of one requirement at a time; the same click hides them.
+      this.missionShown =
+        this.missionShown === message.requirement ? undefined : message.requirement;
+      this.postState();
+      return;
+    }
+    if (this.busy || this.acting) {
+      this.postState();
+      return;
+    }
+    const now = this.host.clock();
+    if (message.type === "missionApprove") {
+      if (mission.state !== "proposed" || this.planMission() !== undefined) {
+        this.postState();
+        return;
+      }
+      const taken = this.takeLedgerEdit(conversation, mission);
+      await this.host.workspace?.plans?.close(this.ledgerKey(taken)).catch(() => undefined);
+      this.startsMission = taken.turn;
+      await this.sendMessage(MISSION_START_TEXT);
+      this.startsMission = undefined;
+      return;
+    }
+    if (message.type === "missionEdit") {
+      const plans = this.host.workspace?.plans;
+      if (mission.state !== "proposed" || plans === undefined) {
+        this.postState();
+        return;
+      }
+      const key = this.ledgerKey(mission);
+      const text = plans.read(key)?.text ?? ledgerDocument(mission, LEDGER_DOCUMENT);
+      await plans
+        .show(key, text, () => {
+          if (conversation === this.current) {
+            this.postState();
+          }
+        })
+        .catch(() => undefined);
+      this.postState();
+      return;
+    }
+    const change =
+      message.type === "missionDefer"
+        ? deferRequirement(mission, message.requirement, now, MISSION_PANEL.missionDeferredNote)
+        : coverSentence(mission, message.sentence, now);
+    if (change.ok) {
+      this.putMission(conversation, change.mission);
+    }
+    this.postState();
+  }
+
+  /**
+   * The card of the open conversation's newest mission, under the newest answer that worked on it
+   * (or listed it); every text the panel's own.
+   */
+  private missionView(): ViewMission | undefined {
+    const conversation = this.current;
+    const mission = this.newestMission(conversation);
+    if (mission === undefined) {
+      return undefined;
+    }
+    let under = -1;
+    conversation.turns.forEach((turn, index) => {
+      if (turn.role === "assistant" && turn.mission === mission.turn) {
+        under = index;
+      }
+    });
+    if (under < 0) {
+      return undefined;
+    }
+    const idle = !this.busy && !this.acting;
+    const plan = this.planMission() !== undefined;
+    const waiting = mission.state === "proposed";
+    const count = (state: string): number =>
+      mission.requirements.filter((requirement) => requirement.state === state).length;
+    const note = waiting
+      ? plan
+        ? MISSION_PANEL.missionWaitingPlan
+        : MISSION_PANEL.missionWaiting
+      : mission.state === "running"
+        ? MISSION_PANEL.missionRunning
+        : mission.state === "stopped"
+          ? MISSION_PANEL.missionStopped
+          : // Lot M4c (D-143): a model whose profile keeps verified from it.
+            this.switchesOf(mission).verified
+            ? MISSION_PANEL.missionDone
+            : PROFILE_PANEL.missionDoneCareful;
+    const open = mission.state !== "done" && mission.state !== "stopped";
+    const careful = !this.switchesOf(mission).verified;
+    const view: ViewMission = {
+      turn: under,
+      request: mission.turn,
+      state: mission.state,
+      line: describeMission({
+        requirements: mission.requirements.length,
+        implemented: count("implemented"),
+        verified: count("verified"),
+        deferred: count("deferred"),
+        blocked: count("blocked"),
+      }),
+      note: mission.fallback === true ? `${MISSION_PANEL.missionFallback} ${note}` : note,
+      requirements: mission.requirements.map((requirement) => ({
+        id: requirement.id,
+        text: requirement.text,
+        state: requirement.state,
+        stateText: REQUIREMENT_STATE_WORDS[requirement.state],
+        ...(requirement.priority === "should" ? { optional: true as const } : {}),
+        ...(requirement.dependsOn.length > 0 ? { after: [...requirement.dependsOn] } : {}),
+        ...(requirement.note === undefined ? {} : { note: requirement.note }),
+        ...(idle && open && requirement.state !== "deferred" && requirement.state !== "verified"
+          ? { defer: true as const }
+          : {}),
+        // Lot M3 (D-139): one check always in sight (Details keeps them all).
+        ...(() => {
+          // Lot M4b (D-142): done with every check passed, no proof of its own: the passed run
+          // is shown, and the line says why it is not verified.
+          const unproven = unprovenOf(requirement);
+          const shown = shownEvidence(
+            requirement.evidence,
+            requirement.state === "verified" || unproven !== undefined,
+          );
+          // Lot M4c (D-143): a model whose profile keeps verified from it says so instead.
+          const why =
+            unproven === "suite_only"
+              ? `. ${careful ? PROFILE_PANEL.notForThisModel : VERIFY_PANEL.suiteOnly}`
+              : unproven === "docs_only"
+                ? `. ${VERIFY_PANEL.docsOnly}`
+                : "";
+          return shown === undefined
+            ? {}
+            : { check: `${VERIFY_PANEL.lastCheck} ${evidenceLine(shown)}${why}` };
+        })(),
+        // Lot M4 (D-140): a step that changed only another requirement's files.
+        ...(requirement.offTopic === undefined || requirement.offTopic.length === 0
+          ? {}
+          : {
+              offTopic: ORCHESTRATOR_PANEL.offTopic.replace(
+                "{ids}",
+                requirement.offTopic.join(", "),
+              ),
+            }),
+        ...(this.missionShown === requirement.id
+          ? {
+              shown: {
+                doneWhen: [...requirement.acceptance],
+                files: [...requirement.files],
+                checks: requirement.evidence.map(evidenceLine),
+              },
+            }
+          : {}),
+      })),
+    };
+    if (idle && waiting && !plan) {
+      view.start = true;
+      if (this.host.workspace?.plans !== undefined) {
+        view.edit = true;
+      }
+    }
+    const uncovered = uncoveredSentences(mission);
+    if (uncovered.length > 0) {
+      view.uncovered = uncovered.map((index) => ({
+        index,
+        text: mission.sentences[index] ?? "",
+        ...(idle && open ? { cover: true as const } : {}),
+      }));
+    }
+    // Lot M3 (D-139): what the engine says of the whole mission.
+    const facts = missionFacts(mission);
+    const lines: string[] = [];
+    if (facts.noTestCommand) {
+      lines.push(VERIFY_PANEL.noTestCommand);
+    }
+    if (facts.baseline !== undefined) {
+      lines.push(`${VERIFY_PANEL.baseline} ${evidenceLine(facts.baseline)}`);
+    }
+    if (facts.regression.kind === "regression" && facts.baseline?.command !== undefined) {
+      lines.push(`${VERIFY_PANEL.regression} ${facts.baseline.command}`);
+    } else if (facts.regression.kind === "already_failed") {
+      lines.push(
+        facts.regression.more
+          ? `${VERIFY_PANEL.alreadyFailed} ${VERIFY_PANEL.moreFailures}`
+          : VERIFY_PANEL.alreadyFailed,
+      );
+    }
+    if (facts.outside.length > 0) {
+      lines.push(`${VERIFY_PANEL.outside} ${facts.outside.join(", ")}`);
+    }
+    if (lines.length > 0) {
+      view.facts = lines;
+    }
+    // Lot M4 (D-140): the completion gate's verdict, once the orchestrated work ended.
+    if (mission.gate !== undefined) {
+      view.gate = describeGate(mission.gate);
+    }
+    return view;
+  }
+
   /** Lot P9a (D-128): the folders of a window of several, after the prompt; empty for one. */
   private foldersPart(): string {
     const said = foldersPrompt(this.host.workspace?.roots() ?? []);
@@ -5431,6 +7149,8 @@ export class ChatSession {
       this.model,
     );
     this.checkpoints = { id: this.current.id, edits: [] };
+    this.missions = { id: this.current.id, list: [] };
+    this.missionShown = undefined;
     this.files = [];
     this.filesTicket += 1;
     this.pendingNotes = undefined;
@@ -5506,6 +7226,8 @@ export class ChatSession {
     const images = await this.loadImages(loaded);
     // Lot P2k: its checkpoints, so that Undo and the rewind work after a reload.
     const edits = await this.loadCheckpoints(loaded);
+    // Lot M2 (D-138): its missions, so that the card and the work go on after a reload.
+    const missions = await this.loadMissions(loaded);
     if (this.busy || this.acting) {
       return;
     }
@@ -5513,9 +7235,11 @@ export class ChatSession {
     if (loaded.id !== this.current.id) {
       this.pending = [];
       this.pendingNotes = undefined;
+      this.missionShown = undefined;
     }
     this.current = loaded;
     this.useCheckpoints(loaded, edits);
+    this.missions = { id: loaded.id, list: missions };
     this.notice = undefined;
     // Lot P2t, as the reference resumes a conversation: the setting, else the last pick, else
     // Plan when its last message was in Plan, else Manual.
@@ -5681,6 +7405,14 @@ export class ChatSession {
     }
     round.joined = queuedText(queue);
     delete conversation.queued;
+    // Lot M4 (D-140): a message sent during an orchestrated mission's work joins it as a decision.
+    const mission = this.offerOrchestrator ? this.runningMission(conversation) : undefined;
+    if (mission !== undefined) {
+      this.putMission(
+        conversation,
+        withDecision(mission, { kind: "message", at: this.host.clock(), text: round.joined }),
+      );
+    }
     this.host.log({ call: "queue", durationMs: 0, joined: queue.length });
     this.save(conversation);
   }
@@ -5976,8 +7708,30 @@ export class ChatSession {
     let phase: ChatResult["phase"];
     let stepLimit = false;
     let circles = false;
-    // Lot P3: a role that allows none of the mode's tools is a plain chat, with its instructions.
-    if (!this.toolsFor(model) || this.roleToolsOf(conversation, model)?.length === 0) {
+    // Lot M2 (D-138): the mission of this message, before any step: listed, started or resumed.
+    const listed = await this.missionBefore(
+      resolved.options,
+      conversation,
+      text,
+      model,
+      mode,
+      controller,
+    );
+    if (listed.end !== undefined) {
+      // The list was stopped, or the server refused it: the answer ends as that request did.
+      result = listed.end;
+      outcome = result.outcome;
+      phase = result.phase;
+    } else if (listed.waits === true) {
+      // From three requirements the work waits for Start; the answer says so in plain words.
+      if (answer !== undefined) {
+        answer.text = MISSION_WAITING_TEXT;
+      }
+      result = { outcome: "complete", phase: "answering", durationMs: 0 };
+      outcome = result.outcome;
+      phase = result.phase;
+    } else if (!this.toolsFor(model) || this.roleToolsOf(conversation, model)?.length === 0) {
+      // Lot P3: a role that allows none of the mode's tools is a plain chat, with its instructions.
       result = await this.sendStep(resolved.options, conversation, answer, model, controller);
       outcome = result.outcome;
       phase = result.phase;
@@ -6023,6 +7777,8 @@ export class ChatSession {
       },
       this.host.clock(),
     );
+    // Lot M2: what the panel can tell of the mission once its answer ended.
+    this.missionAfter(conversation, ending, outcome);
     this.liveReasoning = "";
     this.phase = "idle";
     this.since = undefined;
@@ -6543,8 +8299,14 @@ export class ChatSession {
     // with a role (no role word names them).
     const foreign = this.foreignOffer(conversation, mode);
     this.foreignOffers = foreign;
+    // Lot M4 (D-140): `finish_requirement`, last, only inside a requirement's step of a mission
+    // (whatever the role: a role never removes it there).
+    const finish: readonly object[] =
+      this.focus?.requirement !== undefined ? [FINISH_REQUIREMENT_DEFINITION] : [];
     const sent: readonly object[] =
-      foreign.length === 0 ? tools : [...tools, ...foreign.map((offer) => offer.definition)];
+      foreign.length === 0 && finish.length === 0
+        ? tools
+        : [...tools, ...foreign.map((offer) => offer.definition), ...finish];
     const system = withRole(
       // Lot P8g (D-102): the user's rules before the project's, which win.
       withRules(
@@ -6575,7 +8337,10 @@ export class ChatSession {
             tools.some((tool) => tool.function.name === READ_WEB_PAGE),
           ) +
           (foreign.length === 0 ? "" : ` ${FOREIGN_TOOLS_PROMPT}`) +
-          this.foldersPart(),
+          this.foldersPart() +
+          // Lot M2 (D-138): the mission state, in every step (a correction step too), from the
+          // ledger only: a summary or a hand-over of the steps never carries it, so never loses it.
+          this.missionPart(conversation, model),
         this.userRules,
         memory,
       ),
@@ -7597,90 +9362,102 @@ export class ChatSession {
             lastAsked?.role === "user" ? lastAsked.text : "",
             this.tableLanguage,
           );
-    return runAgent(
-      {
-        send: async (step) => {
-          // Lot P7l (D-120): the step's hooks run once its calls ended, before the next request,
-          // so that the model reads their line in the result of the step's last edit.
-          if (step > 1) {
-            await hooksAfterStep();
-          }
-          // Lot P4d (D-068): the messages queued while the step's tools ran join the answer now,
-          // after their results, before the next request (the reference's rule).
-          if (step > 1) {
-            this.joinQueued(conversation, answer);
-          }
-          if (step > 1) {
-            this.phase = "reading";
-            this.since = this.host.clock();
-            this.beginStep();
-            this.postState();
-          }
-          return this.sendStep(options, conversation, answer, model, controller, step);
-        },
-        recordCalls: (calls, reasoning) => {
-          this.clearTimers();
-          current = recordCalls(conversation, calls, reasoning, this.stepElapsed());
-          this.liveReasoning = "";
-          this.save(conversation);
-        },
-        runCall: async (call: RawToolCall): Promise<ToolOutcome> => {
-          this.phase = "tool";
+    // Lot M1 (D-137): the steps of the answer before the correction step, so the count goes on.
+    let offset = 0;
+    const driver: AgentDriver = {
+      send: async (given) => {
+        const step = given + offset;
+        // Lot P7l (D-120): the step's hooks run once its calls ended, before the next request,
+        // so that the model reads their line in the result of the step's last edit.
+        if (step > 1) {
+          await hooksAfterStep();
+        }
+        // Lot P4d (D-068): the messages queued while the step's tools ran join the answer now,
+        // after their results, before the next request (the reference's rule).
+        if (step > 1) {
+          this.joinQueued(conversation, answer);
+        }
+        if (step > 1) {
+          this.phase = "reading";
+          this.since = this.host.clock();
+          this.beginStep();
           this.postState();
-          const started = this.host.clock();
-          const waitedBefore = this.waited;
-          // Lot P2d: the calls of one step share a part of the window, and at most
-          // `MAX_CALLS_PER_STEP` of them run; the model makes the others in its next step.
-          const position = current.filter((step) => step.status !== undefined).length;
-          // Lot P2w: a call out of proportion with the window is refused before it runs.
-          const bound = this.oversized(model, call);
-          // Lot P7j (D-115): a tool of another program the request offered; any other name so
-          // shaped is an unknown tool.
-          const foreign = isForeignName(call.name)
-            ? this.foreignOffers.find((offer) => offer.name === call.name)
-            : undefined;
-          // Lot P5b: what `read_file` reads is noted, so that a file changed since is known.
-          const noting = Object.assign(Object.create(workspace.fs) as WorkspaceFs, {
-            readFile: async (target: string): Promise<Uint8Array> => {
-              const bytes = await workspace.fs.readFile(target);
-              this.knownFiles.set(`${conversation.id}\n${target}`, digestOfBytes(bytes));
-              return bytes;
-            },
-          });
-          const outcome: ToolOutcome =
-            position >= MAX_CALLS_PER_STEP
+        }
+        // Lot M3, step 0 (D-139): the mission state says which of its files are still to create.
+        await this.noteMissionFiles(conversation);
+        return this.sendStep(options, conversation, answer, model, controller, step);
+      },
+      recordCalls: (calls, reasoning) => {
+        this.clearTimers();
+        current = recordCalls(conversation, calls, reasoning, this.stepElapsed());
+        this.liveReasoning = "";
+        this.save(conversation);
+      },
+      runCall: async (call: RawToolCall): Promise<ToolOutcome> => {
+        this.phase = "tool";
+        this.postState();
+        const started = this.host.clock();
+        const waitedBefore = this.waited;
+        // Lot P2d: the calls of one step share a part of the window, and at most
+        // `MAX_CALLS_PER_STEP` of them run; the model makes the others in its next step.
+        const position = current.filter((step) => step.status !== undefined).length;
+        // Lot P2w: a call out of proportion with the window is refused before it runs.
+        const bound = this.oversized(model, call);
+        // Lot P7j (D-115): a tool of another program the request offered; any other name so
+        // shaped is an unknown tool.
+        const foreign = isForeignName(call.name)
+          ? this.foreignOffers.find((offer) => offer.name === call.name)
+          : undefined;
+        // Lot P5b: what `read_file` reads is noted, so that a file changed since is known.
+        const noting = Object.assign(Object.create(workspace.fs) as WorkspaceFs, {
+          readFile: async (target: string): Promise<Uint8Array> => {
+            const bytes = await workspace.fs.readFile(target);
+            this.knownFiles.set(`${conversation.id}\n${target}`, digestOfBytes(bytes));
+            return bytes;
+          },
+        });
+        const outcome: ToolOutcome =
+          position >= MAX_CALLS_PER_STEP
+            ? {
+                status: "failed",
+                result: tooManyCallsResult(MAX_CALLS_PER_STEP),
+                note: TOOL_NOTES.reason("too_many_calls"),
+                reason: "too_many_calls",
+              }
+            : bound !== undefined
               ? {
                   status: "failed",
-                  result: tooManyCallsResult(MAX_CALLS_PER_STEP),
-                  note: TOOL_NOTES.reason("too_many_calls"),
-                  reason: "too_many_calls",
+                  result: oversizedCallResult(call.name, call.arguments.length, bound),
+                  note: TOOL_NOTES.reason("call_too_large"),
+                  reason: "call_too_large",
                 }
-              : bound !== undefined
+              : // Lot M4: a requirement may be finished alike in each of its attempts.
+                call.name !== FINISH_REQUIREMENT && timesCalled(answer, call) >= REPEAT_LIMIT
                 ? {
                     status: "failed",
-                    result: oversizedCallResult(call.name, call.arguments.length, bound),
-                    note: TOOL_NOTES.reason("call_too_large"),
-                    reason: "call_too_large",
+                    result: REPEATED_RESULT,
+                    note: TOOL_NOTES.reason("repeated_call"),
+                    reason: "repeated_call",
                   }
-                : timesCalled(answer, call) >= REPEAT_LIMIT
-                  ? {
-                      status: "failed",
-                      result: REPEATED_RESULT,
-                      note: TOOL_NOTES.reason("repeated_call"),
-                      reason: "repeated_call",
-                    }
-                  : foreign !== undefined
-                    ? await this.runForeign(
-                        call,
-                        foreign,
-                        conversation,
-                        this.stepResultLimitChars(model, current.length),
-                        signal,
-                      )
+                : foreign !== undefined
+                  ? await this.runForeign(
+                      call,
+                      foreign,
+                      conversation,
+                      this.stepResultLimitChars(model, current.length),
+                      signal,
+                    )
+                  : call.name === FINISH_REQUIREMENT && this.focus?.requirement !== undefined
+                    ? this.finishRequirement(call.arguments)
                     : await runToolCall(call.name, call.arguments, {
                         fs: call.name === "read_file" ? noting : workspace.fs,
                         roots: workspace.roots(),
                         proposeEdit: async (proposal) => {
+                          // Lot M3 (D-139): a step of "fails before, passes after" refuses the file.
+                          const refused = this.stepRefused(proposal.display);
+                          if (refused !== undefined) {
+                            return refused;
+                          }
                           const decision = await this.decideEdit(
                             call.id,
                             proposal,
@@ -7700,6 +9477,8 @@ export class ChatSession {
                             applied.set(call.id, { edits: [appliedEdit(edit)], parts: false });
                             // Lot P5b: the agent knows the file as its own edit left it.
                             await this.noteFile(conversation, proposal.absolute);
+                            // Lot M3: what the mission's work changed, and in which step.
+                            this.noteMissionChange(proposal.display, proposal.kind === "create");
                           }
                           return decision;
                         },
@@ -7707,6 +9486,13 @@ export class ChatSession {
                         ...(filesTool
                           ? {
                               fileOperation: async (operation: FileOperation) => {
+                                // Lot M3 (D-139): a step of the mission refuses these files too.
+                                const refused = operationPaths(operation)
+                                  .map((path) => this.stepRefused(path))
+                                  .find((each) => each !== undefined);
+                                if (refused !== undefined) {
+                                  return refused;
+                                }
                                 const decision = await this.decideOperation(
                                   call.id,
                                   operation,
@@ -7729,6 +9515,13 @@ export class ChatSession {
                                         record.to ?? record.absolute,
                                       );
                                     }
+                                  }
+                                  // Lot M3: a move makes its new path, the old one changes.
+                                  for (const path of operationPaths(operation)) {
+                                    this.noteMissionChange(
+                                      path,
+                                      operation.kind === "move" && path === operation.toDisplay,
+                                    );
                                   }
                                 }
                                 return decision;
@@ -7847,100 +9640,256 @@ export class ChatSession {
                             }
                           : {}),
                       });
-          // Lot P8g (D-102): the rules of the folder of a file read or changed go with the result,
-          // once while they are in sight of the model.
-          if (
-            this.folderRules &&
-            FOLDER_RULES_TOOLS.has(call.name) &&
-            (outcome.status === "done" || outcome.status === "accepted")
-          ) {
-            const rules = await this.folderRulesOf(conversation, call.arguments, model, current);
-            if (rules !== "") {
-              outcome.result = `${outcome.result}\n\n${rules}`;
-            }
+        // Lot P8g (D-102): the rules of the folder of a file read or changed go with the result,
+        // once while they are in sight of the model.
+        if (
+          this.folderRules &&
+          FOLDER_RULES_TOOLS.has(call.name) &&
+          (outcome.status === "done" || outcome.status === "accepted")
+        ) {
+          const rules = await this.folderRulesOf(conversation, call.arguments, model, current);
+          if (rules !== "") {
+            outcome.result = `${outcome.result}\n\n${rules}`;
           }
-          // Lot P2s: the tool's time (without the user's wait) joins its step's time.
-          addRoundTime(conversation, this.host.clock() - started - (this.waited - waitedBefore));
-          this.host.log({
-            call: "tool",
-            durationMs: this.host.clock() - started,
-            tool: toolNamesForLog([call.name])[0],
-            outcome: outcome.status,
-            reason: outcome.reason,
-            via: outcome.source,
-            ...(mode === "manual" ? {} : { mode }),
-            ...(risks.has(call.id) ? { risk: risks.get(call.id) } : {}),
-            ...(outcome.problems === undefined
-              ? {}
-              : { problems: outcome.problems.problems, errors: outcome.problems.errors }),
-            ...(outcome.review ?? {}),
-          });
-          return outcome;
-        },
-        recordOutcome: (call, outcome) => {
-          const step = current.find(
-            (candidate) => candidate.id === call.id && candidate.status === undefined,
-          );
-          if (step !== undefined) {
-            step.result = outcome.result;
-            step.status = outcome.status;
-            step.note = outcome.note;
-            // Lot P5b: how a command that started ended.
-            if (outcome.command !== undefined) {
-              step.command = outcome.command;
-            }
-            // Lot P6d: the changes of an accepted edit that the user refused in its review.
-            if (outcome.review !== undefined && outcome.review.refused > 0) {
-              step.refused = outcome.review.refused;
-            }
-            // Lot P6c: the figures of a calculation, for its card.
-            if (outcome.table !== undefined) {
-              step.table = outcome.table;
-            }
-            // Lot P8f: what the user answered to a question, for its card.
-            if (outcome.answer !== undefined) {
-              step.answer = savedAnswer(outcome.answer);
-            }
-            // Lot P2t: an edit the panel applied can be undone from its line in this session.
-            const records = applied.get(call.id);
-            applied.delete(call.id);
-            const rounds = answer?.steps ?? [];
-            if (records !== undefined && outcome.status === "accepted" && answer !== undefined) {
-              const place = {
-                turn: conversation.turns.indexOf(answer),
-                round: rounds.length - 1,
-                call: current.indexOf(step),
-              };
-              const key = undoKey(conversation.id, place.turn, place.round, place.call);
-              this.keepUndo(key, records.edits);
-              // Lot P2k: and saved with the conversation, so it survives a reload.
-              this.recordCheckpoint(conversation, place, records.edits, records.parts);
-              // Lot P7l: and given to the step's hooks.
-              stepEdits.push({ key, place, edits: records.edits, parts: records.parts, step });
-            }
-            if (outcome.image !== undefined) {
-              // The image goes to the model in a user message after this step's results.
-              const name = nextImageName(conversation, outcome.image.mediaType);
-              const data = Buffer.from(outcome.image.bytes).toString("base64");
-              step.image = {
-                name,
-                mediaType: outcome.image.mediaType,
-                bytes: outcome.image.bytes.length,
-              };
-              this.imageData.set(name, data);
-              this.saveImage(conversation, name, data);
-            }
-          }
-          this.phase = "tool";
-          this.save(conversation);
-          this.postState();
-        },
+        }
+        // Lot P2s: the tool's time (without the user's wait) joins its step's time.
+        addRoundTime(conversation, this.host.clock() - started - (this.waited - waitedBefore));
+        this.host.log({
+          call: "tool",
+          durationMs: this.host.clock() - started,
+          tool: toolNamesForLog([call.name])[0],
+          outcome: outcome.status,
+          reason: outcome.reason,
+          via: outcome.source,
+          ...(mode === "manual" ? {} : { mode }),
+          ...(risks.has(call.id) ? { risk: risks.get(call.id) } : {}),
+          ...(outcome.problems === undefined
+            ? {}
+            : { problems: outcome.problems.problems, errors: outcome.problems.errors }),
+          ...(outcome.review ?? {}),
+        });
+        return outcome;
       },
+      recordOutcome: (call, outcome) => {
+        const step = current.find(
+          (candidate) => candidate.id === call.id && candidate.status === undefined,
+        );
+        if (step !== undefined) {
+          step.result = outcome.result;
+          step.status = outcome.status;
+          step.note = outcome.note;
+          // Lot P5b: how a command that started ended.
+          if (outcome.command !== undefined) {
+            step.command = outcome.command;
+          }
+          // Lot P6d: the changes of an accepted edit that the user refused in its review.
+          if (outcome.review !== undefined && outcome.review.refused > 0) {
+            step.refused = outcome.review.refused;
+          }
+          // Lot P6c: the figures of a calculation, for its card.
+          if (outcome.table !== undefined) {
+            step.table = outcome.table;
+          }
+          // Lot P8f: what the user answered to a question, for its card.
+          if (outcome.answer !== undefined) {
+            step.answer = savedAnswer(outcome.answer);
+          }
+          // Lot P2t: an edit the panel applied can be undone from its line in this session.
+          const records = applied.get(call.id);
+          applied.delete(call.id);
+          const rounds = answer?.steps ?? [];
+          if (records !== undefined && outcome.status === "accepted" && answer !== undefined) {
+            const place = {
+              turn: conversation.turns.indexOf(answer),
+              round: rounds.length - 1,
+              call: current.indexOf(step),
+            };
+            const key = undoKey(conversation.id, place.turn, place.round, place.call);
+            this.keepUndo(key, records.edits);
+            // Lot P2k: and saved with the conversation, so it survives a reload.
+            this.recordCheckpoint(conversation, place, records.edits, records.parts);
+            // Lot P7l: and given to the step's hooks.
+            stepEdits.push({ key, place, edits: records.edits, parts: records.parts, step });
+          }
+          if (outcome.image !== undefined) {
+            // The image goes to the model in a user message after this step's results.
+            const name = nextImageName(conversation, outcome.image.mediaType);
+            const data = Buffer.from(outcome.image.bytes).toString("base64");
+            step.image = {
+              name,
+              mediaType: outcome.image.mediaType,
+              bytes: outcome.image.bytes.length,
+            };
+            this.imageData.set(name, data);
+            this.saveImage(conversation, name, data);
+          }
+        }
+        this.phase = "tool";
+        this.save(conversation);
+        this.postState();
+      },
+    };
+    // Lot M4 (D-140): a requirement's step ends once the model finished it with
+    // `finish_requirement`: no request is sent after that call; the loop ends as at a final answer.
+    const looping: AgentDriver = {
+      ...driver,
+      send: (given) =>
+        this.focus?.finished !== undefined
+          ? Promise.resolve({ outcome: "complete", phase: "answering", durationMs: 0 })
+          : driver.send(given),
+    };
+    const run = (maxSteps: number): Promise<AgentEnd> =>
+      runAgent(looping, signal, maxSteps).then(async (end) => {
+        // Lot P7l: the edits of a step that was the last one (the step limit) still get their hooks.
+        await hooksAfterStep();
+        return end;
+      });
+    // Lot M3 (D-139): a running mission's steps and checks around the loop of M1.
+    return this.loopWithMission(
+      conversation,
+      mode,
       signal,
-    ).then(async (end) => {
-      // Lot P7l: the edits of a step that was the last one (the step limit) still get their hooks.
-      await hooksAfterStep();
-      return end;
+      run,
+      (steps) => {
+        offset = steps;
+      },
+      model,
+    );
+  }
+
+  // --- Lot M1 (D-137): the answer's claims against what the panel saw ----------------------------
+
+  /**
+   * The agent loop, then the claims check of its final answer: in Accept edits and Auto, an answer
+   * whose claims the steps do not bear out is sent back once (`MAX_CLAIM_RETRIES`) with what the
+   * panel saw, and the loop goes on; the last answer's faults are kept with it, for the line under
+   * it. Manual and Plan only get the line.
+   */
+  private async loopWithClaims(
+    conversation: Conversation,
+    mode: Mode,
+    signal: AbortSignal,
+    run: (maxSteps: number) => Promise<AgentEnd>,
+    continueFrom: (steps: number) => void,
+    // Lot M3 (D-139): the steps left after a mission's test step.
+    budget = MAX_STEPS,
+  ): Promise<AgentEnd> {
+    let end = await run(budget);
+    let faults = await this.claimsAtEnd(conversation, end, mode, signal);
+    let corrected = false;
+    if (
+      faults.length > 0 &&
+      (mode === "edit" || mode === "auto") &&
+      MAX_CLAIM_RETRIES > 0 &&
+      end.steps < budget
+    ) {
+      const answer = pendingAnswer(conversation);
+      recordCalls(conversation, [], end.last.reasoning, this.stepElapsed());
+      const round = answer?.steps?.[answer.steps.length - 1];
+      if (round !== undefined) {
+        round.correction = correctionText(faults);
+        round.claims = faults;
+      }
+      this.logClaims(faults, true);
+      this.save(conversation);
+      continueFrom(end.steps);
+      const again = await run(budget - end.steps);
+      end = {
+        ...again,
+        steps: end.steps + again.steps,
+        toolsRan: end.toolsRan || again.toolsRan,
+      };
+      faults = await this.claimsAtEnd(conversation, end, mode, signal);
+      corrected = true;
+    }
+    const answer = pendingAnswer(conversation);
+    if (answer !== undefined && (faults.length > 0 || corrected)) {
+      answer.claims = corrected ? { faults, corrected: 1 } : { faults };
+    }
+    if (faults.length > 0 || corrected) {
+      this.logClaims(faults, false);
+    }
+    return end;
+  }
+
+  /** `call=claims`: the faults found, by level, and whether the answer was sent back. Counts only. */
+  private logClaims(faults: readonly ClaimFault[], sentBack: boolean): void {
+    this.host.log({
+      call: "claims",
+      durationMs: 0,
+      contradicted: faults.filter(isContradiction).length,
+      unproved: faults.filter((fault) => !isContradiction(fault)).length,
+      ...(sentBack ? { corrected: 1 } : {}),
+    });
+  }
+
+  /**
+   * The faults of the open answer's final text, once its loop ended with a text: none after a
+   * stop, a failure, the step limit or circles. Reads the files the text names and searches the
+   * words it says are gone, within bounds; what cannot be read is not held against it.
+   */
+  private async claimsAtEnd(
+    conversation: Conversation,
+    end: AgentEnd,
+    mode: Mode,
+    signal: AbortSignal,
+  ): Promise<ClaimFault[]> {
+    const answer = pendingAnswer(conversation);
+    if (
+      answer === undefined ||
+      signal.aborted ||
+      end.outcome !== "complete" ||
+      end.stepLimit ||
+      end.circles === true ||
+      answer.text.trim() === ""
+    ) {
+      return [];
+    }
+    const claims = readClaims(answer.text);
+    if (!claimsAnything(claims)) {
+      return [];
+    }
+    const earlier = conversation.turns.filter(
+      (turn): turn is AssistantTurn => turn.role === "assistant" && turn !== answer,
+    );
+    const calls = (answer.steps ?? []).flatMap((round) => round.calls);
+    const allCalls = [...earlier, answer].flatMap((turn) =>
+      (turn.steps ?? []).flatMap((round) => round.calls),
+    );
+    // The whole conversation as one answer: a check after the last change of any answer counts.
+    const merged: AssistantTurn = { ...answer, steps: [{ text: "", calls: allCalls }] };
+    const checks: SeenChecks = {};
+    for (const check of newestChecks(merged, this.backgroundEndsOf(), this.projectScripts)) {
+      if (check.kind === "problems") {
+        continue;
+      }
+      checks[check.kind] = seenCheck(check);
+    }
+    const workspace = this.host.workspace;
+    const userText = userTexts(conversation).join("\n");
+    return compareClaims(claims, {
+      plan: mode === "plan",
+      changes: calls.filter(isAppliedChange).length,
+      changedBefore: earlier.some((turn) =>
+        (turn.steps ?? []).some((round) => round.calls.some(isAppliedChange)),
+      ),
+      changedPaths: changedPathsOf(allCalls),
+      otherCommands: calls.some(
+        (call) =>
+          call.name === RUN_COMMAND &&
+          call.command !== undefined &&
+          checkKindOf(targetOf(call.name, call.arguments), this.projectScripts) === undefined,
+      ),
+      checks,
+      ...(workspace === undefined
+        ? {}
+        : {
+            exists: await filesExist(
+              workspace,
+              claims.files.map((file) => file.path),
+            ),
+            remaining: await wordsLeft(workspace, claims.gone, userText, () => this.host.clock()),
+          }),
     });
   }
 
@@ -8096,8 +10045,15 @@ export class ChatSession {
     }
   }
 
-  /** A hook's end: its own, or a stop when it runs too long or the user stops the answer. */
-  private followHook(running: RunningCommand, signal: AbortSignal): Promise<CommandEnd> {
+  /**
+   * A hook's end: its own, or a stop when it runs too long or the user stops the answer. Lot M3
+   * (D-139): a check of the verification engine follows the same way, with its own `limitMs`.
+   */
+  private followHook(
+    running: RunningCommand,
+    signal: AbortSignal,
+    limitMs = this.hookLimitMs,
+  ): Promise<CommandEnd> {
     return new Promise((resolve) => {
       let stopping = false;
       const stop = (kind: "timeout" | "stopped"): void => {
@@ -8113,7 +10069,7 @@ export class ChatSession {
           .then((ended) => resolve({ kind, ended }));
       };
       const onAbort = (): void => stop("stopped");
-      const timer = setTimeout(() => stop("timeout"), this.hookLimitMs);
+      const timer = setTimeout(() => stop("timeout"), limitMs);
       signal.addEventListener("abort", onAbort);
       void running.ended.then((end) => {
         if (!stopping) {
@@ -8347,11 +10303,15 @@ export class ChatSession {
       state.background = background;
     }
     if (this.phase === "tool") {
-      const activity = this.hookRunning
-        ? HOOK_PANEL.hookRunning
-        : this.waitingForCommand
-          ? COMMAND_PANEL.commandTurn
-          : activityOf(this.current.turns[this.current.turns.length - 1]);
+      const activity = this.listing
+        ? MISSION_PANEL.missionListing
+        : this.checking !== undefined
+          ? `${VERIFY_PANEL.checking} ${this.checking}`
+          : this.hookRunning
+            ? HOOK_PANEL.hookRunning
+            : this.waitingForCommand
+              ? COMMAND_PANEL.commandTurn
+              : activityOf(this.current.turns[this.current.turns.length - 1]);
       if (activity !== undefined) {
         state.activity = activity;
       }
@@ -8458,6 +10418,11 @@ export class ChatSession {
     if (this.files.length > 0) {
       state.files = this.filesView();
     }
+    // Lot M2 (D-138): the card of the newest mission.
+    const mission = this.missionView();
+    if (mission !== undefined) {
+      state.mission = mission;
+    }
     this.postImages(state);
     this.host.post({ type: "state", state });
   }
@@ -8474,7 +10439,23 @@ export class ChatSession {
       if (view.role !== "assistant" || answer?.role !== "assistant" || answer.state === "pending") {
         return;
       }
-      const report = answerReport(answer, ends, this.projectScripts);
+      // Lot M1 (D-137): the claims the steps do not bear out, as they were when the answer ended.
+      const faults = answer.claims?.faults ?? [];
+      if (faults.length > 0) {
+        view.claims = {
+          line: describeClaims(faults),
+          ...(faults.some(isContradiction) ? { contradicted: true as const } : {}),
+        };
+      }
+      // Lot M1: P8a's line also under an answer that changed nothing, when it claims changes or
+      // checks its steps do not bear out (a claim they bear out needs no line).
+      // Lot M3 (D-139): the engine's runs count as checks of the mission's newest answer.
+      const engine = this.engineChecksOf(index);
+      const report =
+        answerReport(answer, ends, this.projectScripts, false, engine) ??
+        (answer.state === "complete" && faults.length > 0
+          ? answerReport(answer, ends, this.projectScripts, true, engine)
+          : undefined);
       if (report === undefined) {
         return;
       }
@@ -9197,6 +11178,8 @@ export function labels(): Record<string, string> {
     ...Object.entries(ACCESS_PANEL),
     // Lot P7l (D-120): the hooks' switch and line.
     ...Object.entries(HOOK_PANEL),
+    // Lot M2 (D-138): the mission's card.
+    ...Object.entries(MISSION_PANEL),
   ]) {
     if (typeof value === "string") {
       out[key] = value;
@@ -9414,6 +11397,16 @@ export function viewTurn(turn: Turn, awaitingCallId?: string, context: ViewConte
       if (round.joined !== undefined) {
         shown.joined = round.joined;
       }
+      // Lot M1 (D-137): an answer the panel sent back once, and why.
+      if (round.correction !== undefined) {
+        shown.sentBack = `${CLAIMS_PANEL.sentBack} ${describeClaims(round.claims ?? [])}`.trim();
+      }
+      // Lot M3 (D-139): the editor's message after a mission's test step, said in one line.
+      if (round.nextStep !== undefined) {
+        // Lot M4 (D-140): the step the orchestrator opened, said in one line.
+        shown.nextStep =
+          round.focus === undefined ? VERIFY_PANEL.nextStep : describeFocus(round.focus);
+      }
       return shown;
     });
     // Lot P2s: an answer that took many steps and is no longer coming closes with one line.
@@ -9531,6 +11524,117 @@ function isAnsweredQuestion(call: ViewCall): boolean {
     question.ask === undefined &&
     (question.chosen !== undefined || question.text !== undefined || question.skipped === true)
   );
+}
+
+// --- Lot M1 (D-137): the facts an answer's claims are held against --------------------------------
+
+/** The most files searched for a word the answer says is gone, and for how long. */
+export const MAX_CLAIM_SEARCH_FILES = 5_000;
+export const CLAIM_SEARCH_MS = 5_000;
+/** A file larger than this is not searched for a word. */
+export const MAX_CLAIM_SEARCH_BYTES = 1_000_000;
+
+/** A check of P8a's report as the claims check reads it: a test run that found no test apart. */
+function seenCheck(check: Check): SeenCheck {
+  const code = check.code ?? exitCodeOf(check.note);
+  const known = {
+    ...(check.command === undefined ? {} : { command: check.command }),
+    ...(code === undefined ? {} : { code }),
+  };
+  if (check.state === "failed") {
+    return {
+      state:
+        check.command !== undefined && foundNoTest(check.command, code) ? "none_found" : "failed",
+      ...known,
+    };
+  }
+  return { state: check.state, ...known };
+}
+
+/** Lot M3 (D-139): the paths a file operation changes, as the panel shows them. */
+function operationPaths(operation: FileOperation): string[] {
+  switch (operation.kind) {
+    case "delete":
+      return [operation.display];
+    case "move":
+      return [operation.display, operation.toDisplay];
+    case "rename":
+      return operation.files.map((file) => file.display);
+  }
+}
+
+/** Whether each named file exists now; a path that cannot be resolved is left out (not known). */
+async function filesExist(
+  workspace: SessionWorkspace,
+  paths: readonly string[],
+): Promise<Map<string, boolean>> {
+  const known = new Map<string, boolean>();
+  for (const name of paths) {
+    try {
+      const target = await resolvePath(workspace.fs, workspace.roots(), name, true);
+      try {
+        await workspace.fs.stat(target.absolute);
+        known.set(name, true);
+      } catch {
+        known.set(name, false);
+      }
+    } catch {
+      // Outside the workspace, ambiguous between folders: not known, so never held against it.
+    }
+  }
+  return known;
+}
+
+/**
+ * The files of the first folder that still name each word (`claims.namesWord`), the names the
+ * user's own messages wrote apart. A walk cut by its bounds with nothing found says nothing.
+ */
+async function wordsLeft(
+  workspace: SessionWorkspace,
+  words: readonly string[],
+  userText: string,
+  clock: () => number,
+): Promise<Map<string, string[]>> {
+  const left = new Map<string, string[]>();
+  const root = workspace.roots()[0];
+  if (words.length === 0 || root === undefined) {
+    return left;
+  }
+  const deadline = clock() + CLAIM_SEARCH_MS;
+  const walk = await walkFiles(workspace.fs, root, root, MAX_CLAIM_SEARCH_FILES, deadline, clock);
+  let complete = walk.complete;
+  const found = new Map<string, string[]>(words.map((word) => [word, []]));
+  const allowed = new Map(words.map((word) => [word, allowedNames(userText, word)]));
+  for (const file of walk.files) {
+    if (clock() > deadline) {
+      complete = false;
+      break;
+    }
+    if (isOfficeDocument(file.absolute)) {
+      continue;
+    }
+    let text: string;
+    try {
+      const stat = await workspace.fs.stat(file.absolute);
+      if (stat.size > MAX_CLAIM_SEARCH_BYTES) {
+        continue;
+      }
+      text = (await readWorkspaceText(workspace.fs, file.absolute)).text;
+    } catch {
+      continue;
+    }
+    for (const word of words) {
+      if (namesWord(text, word, allowed.get(word) ?? new Set())) {
+        found.get(word)?.push(file.display);
+      }
+    }
+  }
+  for (const [word, files] of found) {
+    if (files.length > 0 || complete) {
+      left.set(word.toLowerCase(), files);
+    }
+  }
+  return left;
 }
 
 /**
@@ -9887,6 +11991,13 @@ const TOOL_VIEWS: Record<
     doing: PROGRESS_PANEL.doingQuestion,
     group: "groupQuestion",
   },
+  // Lot M4 (D-140): an existing icon and group, so the pinned icon sets and groups do not change.
+  [FINISH_REQUIREMENT]: {
+    icon: "tool",
+    label: ORCHESTRATOR_PANEL.toolFinish,
+    doing: ORCHESTRATOR_PANEL.doingFinish,
+    group: "groupOther",
+  },
 };
 
 /** Lot P7f: the line of a move, with its two paths, and of a renamed name, with the file. */
@@ -10003,6 +12114,15 @@ export function viewCall(
     // Lot P2s: the title of the group this call joins when many of its kind come in a row.
     group: known?.group ?? "groupOther",
   };
+  // Lot M4 (D-140): the requirement and the state the model gave it, never its note.
+  if (call.name === FINISH_REQUIREMENT) {
+    const parsed = parseArguments(call.arguments);
+    const words = [parsed?.["requirement"], parsed?.["state"]]
+      .filter((value): value is string => typeof value === "string")
+      .map((value) => value.replace(/\s+/g, " ").trim().slice(0, 40));
+    view.target = words.join(": ");
+    return view;
+  }
   if (call.name === COMPUTE_TABLE) {
     const question = parseArguments(call.arguments)?.["question"];
     if (typeof question === "string") {

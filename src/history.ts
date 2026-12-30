@@ -4,6 +4,7 @@
  * it is rebuilt from the conversation files whenever it disagrees with them. Reading is strict: a
  * file of another shape or of a newer format is "unreadable" and is left on disk untouched.
  */
+import { parseClaimFaults, parseClaimRecord } from "./claims";
 import {
   isFailureReason,
   isLicenceDate,
@@ -14,6 +15,7 @@ import {
 } from "./codes";
 import { isCommandState, parseBackgroundEnds } from "./commands";
 import {
+  FOCUS_KINDS,
   IMAGE_NAME_PATTERN,
   MAX_CHECKPOINT_NOTES,
   MAX_MENTION_ENTRY_CHARS,
@@ -31,6 +33,7 @@ import {
   type MentionRecord,
   type MentionState,
   type QueuedMessage,
+  type RoundFocus,
   type ToolRound,
   type ToolStep,
   type ToolStepStatus,
@@ -344,6 +347,16 @@ function readTurn(value: unknown): Turn | undefined {
   if (state === "complete" && isText(planText, MAX_PLAN_CHARS) && planText.trim() !== "") {
     turn.planText = planText;
   }
+  // Lot M1 (D-137): what the answer's claims came to; dropped when malformed.
+  const claims = parseClaimRecord(record["claims"]);
+  if (claims !== undefined && state !== "pending") {
+    turn.claims = claims;
+  }
+  // Lot M2 (D-138): the mission's index; dropped when it is not one.
+  const mission = record["mission"];
+  if (typeof mission === "number" && Number.isSafeInteger(mission) && mission >= 0) {
+    turn.mission = mission;
+  }
   return turn;
 }
 
@@ -514,6 +527,36 @@ function readSteps(value: unknown): ToolRound[] | undefined {
     const joined = record["joined"];
     if (isText(joined, MAX_TURN_CHARS) && joined.trim() !== "") {
       round.joined = joined;
+    }
+    // Lot M1 (D-137): an answer sent back once to be corrected, only on a step with no call;
+    // dropped when malformed.
+    const correction = record["correction"];
+    if (calls.length === 0 && isText(correction, MAX_TURN_CHARS) && correction !== "") {
+      round.correction = correction;
+      const faults = parseClaimFaults(record["claims"]);
+      if (faults !== undefined && faults.length > 0) {
+        round.claims = faults;
+      }
+    }
+    // Lot M3 (D-139): the editor's message after a mission's test step, only on a step with no
+    // call; dropped when malformed.
+    const nextStep = record["nextStep"];
+    if (calls.length === 0 && isText(nextStep, MAX_TURN_CHARS) && nextStep !== "") {
+      round.nextStep = nextStep;
+      // Lot M4 (D-140): the step the orchestrator opened; dropped when malformed.
+      const focus = asRecord(record["focus"]);
+      const kind = focus?.["kind"];
+      const requirement = focus?.["requirement"];
+      if (
+        (FOCUS_KINDS as readonly unknown[]).includes(kind) &&
+        (requirement === undefined ||
+          (typeof requirement === "string" && /^R[1-9]\d{0,2}$/.test(requirement)))
+      ) {
+        round.focus = {
+          kind: kind as RoundFocus["kind"],
+          ...(requirement === undefined ? {} : { requirement }),
+        };
+      }
     }
     rounds.push(round);
   }

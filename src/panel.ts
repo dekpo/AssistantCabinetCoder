@@ -190,6 +190,12 @@ export function registerChatView(
         offerPrograms: true,
         // Lot P7k: a search beside the web page, when the desktop application reads pages.
         offerSearch: true,
+        // Lot M2 (D-138): each message with the tools gets its mission and its card.
+        offerMission: true,
+        // Lot M4 (D-140): a mission of two requirements or more, one requirement at a time.
+        offerOrchestrator: true,
+        // Lot M4c (D-143): each message reads its model's profile (`docs/MODEL-PROFILES.md`).
+        modelProfiles: true,
       }),
     ...(deps.openChannel === undefined
       ? {}

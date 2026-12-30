@@ -20,6 +20,7 @@ import {
   type BackgroundEnd,
   type CommandState,
 } from "./commands";
+import type { ClaimFault, ClaimRecord } from "./claims";
 import type { Mode } from "./modes";
 import type { AnswerNote } from "./protocol";
 import type { QuestionAnswer } from "./questions";
@@ -291,6 +292,18 @@ export interface AssistantTurn {
    * unchanged: an older version ignores the field).
    */
   backgroundEnds?: BackgroundEnd[];
+  /**
+   * Lot M1 (D-137): what the answer's claims came to against what the panel saw when it ended (a
+   * named file's existence and the words left change later, so they are kept as they were then).
+   * Saved (format 2 unchanged: an older version ignores the field).
+   */
+  claims?: ClaimRecord;
+  /**
+   * Lot M2 (D-138): the mission this answer belongs to, by the index of the user's message that
+   * asked for it (its ledger is in `<id>.mission.json`). Saved (format 2 unchanged: an older
+   * version ignores the field).
+   */
+  mission?: number;
 }
 
 /**
@@ -391,6 +404,33 @@ export interface ToolRound {
    * older version ignores the field and loses only that the message joined).
    */
   joined?: string;
+  /**
+   * Lot M1 (D-137): this step is an answer whose claims the panel found false or unproved, with no
+   * call: `correction` is the text the model then read (`claims.correctionText`), `claims` the
+   * faults it says, for the line drawn under it. Saved (format 2 unchanged).
+   */
+  correction?: string;
+  claims?: ClaimFault[];
+  /**
+   * Lot M3 (D-139): this step, with no call, ended a mission's test step: `nextStep` is the
+   * editor's message the model then read (what the run of the new tests showed, then the
+   * implementation). Saved (format 2 unchanged).
+   */
+  nextStep?: string;
+  /**
+   * Lot M4 (D-140): with `nextStep`, the step the orchestrator opened: the requirement it works on
+   * and why (`next`, `retry` after a check that failed, `nudge`), or `summary` for the final text
+   * after the gate. Only for the line in the thread. Saved (format 2 unchanged).
+   */
+  focus?: RoundFocus;
+}
+
+/** Lot M4 (D-140): why the orchestrator opened a step, for its line in the thread. */
+export const FOCUS_KINDS = ["next", "retry", "nudge", "summary"] as const;
+export interface RoundFocus {
+  kind: (typeof FOCUS_KINDS)[number];
+  /** The requirement's id; absent for `summary`. */
+  requirement?: string;
 }
 
 /** The longest time kept for a step or an answer (Lot P2s): about 11 days, far above any real one. */
@@ -737,6 +777,24 @@ function roundMessages(
     // Lot P2r: the reasoning goes back with its calls, unchanged, only when asked for; Lot P2w:
     // not for the first `reasoningBefore` rounds, when the window needs the room.
     const given = reasoning && place >= (shape.reasoningBefore ?? 0) ? (round.reasoning ?? "") : "";
+    // Lot M1 (D-137): a step with no call is an answer the panel sent back once to be corrected:
+    // the model's words, then what the panel saw, as the next user message. Like a final answer,
+    // it goes back without its reasoning.
+    if (round.calls.length === 0) {
+      messages.push({ role: "assistant", content: text });
+      const correction = [
+        round.correction ?? "",
+        // Lot M3 (D-139): the editor's message after a mission's test step.
+        round.nextStep ?? "",
+        round.joined === undefined ? "" : `${JOINED_LEAD}\n${round.joined}`,
+      ]
+        .filter((part) => part !== "")
+        .join("\n\n");
+      if (correction !== "") {
+        messages.push({ role: "user", content: correction });
+      }
+      continue;
+    }
     messages.push(
       given !== ""
         ? { role: "assistant", content, tool_calls, reasoning: given }

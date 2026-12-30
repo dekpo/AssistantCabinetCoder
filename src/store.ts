@@ -22,6 +22,7 @@ import {
   summaryOf,
   type ConversationSummary,
 } from "./history";
+import { parseMissions, serializeMissions, type Mission } from "./ledger";
 import { CHECKPOINT_DAYS, type SavedEdit } from "./modes";
 import { PROGRAM_LIST_FILE } from "./programs";
 
@@ -45,6 +46,13 @@ export const MAX_IMAGE_FILE_BYTES = 8 * 1024 * 1024;
 const CHECKPOINTS_ENDING = ".checkpoints.json";
 /** A checkpoint file larger than this is not read (twenty million characters, with room). */
 export const MAX_CHECKPOINT_FILE_BYTES = 64 * 1024 * 1024;
+/**
+ * Lot M2 (D-138): the ending of a conversation's missions file, `<id>.mission.json`; like the
+ * checkpoints', its name is never taken for a conversation's.
+ */
+const MISSIONS_ENDING = ".mission.json";
+/** A missions file larger than this is not read (the ledgers are bounded far below it). */
+export const MAX_MISSION_FILE_BYTES = 16 * 1024 * 1024;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
@@ -93,6 +101,14 @@ export interface ConversationStore {
   saveCheckpoints?(id: string, edits: readonly SavedEdit[]): Promise<void>;
   /** The checkpoints of a conversation; an empty list when there are none or they cannot be read. */
   loadCheckpoints?(id: string): Promise<SavedEdit[]>;
+  /**
+   * Lot M2 (D-138): the missions of a conversation (their ledgers), one file beside the
+   * conversation's, written whole at each change, removed with it. An empty list removes the file.
+   * A store without them keeps none: a reload then shows no mission card.
+   */
+  saveMission?(id: string, missions: readonly Mission[]): Promise<void>;
+  /** The missions of a conversation; an empty list when there are none or they cannot be read. */
+  loadMission?(id: string): Promise<Mission[]>;
 }
 
 /** A failed disk operation. `detail` is a Node error code such as `ENOSPC`, never a path. */
@@ -208,6 +224,51 @@ export class FileStore implements ConversationStore {
     }
   }
 
+  /** Lot M2: the missions file of a conversation, built from a checked id only. */
+  missionFileOf(id: string): string {
+    if (!isConversationId(id)) {
+      throw new StoreError(undefined);
+    }
+    return path.join(this.root, `${id}${MISSIONS_ENDING}`);
+  }
+
+  async saveMission(id: string, missions: readonly Mission[]): Promise<void> {
+    const file = this.missionFileOf(id);
+    const name = path.basename(file);
+    const text = missions.length === 0 ? undefined : serializeMissions(id, missions);
+    try {
+      await this.enqueue(name, async () => {
+        if (text !== undefined) {
+          await this.writeAtomic(name, text);
+          return;
+        }
+        try {
+          await fs.unlink(file);
+        } catch (error) {
+          if (nodeCode(error) !== "ENOENT") {
+            throw error;
+          }
+        }
+      });
+    } catch (error) {
+      throw storeError(error);
+    }
+  }
+
+  /** A symbolic link in the missions file's place is never followed: it reads as none. */
+  async loadMission(id: string): Promise<Mission[]> {
+    const file = this.missionFileOf(id);
+    try {
+      const info = await fs.lstat(file);
+      if (!info.isFile() || info.size > MAX_MISSION_FILE_BYTES) {
+        return [];
+      }
+      return parseMissions(await fs.readFile(file, "utf8"), id) ?? [];
+    } catch {
+      return [];
+    }
+  }
+
   async loadImage(id: string, name: string): Promise<Uint8Array | undefined> {
     const file = this.imageFileOf(id, name);
     try {
@@ -227,6 +288,7 @@ export class FileStore implements ConversationStore {
       const names = await fs.readdir(this.root);
       await this.removeStaleTemporaries(names);
       await this.removeOldCheckpoints(names);
+      await this.removeOrphanMissions(names);
       const ids = names
         .filter((name) => name.endsWith(".json") && name !== INDEX_FILE)
         .map((name) => name.slice(0, -".json".length))
@@ -305,6 +367,7 @@ export class FileStore implements ConversationStore {
       }
       await this.removeImages(id);
       await this.saveCheckpoints(id, []);
+      await this.saveMission(id, []);
     });
     const indexed = this.enqueue(INDEX_FILE, async () => {
       await removed;
@@ -483,6 +546,27 @@ export class FileStore implements ConversationStore {
         const age = now - info.mtimeMs;
         const orphan = !names.includes(`${id}.json`) && age > STALE_TEMPORARY_MS;
         if (age > CHECKPOINT_DAYS * DAY_MS || orphan) {
+          await fs.unlink(file).catch(() => undefined);
+        }
+      });
+    }
+  }
+
+  /**
+   * Lot M2: removes the missions files whose conversation is gone (after a minute, so that a save
+   * on its way is never caught), each after the writes queued on it.
+   */
+  private async removeOrphanMissions(names: readonly string[]): Promise<void> {
+    const now = Date.now();
+    for (const name of names.filter((candidate) => candidate.endsWith(MISSIONS_ENDING))) {
+      const id = name.slice(0, -MISSIONS_ENDING.length);
+      if (!isConversationId(id) || names.includes(`${id}.json`)) {
+        continue;
+      }
+      await this.enqueue(name, async () => {
+        const file = this.missionFileOf(id);
+        const info = await fs.lstat(file).catch(() => undefined);
+        if (info !== undefined && now - info.mtimeMs > STALE_TEMPORARY_MS) {
           await fs.unlink(file).catch(() => undefined);
         }
       });
