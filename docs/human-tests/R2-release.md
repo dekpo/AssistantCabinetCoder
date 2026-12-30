@@ -64,3 +64,7 @@ Played by the owner on 30 December 2026 (16:47 to 17:33, Paris time) in the wind
 - **Undo all:** the log shows the undo of each edit of the runs (6, then 3). The files are not as given because of the first attempt above: the undos went back to the state that attempt had left, which is what **Undo all** promises (the edits of that turn), not the project's first state.
 - **Purpose (e):** the profile's log holds `profile=full` (step 1) and `profile=careful` (step 2); searched for `price.js`, `discount`, `withTax`, `npm test`, `francs` and `test/price`: nothing, counts only.
 - **Cleanup (D-079):** the agent closed its two windows and the stub, removed `C:\Users\elise\r2-test` and its scratch folder, and checked the owner's profile (still 1.0.0 only).
+
+## Published
+
+Version 1.7.0 went out on 30 December 2026 with the package this test played (SHA-256 `b80fdcd695c319737b01df183c9f96a12be305dbe537cdd5d87d3938f59814d9`): the run 52801856451 of `publish` green, Open VSX and the Visual Studio Marketplace both list 1.7.0, and the file downloaded back from Open VSX has the same SHA-256 (D-147 point 9).
