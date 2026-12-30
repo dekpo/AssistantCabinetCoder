@@ -10,6 +10,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
+import { removeProject } from "./real-tasks";
 
 export interface PageReport {
   /** Every error the page raised, in order. */
@@ -71,6 +72,17 @@ export function errorOf(message: Message): string | undefined {
     }
   }
   return undefined;
+}
+
+/**
+ * Lot L02 (D-146, D-144 point 8): removes the browser's profile as `removeProject` removes a
+ * project (lesson 118): `EPERM`, `EBUSY` and `ENOTEMPTY` are tried again, then tolerated, and the
+ * profile is left in the task's temporary folder, which the project's own removal takes away. A
+ * removal that throws here would throw away the page's finished report (lesson 199). `false` when
+ * the profile is still held.
+ */
+export function removeProfile(profile: string, remove: typeof rmSync = rmSync): boolean {
+  return removeProject(profile, remove);
 }
 
 /**
@@ -190,7 +202,7 @@ export async function openPage(
     socket?.close();
     browser.kill();
     await wait(500);
-    // The browser may hold its profile's files for a moment after it closed.
-    rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    // The browser may hold its profile's files for a moment after it closed (Windows' `EPERM`).
+    removeProfile(profile);
   }
 }
