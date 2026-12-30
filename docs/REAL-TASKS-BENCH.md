@@ -150,3 +150,19 @@ On the Mac's server 0.1.21, five runs of tasks 50 to 54 and 38 to 45 per model. 
 | `bonsai-2:4b` (outside P0) | 26/145 (18%)             | 14/40                 | 12                     | 233                         |
 
 The next free bench task is 55.
+
+## The steps of a run, and tasks kept outside the repository (Lot L02, D-146)
+
+Two options of `context-bench.js`, both off by default so that every earlier line stays comparable. They exist for the training of small code models (the Desktop's series "Learning"): a strong model does invented tasks through this bench, only the runs the hidden tests accept are kept, and a small model is trained to imitate them. The bench is the judge.
+
+- `--trace <folder>` writes, for each run, one JSONL file: the header (task, run, model, arm and switches, the extension's and the server's versions), every request as sent, every answer with its reasoning apart, every tool result as the model was shown it, the panel's log records as events, and the run's own line. The format is `docs/BENCH-TRACE-FORMAT.md`. The projects are the bench's invented ones, so a trace holds no user content; **the panel never writes a trace** (`test/trace.test.ts` holds it: no field of `SessionOptions` or of `src/panel.ts` for it).
+- `--tasks-dir <folder>` runs tasks kept outside this repository, numbered from 1000, in the format of `docs/BENCH-TASK-FORMAT.md`: a folder of plain files (the project, the request, the requirements, the hidden tests, a reference). `real-check.js --tasks-dir <folder>` checks them as it checks ours (the project as given fails, the reference passes, each faulty project fails); the bench checks each task it is about to run before the first run, unless `--skip-task-check` says `real-check.js` did.
+- `test/bench/exams.json` names the 13 exam tasks (38 to 45, 50 to 54) and the panel's eleven questions (asked twice: the 22 questions) with their hashes, for the workshop's builder to refuse. `test/exams.test.ts` fails when an exam task changes without the list: run `node out/test/bench/exams.js --write` after `npm run build`, and tell the workshop.
+
+The teacher's runs use the exam's arm: `--arm verify --profiles off` (D-145 point 3), never `--arm full`.
+
+```sh
+node out/test/bench/real-check.js --tasks-dir test/fixtures/outside-tasks
+```
+
+checks the small invented task kept in `test/fixtures/outside-tasks/word-count` (Node only).
