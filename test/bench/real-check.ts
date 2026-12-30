@@ -4,7 +4,12 @@
  * project must pass, and each of three wrong ones must fail. It runs the same programs as the
  * scorers (Python, Node, a headless browser), so it is not part of `npm test` (lesson 123).
  *
- *   node out/test/bench/real-check.js [--tasks 38,39]
+ *   node out/test/bench/real-check.js [--tasks 38,39] [--tasks-dir <folder>]
+ *
+ * Lot L02 (D-146): `--tasks-dir` adds the tasks of a folder kept outside the repository (format of
+ * `docs/BENCH-TASK-FORMAT.md`, numbers from 1000); with no `--tasks`, only those are checked. A
+ * folder that does not follow the format is refused whole; a task whose hidden tests do not fail on
+ * the given project and pass on its reference is a scorer scored wrong (non-zero code).
  *
  * It prints one line per project and ends with a non-zero code when a scorer was wrong.
  *
@@ -19,84 +24,23 @@
  */
 import * as path from "node:path";
 import { parseArgs } from "node:util";
+import { readExams } from "./exams";
 import { MISSION_TASKS, missionTask } from "./mission-list";
-import { isMission, regressionsOf, type MissionWrong } from "./mission-tasks";
+import { OutsideTaskError, loadOutsideTasks } from "./outside-tasks";
 import { REAL_TASKS, realTask } from "./real-list";
-import {
-  REAL_FOLDER_PREFIX,
-  missingProgram,
-  writeRealProject,
-  type Overlay,
-  type RealTask,
-  type WrongVersion,
-} from "./real-tasks";
-
-async function scoreOnce(
-  task: RealTask,
-  overlay: Overlay,
-  answer: string,
-): Promise<{
-  passed: boolean;
-  missed: string[];
-  regressions?: number;
-}> {
-  const made = writeRealProject(task, overlay);
-  try {
-    const check = await task.score(made.folder, answer);
-    const stable = isMission(task) ? task.stable : undefined;
-    return {
-      passed: check.passed,
-      missed: check.missed,
-      ...(stable === undefined ? {} : { regressions: regressionsOf(stable, made.folder) }),
-    };
-  } finally {
-    made.remove();
-  }
-}
-
-/**
- * Lot M0: what a mission's project must also show besides passing or failing: the given one misses
- * every requirement, a wrong one misses the requirement it breaks, and the given and right ones
- * keep the stable tests passing. `undefined` when all holds, else why not.
- */
-function missionFault(
-  task: RealTask,
-  label: string,
-  missed: readonly string[],
-  regressions: number | undefined,
-  breaks: string | undefined,
-): string | undefined {
-  if (!isMission(task)) {
-    return undefined;
-  }
-  if (label === "as given") {
-    const kept = task.requirements.filter((each) => !missed.includes(each.label));
-    if (kept.length > 0) {
-      return `the given project meets ${kept.map((each) => each.id).join(", ")}`;
-    }
-  }
-  if (breaks !== undefined) {
-    const broken = task.requirements.find((each) => each.id === breaks);
-    if (broken === undefined || !missed.includes(broken.label)) {
-      return `the wrong project does not miss ${breaks}`;
-    }
-  }
-  if ((label === "as given" || label === "right") && (regressions ?? 0) > 0) {
-    return `${regressions ?? 0} stable tests fail`;
-  }
-  return undefined;
-}
-
-/** The requirement a wrong project of a mission breaks, `undefined` for a real task's. */
-function breaksOf(wrong: WrongVersion): string | undefined {
-  return (wrong as WrongVersion & Partial<MissionWrong>).breaks;
-}
+import { REAL_FOLDER_PREFIX, writeRealProject, type RealTask } from "./real-tasks";
+import { checkTask } from "./task-check";
 
 /** A real task or a mission by its number, for `--write` and `--score`. */
-function taskOf(text: string | undefined): RealTask {
-  const task = realTask(Number(text)) ?? missionTask(Number(text));
+function taskOf(text: string | undefined, outside: readonly RealTask[]): RealTask {
+  const task =
+    realTask(Number(text)) ??
+    missionTask(Number(text)) ??
+    outside.find((each) => each.number === Number(text));
   if (task === undefined) {
-    throw new Error("--write and --score take the number of a real task, 38 to 45 or 50 to 54.");
+    throw new Error(
+      "--write and --score take the number of a real task, 38 to 45, 50 to 54, or one of --tasks-dir.",
+    );
   }
   return task;
 }
@@ -108,14 +52,30 @@ async function main(): Promise<void> {
       write: { type: "string" },
       score: { type: "string" },
       folder: { type: "string" },
+      "tasks-dir": { type: "string" },
     },
   });
+  // Lot L02 (D-146): the tasks of an outside folder. A folder that does not follow the format is
+  // refused whole, with every fault; with no `--tasks`, only those tasks are checked.
+  let outside: readonly RealTask[] = [];
+  if (values["tasks-dir"] !== undefined) {
+    try {
+      outside = loadOutsideTasks(path.resolve(values["tasks-dir"]), readExams());
+    } catch (error) {
+      if (error instanceof OutsideTaskError) {
+        process.stderr.write(`${error.faults.join("\n")}\nThe folder is refused.\n`);
+        process.exitCode = 1;
+        return;
+      }
+      throw error;
+    }
+  }
   if (values.write !== undefined) {
-    process.stdout.write(`${writeRealProject(taskOf(values.write)).folder}\n`);
+    process.stdout.write(`${writeRealProject(taskOf(values.write, outside)).folder}\n`);
     return;
   }
   if (values.score !== undefined) {
-    const task = taskOf(values.score);
+    const task = taskOf(values.score, outside);
     const folder = path.resolve(values.folder ?? "");
     if (!path.basename(path.dirname(folder)).startsWith(REAL_FOLDER_PREFIX)) {
       throw new Error("--folder takes a folder that --write printed.");
@@ -126,48 +86,18 @@ async function main(): Promise<void> {
   }
   const wanted = values.tasks?.split(",").map(Number);
   let wrongScores = 0;
-  const tasks: readonly RealTask[] = [...REAL_TASKS, ...MISSION_TASKS];
+  const tasks: readonly RealTask[] =
+    outside.length > 0 && wanted === undefined
+      ? outside
+      : [...REAL_TASKS, ...MISSION_TASKS, ...outside];
   for (const task of tasks.filter((each) => wanted?.includes(each.number) ?? true)) {
-    const missing = missingProgram(task);
-    if (missing !== undefined) {
-      process.stdout.write(`${JSON.stringify({ task: task.number, skipped: missing })}\n`);
+    const checked = await checkTask(task);
+    if ("skipped" in checked) {
+      process.stdout.write(`${JSON.stringify({ task: task.number, skipped: checked.skipped })}\n`);
       continue;
     }
-    const cases: {
-      label: string;
-      overlay: Overlay;
-      answer: string;
-      expected: boolean;
-      breaks?: string | undefined;
-    }[] = [
-      { label: "as given", overlay: {}, answer: "", expected: false },
-      { label: "right", overlay: task.right, answer: task.rightAnswer ?? "", expected: true },
-      ...task.wrong.map((each) => ({
-        label: each.label,
-        overlay: each.overlay,
-        answer: each.answer ?? "",
-        expected: false,
-        ...(breaksOf(each) === undefined ? {} : { breaks: breaksOf(each) }),
-      })),
-    ];
-    for (const each of cases) {
-      const started = Date.now();
-      const { passed, missed, regressions } = await scoreOnce(task, each.overlay, each.answer);
-      const fault = missionFault(task, each.label, missed, regressions, each.breaks);
-      const ok = passed === each.expected && fault === undefined;
-      if (!ok) {
-        wrongScores += 1;
-      }
-      const line = {
-        task: task.number,
-        project: each.label,
-        passed,
-        ok,
-        missed,
-        ...(regressions === undefined ? {} : { regressions }),
-        ...(fault === undefined ? {} : { fault }),
-        ms: Date.now() - started,
-      };
+    wrongScores += checked.wrong;
+    for (const line of checked.lines) {
       process.stdout.write(`${JSON.stringify(line)}\n`);
     }
   }

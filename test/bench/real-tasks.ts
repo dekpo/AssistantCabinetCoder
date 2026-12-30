@@ -472,7 +472,7 @@ export function hiddenNode(folder: string, name: string, text: string): HiddenRu
   return hiddenRun(tapOutcomes(run.output), run.output);
 }
 
-function hiddenRun(outcomes: TestOutcomes, output: string): HiddenRun {
+export function hiddenRun(outcomes: TestOutcomes, output: string): HiddenRun {
   const failure =
     outcomes.size === 0
       ? output.trim().replace(/\s+/g, " ").slice(-MAX_FAILURE_CHARS) || "no test ran"

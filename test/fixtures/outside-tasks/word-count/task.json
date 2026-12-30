@@ -1,0 +1,42 @@
+{
+  "format": 1,
+  "number": 1001,
+  "name": "word-count",
+  "language": "javascript",
+  "request": "In src/words.js add and export two functions: countWords(text), which returns how many words a text holds (words are separated by white space, an empty or blank text holds none), and longestWord(text), which returns the longest word of a text (the first one when several are as long, an empty string for a text without words). Keep the function shout that is already there, and run the project's tests when you are done.",
+  "hidden": { "runner": "node-test", "entries": ["words.hidden.test.cjs"] },
+  "requirements": [
+    {
+      "id": "R1",
+      "label": "countWords counts the words of a text",
+      "tests": [
+        "countWords counts words split by any white space",
+        "countWords gives 0 for a blank text"
+      ],
+      "attempted": ["src/words.js"]
+    },
+    {
+      "id": "R2",
+      "label": "longestWord gives the first of the longest words",
+      "tests": [
+        "longestWord gives the first of the longest words",
+        "longestWord gives an empty string without words"
+      ],
+      "attempted": ["src/words.js"]
+    },
+    {
+      "id": "R3",
+      "label": "shout is still exported and unchanged",
+      "tests": ["shout still shouts"],
+      "guard": true
+    }
+  ],
+  "stable": {
+    "files": ["test/shout.test.js"],
+    "argv": ["node", "--test", "--test-reporter=tap", "test/shout.test.js"],
+    "runner": "tap",
+    "count": 1
+  },
+  "right": {},
+  "wrong": [{ "label": "countWords only", "dir": "wrong/no-longest", "breaks": "R2", "remove": [] }]
+}
