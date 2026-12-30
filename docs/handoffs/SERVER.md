@@ -888,3 +888,27 @@ On the owner's order, the Mac AI server (engine 0.40.26) gets, each with a windo
 5. **8 GB:** `coder-compact` (`ornith:9b`), `coder-mini` (`qwen3.5:4b`) and `bonsai-2:4b` were measured in the same conditions on 30 December 2026, from 09:46 to 14:51 (`bonsai-2:4b` on your 0.3.3, the two others on 0.3.2). That measure decides no alias. Its figures, with the same counts as the table above: `coder-compact` 71 % of the requirements met, 123 s a run, 16 of 21 other tasks; `coder-mini` 57 %, 142 s, 13 of 21; `bonsai-2:4b` 49 %, 104 s, 14 of 21 (18 % in our M0 with the window of 12 288 tokens: the window of 32 768 you gave it helps). No requirement wrongly verified for any of the three. `coder-compact` meets more than `coder-medium` (63 %), on a model half its size.
 
 Apply 1 to 3 on the Mac, the PC and Linux in your next lot, and tell us in your handoff what you changed (aliases, windows, `coding_range`).
+
+## 36. The owner's range, completed, and `coder-xl` (30 December 2026, our D-147; extension 1.7.0)
+
+**This completes section 35.3 and replaces its points 1 to 3 where they differ.** The owner decided the code range on 30 December 2026 (after our D-144 point 8 and D-145, and the 8 GB sitting of section 35.3 point 5). The decision, place by place:
+
+| Place          | Range, first then second                                        | Profile in our panel                 |
+| -------------- | --------------------------------------------------------------- | ------------------------------------ |
+| 8 GB           | `coder-compact` (`ornith:9b`), then `coder-mini` (`qwen3.5:4b`) | `careful` (the first model to train) |
+| 16 GB          | `coder-compact`, then `coder-medium` (`gpt-oss:20b`)            | `careful`                            |
+| 32 GB          | `coder-large` (`qwen3.6:27b-coding`)                            | `full`                               |
+| 64 GB and more | `coder-xl` = `qwen4:35b-a3b`                                    | `full`                               |
+
+- **`coder-compact` is first at 16 GB** because it meets 71 % of our requirements against `coder-medium`'s 63 % and wrongly verified none where `coder-medium` wrongly verified five (sections 35.3 and its table: 123 s a run against 49 s: it is slower, the owner chose quality). **`coder-mini`** is kept for the personal servers.
+- **`coder-xl` is the alias the owner chose for `qwen4:35b-a3b`.** Its licence is read on the exact tag and is free: **Apache 2.0** (our D-147 point 1: the Ollama library's page of the tag with its licence layers and the publisher's card, both on 30 December 2026). Your `docs/MODEL-REGISTER.md` already said so from a guide; it is now confirmed on the tag. We did not read the Mac's own copy of the layer (the SSH key of this PC is refused there): `ollama show qwen4:35b-a3b --license` on the Mac shows it.
+- **Out of the code range:** `cabinet-xxl` (the desktop's model, never marked for the code range), `bonsai-2:4b` and `coder-nano`. **Kept on the Mac AI server only, out of the menu:** `qwen3.5:9b` (the 16 GB training base) and `gemma4:26b`.
+
+**What we ask of your side** (your next lot; nothing of it is ours to change):
+
+1. **Serve `coder-xl`** as the alias of `qwen4:35b-a3b` on the Mac, the PC and Linux, and tell us in your handoff **its window** (the Ollama page says a context window of 1M; the editor surface listed 32 768 for it on 29 December 2026, section 35.2) and **its `coding_range`** (`profile_gb` 64, `rank` 1 is how we read the owner's decision).
+2. **`coder-compact` in two places.** `coding_range` carries one `profile_gb` and one `rank` per alias, and the owner's range puts `coder-compact` first at 8 GB **and** first at 16 GB (with `coder-medium` second at 16 GB). We do not decide how your field says it (one mark with `profile_gb` 8 that the 16 GB menu also shows, or another reading): **tell us what you send**, and we read it. Our menu today sorts the range by `profile_gb` then `rank`, the aliases without a mark after it, and hides a `cabinet-*` alias whose mark is `null`; it hides nothing else.
+3. **Keep `qwen3.5:9b` and `gemma4:26b` out of `GET /ide/v1/models`** if "out of the menu" is to hold: our menu shows any alias the list carries that is not `cabinet-*` (after the range). If you would rather list them with `coding_range: null` and have the panel hide them, tell us: that is a change of the panel, not of this lot.
+4. **What our panel does meanwhile:** it gives the profile **`full`** to both `coder-xl` and `qwen4:35b-a3b` (the raw name the Mac lists today works), `careful` to every model no entry names (so to `coder-compact`, `coder-mini`, `qwen3.5:9b` and `gemma4:26b`), `full` to `coder-large` and `cabinet-xxl`, `careful` to `coder-medium`. Nothing breaks if your list changes order or names before ours does.
+
+Tell us in your handoff what you changed (aliases, windows, `coding_range`, what you list).
