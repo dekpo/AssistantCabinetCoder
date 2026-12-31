@@ -1,0 +1,11 @@
+Lot R4 step 1 (D-149), 31 December 2026: the traced reading of coder-compact and coder-mini with the compiled copy of
+version 1.8.0 (the commit 6c9cb57, before this lot's code), tasks 50 and 51 under --arm verify --profiles off and
+battery task 27 under --problems both, all with --mode edit --commands on --rename off --trace.
+Mac AI server 0.3.3. The owner's leave was given in the first message of the day (about one hour).
+Status before (09:49:48): {"gate":{"limit":1,"running":0,"waiting":0,"max_waiting":16,"wait_seconds":120},"caller":{"running":0,"waiting":0,"concurrency":1,"queue":4}}
+Started 09:49. coder-compact two runs of each task (6 runs, ended 10:23), coder-mini one run of each (tasks 50, 51, 27,
+ended 10:59); at 10:59 the second run of coder-mini began and was cut at 11:02 by the owner's choice (one run of
+coder-mini, because mini's runs last 5 to 20 minutes), its partial trace removed.
+Status after (11:02:51): {"gate":{"limit":1,"running":0,"waiting":0,"max_waiting":16,"wait_seconds":120},"caller":{"running":0,"waiting":0,"concurrency":1,"queue":4}}
+Finished, the engine is empty. No spoken announcement (the owner's order). The nine traces (about 12 MB) stay outside the
+repository; the lines of the bench are <model>.r4-reading.jsonl; the readers are in tools/.
