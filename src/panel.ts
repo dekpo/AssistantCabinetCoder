@@ -196,6 +196,8 @@ export function registerChatView(
         offerOrchestrator: true,
         // Lot M4c (D-143): each message reads its model's profile (`docs/MODEL-PROFILES.md`).
         modelProfiles: true,
+        // Lot R3 (D-148): a rejected command's result says the facts the panel knows.
+        rejectedFacts: true,
       }),
     ...(deps.openChannel === undefined
       ? {}

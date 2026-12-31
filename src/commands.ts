@@ -781,6 +781,62 @@ export const REFUSED_RESULTS: Readonly<Record<RefusedReason, string>> = {
 export const REJECTED_COMMAND_RESULT =
   "Rejected by the user: the command was not run. Ask the user what to do instead.";
 
+/**
+ * Lot R3 (D-148, the Desktop's IM-7): what the panel knows about a command the user rejected, read
+ * when the rejection happens. `reasons` are the ask reasons of the command's own judgement.
+ */
+export interface RejectedFacts {
+  /** The folder the command would have run in: the project's first folder. */
+  folder: string;
+  reasons: readonly AskReason[];
+  /** The project's test command, as `verify.readProfile` reads it; absent when none is known. */
+  testCommand?: string | undefined;
+}
+
+/** Lot R3: the line before the facts of a rejected command. */
+export const REJECTED_FACTS_LEAD = "Facts of this project:";
+
+/**
+ * Lot R3: the facts themselves. Each states what the panel knows, never why the user said no: a
+ * small model read "Ask the user what to do instead" and asked the same command again.
+ */
+export const REJECTED_FACT_TEXTS = {
+  folder: (folder: string): string =>
+    `Commands run in the project's folder, ${folder}; a path inside it can be written relative to it.`,
+  plain: "One call runs one command, without |, >, ; or &&.",
+  tests: (command: string): string => `The project's test command: ${command}`,
+} as const;
+
+/** One spelling of a command line, to compare two of them. */
+function oneSpelling(line: string): string {
+  return line.trim().replace(/\s+/g, " ");
+}
+
+/**
+ * Lot R3 (D-148): the result of a rejected command, with the facts that apply to that command
+ * only: the folder when it names a path outside the project, the one command a call runs when it
+ * chains or redirects, the project's test command when one is known and the rejected command is
+ * another. With none of them it is `REJECTED_COMMAND_RESULT`, word for word.
+ */
+export function rejectedCommandResult(command: string, facts: RejectedFacts): string {
+  const lines: string[] = [];
+  if (facts.reasons.includes("outside_project")) {
+    lines.push(REJECTED_FACT_TEXTS.folder(facts.folder));
+  }
+  if (facts.reasons.includes("chained") || facts.reasons.includes("redirection")) {
+    lines.push(REJECTED_FACT_TEXTS.plain);
+  }
+  const tests = facts.testCommand === undefined ? "" : oneSpelling(facts.testCommand);
+  if (tests !== "" && tests !== oneSpelling(command)) {
+    lines.push(REJECTED_FACT_TEXTS.tests(tests));
+  }
+  return lines.length === 0
+    ? REJECTED_COMMAND_RESULT
+    : [REJECTED_COMMAND_RESULT, REJECTED_FACTS_LEAD, ...lines.map((line) => `- ${line}`)].join(
+        "\n",
+      );
+}
+
 /** The sentence added to the system prompt when commands are offered. */
 export const RUN_COMMAND_PROMPT =
   "To run the project's tests or build, call run_command, one command per call; the user may have to accept it. After you change code, run the tests and fix what fails. Say that tests pass only when a result you read says so. The tools are yours alone, never the user's: do not tell the user to call run_command or command_output, and do not quote their names; say what you ran or can read for them.";
