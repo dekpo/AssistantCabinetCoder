@@ -1447,6 +1447,11 @@ export interface ToolDeps {
   proposeEdit(proposal: EditProposal): Promise<EditDecision>;
   /** Lot P2t: the message's mode is `plan`: no edit is proposed (`propose_edit` is refused). */
   planMode?: boolean;
+  /**
+   * Lot R4 (D-149, step 4a): an edit whose `old_text` or `new_text` is the panel's note about an
+   * earlier edit's text is refused with the true reason, not as a text not found.
+   */
+  refuseLeftOutText?: boolean;
   /** Whether `view_image` was offered in this request (Lot P2a: a model that can see). */
   imageTool?: boolean;
   /**
@@ -1600,6 +1605,19 @@ function leftOutText(kind: string, chars: number): string {
   return `[${kind} of ${chars} characters left out]`;
 }
 
+/**
+ * Lot R4 (D-149, step 4a): whether a text of an edit's arguments is the panel's own note in place
+ * of an earlier edit's text (`leftOutText("edit text", n)`). `coder-mini` wrote that note as the
+ * `old_text` and `new_text` of its next edit (61 of 62 such calls failed, in three runs).
+ */
+export function isLeftOutText(text: string): boolean {
+  return /^\s*\[edit text of \d+ characters left out\]/.test(text);
+}
+
+/** Lot R4: what the model reads when its edit's text is that note. */
+export const LEFT_OUT_EDIT_RESULT =
+  "Error: old_text or new_text is the note the panel puts in the history in place of an earlier edit's text. It is not text of a file, and nothing was applied. Read the file again with read_file, copy the lines to replace exactly as they are in the file for old_text, and write the new lines in new_text.";
+
 /** A text of an edit's arguments longer than this is left out when the call's arguments are. */
 const KEEP_EDIT_TEXT_CHARS = 120;
 
@@ -1690,6 +1708,8 @@ export interface ToolOutcome {
   problems?: { problems: number; errors: number } | undefined;
   /** Lot P5b: what became of a command that started; absent when none did. */
   command?: CommandState | undefined;
+  /** Lot R4 (D-149): a command given its earlier result and not run again (logged as a count). */
+  rerun?: true | undefined;
   /** Lot P5c: an edit accepted in part or corrected: its counts, for the log. */
   review?: { changes: number; refused: number; corrected: number } | undefined;
   /** Lot P6c: the figures a calculation gave, for its card. */
@@ -2612,6 +2632,12 @@ async function proposeEdit(
 ): Promise<ToolOutcome> {
   if (deps.planMode === true) {
     return failure("plan_mode", PLAN_MODE_RESULT);
+  }
+  if (
+    deps.refuseLeftOutText === true &&
+    (isLeftOutText(request.oldText) || isLeftOutText(request.newText))
+  ) {
+    return failure("invalid_arguments", LEFT_OUT_EDIT_RESULT);
   }
   const target = await resolvePath(deps.fs, deps.roots, request.path, true);
   const read = target.exists ? await readWorkspaceText(deps.fs, target.absolute) : undefined;

@@ -392,6 +392,8 @@ export interface CallRecord {
    * (the server's section 13.3): not shown, not given back, the step sent again.
    */
   lostCall?: number | undefined;
+  /** Lot R4 (D-149): on `call=tool`, 1 when a command was given its earlier result, not run again. */
+  rerun?: number | undefined;
   /**
    * Lot P7j: on `call=mcp`, the program's place in the user's list, from 1 (never its name), and
    * the tools it listed, written `tools=` on that line.
@@ -600,6 +602,7 @@ export function formatCallLine(record: CallRecord, now: Date): string {
     ["output_ms", count(record.outputMs)],
     ["audio_ms", count(record.audioMs)],
     ["lost_call", count(record.lostCall)],
+    ["rerun", count(record.rerun)],
     ["server", count(record.server)],
     ["asked", count(record.asked)],
     ["shown", count(record.shown)],

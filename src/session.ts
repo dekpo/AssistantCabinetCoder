@@ -129,7 +129,9 @@ import {
   closeInterrupted,
   closeOpenCalls,
   commandRanAfter,
+  earlierRun,
   ranCommand,
+  rerunResult,
   cutConversation,
   finishAnswer,
   forkConversation,
@@ -1137,6 +1139,31 @@ export interface SessionOptions {
    * results the tests pin stay as they were; the panel and the bench turn it on.
    */
   rejectedFacts?: boolean;
+  /**
+   * Lot R4 (D-149, step 2 points 1 and 2): whether a rejected command's facts name `2>&1` and the
+   * panel's tool for a command a tool does (`commands.REJECTED_NAMED_TEXTS`); needs `rejectedFacts`;
+   * off for a session built without it (lesson 140); the panel and the bench turn it on.
+   */
+  rejectedNamed?: boolean;
+  /**
+   * Lot R4 (D-149, step 2 point 3): whether a command asked again with no file changed since its
+   * last run is given that run's result, not asked and not run (`rerun.earlierRun`); off for a
+   * session built without it (lesson 140); the panel and the bench turn it on.
+   */
+  rerunCommands?: boolean;
+  /**
+   * Lot R4 (D-149, step 4a): whether an edit whose text is the panel's own note about an earlier
+   * edit's text is refused with the true reason (`tools.isLeftOutText`); off for a session built
+   * without it (lesson 140); the panel and the bench turn it on.
+   */
+  refuseLeftOutText?: boolean;
+  /**
+   * Lot R4 (D-149, step 4b): whether the mission's decomposition is read tolerantly: the brackets
+   * it left open at its end closed, a number in `depends_on` read as `R<number>`
+   * (`ledger.readDecomposition`); off for a session built without it (lesson 140); the panel and
+   * the bench turn it on.
+   */
+  tolerantDecomposition?: boolean;
 }
 
 /** Lot M4: a session made without the option drives no mission itself. */
@@ -1147,6 +1174,18 @@ export const MODEL_PROFILES = false;
 
 /** Lot R3: a session made without the option gives a rejected command's result without facts. */
 export const REJECTED_FACTS = false;
+
+/** Lot R4: a session made without the option names no tool in a rejected command's facts. */
+export const REJECTED_NAMED = false;
+
+/** Lot R4: a session made without the option runs every command it is asked. */
+export const RERUN_COMMANDS = false;
+
+/** Lot R4: a session made without the option takes the panel's note for an edit's text as any. */
+export const REFUSE_LEFT_OUT_TEXT = false;
+
+/** Lot R4: a session made without the option reads the decomposition as strictly as before. */
+export const TOLERANT_DECOMPOSITION = false;
 
 /** Lot M2: a session made without the option makes no mission. */
 export const OFFER_MISSION = false;
@@ -1506,6 +1545,10 @@ export class ChatSession {
   /** Lot M4c (D-143): whether each message reads its model's profile. */
   private readonly modelProfiles: boolean;
   private readonly rejectedFacts: boolean;
+  private readonly rejectedNamed: boolean;
+  private readonly rerunCommands: boolean;
+  private readonly refuseLeftOutText: boolean;
+  private readonly tolerantDecomposition: boolean;
   private focus:
     | { id: string; requirement?: string; text: string; finished?: Finish; changed: string[] }
     | undefined;
@@ -1551,6 +1594,10 @@ export class ChatSession {
     this.offerOrchestrator = options.offerOrchestrator ?? OFFER_ORCHESTRATOR;
     this.modelProfiles = options.modelProfiles ?? MODEL_PROFILES;
     this.rejectedFacts = options.rejectedFacts ?? REJECTED_FACTS;
+    this.rejectedNamed = options.rejectedNamed ?? REJECTED_NAMED;
+    this.rerunCommands = options.rerunCommands ?? RERUN_COMMANDS;
+    this.refuseLeftOutText = options.refuseLeftOutText ?? REFUSE_LEFT_OUT_TEXT;
+    this.tolerantDecomposition = options.tolerantDecomposition ?? TOLERANT_DECOMPOSITION;
     // A command that went on, or ended: the line above the message box, and the end in its thread.
     this.leaveBackground = this.background.onChange(() => {
       if (!this.closing) {
@@ -4461,6 +4508,31 @@ export class ChatSession {
   }
 
   /**
+   * Lot R4 (D-149, step 2 point 3): the earlier result of a command asked again with the same
+   * spelling when no file was changed since it ended (`rerun.earlierRun`); nothing is asked and
+   * nothing runs. `undefined` when the option is off, the command goes to the background, or the
+   * earlier run cannot be reused.
+   */
+  private reusedRun(
+    answer: AssistantTurn | undefined,
+    command: string,
+    background: true | undefined,
+  ): Promise<ToolOutcome> | undefined {
+    if (!this.rerunCommands || background === true || answer === undefined) {
+      return undefined;
+    }
+    const earlier = earlierRun(answer.steps ?? [], command);
+    return earlier === undefined
+      ? undefined
+      : Promise.resolve({
+          status: earlier.status === "failed" ? "failed" : "done",
+          result: rerunResult(earlier),
+          note: TOOL_NOTES.notRunAgain,
+          rerun: true,
+        });
+  }
+
+  /**
    * One `run_command` call, from its judgement to its result: refused, or asked on its card, then
    * run in the editor's terminal once no other command of the window runs. What runs is the very
    * text that was judged and shown.
@@ -4543,6 +4615,7 @@ export class ChatSession {
                     folder,
                     reasons: judged.reasons,
                     testCommand: await this.testCommand(),
+                    named: this.rejectedNamed,
                   })
                 : REJECTED_COMMAND_RESULT,
               note: TOOL_NOTES.rejected,
@@ -5239,7 +5312,7 @@ export class ChatSession {
       if (last.outcome !== "complete") {
         break;
       }
-      reading = readDecomposition(written, sentences.length);
+      reading = readDecomposition(written, sentences.length, this.tolerantDecomposition);
       if (reading.ok) {
         break;
       }
@@ -9482,6 +9555,7 @@ export class ChatSession {
                     : await runToolCall(call.name, call.arguments, {
                         fs: call.name === "read_file" ? noting : workspace.fs,
                         roots: workspace.roots(),
+                        ...(this.refuseLeftOutText ? { refuseLeftOutText: true } : {}),
                         proposeEdit: async (proposal) => {
                           // Lot M3 (D-139): a step of "fails before, passes after" refuses the file.
                           const refused = this.stepRefused(proposal.display);
@@ -9637,6 +9711,8 @@ export class ChatSession {
                         ...(workspace.commands?.available() === true
                           ? {
                               runCommand: (command: string, background?: true) =>
+                                // Lot R4 (D-149): the same command, nothing changed since it ended.
+                                this.reusedRun(answer, command, background) ??
                                 this.runCommand(
                                   call,
                                   current.find(
@@ -9697,6 +9773,7 @@ export class ChatSession {
             ? {}
             : { problems: outcome.problems.problems, errors: outcome.problems.errors }),
           ...(outcome.review ?? {}),
+          ...(outcome.rerun === true ? { rerun: 1 } : {}),
         });
         return outcome;
       },

@@ -898,6 +898,10 @@ async function main(): Promise<void> {
       trace: { type: "string" },
       "tasks-dir": { type: "string" },
       "skip-task-check": { type: "boolean", default: false },
+      // Lot R4 (D-149, step 4): the fixes of step 4, each measured alone: a list of `left-out`
+      // (an edit made of the panel's own note is refused) and `tolerant` (the decomposition read
+      // tolerantly), off by default.
+      step4: { type: "string", default: "" },
     },
   });
   // Lot L02: the tasks of an outside folder are read and checked before anything runs. A folder
@@ -1071,6 +1075,7 @@ async function main(): Promise<void> {
     throw new Error("--arm takes off, ledger, verify or full.");
   }
   const profiles = values.profiles;
+  const step4 = new Set(values.step4.split(",").filter((word) => word !== ""));
   if (profiles !== "on" && profiles !== "off") {
     throw new Error("--profiles takes on or off.");
   }
@@ -1289,6 +1294,11 @@ async function main(): Promise<void> {
     modelProfiles: profiles === "on",
     // Lot R3 (D-148): as the panel, a rejected command's result says the facts the panel knows.
     rejectedFacts: true,
+    // Lot R4 (D-149): as the panel, the facts name the tool and a command asked again is not run.
+    rejectedNamed: true,
+    rerunCommands: true,
+    refuseLeftOutText: step4.has("left-out"),
+    tolerantDecomposition: step4.has("tolerant"),
   });
   holder.session = session;
   await session.refreshModels();
