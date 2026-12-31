@@ -2846,4 +2846,17 @@ Lot R3 (`docs/SESSION/SESSION-R3-rejected-command-facts.md`, from the Desktop's 
 
 6. **Version 1.8.0.**
 
-Version 1.8.0. Next free decision D-149, lesson 201, bench task 55.
+7. **The measure's result (night of 30 to 31 December 2026, the owner's leave given at 20:25).** Mac AI server 0.3.3, Ollama behind it; `GET /ide/v1/status` empty before the first run (20:28) and after the last (00:30, "finished, the engine is empty"); 120 units, none lost, none retried. Lines archived in `docs/measures/trials/` as `<model>.after-rejected-facts.jsonl`, `.answers.jsonl`, `.battery.jsonl`, `.battery.answers.jsonl`; the sitting's record in `notes-r3.txt`. Read with `test/bench/rejected-measure.ts`:
+
+   | Model           | Runs | Rejected (per run)   | Asked again (per run) | Requirements met    | Wrongly verified         |
+   | --------------- | ---- | -------------------- | --------------------- | ------------------- | ------------------------ |
+   | `coder-compact` | 39   | 35 (0.90), was 0.79  | 9 (0.23), was 0.13    | 170 of 243, was 173 | none (1 verified, right) |
+   | `coder-mini`    | 39   | 100 (2.56), was 3.26 | 23 (0.59), was 0.87   | 134 of 243, was 138 | none (0 verified)        |
+
+   **`coder-mini` meets the four conditions. `coder-compact` fails two** (rejected and asked again rise), so its lines were read, as the rule asks. Cause: the facts do not reach most of its rejections, and its counts are small. Of its 35 rejections, 24 carry the one-command fact (`|`, `>`, `&&` or a newline; before 18, asked again 2, after 4) and 11 carry none (`mkdir -p tests`, `ls`, `touch`, `node -e`, refused by the played user because they are not test commands; before 13 and 3, after 11 and 5). On 39 runs, four more rejections and four more repeats are within what one model gives from one night to the next; its requirements met moved by 3, inside the margin. **The owner decides whether the change ships for `coder-compact`**; the agent recommends shipping it as it is (one text for every model, nothing worse in what is met), and a follow-up below.
+
+   What the lines showed for `coder-mini`: 20 of its 23 repeats carry `2>&1` (one run of task 50 alone asked `python -m unittest discover -s tests 2>&1` nine times and `python -m unittest tests.test_api 2>&1` six; task 40 asked `npm test 2>&1` six times, after the fact named `npm test` itself). The model does not read `2>&1` as the `>` the fact names. A later lot can name it (for example "without |, >, 2>&1, ; or &&"); not changed here, the rule being fixed before the run (lesson 201).
+
+   The battery: `coder-compact` 16 of 24 right, as before; `coder-mini` 11 of 24, was 13, all of it task 27 (3 of 3 right before, 0 of 3 after). Read by hand: in two of the three runs no command was rejected at all, so the model never saw a fact; the third had two rejections; all three turned on `npm test` to the step limit or the circle stop. The change cannot have caused it; it is the model's spread on that task.
+
+Version 1.8.0. Next free decision D-149, lesson 202, bench task 55.

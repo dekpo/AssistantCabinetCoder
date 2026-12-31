@@ -1,0 +1,7 @@
+Lot R3 (D-148), night of 30 to 31 December 2026: coder-compact then coder-mini with the compiled copy of version 1.8.0
+(rejectedFacts on), the 13 tasks three times under --arm verify --profiles off and the battery three times with
+--problems both, all with --mode edit --commands on --rename off, one run at a time, traces off.
+Mac AI server 0.3.3. Started at 20:28 with the owner's leave; 120 units, none lost, none retried; ended at 00:30.
+Status before (20:28:07): {"gate":{"limit":1,"running":0,"waiting":0,"max_waiting":16,"wait_seconds":120},"caller":{"running":0,"waiting":0,"concurrency":1,"queue":4}}
+Status after (00:30:58): {"gate":{"limit":1,"running":0,"waiting":0,"max_waiting":16,"wait_seconds":120},"caller":{"running":0,"waiting":0,"concurrency":1,"queue":4}}
+Finished, the engine is empty. The owner asked for no spoken announcement that night (people asleep).
