@@ -1299,6 +1299,12 @@ async function main(): Promise<void> {
     rerunCommands: true,
     refuseLeftOutText: step4.has("left-out"),
     tolerantDecomposition: step4.has("tolerant"),
+    maskWithoutNote: step4.has("no-note"),
+    wholeFileEdits: step4.has("whole-file"),
+    refuseThirdTimeout: step4.has("timed-out"),
+    handOverBeforeMask: step4.has("hand-over"),
+    boundedDecomposition: step4.has("bounded"),
+    repeatsAfterNextStep: step4.has("step-reset"),
   });
   holder.session = session;
   await session.refreshModels();

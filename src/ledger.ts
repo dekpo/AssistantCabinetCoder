@@ -455,12 +455,20 @@ export function decompositionRetryText(fault: DecompositionFault): string {
  * 0 (D-139): `effort`, the lowest reasoning level the model's card offers (`lowestLevel`), so that
  * a model that reasons long by default lists in seconds (D-138 point 13: 42 to 56 seconds).
  */
+/**
+ * Lot R4 (D-149, step 4b): the ceiling of the answer that lists the requirements, when the session
+ * sets one. A valid list measured 290 to about 2 500 tokens; `coder-compact` wrote 16 384 tokens of
+ * one repeated line twice in one mission (395 s) and 10 710 then 10 151 in another (248 s).
+ */
+export const DECOMPOSITION_MAX_TOKENS = 4096;
+
 export function decompositionBody(
   model: string,
   request: string,
   sentences: readonly string[],
   retry?: { answer: string; fault: DecompositionFault },
   effort?: string,
+  maxTokens?: number,
 ): ChatBody {
   const messages: RequestMessage[] = [
     { role: "system", content: DECOMPOSITION_PROMPT },
@@ -478,6 +486,7 @@ export function decompositionBody(
     stream: true,
     stream_options: { include_usage: true },
     ...(effort === undefined ? {} : { reasoning_effort: effort }),
+    ...(maxTokens === undefined ? {} : { max_tokens: maxTokens }),
   };
 }
 
@@ -530,6 +539,10 @@ export function readDecomposition(
   const fenced = /^```[a-zA-Z]*\n([\s\S]*)\n```$/.exec(text);
   if (fenced !== null) {
     text = (fenced[1] ?? "").trim();
+  }
+  if (tolerant) {
+    // Lot R4 (D-149, step 4b): the object between stray backticks (one closing backtick, measured).
+    text = text.replace(/^`+/, "").replace(/`+$/, "").trim();
   }
   let parsed: unknown;
   try {

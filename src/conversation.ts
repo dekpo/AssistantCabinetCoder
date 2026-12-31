@@ -18,6 +18,7 @@ import {
   TERMINAL_BACK_RESULT,
   backgroundEndText,
   oneSpelling,
+  TIMED_OUT_END,
   type BackgroundEnd,
   type CommandState,
 } from "./commands";
@@ -690,6 +691,11 @@ export interface ChatBody {
    * the model card's `reasoning.levels`; absent, the administrator's level, byte for byte.
    */
   reasoning_effort?: string;
+  /**
+   * Lot R4 (D-149, step 4b): a ceiling on the answer, set only on the request that lists a
+   * mission's requirements (the contract clamps it; any other request sends none).
+   */
+  max_tokens?: number;
 }
 
 /** Which images a request sends, and how it says the others were left out. */
@@ -1479,6 +1485,49 @@ export function earlierRun(rounds: readonly ToolRound[], command: string): ToolS
 /** What the model reads when the earlier result is given again. */
 export function rerunResult(earlier: ToolStep): string {
   return `${RERUN_LEAD}\n${earlier.result ?? ""}`;
+}
+
+/**
+ * Lot R4 (D-149, step 4e): a command stopped twice at the time limit and asked a third time with
+ * nothing changed. `coder-mini` ran a test that never ended 22 times in one run of task 50, ten of
+ * them in a row without a change, two thirds of the run's time. The first time may be a slow start
+ * (a cache to fill), so it may be run a second time; the third is not run.
+ */
+export const TIMED_OUT_TWICE_RESULT =
+  "Not run again: this command was stopped twice because it took too long, and no file was edited, created, deleted or moved since, so it would be stopped again. A test that never ends usually waits for a server, a thread or an input that nothing closes: read the test and the code it starts, change them, then run the command.";
+
+/** Whether a step's command was stopped at the time limit. */
+function timedOut(step: ToolStep): boolean {
+  return step.command === "stopped" && (step.result ?? "").startsWith(TIMED_OUT_END);
+}
+
+/**
+ * Whether `command`, in the same spelling, was stopped at the time limit at least twice since the
+ * last accepted edit, creation, deletion or move, and since the last command that ended otherwise
+ * (which may have changed a file). Pure, like `earlierRun`.
+ */
+export function timedOutTwice(rounds: readonly ToolRound[], command: string): boolean {
+  const wanted = oneSpelling(command);
+  let times = 0;
+  for (const round of rounds) {
+    for (const step of round.calls) {
+      if (step.status === "accepted") {
+        times = 0;
+        continue;
+      }
+      const asked = commandOf(step);
+      if (asked === undefined || !ranCommand(step)) {
+        continue;
+      }
+      if (endedCommand(step) || step.command === "unknown") {
+        // A command that ended by itself may have changed a file.
+        times = 0;
+      } else if (timedOut(step) && oneSpelling(asked) === wanted) {
+        times += 1;
+      }
+    }
+  }
+  return times >= 2;
 }
 
 /** Lot P5b: whether a command started in an answer after the turn at `index`. */

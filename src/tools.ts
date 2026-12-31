@@ -1452,6 +1452,12 @@ export interface ToolDeps {
    * earlier edit's text is refused with the true reason, not as a text not found.
    */
   refuseLeftOutText?: boolean;
+  /**
+   * Lot R4 (D-149, step 4d): whether an edit with an empty `old_text` replaces a file that exists
+   * (`workspace.planEdit(..., true)`). `coder-mini` rewrites a whole file at once; with the old
+   * text and the new one its call was out of proportion with the window, and was refused.
+   */
+  wholeFileEdits?: boolean;
   /** Whether `view_image` was offered in this request (Lot P2a: a model that can see). */
   imageTool?: boolean;
   /**
@@ -1587,15 +1593,26 @@ export function tooManyCallsResult(max: number): string {
   return `Not run: at most ${max} calls are run in one step, so that their results fit the window. Make this call again in your next step.`;
 }
 
+/** Lot R4 (D-149, step 4d): what a refused edit out of proportion is told when a file can be replaced. */
+export const WHOLE_FILE_ADVICE =
+  "Do not send the old text of the whole file. Either send old_text and new_text with only the few lines around the change (old_text must still appear once in the file), or replace the whole file: give an empty old_text and the whole new file as new_text. To create a long file, create it with its first part and add the rest in later edits.";
+
 /**
  * Lot P2w (D-056): the result of a call whose arguments hold more than `limit` characters, refused
  * before it runs: the next requests of the answer must not carry such a call whole, and a model
  * that wrote a whole file into an edit is told how to make the same change in a few lines.
  */
-export function oversizedCallResult(name: string, chars: number, limit: number): string {
+export function oversizedCallResult(
+  name: string,
+  chars: number,
+  limit: number,
+  wholeFile = false,
+): string {
   const what =
     name === "propose_edit"
-      ? "Send old_text and new_text again with only the few lines around the change (old_text must still appear once in the file); to create a long file, create it with its first part and add the rest in later edits."
+      ? wholeFile
+        ? WHOLE_FILE_ADVICE
+        : "Send old_text and new_text again with only the few lines around the change (old_text must still appear once in the file); to create a long file, create it with its first part and add the rest in later edits."
       : "Make the call again with shorter arguments.";
   return `Not run: this call's arguments hold ${chars} characters, more than the ${limit} this conversation can carry. ${what}`;
 }
@@ -1618,6 +1635,9 @@ export function isLeftOutText(text: string): boolean {
 export const LEFT_OUT_EDIT_RESULT =
   "Error: old_text or new_text is the note the panel puts in the history in place of an earlier edit's text. It is not text of a file, and nothing was applied. Read the file again with read_file, copy the lines to replace exactly as they are in the file for old_text, and write the new lines in new_text.";
 
+/** Lot R4 (step 4c): the field that says an earlier edit's texts are not in the request. */
+export const TEXTS_NOT_REPEATED = "texts_not_repeated";
+
 /** A text of an edit's arguments longer than this is left out when the call's arguments are. */
 const KEEP_EDIT_TEXT_CHARS = 120;
 
@@ -1628,8 +1648,18 @@ const KEEP_EDIT_TEXT_CHARS = 120;
  * edit's `old_text` and `new_text` are left out; another call's arguments are left out whole when
  * they hold more than `limit` characters, and returned unchanged otherwise. The saved conversation
  * keeps every argument; only what the model reads shrinks.
+ *
+ * Lot R4 (D-149, step 4c): with `withoutNote`, an edit's long texts are not replaced by a marker
+ * but taken out, and the call says so with `texts_not_repeated: true`, a value no text argument
+ * can hold. `coder-mini` wrote the marker as its next edits' texts, and went on after the panel
+ * refused them (54 times in one run): what stands in the place of a text is read as a text.
  */
-export function maskedArguments(name: string, text: string, limit: number): string {
+export function maskedArguments(
+  name: string,
+  text: string,
+  limit: number,
+  withoutNote = false,
+): string {
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
@@ -1649,13 +1679,17 @@ export function maskedArguments(name: string, text: string, limit: number): stri
         typeof value === "string" &&
         value.length > KEEP_EDIT_TEXT_CHARS
       ) {
-        kept[key] = leftOutText("edit text", value.length);
+        if (!withoutNote) {
+          kept[key] = leftOutText("edit text", value.length);
+        }
         changed = true;
       } else {
         kept[key] = value;
       }
     }
-    const masked = JSON.stringify(kept);
+    const masked = JSON.stringify(
+      changed && withoutNote ? { ...kept, [TEXTS_NOT_REPEATED]: true } : kept,
+    );
     if (changed && masked.length <= limit) {
       return masked;
     }
@@ -1668,7 +1702,9 @@ export function maskedArguments(name: string, text: string, limit: number): stri
   const path = fields?.["path"];
   return JSON.stringify({
     ...(typeof path === "string" && path.length <= 1000 ? { path } : {}),
-    left_out: leftOutText("arguments", text.length),
+    ...(withoutNote && name === "propose_edit"
+      ? { [TEXTS_NOT_REPEATED]: true }
+      : { left_out: leftOutText("arguments", text.length) }),
   });
 }
 
@@ -2649,7 +2685,12 @@ async function proposeEdit(
   if (read !== undefined && lost.length > 0) {
     return failure("not_applied", unwritableResult(read.encoding, lost));
   }
-  const plan = planEdit(current, withLineEndsOf(current, request.oldText), newText);
+  const wholeFile = deps.wholeFileEdits === true;
+  // Lot R4 (step 4d): a whole file is never replaced by the panel's own note, switch or not.
+  if (wholeFile && request.oldText === "" && isLeftOutText(request.newText)) {
+    return failure("invalid_arguments", LEFT_OUT_EDIT_RESULT);
+  }
+  const plan = planEdit(current, withLineEndsOf(current, request.oldText), newText, wholeFile);
   if (!plan.ok) {
     return failure(plan.reason, REFUSALS[plan.reason]);
   }

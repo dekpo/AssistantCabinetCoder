@@ -668,6 +668,9 @@ export type CommandEnd =
 
 const STILL_RUNNING = " The program may still be running.";
 
+/** How the result of a command stopped at the time limit starts (Lot R4 reads it back, step 4e). */
+export const TIMED_OUT_END = "The command was stopped because it took too long.";
+
 /** One sentence on how a command ended. An unknown code is never called a success. */
 export function describeEnd(end: CommandEnd): string {
   switch (end.kind) {
@@ -682,7 +685,7 @@ export function describeEnd(end: CommandEnd): string {
     case "stopped":
       return `The user stopped the command before its end.${end.ended ? "" : STILL_RUNNING}`;
     case "timeout":
-      return `The command was stopped because it took too long.${end.ended ? "" : STILL_RUNNING}`;
+      return `${TIMED_OUT_END}${end.ended ? "" : STILL_RUNNING}`;
   }
 }
 
