@@ -198,6 +198,14 @@ export function registerChatView(
         modelProfiles: true,
         // Lot R3 (D-148): a rejected command's result says the facts the panel knows.
         rejectedFacts: true,
+        // Lot R4 (D-149): the facts name `2>&1` and the panel's tool; a command asked again with no
+        // file changed since is given its earlier result.
+        rejectedNamed: true,
+        rerunCommands: true,
+        // Lot R4 (D-149, step 4a): an edit made of the panel's own note is refused, truthfully.
+        refuseLeftOutText: true,
+        // Lot R4 (D-149, step 4b): the decomposition read with the two faults small models make.
+        tolerantDecomposition: true,
       }),
     ...(deps.openChannel === undefined
       ? {}

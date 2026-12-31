@@ -455,12 +455,20 @@ export function decompositionRetryText(fault: DecompositionFault): string {
  * 0 (D-139): `effort`, the lowest reasoning level the model's card offers (`lowestLevel`), so that
  * a model that reasons long by default lists in seconds (D-138 point 13: 42 to 56 seconds).
  */
+/**
+ * Lot R4 (D-149, step 4b): the ceiling of the answer that lists the requirements, when the session
+ * sets one. A valid list measured 290 to about 2 500 tokens; `coder-compact` wrote 16 384 tokens of
+ * one repeated line twice in one mission (395 s) and 10 710 then 10 151 in another (248 s).
+ */
+export const DECOMPOSITION_MAX_TOKENS = 4096;
+
 export function decompositionBody(
   model: string,
   request: string,
   sentences: readonly string[],
   retry?: { answer: string; fault: DecompositionFault },
   effort?: string,
+  maxTokens?: number,
 ): ChatBody {
   const messages: RequestMessage[] = [
     { role: "system", content: DECOMPOSITION_PROMPT },
@@ -478,6 +486,7 @@ export function decompositionBody(
     stream: true,
     stream_options: { include_usage: true },
     ...(effort === undefined ? {} : { reasoning_effort: effort }),
+    ...(maxTokens === undefined ? {} : { max_tokens: maxTokens }),
   };
 }
 
@@ -521,17 +530,34 @@ const PROPOSAL_KEYS = new Set([
  * numbers in the list and the dependencies on other requirements of the list. Texts are cut to
  * their bounds; anything else is a fault, never a guess.
  */
-export function readDecomposition(answer: string, sentenceCount: number): DecompositionReading {
+export function readDecomposition(
+  answer: string,
+  sentenceCount: number,
+  tolerant = false,
+): DecompositionReading {
   let text = answer.trim();
   const fenced = /^```[a-zA-Z]*\n([\s\S]*)\n```$/.exec(text);
   if (fenced !== null) {
     text = (fenced[1] ?? "").trim();
   }
+  if (tolerant) {
+    // Lot R4 (D-149, step 4b): the object between stray backticks (one closing backtick, measured).
+    text = text.replace(/^`+/, "").replace(/`+$/, "").trim();
+  }
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
   } catch {
-    return { ok: false, fault: "not_json" };
+    // Lot R4 (D-149, step 4b): an answer whose only fault is what it left open at its end.
+    const closed = tolerant ? closedAtEnd(text) : undefined;
+    try {
+      parsed = closed === undefined ? undefined : JSON.parse(closed);
+    } catch {
+      parsed = undefined;
+    }
+    if (parsed === undefined) {
+      return { ok: false, fault: "not_json" };
+    }
   }
   if (!isRecord(parsed) || Object.keys(parsed).join() !== "requirements") {
     return { ok: false, fault: isRecord(parsed) ? "shape" : "not_json" };
@@ -548,7 +574,7 @@ export function readDecomposition(answer: string, sentenceCount: number): Decomp
     if (!isRecord(item) || Object.keys(item).some((key) => !PROPOSAL_KEYS.has(key))) {
       return { ok: false, fault: "shape" };
     }
-    const proposed = readProposal(item, index, list.length, sentenceCount);
+    const proposed = readProposal(item, index, list.length, sentenceCount, tolerant);
     if (typeof proposed === "string") {
       return { ok: false, fault: proposed };
     }
@@ -562,10 +588,18 @@ function readProposal(
   index: number,
   count: number,
   sentenceCount: number,
+  tolerant: boolean,
 ): ProposedRequirement | DecompositionFault {
   const text = item["text"];
   const priority = item["priority"] ?? "must";
-  const dependsOn = item["depends_on"] ?? [];
+  // Lot R4 (D-149, step 4b): `[1, 2]` for `["R1", "R2"]`, a number read as the requirement's name.
+  const given = item["depends_on"] ?? [];
+  const dependsOn =
+    tolerant && Array.isArray(given)
+      ? given.map((entry: unknown) =>
+          typeof entry === "number" && Number.isSafeInteger(entry) ? `R${entry}` : entry,
+        )
+      : given;
   const acceptance = item["acceptance"] ?? [];
   const files = item["files"] ?? [];
   const sentences = item["sentences"] ?? [];
@@ -613,6 +647,38 @@ function readProposal(
     sentences: [...new Set(numbers.map((value) => value - 1))].sort((a, b) => a - b),
     ...(testFirst ? { testFirst: true as const } : {}),
   };
+}
+
+/**
+ * Lot R4 (D-149, step 4b): the text with the closing brackets it left open at its end added, when
+ * it holds nothing else wrong in its structure: `coder-compact` ended its object with `}]` and no
+ * `}` in two answers of three. `undefined` when nothing is open, or the text ends inside a string
+ * or after a closer that matches nothing.
+ */
+export function closedAtEnd(text: string): string | undefined {
+  const open: string[] = [];
+  let inString = false;
+  let escaped = false;
+  for (const char of text) {
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (char === "\\") {
+        escaped = true;
+      } else if (char === '"') {
+        inString = false;
+      }
+    } else if (char === '"') {
+      inString = true;
+    } else if (char === "{" || char === "[") {
+      open.push(char === "{" ? "}" : "]");
+    } else if (char === "}" || char === "]") {
+      if (open.pop() !== char) {
+        return undefined;
+      }
+    }
+  }
+  return inString || open.length === 0 ? undefined : text + open.reverse().join("");
 }
 
 function oneLine(text: string): string {

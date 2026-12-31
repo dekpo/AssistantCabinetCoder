@@ -129,7 +129,11 @@ import {
   closeInterrupted,
   closeOpenCalls,
   commandRanAfter,
+  earlierRun,
   ranCommand,
+  rerunResult,
+  TIMED_OUT_TWICE_RESULT,
+  timedOutTwice,
   cutConversation,
   finishAnswer,
   forkConversation,
@@ -462,6 +466,7 @@ import {
   approveMission,
   coverSentence,
   cutMissions,
+  DECOMPOSITION_MAX_TOKENS,
   decompositionBody,
   deferRequirement,
   endMission,
@@ -1137,6 +1142,65 @@ export interface SessionOptions {
    * results the tests pin stay as they were; the panel and the bench turn it on.
    */
   rejectedFacts?: boolean;
+  /**
+   * Lot R4 (D-149, step 2 points 1 and 2): whether a rejected command's facts name `2>&1` and the
+   * panel's tool for a command a tool does (`commands.REJECTED_NAMED_TEXTS`); needs `rejectedFacts`;
+   * off for a session built without it (lesson 140); the panel and the bench turn it on.
+   */
+  rejectedNamed?: boolean;
+  /**
+   * Lot R4 (D-149, step 2 point 3): whether a command asked again with no file changed since its
+   * last run is given that run's result, not asked and not run (`rerun.earlierRun`); off for a
+   * session built without it (lesson 140); the panel and the bench turn it on.
+   */
+  rerunCommands?: boolean;
+  /**
+   * Lot R4 (D-149, step 4a): whether an edit whose text is the panel's own note about an earlier
+   * edit's text is refused with the true reason (`tools.isLeftOutText`); off for a session built
+   * without it (lesson 140); the panel and the bench turn it on.
+   */
+  refuseLeftOutText?: boolean;
+  /**
+   * Lot R4 (D-149, step 4b): whether the mission's decomposition is read tolerantly: the brackets
+   * it left open at its end closed, a number in `depends_on` read as `R<number>`
+   * (`ledger.readDecomposition`); off for a session built without it (lesson 140); the panel and
+   * the bench turn it on.
+   */
+  tolerantDecomposition?: boolean;
+  /**
+   * Lot R4 (D-149, step 4c): whether an earlier edit's long texts leave a request without a marker
+   * in their place (`tools.maskedArguments(..., true)`). Off by default (lesson 140).
+   */
+  maskWithoutNote?: boolean;
+  /**
+   * Lot R4 (D-149, step 4d): whether an edit with an empty `old_text` replaces a file that exists,
+   * and a refused edit out of proportion is told so (`tools.WHOLE_FILE_ADVICE`). Off by default
+   * (lesson 140).
+   */
+  wholeFileEdits?: boolean;
+  /**
+   * Lot R4 (D-149, step 4e): whether a command stopped twice at the time limit, with no file
+   * changed since, is not run a third time (`conversation.timedOutTwice`). Off by default
+   * (lesson 140).
+   */
+  refuseThirdTimeout?: boolean;
+  /**
+   * Lot R4 (D-149, step 4f): whether, when a request would carry an earlier call without its
+   * texts, the open answer's steps before the newest are handed over in one short text instead
+   * (`summary.handOver`). Off by default (lesson 140).
+   */
+  handOverBeforeMask?: boolean;
+  /**
+   * Lot R4 (D-149, step 4b): whether the request that lists a mission's requirements carries a
+   * ceiling (`ledger.DECOMPOSITION_MAX_TOKENS`). Off by default (lesson 140).
+   */
+  boundedDecomposition?: boolean;
+  /**
+   * Lot R4 (D-149, step 4g): whether the count of identical calls (Lot P2b) starts again when a
+   * mission opens its next step (`timesCalled(..., true)`): the edit the test step refused twice
+   * was then refused for ever as a repeated call. Off by default (lesson 140).
+   */
+  repeatsAfterNextStep?: boolean;
 }
 
 /** Lot M4: a session made without the option drives no mission itself. */
@@ -1147,6 +1211,30 @@ export const MODEL_PROFILES = false;
 
 /** Lot R3: a session made without the option gives a rejected command's result without facts. */
 export const REJECTED_FACTS = false;
+
+/** Lot R4: a session made without the option names no tool in a rejected command's facts. */
+export const REJECTED_NAMED = false;
+
+/** Lot R4: a session made without the option runs every command it is asked. */
+export const RERUN_COMMANDS = false;
+
+/** Lot R4: a session made without the option takes the panel's note for an edit's text as any. */
+export const REFUSE_LEFT_OUT_TEXT = false;
+
+/** Lot R4: a session made without the option reads the decomposition as strictly as before. */
+export const TOLERANT_DECOMPOSITION = false;
+/** Lot R4 (D-149, step 4c): an earlier edit's texts taken out of a request without a marker. */
+export const MASK_WITHOUT_NOTE = false;
+/** Lot R4 (D-149, step 4d): an edit with an empty old text replaces a file that exists. */
+export const WHOLE_FILE_EDITS = false;
+/** Lot R4 (D-149, step 4e): a command stopped twice at the time limit is not run a third time. */
+export const REFUSE_THIRD_TIMEOUT = false;
+/** Lot R4 (D-149, step 4f): the earlier steps handed over rather than sent without their texts. */
+export const HAND_OVER_BEFORE_MASK = false;
+/** Lot R4 (D-149, step 4b): the list of a mission's requirements asked with a ceiling. */
+export const BOUNDED_DECOMPOSITION = false;
+/** Lot R4 (D-149, step 4g): the count of identical calls starts again at a mission's next step. */
+export const REPEATS_AFTER_NEXT_STEP = false;
 
 /** Lot M2: a session made without the option makes no mission. */
 export const OFFER_MISSION = false;
@@ -1506,6 +1594,16 @@ export class ChatSession {
   /** Lot M4c (D-143): whether each message reads its model's profile. */
   private readonly modelProfiles: boolean;
   private readonly rejectedFacts: boolean;
+  private readonly rejectedNamed: boolean;
+  private readonly rerunCommands: boolean;
+  private readonly refuseLeftOutText: boolean;
+  private readonly tolerantDecomposition: boolean;
+  private readonly maskWithoutNote: boolean;
+  private readonly wholeFileEdits: boolean;
+  private readonly refuseThirdTimeout: boolean;
+  private readonly handOverBeforeMask: boolean;
+  private readonly boundedDecomposition: boolean;
+  private readonly repeatsAfterNextStep: boolean;
   private focus:
     | { id: string; requirement?: string; text: string; finished?: Finish; changed: string[] }
     | undefined;
@@ -1551,6 +1649,16 @@ export class ChatSession {
     this.offerOrchestrator = options.offerOrchestrator ?? OFFER_ORCHESTRATOR;
     this.modelProfiles = options.modelProfiles ?? MODEL_PROFILES;
     this.rejectedFacts = options.rejectedFacts ?? REJECTED_FACTS;
+    this.rejectedNamed = options.rejectedNamed ?? REJECTED_NAMED;
+    this.rerunCommands = options.rerunCommands ?? RERUN_COMMANDS;
+    this.refuseLeftOutText = options.refuseLeftOutText ?? REFUSE_LEFT_OUT_TEXT;
+    this.tolerantDecomposition = options.tolerantDecomposition ?? TOLERANT_DECOMPOSITION;
+    this.maskWithoutNote = options.maskWithoutNote ?? MASK_WITHOUT_NOTE;
+    this.wholeFileEdits = options.wholeFileEdits ?? WHOLE_FILE_EDITS;
+    this.refuseThirdTimeout = options.refuseThirdTimeout ?? REFUSE_THIRD_TIMEOUT;
+    this.handOverBeforeMask = options.handOverBeforeMask ?? HAND_OVER_BEFORE_MASK;
+    this.boundedDecomposition = options.boundedDecomposition ?? BOUNDED_DECOMPOSITION;
+    this.repeatsAfterNextStep = options.repeatsAfterNextStep ?? REPEATS_AFTER_NEXT_STEP;
     // A command that went on, or ended: the line above the message box, and the end in its thread.
     this.leaveBackground = this.background.onChange(() => {
       if (!this.closing) {
@@ -4461,6 +4569,42 @@ export class ChatSession {
   }
 
   /**
+   * Lot R4 (D-149, step 2 point 3): the earlier result of a command asked again with the same
+   * spelling when no file was changed since it ended (`rerun.earlierRun`); nothing is asked and
+   * nothing runs. `undefined` when the option is off, the command goes to the background, or the
+   * earlier run cannot be reused.
+   */
+  private reusedRun(
+    answer: AssistantTurn | undefined,
+    command: string,
+    background: true | undefined,
+  ): Promise<ToolOutcome> | undefined {
+    if (background === true || answer === undefined) {
+      return undefined;
+    }
+    if (this.refuseThirdTimeout && timedOutTwice(answer.steps ?? [], command)) {
+      return Promise.resolve({
+        status: "failed",
+        result: TIMED_OUT_TWICE_RESULT,
+        note: TOOL_NOTES.notRunAgain,
+        rerun: true,
+      });
+    }
+    if (!this.rerunCommands) {
+      return undefined;
+    }
+    const earlier = earlierRun(answer.steps ?? [], command);
+    return earlier === undefined
+      ? undefined
+      : Promise.resolve({
+          status: earlier.status === "failed" ? "failed" : "done",
+          result: rerunResult(earlier),
+          note: TOOL_NOTES.notRunAgain,
+          rerun: true,
+        });
+  }
+
+  /**
    * One `run_command` call, from its judgement to its result: refused, or asked on its card, then
    * run in the editor's terminal once no other command of the window runs. What runs is the very
    * text that was judged and shown.
@@ -4543,6 +4687,7 @@ export class ChatSession {
                     folder,
                     reasons: judged.reasons,
                     testCommand: await this.testCommand(),
+                    named: this.rejectedNamed,
                   })
                 : REJECTED_COMMAND_RESULT,
               note: TOOL_NOTES.rejected,
@@ -5215,7 +5360,14 @@ export class ChatSession {
       const sentEffort = effort;
       last = await this.send(
         options,
-        decompositionBody(model, text, sentences, retry, sentEffort),
+        decompositionBody(
+          model,
+          text,
+          sentences,
+          retry,
+          sentEffort,
+          this.boundedDecomposition ? DECOMPOSITION_MAX_TOKENS : undefined,
+        ),
         {
           onFirstEvent: () => undefined,
           onText: (delta) => {
@@ -5239,7 +5391,7 @@ export class ChatSession {
       if (last.outcome !== "complete") {
         break;
       }
-      reading = readDecomposition(written, sentences.length);
+      reading = readDecomposition(written, sentences.length, this.tolerantDecomposition);
       if (reading.ok) {
         break;
       }
@@ -5830,6 +5982,21 @@ export class ChatSession {
     }
     const share = Math.floor(windowChars / HANDOVER_SHARE);
     answer.stepsSummary = { text: handOver(answer, rounds.length, share), rounds: rounds.length };
+  }
+
+  /**
+   * Lot R4 (D-149, step 4f): every step of the open answer but the newest handed over in one short
+   * text (P2w's `handOver`), so that no earlier call stands in the request without its texts.
+   * Returns whether a step was handed over.
+   */
+  private handOverEarlierSteps(answer: AssistantTurn, model: string): boolean {
+    const upTo = (answer.steps?.length ?? 0) - 1;
+    if (upTo <= (answer.stepsSummary?.rounds ?? 0)) {
+      return false;
+    }
+    const share = Math.floor((this.windowOf(model) * GUARD_CHARS_PER_TOKEN) / HANDOVER_SHARE);
+    answer.stepsSummary = { text: handOver(answer, upTo, share), rounds: upTo };
+    return true;
   }
 
   /** Lot M4 (D-140): a call of `finish_requirement` in a requirement's step. */
@@ -8404,6 +8571,16 @@ export class ChatSession {
         ),
       );
     let built = build();
+    // Lot R4 (D-149, step 4f): rather than send an earlier edit without its texts, which a small
+    // model writes back as if the marker were a text, the steps before the newest are handed over.
+    if (
+      this.handOverBeforeMask &&
+      answer !== undefined &&
+      (built.argumentsMasked ?? 0) > 0 &&
+      this.handOverEarlierSteps(answer, model)
+    ) {
+      built = build();
+    }
     const limit = this.requestLimitChars(model);
     const chars = requestChars(built.body);
     // Lot P2d: at the first step, the earlier messages are summarised before they fill the window;
@@ -8502,7 +8679,8 @@ export class ChatSession {
   ): BuiltRequest {
     const limit = this.requestLimitChars(model);
     const argumentLimit = this.callLimitChars(model, false);
-    const text = (name: string, args: string): string => maskedArguments(name, args, argumentLimit);
+    const text = (name: string, args: string): string =>
+      maskedArguments(name, args, argumentLimit, this.maskWithoutNote);
     // The last rung also leaves out the reasoning of the newest step.
     const always: RequestShape = {
       arguments: { before: 0, limit: argumentLimit, text },
@@ -9457,12 +9635,18 @@ export class ChatSession {
             : bound !== undefined
               ? {
                   status: "failed",
-                  result: oversizedCallResult(call.name, call.arguments.length, bound),
+                  result: oversizedCallResult(
+                    call.name,
+                    call.arguments.length,
+                    bound,
+                    this.wholeFileEdits,
+                  ),
                   note: TOOL_NOTES.reason("call_too_large"),
                   reason: "call_too_large",
                 }
               : // Lot M4: a requirement may be finished alike in each of its attempts.
-                call.name !== FINISH_REQUIREMENT && timesCalled(answer, call) >= REPEAT_LIMIT
+                call.name !== FINISH_REQUIREMENT &&
+                  timesCalled(answer, call, this.repeatsAfterNextStep) >= REPEAT_LIMIT
                 ? {
                     status: "failed",
                     result: REPEATED_RESULT,
@@ -9482,6 +9666,8 @@ export class ChatSession {
                     : await runToolCall(call.name, call.arguments, {
                         fs: call.name === "read_file" ? noting : workspace.fs,
                         roots: workspace.roots(),
+                        ...(this.refuseLeftOutText ? { refuseLeftOutText: true } : {}),
+                        ...(this.wholeFileEdits ? { wholeFileEdits: true } : {}),
                         proposeEdit: async (proposal) => {
                           // Lot M3 (D-139): a step of "fails before, passes after" refuses the file.
                           const refused = this.stepRefused(proposal.display);
@@ -9637,6 +9823,8 @@ export class ChatSession {
                         ...(workspace.commands?.available() === true
                           ? {
                               runCommand: (command: string, background?: true) =>
+                                // Lot R4 (D-149): the same command, nothing changed since it ended.
+                                this.reusedRun(answer, command, background) ??
                                 this.runCommand(
                                   call,
                                   current.find(
@@ -9697,6 +9885,7 @@ export class ChatSession {
             ? {}
             : { problems: outcome.problems.problems, errors: outcome.problems.errors }),
           ...(outcome.review ?? {}),
+          ...(outcome.rerun === true ? { rerun: 1 } : {}),
         });
         return outcome;
       },
@@ -11168,10 +11357,19 @@ function callKey(name: string, argumentsText: string): string {
  * a command that ran may have changed files too, so it starts the count of every other call again;
  * its own count goes on, or a model could run the same command for ever.
  */
-export function timesCalled(answer: AssistantTurn | undefined, call: RawToolCall): number {
+export function timesCalled(
+  answer: AssistantTurn | undefined,
+  call: RawToolCall,
+  afterNextStep = false,
+): number {
   const key = callKey(call.name, call.arguments);
   let count = 0;
   for (const round of answer?.steps ?? []) {
+    // Lot R4 (D-149, step 4g): the mission opened its next step: what the earlier step refused
+    // (an edit of the code during the test step) is a new call now.
+    if (afterNextStep && round.nextStep !== undefined) {
+      count = 0;
+    }
     for (const step of round.calls) {
       const same = callKey(step.name, step.arguments) === key;
       if (step.status === "accepted" || (ranCommand(step) && !same)) {

@@ -668,6 +668,9 @@ export type CommandEnd =
 
 const STILL_RUNNING = " The program may still be running.";
 
+/** How the result of a command stopped at the time limit starts (Lot R4 reads it back, step 4e). */
+export const TIMED_OUT_END = "The command was stopped because it took too long.";
+
 /** One sentence on how a command ended. An unknown code is never called a success. */
 export function describeEnd(end: CommandEnd): string {
   switch (end.kind) {
@@ -682,7 +685,7 @@ export function describeEnd(end: CommandEnd): string {
     case "stopped":
       return `The user stopped the command before its end.${end.ended ? "" : STILL_RUNNING}`;
     case "timeout":
-      return `The command was stopped because it took too long.${end.ended ? "" : STILL_RUNNING}`;
+      return `${TIMED_OUT_END}${end.ended ? "" : STILL_RUNNING}`;
   }
 }
 
@@ -791,6 +794,11 @@ export interface RejectedFacts {
   reasons: readonly AskReason[];
   /** The project's test command, as `verify.readProfile` reads it; absent when none is known. */
   testCommand?: string | undefined;
+  /**
+   * Lot R4 (D-149): name `2>&1` in the one-command fact and add the fact that names the panel's tool
+   * when the command is a shell's way of doing what a tool does. Off by default: the R3 text stays.
+   */
+  named?: boolean | undefined;
 }
 
 /** Lot R3: the line before the facts of a rejected command. */
@@ -807,8 +815,69 @@ export const REJECTED_FACT_TEXTS = {
   tests: (command: string): string => `The project's test command: ${command}`,
 } as const;
 
+/**
+ * Lot R4 (D-149, step 2 points 1 and 2): `coder-mini` asked `npm test 2>&1` six times after a fact
+ * naming `|`, `>`, `;` and `&&` (lesson 201), so the symbol is named as the model writes it; and a
+ * command that a panel tool does (`ls`, `cat`, `grep`, `find`, `mkdir`, `touch`) gets one more fact
+ * naming that tool. Still only what the panel knows, never why the user said no.
+ */
+export const REJECTED_NAMED_TEXTS = {
+  plain: "One call runs one command, without |, >, 2>&1, ; or &&.",
+  list_files: "The list_files tool lists the files and folders of a folder of the project.",
+  read_file:
+    "The read_file tool reads a file of the project; start_line and end_line read one part of it.",
+  search_text: "The search_text tool finds a text in the files of the project.",
+  find_files: "The find_files tool finds the files of the project by their name.",
+  mkdir:
+    "The propose_edit tool creates a file with an empty old_text; the folders on the file's path are made with it.",
+  touch:
+    "The propose_edit tool creates a file, with an empty old_text and the file's text as new_text.",
+} as const;
+
+/** The key of `REJECTED_NAMED_TEXTS` that names a tool. */
+export type NamedToolFact = Exclude<keyof typeof REJECTED_NAMED_TEXTS, "plain">;
+
+const SHELL_TOOL_PROGRAMS: Readonly<Record<string, NamedToolFact>> = {
+  ls: "list_files",
+  dir: "list_files",
+  cat: "read_file",
+  head: "read_file",
+  tail: "read_file",
+  type: "read_file",
+  grep: "search_text",
+  rg: "search_text",
+  findstr: "search_text",
+  find: "find_files",
+  mkdir: "mkdir",
+  touch: "touch",
+};
+
+/**
+ * Lot R4: the tool that does what the command's first program does, read in each part of the line
+ * (a `cd` before it is passed over); `undefined` when no program of the line has a tool.
+ */
+export function shellToolOf(command: string): NamedToolFact | undefined {
+  for (const part of command.split(/&&|\|\||;|\||\n/)) {
+    const words = part
+      .trim()
+      .split(/\s+/)
+      .filter((word) => word !== "");
+    const first = words[0];
+    if (first === undefined || programName(first) === "cd") {
+      continue;
+    }
+    const tool = SHELL_TOOL_PROGRAMS[programName(first)];
+    if (tool !== undefined) {
+      return tool;
+    }
+    // The first program that is not a `cd` decides: `npm test | head` is about `npm`.
+    return undefined;
+  }
+  return undefined;
+}
+
 /** One spelling of a command line, to compare two of them. */
-function oneSpelling(line: string): string {
+export function oneSpelling(line: string): string {
   return line.trim().replace(/\s+/g, " ");
 }
 
@@ -824,7 +893,11 @@ export function rejectedCommandResult(command: string, facts: RejectedFacts): st
     lines.push(REJECTED_FACT_TEXTS.folder(facts.folder));
   }
   if (facts.reasons.includes("chained") || facts.reasons.includes("redirection")) {
-    lines.push(REJECTED_FACT_TEXTS.plain);
+    lines.push(facts.named === true ? REJECTED_NAMED_TEXTS.plain : REJECTED_FACT_TEXTS.plain);
+  }
+  const tool = facts.named === true ? shellToolOf(command) : undefined;
+  if (tool !== undefined) {
+    lines.push(REJECTED_NAMED_TEXTS[tool]);
   }
   const tests = facts.testCommand === undefined ? "" : oneSpelling(facts.testCommand);
   if (tests !== "" && tests !== oneSpelling(command)) {

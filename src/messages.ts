@@ -2440,6 +2440,8 @@ export const TOOL_NOTES = {
   definitions: (count: number): string =>
     count === 0 ? "none found" : count === 1 ? "1 definition" : `${count} definitions`,
   accepted: "accepted",
+  // Lot R4 (D-149): a command asked again with no file changed since: its earlier result is given.
+  notRunAgain: "not run again, no file changed",
   // Lot P5c: accepted in part, or corrected by the user first.
   reviewed: (applied: number, proposed: number, corrected: number): string =>
     `${applied} of ${proposed} ${proposed === 1 ? "change" : "changes"} accepted${corrected === 0 ? "" : ", with your own text"}`,
