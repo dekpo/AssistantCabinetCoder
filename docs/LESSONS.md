@@ -1257,3 +1257,9 @@ Two corrections followed, each measured with 5 runs: refusing an aliased rename 
 **What happened.** 1 January 2027, Lots R6 and R7 (D-152 point 7). R6 removed its 70 traces at the end of the lot, as the cleanup rule asks, and archived its lines. The same evening R7's prompt file, written by the same hand, asked to read "in three of R6's lines how many requirements" a fix would touch, from their field `missionRequirements`. That field holds a requirement's id, text, priority and state, not the paths its list named: the count lived only in the traces, and they were gone. The question could not be answered without a new sitting.
 
 **Rule.** Before a lot's traces are removed, the prompt file of the next lot is read for what it asks of them: what it needs is counted first and written into the record, or the traces are kept until that lot ends and their place is said. A prompt file that says "read X in the lines" names a field that was opened and seen to hold X on the day it is written.
+
+## 209. A prompt file's order is checked against the lessons before it is followed
+
+**What happened.** 1 January 2027, Lot R8 (D-153 point 1). The prompt file said to copy the server's contract "after a `git fetch` there". Lesson 182 forbids it: never `git fetch`, `pull` or `checkout` in the server's folder, whose working tree belongs to its own agent; read it with `gh api`. The agent followed the lesson, read the contract's raw file at the `develop` head's commit, and compared it with the server's local copy.
+
+**Rule.** When a prompt file and a lesson disagree, the lesson wins and the decision says so. The hand that writes a prompt file searches the lessons for each command it puts in it (here `fetch`) on the day it writes it.
