@@ -3077,3 +3077,44 @@ Lot R6 (`docs/SESSION/SESSION-R6-after-the-answer.md`), on the owner's yes of D-
 10. **What the human test's walk found of the rule "stopped twice" (D-149 step 4e, on in the panel since point 2).** In the real panel a command asked a third time exactly alike is refused by the older guard of repeated calls (P2r) before the rule is asked, and a command that ended by itself between two stops starts the count again. The rule therefore reaches a person only when the model writes the same command in another spelling (as `coder-compact` did on task 51 in R5); in R6's 65 traces it fired 0 times. It costs nothing and stays on; it is not a reason to expect fewer stops. The test is `docs/human-tests/R6-release.md`.
 
 Version 1.9.0 (the version's line of `test/manifest.test.ts`, an existing test, changed on the owner's word of 1 January 2027). Next free decision D-152, lesson 208, bench task 55.
+
+## D-152 `coder-compact` without its reasoning: faster, and not kept (1 January 2027)
+
+Lot R7 (`docs/SESSION/SESSION-R7-compact-reasoning.md`), ordered by the owner on D-151 point 9 (1 January 2027, evening). Branch `feat/r7-compact-reasoning`, from `develop` (merge `a43a718`, version 1.9.0). No code of `src/` changed.
+
+1. **The rule, written before the first run (the session file, unchanged).** `coder-compact` at the reasoning level `off` for its whole loop (`--effort off`), against R5's "after" lines (128 of 162, 2 723 s): the 13 tasks, `--mode edit --commands on --rename off --arm verify --profiles on --step4 tolerant,bounded,left-out,whole-file,timed-out,step-reset`, two rounds, traced, one run at a time. **The level `off` is proposed as its level in the agent's loop only if the requirements met do not fall (128 of 162 or more), the answers "done with something missed" do not rise, and the time falls.** Otherwise nothing changes and the figure goes to the server's side.
+
+2. **The sitting.** 1 January 2027, 20:46:10 to 21:15:45 (30 minutes; 45 at most had been said), on the owner's word ("Oui, lance maintenant"). The Mac AI server answered **0.3.3**, the version of R5's and R6's sittings: the lines compare, and no round of the "before" was run again. `GET /ide/v1/status` empty before the first run and after the last. 26 units, none lost, none retried. Each of the 13 kinds of unit gave its line against the stub from the very copy first (lesson 199), and the traced requests were read: the level is on every agent step and on nothing else. The record is `docs/measures/trials/notes-r7.txt`, the lines `coder-compact.r7-off.jsonl` (with `.answers.jsonl`), the driver `tools/drive-r7.sh` (R6's, with the level as one more word of a unit), the reader `tools/r7.js`.
+
+3. **The figures.**
+
+   | `coder-compact`, two rounds, 26 runs | R5 "after" (level `on`, the card's default) | R6 "after" (the five fixes) | R7, level `off`      |
+   | ------------------------------------ | ------------------------------------------- | --------------------------- | -------------------- |
+   | Requirements met, of 162             | 63 + 65 = 128                               | 62 + 66 = 128               | 65 + 59 = **124**    |
+   | Tasks 50 to 54 (the missions), of 58 | 30                                          | 35                          | 39                   |
+   | Tasks 38 to 45, of 104               | 98                                          | 93                          | 85                   |
+   | Runs scored right                    | 13                                          | 12                          | 12                   |
+   | Ended in `circles`                   | 2                                           | 7                           | 4                    |
+   | Ended on the engine                  | 3 (`cut_reasoning`)                         | 0                           | 1 (the output's end) |
+   | Answers "done" with something missed | 5                                           | 4                           | **6**                |
+   | Steps, time                          | 423, 2 723 s                                | 547, 5 686 s                | 468, **1 573 s**     |
+   | Reasonings cut with no answer        | 3                                           | 12, each retried            | 0                    |
+
+4. **Verdict by the rule: the level `off` is not proposed; nothing changes.** The time falls by 42 in a hundred (26 minutes against 45 for the 26 runs), and two of the three conditions fail: the requirements met fall (124 against 128) and the answers "done with something missed" rise (6 against 5). `coder-compact` keeps its card's default level in the agent's loop; the panel sends no level of its own. Version 1.9.0.
+
+5. **What the traces say, beyond the rule.**
+   - **Four of 162 is inside this model's spread** (its eight rounds of R5, R6 and R7 go from 59 to 66 of 81). What is not noise is where the requirements went: **13 lost on the tasks 38 to 45, 9 won on the missions.** Task 50, the build from scratch, passed 6 of 6 in both rounds, its first two passes in the product's configuration (4 and 7 of 12 before). Tasks 38 and 43, which `coder-compact` had never lost in six rounds (16 of 16, 20 of 20), each lost a run to a loop at its first steps: a tool that does not exist (`write_file`) called five times with the same arguments; one edit applied, then the same reads and the same edit in turn until `circles`.
+   - **The reasoning is what keeps this model out of its shortest loops**, and what it loses its time in. Without it no reasoning is cut, and the answer with no end is still there once (task 51, round 2: 16 384 tokens of output in 217 s, `lengthReached`): the level `off` moves the runaway from the reasoning to the text and makes it rare (1 request of 468, against 12 of about 550), it does not remove it.
+   - **For a person the choice already exists:** the panel's reasoning level (P4a) lets the user put `coder-compact` on `off` for a conversation, and the menu says the pace. The measure says what that buys (about half the time) and what it costs.
+
+6. **What goes to the other projects.**
+   - **The server** (`docs/handoffs/SERVER.md` section 38.2): the figures of point 3, and the one thing still worth a setting there: a ceiling on the reasoning at the level `on` (each cut costs 210 seconds for nothing), since the level `off` is not the answer.
+   - **The Desktop's series "Learning", lot 04** (`docs/handoffs/DESKTOP.md` section 23.1): the verdict it waited for. The teacher's traces, the training template and the exam use **the card's default level (`on`) on the agent's steps, no `reasoning_effort` sent**, as the product does; the request that lists a mission's requirements keeps the card's lowest level, as the panel sends it.
+
+7. **Step 2 of the session file (the list's own paths) is not built:** it waits for the owner's word, as the file says. Its first reading could not be done as written: the lines' `missionRequirements` hold each requirement's id, text, priority and state, not its `files`, and R6's traces were removed at the end of that lot (lesson 208). R6's own count stands (6 false returns of 11, all of an option that is off), and since `verify.namesPlainFiles` the return no longer reads such a path; what is left is a `file_exists` check that cannot pass, which a person sees as a failed check on the mission's card. R7's 26 traces are kept outside the repository (`C:\Users\elise\trials-measure\r7\traces`, 13 MB) until the owner says otherwise, so that count can be read from them.
+
+8. **Cleanup.** The compiled copy and the stub's lines (`C:\Users\elise\trials-measure\r7\copy`, `stub`, the units' files) were removed; the traces and the sitting's log stay, by the session file's word.
+
+9. **Tests.** None added, none changed (no code of `src/`). The full suite: 2 954 tests, 2 941 pass, 12 skipped, and the contract guard ("byte-identical to the server's copy") fails as before this lot (D-149 point 4).
+
+Version 1.9.0. Next free decision D-153, lesson 209, bench task 55.
