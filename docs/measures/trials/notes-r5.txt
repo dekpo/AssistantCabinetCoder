@@ -1,0 +1,24 @@
+Lot R5 (D-150), night of 1 January 2027: coder-compact, coder-mini and qwen4:35b-a3b (the model behind coder-xl, which
+the Mac AI server lists under its raw name) measured as the product runs them: the 13 tasks 50 51 52 53 54 38 39 40 41
+42 43 44 45 under --arm verify --profiles on --mode edit --commands on --rename off, traced, one run at a time, from the
+compiled copy of the branch feat/r5-product-configuration (develop at 87a567d, version 1.8.0).
+"before": no --step4 word. "after": --step4 tolerant,bounded,left-out,whole-file,timed-out,hand-over,step-reset.
+Order: round 1 (before: compact, mini; after: compact, mini), round 2 the same, then qwen4:35b-a3b one round before and
+one after. Each of the 26 kinds of unit (13 tasks, before and after) was played once against the stub from the very
+copy before the night (lesson 199): 26 lines.
+Mac AI server 0.3.3, Ollama behind it. The owner's leave was given in the lot's first message (about five hours).
+Status before (00:55:25): {"gate":{"limit":1,"running":0,"waiting":0,"max_waiting":16,"wait_seconds":120},"caller":{"running":0,"waiting":0,"concurrency":1,"queue":4}}
+Started 00:55:25, ended 05:13:57 (4 h 19). 130 units, none lost, none retried, none cut by the driver's 45 minute limit.
+Status after (05:13:57), and again at 05:14:10: the same line. Finished, the engine is empty.
+No spoken announcement (the owner's order).
+Round by round (start of the first unit, end of the last):
+  coder-compact before 1  00:55:25 - 01:23:12     coder-compact before 2  02:51:33 - 03:25:28
+  coder-mini    before 1  01:23:12 - 01:50:59     coder-mini    before 2  03:25:28 - 03:59:29
+  coder-compact after  1  01:50:59 - 02:23:10     coder-compact after  2  03:59:29 - 04:17:34
+  coder-mini    after  1  02:23:10 - 02:51:33     coder-mini    after  2  04:17:34 - 04:45:36
+  qwen4:35b-a3b before 1  04:45:36 - 04:58:33     qwen4:35b-a3b after  1  04:58:33 - 05:13:57
+The lines are <model>.r5-before.jsonl and <model>.r5-after.jsonl (with their .answers.jsonl); the driver is
+tools/drive-r5.sh; the readers are tools/r5.js (figures per round, and the traces' counts), tools/r5-weak.js (commands
+stopped at the time limit, reasonings cut, rejected commands by kind) and tools/r5-reach.js (the figures split by
+whether a fix could reach the task). The 130 traces (118 MB) stay outside the repository.
+A trace's file is named run1 in every round's folder (each unit is one run of the bench); the round is the folder.
