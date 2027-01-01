@@ -902,6 +902,9 @@ async function main(): Promise<void> {
       // (an edit made of the panel's own note is refused) and `tolerant` (the decomposition read
       // tolerantly), off by default.
       step4: { type: "string", default: "" },
+      // Lot R6 (D-151): the fixes of D-150 point 8, each by its word: `send-back`, `cut-retry`,
+      // `stop-not-pass`, `same-texts`, `marker-forms`.
+      r6: { type: "string", default: "" },
     },
   });
   // Lot L02: the tasks of an outside folder are read and checked before anything runs. A folder
@@ -1076,6 +1079,7 @@ async function main(): Promise<void> {
   }
   const profiles = values.profiles;
   const step4 = new Set(values.step4.split(",").filter((word) => word !== ""));
+  const r6 = new Set(values.r6.split(",").filter((word) => word !== ""));
   if (profiles !== "on" && profiles !== "off") {
     throw new Error("--profiles takes on or off.");
   }
@@ -1305,6 +1309,11 @@ async function main(): Promise<void> {
     handOverBeforeMask: step4.has("hand-over"),
     boundedDecomposition: step4.has("bounded"),
     repeatsAfterNextStep: step4.has("step-reset"),
+    returnOpenMission: r6.has("send-back"),
+    retryCutReasoning: r6.has("cut-retry"),
+    stoppedNotPass: r6.has("stop-not-pass"),
+    sameTextsAdvice: r6.has("same-texts"),
+    inventedLeftOutText: r6.has("marker-forms"),
   });
   holder.session = session;
   await session.refreshModels();

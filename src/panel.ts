@@ -206,6 +206,15 @@ export function registerChatView(
         refuseLeftOutText: true,
         // Lot R4 (D-149, step 4b): the decomposition read with the two faults small models make.
         tolerantDecomposition: true,
+        // Lot R6 (D-151, the owner's yes on D-150 point 7), for every model: the list of a
+        // mission's requirements has a ceiling; an edit with an empty old_text replaces a whole
+        // file; a command stopped twice at the time limit is not run a third time; the count of
+        // identical calls starts again at a mission's next step. The hand-over before a masked
+        // call is not passed here: it follows the model's profile (`profiles.ModelProfile`).
+        boundedDecomposition: true,
+        wholeFileEdits: true,
+        refuseThirdTimeout: true,
+        repeatsAfterNextStep: true,
       }),
     ...(deps.openChannel === undefined
       ? {}

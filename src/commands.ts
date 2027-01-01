@@ -671,6 +671,21 @@ const STILL_RUNNING = " The program may still be running.";
 /** How the result of a command stopped at the time limit starts (Lot R4 reads it back, step 4e). */
 export const TIMED_OUT_END = "The command was stopped because it took too long.";
 
+/**
+ * Lot R6 (D-151, D-150 point 8.3): what follows `TIMED_OUT_END` on the first line of a stopped
+ * command's result. A test runner's output so far is a column of ticks, and six times in R5 the
+ * next step began "The tests pass now".
+ */
+export const NOT_A_PASS =
+  "It did not finish: this is not a pass and not a full result, whatever the output shows so far.";
+/**
+ * Lot R6: the line after the output of a command stopped at the time limit: where it was waiting
+ * is after the last line it wrote. It points at that line, inside the marks, and never copies it
+ * out of them (what a program wrote stays between the marks).
+ */
+export const STOPPED_AFTER_LAST_LINE =
+  "The command was stopped after the last line above and was still running: what it was waiting for comes after that line. Nothing above is a pass.";
+
 /** One sentence on how a command ended. An unknown code is never called a success. */
 export function describeEnd(end: CommandEnd): string {
   switch (end.kind) {
@@ -737,10 +752,20 @@ function boundMiddle(start: string, end: string, dropped: number, room: number):
 /**
  * What the model reads of a command: how it ended, then its output between two marks, the
  * beginning and the end kept, the whole within `maxChars` (the window's share) and never above
- * `MAX_COMMAND_RESULT_CHARS`.
+ * `MAX_COMMAND_RESULT_CHARS`. Lot R6: with `notPass`, a command stopped at the time limit says on
+ * its first line that it is not a pass (`NOT_A_PASS`), and after its output where it was waiting
+ * (`STOPPED_AFTER_LAST_LINE`).
  */
-export function commandResult(end: CommandEnd, output: OutputKeeper, maxChars: number): string {
-  const status = describeEnd(end);
+export function commandResult(
+  end: CommandEnd,
+  output: OutputKeeper,
+  maxChars: number,
+  // Lot R6 (D-151): a command stopped at the time limit says that it is not a pass.
+  notPass = false,
+): string {
+  const stopped = notPass && end.kind === "timeout";
+  const status = stopped ? `${describeEnd(end)} ${NOT_A_PASS}` : describeEnd(end);
+  const close = stopped ? `\n${STOPPED_AFTER_LAST_LINE}` : "";
   const raw = output.parts();
   const unmark = (text: string): string => cleanOutput(text).replace(IMITATED_MARK, "[mark]");
   const start = unmark(raw.start);
@@ -748,11 +773,11 @@ export function commandResult(end: CommandEnd, output: OutputKeeper, maxChars: n
   if (start === "" && last === "") {
     return `${status} It wrote no output.`;
   }
-  const frame = `${status}\n${OUTPUT_LEAD}\n${OUTPUT_START}\n\n${OUTPUT_END}`;
+  const frame = `${status}\n${OUTPUT_LEAD}\n${OUTPUT_START}\n\n${OUTPUT_END}${close}`;
   // 80: the note of what is left out, with its number and its line breaks.
   const room = Math.max(400, Math.min(maxChars, MAX_COMMAND_RESULT_CHARS) - frame.length - 80);
   const body = boundMiddle(start, last, output.dropped, room);
-  return `${status}\n${OUTPUT_LEAD}\n${OUTPUT_START}\n${body}\n${OUTPUT_END}`;
+  return `${status}\n${OUTPUT_LEAD}\n${OUTPUT_START}\n${body}\n${OUTPUT_END}${close}`;
 }
 
 /**

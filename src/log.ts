@@ -71,7 +71,8 @@ export const CALL_NAMES = [
   // `corrected=1` when it was sent back once), counts only, never a claim, a path or a word.
   "claims",
   // Lot M2 (D-138): a mission's ledger (`requirements=`, `verified=`, `blocked=`, `deferred=`,
-  // `attempts=` the decomposition's requests, `fallback=1` when its answer could not be read),
+  // `attempts=` the decomposition's requests, `fallback=1` when its answer could not be read;
+  // Lot R6: `sent_back=` the requirements open when its answer was sent back once),
   // counts only, never a requirement, a sentence or a path.
   "mission",
   // Lot M3 (D-139): one check of a mission's verification engine (`kind=` the check's kind,
@@ -354,6 +355,11 @@ export interface CallRecord {
   deferred?: number | undefined;
   attempts?: number | undefined;
   fallback?: number | undefined;
+  /**
+   * Lot R6 (D-151): on `call=mission`, the requirements open (one that names a file not done, a
+   * check failed) when the mission's answer was sent back once; a count only.
+   */
+  sentBack?: number | undefined;
   /** Lot M4 (D-140): on `call=mission`, the completion gate's verdict (`GATE_VERDICTS`). */
   gate?: string | undefined;
   /** Lot M4c (D-143): on `call=mission`, the model profile its work ran under (`PROFILE_NAMES`). */
@@ -589,6 +595,7 @@ export function formatCallLine(record: CallRecord, now: Date): string {
     ["deferred", count(record.deferred)],
     ["attempts", count(record.attempts)],
     ["fallback", count(record.fallback)],
+    ["sent_back", count(record.sentBack)],
     ["queued", count(record.queued)],
     ["joined", count(record.joined)],
     ["chars", count(record.chars)],

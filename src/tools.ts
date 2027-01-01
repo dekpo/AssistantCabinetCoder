@@ -1452,6 +1452,10 @@ export interface ToolDeps {
    * earlier edit's text is refused with the true reason, not as a text not found.
    */
   refuseLeftOutText?: boolean;
+  /** Lot R6 (D-151): with `refuseLeftOutText`, the forms of the note a model invents are refused too. */
+  inventedLeftOutText?: boolean;
+  /** Lot R6 (D-151): an edit whose two texts are the same is told its way out (`sameTextsResult`). */
+  sameTextsAdvice?: boolean;
   /**
    * Lot R4 (D-149, step 4d): whether an edit with an empty `old_text` replaces a file that exists
    * (`workspace.planEdit(..., true)`). `coder-mini` rewrites a whole file at once; with the old
@@ -1627,9 +1631,17 @@ function leftOutText(kind: string, chars: number): string {
  * of an earlier edit's text (`leftOutText("edit text", n)`). `coder-mini` wrote that note as the
  * `old_text` and `new_text` of its next edit (61 of 62 such calls failed, in three runs).
  */
-export function isLeftOutText(text: string): boolean {
-  return /^\s*\[edit text of \d+ characters left out\]/.test(text);
+export function isLeftOutText(text: string, invented = false): boolean {
+  return (invented ? INVENTED_LEFT_OUT : /^\s*\[edit text of \d+ characters left out\]/).test(text);
 }
+
+/**
+ * Lot R6 (D-151, D-150 point 8.5): the note as a model writes it back with a unit or a word of its
+ * own (`[edit text of 46 lines left out]`, `coder-compact`, R5; the note of a step's text,
+ * `[text of N characters left out]`): a bracket that opens the text, "text of", a number, one
+ * word, "left out".
+ */
+const INVENTED_LEFT_OUT = /^\s*\[(?:edit )?text of \d+ [a-z]+ left out\]/i;
 
 /** Lot R4: what the model reads when its edit's text is that note. */
 export const LEFT_OUT_EDIT_RESULT =
@@ -1783,6 +1795,19 @@ const REFUSALS: Record<WorkspaceReason | EditReason, string> = {
     "Error: old_text is empty but the file already exists. Give the exact text to replace.",
   no_change: "Error: old_text and new_text are the same, so nothing would change.",
 };
+
+/**
+ * Lot R6 (D-151, D-150 point 8.4): what the model reads when its edit's two texts are the same,
+ * with the way out. 22 times in R5's 104 `careful` runs; `coder-compact` sent a whole file as both
+ * texts five times in one run, its reasoning holding the right fix, and ended in circles. With
+ * `wholeFile` (D-149, step 4d), the whole new file may be sent alone.
+ */
+export function sameTextsResult(wholeFile: boolean): string {
+  const whole = wholeFile
+    ? " To rewrite the whole file, leave old_text empty and write the whole new file in new_text."
+    : "";
+  return `Error: old_text and new_text are the same, character for character, so nothing would change: the change you mean is not in new_text. Send the edit again with, in new_text, the lines as they must be after the change, and in old_text only the lines of the file they replace.${whole}`;
+}
 
 /** What the user is told to do, at the end of every refusal of a document (Lot P2e). */
 const NAME_THE_DESKTOP =
@@ -2669,9 +2694,11 @@ async function proposeEdit(
   if (deps.planMode === true) {
     return failure("plan_mode", PLAN_MODE_RESULT);
   }
+  // Lot R6 (D-151): with `inventedLeftOutText`, the forms of the note a model invents too.
+  const invented = deps.inventedLeftOutText === true;
   if (
     deps.refuseLeftOutText === true &&
-    (isLeftOutText(request.oldText) || isLeftOutText(request.newText))
+    (isLeftOutText(request.oldText, invented) || isLeftOutText(request.newText, invented))
   ) {
     return failure("invalid_arguments", LEFT_OUT_EDIT_RESULT);
   }
@@ -2687,12 +2714,18 @@ async function proposeEdit(
   }
   const wholeFile = deps.wholeFileEdits === true;
   // Lot R4 (step 4d): a whole file is never replaced by the panel's own note, switch or not.
-  if (wholeFile && request.oldText === "" && isLeftOutText(request.newText)) {
+  if (wholeFile && request.oldText === "" && isLeftOutText(request.newText, invented)) {
     return failure("invalid_arguments", LEFT_OUT_EDIT_RESULT);
   }
   const plan = planEdit(current, withLineEndsOf(current, request.oldText), newText, wholeFile);
   if (!plan.ok) {
-    return failure(plan.reason, REFUSALS[plan.reason]);
+    // Lot R6 (D-151): the same text sent twice is told its way out.
+    return failure(
+      plan.reason,
+      plan.reason === "no_change" && deps.sameTextsAdvice === true
+        ? sameTextsResult(wholeFile)
+        : REFUSALS[plan.reason],
+    );
   }
   const decision = await deps.proposeEdit({
     absolute: target.absolute,

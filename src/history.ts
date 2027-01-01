@@ -5,6 +5,7 @@
  * file of another shape or of a newer format is "unreadable" and is left on disk untouched.
  */
 import { parseClaimFaults, parseClaimRecord } from "./claims";
+import { parseOpenRequirements } from "./verify";
 import {
   isFailureReason,
   isLicenceDate,
@@ -536,6 +537,11 @@ function readSteps(value: unknown): ToolRound[] | undefined {
       const faults = parseClaimFaults(record["claims"]);
       if (faults !== undefined && faults.length > 0) {
         round.claims = faults;
+      }
+      // Lot R6 (D-151): a mission's answer sent back with something open; dropped when malformed.
+      const open = parseOpenRequirements(record["open"]);
+      if (open !== undefined) {
+        round.open = open;
       }
     }
     // Lot M3 (D-139): the editor's message after a mission's test step, only on a step with no
