@@ -65,6 +65,12 @@ export interface ChatHandlers {
   onReasoning?(delta: string): void;
   /** Lot P4f: a phase of the request, and each of its beats. */
   onPhase?(phase: ServerPhase): void;
+  /**
+   * Lot R8 (D-153): everything this request showed and kept is dropped (its text, its reasoning),
+   * since the same request goes again: the desktop application stopped it. Called by the session's
+   * line (`sendInLine`) before it sends again; `streamChat` itself never calls it.
+   */
+  onDropped?(): void;
 }
 
 export interface ChatResult {
@@ -306,6 +312,27 @@ export function busyPause(
     return base === undefined ? undefined : Math.round(base + random() * BUSY_JITTER_MS);
   }
   return undefined;
+}
+
+/** Lot R8 (D-153): the wait of the desktop's two reasons when `retry_after_seconds` is missing. */
+export const DESKTOP_RETRY_SECONDS = 5;
+/** Lot R8: the longest wait the panel takes from `retry_after_seconds` (Stop ends it at once). */
+export const MAX_DESKTOP_RETRY_SECONDS = 300;
+/** Lot R8: the longest random part added to that wait. */
+export const DESKTOP_JITTER_MS = 2_000;
+
+/**
+ * Lot R8 (D-153, the server's `CODER-EXTENSION.md` 22.5): the pause before a request the desktop
+ * application refused or stopped goes again: `retry_after_seconds` (5 when missing or unreadable,
+ * at most 300) plus a random part. There is no limit of tries: it goes again until it is served
+ * or the person presses Stop. `random` is in [0, 1).
+ */
+export function desktopPause(busy: BusyNumbers | undefined, random: () => number): number {
+  const seconds = Math.min(
+    busy?.retryAfterSeconds ?? DESKTOP_RETRY_SECONDS,
+    MAX_DESKTOP_RETRY_SECONDS,
+  );
+  return seconds * 1_000 + Math.round(random() * DESKTOP_JITTER_MS);
 }
 
 /** Lot P4f (contract section 8): the line is read at most this often, whatever the tabs ask. */

@@ -13,8 +13,8 @@ node out/test/bench/real-check.js --tasks-dir <folder>
 
 # 2. Run them, one model, traces kept (see docs/BENCH-TRACE-FORMAT.md).
 node out/test/bench/context-bench.js --server <address> --model <alias> --project . \
-  --tasks-dir <folder> --runs 1 --mode edit --commands on --rename off --arm verify --profiles off \
-  --trace <traces folder>
+  --tasks-dir <folder> --runs 1 --mode edit --commands on --rename off --arm verify --profile careful \
+  --step4 tolerant,bounded,left-out,whole-file,timed-out,step-reset --trace <traces folder>
 ```
 
 `--tasks-dir <folder>` makes every task of the folder available as a bench task by its number; without `--tasks`, all of them run, in the order of their numbers (`--tasks 1001,1007` runs two). The tasks run **only** with `--mode edit --commands on --rename off`, the panel as it ships. The bench checks each task it is about to run (given fails, reference passes, each faulty project fails) before the first run and refuses to start when one is wrong, unless `--skip-task-check` says `real-check.js` already did (a folder of hundreds of tasks takes minutes to check). A task whose program is missing on the computer writes a line `skipped` with its reason; nothing is ever downloaded.

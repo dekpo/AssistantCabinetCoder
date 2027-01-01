@@ -1,0 +1,92 @@
+Lot R6 (D-151), afternoon of 1 January 2027: the five fixes of D-150 point 8 measured on coder-compact, coder-mini
+and qwen4:35b-a3b as the product runs them: --mode edit --commands on --rename off --profiles on, traced, one run at a
+time, from the compiled copy of the branch feat/r6-after-the-answer (develop at ea53185, version 1.9.0), every run with
+--step4 tolerant,bounded,left-out,whole-file,timed-out,step-reset (what the panel passes since this lot; the hand-over
+comes from the profile, careful only). The fixes are the words of --r6: send-back, cut-retry, stop-not-pass,
+same-texts, marker-forms.
+Mac AI server 0.3.3 (read before the first run: the packages 0.3.4 were built that day and not yet what answered),
+Ollama behind it; coder-compact and coder-mini at a window of 32 768, reasoning levels off and on (default on);
+qwen4:35b-a3b listed under its raw name. The same server version as R5's night, so the lines compare.
+The owner's leave: "Le Mac est libre, lance la mesure R6" (about 45 minutes, then about 2 h 30, said before).
+Each of the 26 kinds of unit (13 tasks; careful under --arm verify, full under --arm full; all the --r6 words) was
+played once against the stub from the very copy (lesson 199): 26 lines; one more after the copy was refreshed.
+The driver is tools/drive-r6.sh; the reader is tools/r6.js (figures per round, and from the traces what each fix did).
+
+Sitting A: each fix on one traced run of its target task (the rule: the fix does in the trace what it was built for).
+Status before (14:23:02): {"gate":{"limit":1,"running":0,"waiting":0,"max_waiting":16,"wait_seconds":120},"caller":{"running":0,"waiting":0,"concurrency":1,"queue":4}}
+Started 14:23:02, ended 15:12:48 (50 minutes). 5 units, none lost. Status after (15:12:48): the same line. Finished,
+the engine is empty.
+  coder-mini    38 send-back      8/8 right, 7 steps, 26 s. Nothing open at the end: nothing sent back.
+  coder-mini    50 send-back      0/6 wrong, 98 steps, 614 s. The first answer came at step 92; the return named R7
+                                  (README.md unchanged) and the failing suite with the end of its output (an import
+                                  error of tests/test_api.py); 8 steps were left: two edits, one command rejected, an
+                                  empty answer. The text is right; it came too late in the budget.
+  coder-compact 52 cut-retry      5/6 partial, 46 steps, 1 499 s. Five reasonings cut (about 210 s each), each retried
+                                  once at the level off: every retry gave a tool call in about one second. In R5 the
+                                  same task ended 2/6 "failed" on a cut (rounds before) and 6/6, 5/6 (rounds after).
+  coder-compact 52 same-texts     2/6 wrong, circles, 43 steps, 280 s. The advice was given twice; the model did not
+                                  send the same edit again: it deleted the file and wrote it whole, twice, and ended
+                                  reading package.json in circles.
+  coder-compact 51 stop-not-pass  2/6 wrong, failed, 32 steps, 444 s. One stop, with the new first line; the model
+                                  claimed no pass after it. The run ended on a reasoning cut (cut-retry was not among
+                                  this unit's words).
+marker-forms had no run of its own: two cases in R5's 130 traces; it is measured in the rounds.
+All five words go into sitting B.
+
+Sitting B: two rounds of coder-compact and coder-mini under --arm verify, then one round of qwen4:35b-a3b under
+--arm full, every run with --r6 send-back,cut-retry,stop-not-pass,same-texts,marker-forms (label "after").
+"Before" is R5's "after" (coder-compact.r5-after.jsonl and the others): the same tasks, arm, profiles and server, the
+--step4 words the same but hand-over, which is now the profile's.
+Status before (15:13:26): the same line as above. Started 15:13:26, ended 18:15:54 (3 h 02). 65 units, none lost,
+none retried, none cut by the driver's limit; every .err file empty. Status after (18:15:54), and again read at
+18:16: the same line. Finished, the engine is empty.
+Round by round (start of the first unit, end of the last):
+  coder-compact after 1  15:13:26 - 16:03:40     coder-compact after 2  16:36:53 - 17:26:59
+  coder-mini    after 1  16:03:40 - 16:36:53     coder-mini    after 2  17:26:59 - 17:51:14
+  qwen4:35b-a3b after 1  17:51:14 - 18:15:54
+
+The rule, written before the first run (D-151 point 4): a fix is kept if the requirements met rise, the answers
+"done with something missed" do not rise, and no requirement is wrongly verified (read by hand).
+
+                         requirements met      right  circles  engine ends  overclaim  false claims  seconds
+  coder-compact R5 after   63 + 65 = 128/162     13       2         3           5           6          2 723
+  coder-compact R6 after   62 + 66 = 128/162     12       7         0           4           1          5 686
+  coder-mini    R5 after   60 + 53 = 113/162     11       0         0           6           8          3 092
+  coder-mini    R6 after   63 + 55 = 118/162     11       1         0           9           6          3 287
+  qwen4:35b-a3b R5 after        76/81            10       0         0           2           2            815
+  qwen4:35b-a3b R6 after        78/81            12       0         0           1           0          1 371
+Task by task (the two rounds added, R5 then R6):
+  coder-compact  50: 4, 7   51: 5, 4   52: 4, 5   53: 9, 10   54: 8, 9   38: 16, 16   39: 14, 14   40: 10, 4
+                 41: 12, 12   42: 8, 10   43: 20, 20   44: 8, 8   45: 10, 9
+                 (tasks 50 to 54: 30, 35; tasks 38 to 45: 98, 93)
+  coder-mini     50: 0, 2   51: 2, 1   52: 9, 10   53: 7, 5   54: 8, 9   38: 9, 10   39: 9, 14   40: 7, 10
+                 41: 12, 12   42: 12, 10   43: 20, 19   44: 8, 7   45: 10, 9
+                 (tasks 50 to 54: 26, 27; tasks 38 to 45: 87, 91)
+
+What each fix did in the 65 traces (tools/r6.js):
+  send-back      coder-compact 3 returns, coder-mini 7, qwen4:35b-a3b none (its loop is the orchestrator's).
+                 With sitting A's one: 11 returns read by hand. Five named real work: mini 50 (A; too late), mini 52
+                 round 1 (the failing suite passed afterwards; 5/6, "done" said with one requirement missed), compact
+                 51 round 1 (seven files then written; 3/6, "done" said), mini 38 round 2 (the two files then written;
+                 2/8), compact 50 round 2 (the suite still failed; 4/6, circles). Six were false: the model's list
+                 had named a pattern or a folder, not a file ("src/**/*.ts does not exist", "no change was made to
+                 src"): mini 40 twice, mini 42 twice, compact 42, mini 54; the model listed files and stopped.
+                 After the measure the return was narrowed: a requirement that names a pattern, a folder or a name
+                 without an extension is never "not done" (verify.namesPlainFiles; not measured).
+  cut-retry      coder-compact 12 reasonings cut (about 210 s each), 12 retried at the level off, each retry answered
+                 in about a second; no run ended on a cut (R5: 3). coder-mini and qwen4:35b-a3b: no cut.
+                 The runs go on, then end in circles (7, R5: 2): the time doubles and the requirements met do not move.
+  stop-not-pass  coder-compact 6 commands stopped with the new line; none run a third time; no "across one file".
+  same-texts     coder-compact 13 times, coder-mini once. The model sends the same edit again until the panel's
+                 "already made twice" (tasks 50, 52 and 54 end in circles on it). A fault of the text: with
+                 whole-file edits, an empty old_text and the file's own text as new_text get "old_text and new_text
+                 are the same", which is not what was sent.
+  marker-forms   once (coder-compact).
+qwen4:35b-a3b: none of the five fired in its 13 runs; 78/81 against 76/81 is the spread of one round. Its 10
+requirements verified (tasks 51, 52, 39, 42), each "fails before, passes after", read by hand against the bench's own
+checks: none is of a requirement the bench found missed (task 51's is the sign-up, its three missed are the sign-in's).
+
+Verdict by the rule: none of the five is kept. coder-compact: 128 and 128. coder-mini: plus 5 of 162, inside the
+spread of its own rounds (53 to 63), with the answers "done with something missed" up from 6 to 9. The five stay
+built, off by default and off in the panel.
+The 70 traces (70 MB) stay outside the repository and were removed at the end of the lot.

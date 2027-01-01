@@ -29,7 +29,7 @@ jobs:
       id-token: write
     env:
       # The SHA-256 the owner said yes to, for this version. The file's name comes from the tag.
-      VSIX_SHA256: b80fdcd695c319737b01df183c9f96a12be305dbe537cdd5d87d3938f59814d9
+      VSIX_SHA256: 7213d0b10dcf6431f051eb3950fb881085a89492376536a39e3611a7c97b91b3
     steps:
       - name: Name the package from the tag (v1.2.3 gives assistant-cabinet-coder-1.2.3.vsix)
         env:

@@ -4,15 +4,16 @@ The project's knowledge of the models the panel runs (D-143). One section per mo
 
 **The measures.** Tasks 50 to 54 are the missions (four to six requirements each, 145 requirements over five runs of the five tasks); tasks 38 to 45 are the real tasks (one passes or fails, 40 runs over five runs of the eight). All of them on the Windows PC against the Mac's server, five runs each, mode Accept edits, commands on.
 
-| Measure | Arm                                                  | Version | Source                                                                                  |
-| ------- | ---------------------------------------------------- | ------- | --------------------------------------------------------------------------------------- |
-| M0      | `off` (nothing of the mission plan)                  | 1.1.0   | D-136 point 3, `docs/human-tests/M0-mission-bench.md` (the lines are no longer on disk) |
-| M2      | `ledger` (the mission's list and card)               | 1.3.0   | D-138 point 13, `docs/human-tests/M2-ledger.md` (the lines are no longer on disk)       |
-| M3      | `verify` (the ledger and the engine's checks)        | 1.4.0   | D-139 point 12, `C:\Users\elise\m3-measure\`                                            |
-| M4      | `full` (and the orchestrator), stopped after 13 runs | 1.5.0   | D-140 point 11, `C:\Users\elise\m4-measure\`                                            |
-| M4b     | `full`, with the proof of D-142                      | 1.5.1   | D-142 point 8, `C:\Users\elise\m4b-measure\`                                            |
-| M4c     | `full --profiles on`, `coder-medium` only            | 1.6.0   | D-143, `C:\Users\elise\m4c-measure\`                                                    |
-| Trial   | `verify --profiles off`, three runs, and the battery | 1.6.0   | D-144 point 8, D-145, `docs/measures/trials/` (the night of 29 to 30 December 2026)     |
+| Measure | Arm                                                             | Version | Source                                                                                  |
+| ------- | --------------------------------------------------------------- | ------- | --------------------------------------------------------------------------------------- |
+| M0      | `off` (nothing of the mission plan)                             | 1.1.0   | D-136 point 3, `docs/human-tests/M0-mission-bench.md` (the lines are no longer on disk) |
+| M2      | `ledger` (the mission's list and card)                          | 1.3.0   | D-138 point 13, `docs/human-tests/M2-ledger.md` (the lines are no longer on disk)       |
+| M3      | `verify` (the ledger and the engine's checks)                   | 1.4.0   | D-139 point 12, `C:\Users\elise\m3-measure\`                                            |
+| M4      | `full` (and the orchestrator), stopped after 13 runs            | 1.5.0   | D-140 point 11, `C:\Users\elise\m4-measure\`                                            |
+| M4b     | `full`, with the proof of D-142                                 | 1.5.1   | D-142 point 8, `C:\Users\elise\m4b-measure\`                                            |
+| M4c     | `full --profiles on`, `coder-medium` only                       | 1.6.0   | D-143, `C:\Users\elise\m4c-measure\`                                                    |
+| Trial   | `verify --profiles off`, three runs, and the battery            | 1.6.0   | D-144 point 8, D-145, `docs/measures/trials/` (the night of 29 to 30 December 2026)     |
+| R5      | `verify --profiles on`, the product's own configuration, traced | 1.8.0   | D-150, `docs/measures/trials/*.r5-*` (the night of 1 January 2027)                      |
 
 **The profiles** (D-143 point 2): **full** (the ledger, the orchestrator, the word verified) and **careful** (the ledger only; a requirement whose checks pass stays implemented, and its card says why). A model no measure ran gets careful.
 
@@ -33,6 +34,60 @@ The project's knowledge of the models the panel runs (D-143). One section per mo
 | `bonsai-2:4b`   | 8 GB, server 0.3.3 | 118 (49 %: 46, 38, 62) | 12           | 104 s (69 s, 6 min)    | 6                       | 0                          | 14 of 21 | no: out of the code range                       |
 
 The three 8 GB rows were measured on 30 December 2026 from 09:46 to 14:51, the same compiled bench (D-145 point 6); `bonsai-2:4b` alone on the Mac AI server 0.3.3 (the owner updated it between `coder-mini` and `bonsai-2:4b`). The engine marked no requirement verified for any of the three. **The missions (tasks 50 to 54, 87 requirements over three runs) apart:** `coder-compact` 34, `qwen3.5:9b` 32, `coder-medium` 22, `coder-mini` 19, `bonsai-2:4b` 15, against `coder-large` 82 and `qwen4:35b-a3b` 81; none of the three 8 GB models passed a mission.
+
+## The 8 GB models as the product runs them (R5, D-150, 1 January 2027)
+
+The trial, R3 and R4 measured `coder-compact` and `coder-mini` with `--profiles off`, which gives them the test-first step the profile `careful` spares them. R5 is their first measure with `--profiles on`: the 13 tasks, two rounds (162 requirements), before and after the seven fixes of D-149 (`--step4`); `qwen4:35b-a3b` one round of each (81), under `full` without the orchestrator (`--arm verify` never runs it).
+
+| Model           | Profile   | Met before         | Met after          | Stuck runs (circles, step limit) | Marker copied, of the edit calls | Edits "text not found" | Engine cuts | Time of a round |
+| --------------- | --------- | ------------------ | ------------------ | -------------------------------- | -------------------------------- | ---------------------- | ----------- | --------------- |
+| `coder-compact` | `careful` | 132 (81 %: 66, 66) | 128 (79 %: 63, 65) | 5, then 2                        | 17 of 158, then 0 of 122         | 13, then 2             | 0, then 3   | 28 min, then 23 |
+| `coder-mini`    | `careful` | 113 (70 %: 59, 54) | 113 (70 %: 60, 53) | 7, then 2                        | 162 of 455, then 0 of 306        | 130, then 26           | 0, then 0   | 29 min, then 26 |
+| `qwen4:35b-a3b` | `full`    | 80 of 81 (99 %)    | 76 of 81 (94 %)    | 0, then 0                        | 0 of 62, then 0 of 71            | 0, then 1              | 0, then 0   | 11 min, then 14 |
+
+- **The profile is the gain:** with none of the fixes, `coder-compact` meets 81 % (70 % in R3 with `--profiles off`) and `coder-mini` 70 % (55 %). Read every earlier figure of these two with that in mind.
+- **`coder-compact`:** tasks 38 to 45 at 98 of 104 before and 98 of 104 after (two rounds); tasks 50 to 52 at 18 of 36 and 13 of 36, where its losses are. Twelve of its 26 lists of requirements fell back to one before (two of them after 400 s of an answer with no end), one after: the ceiling of D-149's 4b. It copies the marker too, and invents forms of it ("46 lines left out"). With the fixes three runs ended on a reasoning cut with no answer (209 s each, 16 requirements).
+- **`coder-mini`:** the hand-over takes the marker away (162 copies, then none) and the loops with it, and the requirements do not move: the runs end with an answer that stops early. In 11 of the runs it ended itself with something missed (33 of its 49 requirements), the ledger held an open requirement or a failed check. Tasks 50 and 51 (a feature built from nothing): 6 of 48.
+- **`qwen4:35b-a3b`:** nothing for the fixes to mend (no marker, no stuck run, no list lost); 35 requirements verified in the two rounds, none wrongly (read by hand). Task 50's README section left undone in both rounds, as in the trial (0 of 3): the requirement stays `pending` in the ledger and nothing sends the model back.
+- **What the traces ask for next** (D-150 point 8): a mission that ends with a requirement open or a check failed sent back once; a reasoning cut tried again another way; a stopped command said not to be a pass; the way out of "old_text and new_text are the same".
+
+## The hand-over is a word of the profile (R6, D-151, 1 January 2027)
+
+Since 1.9.0 a profile has a fifth switch, `handOver`: when a request would carry an earlier call without its texts, the steps before the newest are handed over in one short text instead (D-149, step 4f).
+
+| Profile   | `handOver` | Why                                                                                                                                              |
+| --------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `careful` | on         | `coder-mini` wrote the panel's marker back as the text of 162 of its 455 edit calls, then of none (R5); `coder-compact` 17 of 158, then none.    |
+| `full`    | off        | `qwen4:35b-a3b` never wrote it (0 of 133 edit calls), and lost 4 of 81 requirements in the one round that carried the hand-over (D-150 point 6). |
+
+The four other fixes of D-149 that R5 kept are on for every model (`boundedDecomposition`, `wholeFileEdits`, `refuseThirdTimeout`, `repeatsAfterNextStep`). A model no measure ran is `careful`, so it gets the hand-over until its own measure says otherwise.
+
+### What R6 measured on top of it (D-151 points 7 to 9)
+
+Five more fixes (the mission sent back once, a cut reasoning retried, a stopped command said not to be a pass, advice on an edit whose two texts are the same, the marker's invented forms), measured together against R5's "after", same tasks, same server (0.3.3):
+
+| Model           | Profile | Requirements met, R5 | R6, the five on | "Done" with something missed | Time             | What the traces show                                                                                                                                                    |
+| --------------- | ------- | -------------------- | --------------- | ---------------------------- | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `coder-compact` | careful | 128/162, 79 %        | 128/162, 79 %   | 5, then 4                    | 2 723 s, 5 686 s | 12 reasonings cut at 64 000 to 70 000 characters after 210 s each; retried, the run goes on and ends in circles (7 of 26, 2 before); the same edit sent again 13 times. |
+| `coder-mini`    | careful | 113/162, 70 %        | 118/162, 73 %   | 6, then 9                    | 3 092 s, 3 287 s | No cut. 7 returns, 4 of them of a pattern the model's own list had named as a file. Its rounds spread from 53 to 63 of 81.                                              |
+| `qwen4:35b-a3b` | full    | 76/81, 94 %          | 78/81, 96 %     | 2, then 1                    | 815 s, 1 371 s   | None of the five fired in 13 runs. 10 requirements verified, none wrongly (read by hand).                                                                               |
+
+**None is kept** (the rule: requirements met must rise). What it teaches of each model:
+
+- **`coder-compact`** loses its time in reasoning that is cut, not in the loop: half of R6's 95 minutes. It does not act on a refusal's text (it sends the same call again). What could help is on the reasoning's side (a ceiling, or the level `off` in the agent's loop), to be measured alone.
+- **`coder-mini`** works fast, many small steps (930 in 26 runs), and says "done" more often than it is. Sent back with exact lines it does make the checks pass (3 of 5 real returns) without meeting more of what was asked.
+- **`qwen4:35b-a3b`** needs none of this: its runs do not meet the cases these fixes answer.
+
+### What R7 measured: `coder-compact` without its reasoning (D-152)
+
+The level `off` on every agent step (`--effort off`), against R5's "after", same tasks, flags and server (0.3.3), two rounds:
+
+| `coder-compact` | Requirements met | Tasks 50 to 54 (of 58) | Tasks 38 to 45 (of 104) | "Done" with something missed | Ended in circles | Time    |
+| --------------- | ---------------- | ---------------------- | ----------------------- | ---------------------------- | ---------------- | ------- |
+| level `on`      | 128/162, 79 %    | 30                     | 98                      | 5                            | 2                | 2 723 s |
+| level `off`     | 124/162, 77 %    | 39                     | 85                      | 6                            | 4                | 1 573 s |
+
+**Not kept** (the rule: the requirements met must not fall). What it teaches of the model: its reasoning costs it half of its time and three runs in 26 (cut with no answer), and it is what keeps it out of its shortest loops: without it, two tasks it had never lost each lost a run at its first steps (`write_file`, a tool that does not exist, called five times; one edit sent again and again), while the long build from scratch (task 50) passed twice for the first time. A user who wants the pace can choose `off` in the panel's reasoning level; the panel does not choose it.
 
 ## `coder-large` (32 GB, `qwen3.6:27b-coding`): full
 

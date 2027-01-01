@@ -20,6 +20,9 @@
  * requests the engine failed (`engineFailures`, with their kinds), the steps tried again
  * (`retries`), the reasoning given back (`reasoningSent`, characters) and the summaries of the
  * answer's own steps (`stepsSummaries`); and whether the message ended without the user.
+ * Lot R8 (D-153) adds, only when not zero, the requests the desktop application refused
+ * (`desktopFirst`) or stopped (`stoppedForDesktop`): the panel sends each again, so they are
+ * neither engine failures nor retries.
  *
  * Lot P2w adds task 16 (`big-edit-task.ts`: two messages in a project of large files, the second
  * asking for a comment at the top of the three largest, the task that overflowed the window on 2
@@ -284,7 +287,7 @@ import { PROBLEMS_AFTER_EDIT_LEAD } from "../../src/problems";
 import { LIST_PROBLEMS_PROMPT, LIST_PROBLEMS_PROMPT_PLAN } from "../../src/tools";
 import type { Mission } from "../../src/ledger";
 import { FINISH_REQUIREMENT } from "../../src/orchestrator";
-import { modelProfileOf } from "../../src/profiles";
+import { isProfileName, modelProfileOf, profileNamed } from "../../src/profiles";
 import { proofTraces, type ProofTrace } from "./proof-trace";
 import type { CallRecord } from "../../src/log";
 import { parseWebviewMessage, type HostMessage, type ViewState } from "../../src/protocol";
@@ -723,7 +726,7 @@ function desktopEngine(): TableEngine {
       openChannel({
         places: desktopChannelPlaces(process.platform, process.env),
         platform: process.platform,
-        extensionVersion: "1.7.0",
+        extensionVersion: "1.8.0",
         readText: (file) => readTextFile(file),
         ...(openMs === undefined ? {} : { openMs }),
       }),
@@ -892,12 +895,23 @@ async function main(): Promise<void> {
       // Lot M4c (D-143): `on` reads each model's profile as the panel does from 1.6.0; `off` (the
       // default) keeps the earlier lines' sessions, every switch set by `--arm`.
       profiles: { type: "string", default: "off" },
+      // Lot L03 (D-146 point 9): `careful` or `full` runs every model under that profile,
+      // whatever its own: a teacher measured `full` traced with the switches the student is run
+      // with. Absent (the default), `--profiles` decides, as in every earlier line.
+      profile: { type: "string" },
       questions: { type: "string", default: "none" },
       "questions-set": { type: "string", default: "main" },
       // Lot L02 (D-146): the steps of each run, and tasks kept outside the repository.
       trace: { type: "string" },
       "tasks-dir": { type: "string" },
       "skip-task-check": { type: "boolean", default: false },
+      // Lot R4 (D-149, step 4): the fixes of step 4, each measured alone: a list of `left-out`
+      // (an edit made of the panel's own note is refused) and `tolerant` (the decomposition read
+      // tolerantly), off by default.
+      step4: { type: "string", default: "" },
+      // Lot R6 (D-151): the fixes of D-150 point 8, each by its word: `send-back`, `cut-retry`,
+      // `stop-not-pass`, `same-texts`, `marker-forms`.
+      r6: { type: "string", default: "" },
     },
   });
   // Lot L02: the tasks of an outside folder are read and checked before anything runs. A folder
@@ -1071,8 +1085,14 @@ async function main(): Promise<void> {
     throw new Error("--arm takes off, ledger, verify or full.");
   }
   const profiles = values.profiles;
+  const step4 = new Set(values.step4.split(",").filter((word) => word !== ""));
+  const r6 = new Set(values.r6.split(",").filter((word) => word !== ""));
   if (profiles !== "on" && profiles !== "off") {
     throw new Error("--profiles takes on or off.");
+  }
+  const forcedProfile = values.profile;
+  if (forcedProfile !== undefined && !isProfileName(forcedProfile)) {
+    throw new Error("--profile takes careful or full.");
   }
   // Lot L02: each task of the outside folder is scored as given, right and wrong before the first
   // run, as `real-check.js` does: a task whose hidden tests do not fail on the given project and
@@ -1127,7 +1147,11 @@ async function main(): Promise<void> {
     ...(questioning ? [ASK_USER] : []),
     // Lot M4c (D-143): the orchestrator's tool, offered by `--arm full` unless the model's profile
     // turns the orchestrator off; M4b's lines counted it as invented.
-    ...(missionArm === "full" && (profiles === "off" || modelProfileOf(model).orchestrator)
+    // Lot L03: a forced profile decides it for every model.
+    ...(missionArm === "full" &&
+    (forcedProfile !== undefined
+      ? profileNamed(forcedProfile).orchestrator
+      : profiles === "off" || modelProfileOf(model).orchestrator)
       ? [FINISH_REQUIREMENT]
       : []),
   ];
@@ -1287,6 +1311,26 @@ async function main(): Promise<void> {
     offerOrchestrator: missionArm === "full",
     // Lot M4c (D-143): each model's profile, with `--profiles on`.
     modelProfiles: profiles === "on",
+    // Lot L03 (D-146 point 9): one profile for every model, with `--profile`.
+    ...(forcedProfile === undefined ? {} : { forcedProfile }),
+    // Lot R3 (D-148): as the panel, a rejected command's result says the facts the panel knows.
+    rejectedFacts: true,
+    // Lot R4 (D-149): as the panel, the facts name the tool and a command asked again is not run.
+    rejectedNamed: true,
+    rerunCommands: true,
+    refuseLeftOutText: step4.has("left-out"),
+    tolerantDecomposition: step4.has("tolerant"),
+    maskWithoutNote: step4.has("no-note"),
+    wholeFileEdits: step4.has("whole-file"),
+    refuseThirdTimeout: step4.has("timed-out"),
+    handOverBeforeMask: step4.has("hand-over"),
+    boundedDecomposition: step4.has("bounded"),
+    repeatsAfterNextStep: step4.has("step-reset"),
+    returnOpenMission: r6.has("send-back"),
+    retryCutReasoning: r6.has("cut-retry"),
+    stoppedNotPass: r6.has("stop-not-pass"),
+    sameTextsAdvice: r6.has("same-texts"),
+    inventedLeftOutText: r6.has("marker-forms"),
   });
   holder.session = session;
   await session.refreshModels();
@@ -1368,6 +1412,7 @@ async function main(): Promise<void> {
             commands,
             rename,
             profiles,
+            ...(forcedProfile === undefined ? {} : { profile: forcedProfile }),
             effort: effort ?? "default",
             reasoningBack: !noReasoning,
             join,
@@ -1377,6 +1422,9 @@ async function main(): Promise<void> {
             ...(role === undefined ? {} : { role }),
             ...(values.locale === undefined ? {} : { locale: values.locale }),
             ...(compactShare === undefined ? {} : { compactShare }),
+            // Lot L03 (D-146 point 9): the words of `--step4` and `--r6` shape the session too.
+            ...(values.step4 === "" ? {} : { step4: values.step4 }),
+            ...(values.r6 === "" ? {} : { r6: values.r6 }),
           },
           extension: traceFacts.extension,
           server: traceFacts.server,
@@ -1457,6 +1505,18 @@ async function main(): Promise<void> {
     const retries = chats.filter((record) => record.retry !== undefined).length;
     if (retries > 0) {
       extra["retries"] = retries;
+    }
+    // Lot R8 (D-153): the requests the desktop application refused or stopped, each sent again by
+    // the panel: counted apart, never as an engine failure or a retry of the model's.
+    const desktopFirst = chats.filter((record) => record.desktop === "desktop_first").length;
+    if (desktopFirst > 0) {
+      extra["desktopFirst"] = desktopFirst;
+    }
+    const stoppedForDesktop = chats.filter(
+      (record) => record.desktop === "stopped_for_desktop",
+    ).length;
+    if (stoppedForDesktop > 0) {
+      extra["stoppedForDesktop"] = stoppedForDesktop;
     }
     const given = steps.reduce((sum, record) => sum + (record.reasoningSent ?? 0), 0);
     if (given > 0) {

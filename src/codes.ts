@@ -192,12 +192,33 @@ export type ServerPhaseWord = (typeof SERVER_PHASES)[number];
  * `server_busy` gives why (`queue_full` or `queue_timeout`) and the line as it stands;
  * `user_busy` gives `limit`, the requests one workstation may keep waiting.
  */
-export const BUSY_REASONS = ["queue_full", "queue_timeout"] as const;
+export const BUSY_REASONS = [
+  "queue_full",
+  "queue_timeout",
+  "desktop_first",
+  "stopped_for_desktop",
+] as const;
+export type BusyReason = (typeof BUSY_REASONS)[number];
+/**
+ * Lot R8 (D-153, the server's `CODER-EXTENSION.md` section 22, proposed and not yet in its
+ * contract): the desktop application is using the server. `desktop_first` refuses a new request
+ * before it reaches the engine; `stopped_for_desktop` stops a running one, so what it gave is
+ * incomplete. Both come with `retry_after_seconds`.
+ */
+export const DESKTOP_REASONS = ["desktop_first", "stopped_for_desktop"] as const;
+export type DesktopReason = (typeof DESKTOP_REASONS)[number];
+
+export function isDesktopReason(value: unknown): value is DesktopReason {
+  return typeof value === "string" && (DESKTOP_REASONS as readonly string[]).includes(value);
+}
+
 export interface BusyNumbers {
-  reason?: (typeof BUSY_REASONS)[number];
+  reason?: BusyReason;
   running?: number;
   waiting?: number;
   limit?: number;
+  /** Lot R8: with the two reasons of the desktop application, when to send the request again. */
+  retryAfterSeconds?: number;
 }
 
 /** The numbers of a `server_busy` or `user_busy` envelope; `undefined` when it holds none. */
@@ -216,6 +237,10 @@ export function busyFrom(code: MachineCode, data: unknown): BusyNumbers | undefi
     if (typeof value === "number" && Number.isSafeInteger(value) && value >= 0) {
       out[key] = value;
     }
+  }
+  const retry = fields["retry_after_seconds"];
+  if (typeof retry === "number" && Number.isSafeInteger(retry) && retry >= 0) {
+    out.retryAfterSeconds = retry;
   }
   return Object.keys(out).length === 0 ? undefined : out;
 }

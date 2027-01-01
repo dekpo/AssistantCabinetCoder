@@ -4,8 +4,12 @@
  *   npm run stub -- --mode ok|version-mismatch|off|key-needed|oversize|redirect|small-model|newer-server
  *                   (or, since Lot P2r, reasoning-server; since Lot P4a, range-server,
  *                   runtime-down, no-models; since Lot P4f, queue-server, status-server;
- *                   since Lot M4c, profiles-server)
+ *                   since Lot M4c, profiles-server; since Lot R8, also-first-server)
  *                   [--port 8099] [--key SECRET] [--https FOLDER] [--agents FILE]
+ *                   [--memory-gb 16] (Lot R8: the memory `GET /health` names)
+ *
+ * Lot R8: the scenarios `desktop-first` and `stopped-for-desktop` give `retry_after_seconds` 25,
+ * so that a person has 20 to 30 seconds to read the panel's line.
  *
  * With `--https FOLDER` the stub speaks HTTPS with a throw-away authority and writes the public
  * authority file to `FOLDER/ca.pem` (the certificate names are localhost and 127.0.0.1).
@@ -52,6 +56,7 @@ async function main(): Promise<void> {
       key: { type: "string" },
       https: { type: "string" },
       agents: { type: "string" },
+      "memory-gb": { type: "string" },
     },
   });
   const mode = values.mode as StubMode;
@@ -72,6 +77,9 @@ async function main(): Promise<void> {
     silentMs: 40000,
     // Lot P2a: a request with real pictures is read whole, up to the contract's body ceiling.
     maxBodyBytes: STUB_IDE_MAX_BODY_BYTES,
+    // Lot R8: the desktop application holds the server long enough to read the panel's line.
+    retryAfterSeconds: 25,
+    ...(values["memory-gb"] === undefined ? {} : { memoryGb: Number(values["memory-gb"]) }),
     ...(values.agents === undefined ? {} : { agents: agentsFile(path.resolve(values.agents)) }),
     onChat: (event) => {
       const time = new Date().toISOString().slice(11, 19);

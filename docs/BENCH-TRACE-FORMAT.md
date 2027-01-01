@@ -55,9 +55,9 @@ More exactly: a `tool_result` line is written **just before the first request th
 | `server`    | The server's version (`GET /health`), `unknown` when it did not say.             |
 | `started`   | The wall-clock time the run began, ISO 8601, UTC.                                |
 
-`switches` always holds `mode`, `commands`, `rename`, `profiles`, `effort` (`default` when none), `reasoningBack` (false under `--no-reasoning`), `join`, `problems`, `skills`, `extensionSkills`; and `role`, `locale`, `compactShare` when the run had them.
+`switches` always holds `mode`, `commands`, `rename`, `profiles`, `effort` (`default` when none), `reasoningBack` (false under `--no-reasoning`), `join`, `problems`, `skills`, `extensionSkills`; and `role`, `locale`, `compactShare` when the run had them. Since lot L03 (D-146 point 9), also when the run had them: `profile` (`careful` or `full`, the profile `--profile` forced on every model), `step4` and `r6` (the words of `--step4` and `--r6`, as given). A trace written before that lot may have run with such words without naming them.
 
-**Which arm to trace a teacher under** (D-145 point 3): the exam's own, `--arm verify --profiles off`: the mission ledger, the engine's checks and the test step. A trace made under `--arm full` adds the orchestrator (its focus messages and the tool `finish_requirement`), which the careful profile never offers a small model: it would teach steps the small model is never given.
+**Which switches to trace a teacher under** (D-146 point 9, which replaces D-145 point 3): the ones the student is run with in the product. The panel gives a small model the profile `careful` (no test step, never the word verified, the earlier steps handed over), so a teacher measured `full` is traced with that profile forced: `--arm verify --profile careful --step4 tolerant,bounded,left-out,whole-file,timed-out,step-reset` (the words the panel 1.9.0 passes). The exam and its control run the same line with `--profiles on` and no `--profile`: the student's own profile is `careful`. Never under `--arm full`, which adds the orchestrator (its focus messages and the tool `finish_requirement`), and never under `--profiles off`, which gives the test step: both would teach steps the small model is never given.
 
 ### `request`: a request exactly as sent
 
@@ -116,7 +116,7 @@ A run with an `end` line is a finished run, scored. **A trace without an `end` l
 
 ## The played user
 
-The bench plays the user, as the panel is used in the mode **Accept edits** with the command tool: it accepts every change that waits and every test command (`npm test`, `node --test ...`, Python's `unittest` or `pytest`, a project file run with `node` or `python`), and rejects any other command (an install, a download, a shell's own command, `cd` into a folder that does not exist). A rejected command is a `tool_result` the model reads. The rule is the same for every model and every run.
+The bench plays the user, as the panel is used in the mode **Accept edits** with the command tool: it accepts every change that waits and every test command (`npm test`, `node --test ...`, Python's `unittest` or `pytest`, a project file run with `node` or `python`), and rejects any other command (an install, a download, a shell's own command, `cd` into a folder that does not exist). A rejected command is a `tool_result` the model reads; since extension 1.8.0 (D-148) its `content` is the panel's, word for word, for the played user as for a person: the sentence of the rejection, then, when they apply to that command, the facts the panel knows (the project's folder, one command per call, the project's test command). The line's shape is unchanged, so the format stays at version 1. The rule is the same for every model and every run.
 
 ## Reading a trace, in a few lines
 
@@ -130,4 +130,4 @@ if (header.format !== 1 || end.kind !== "end" || end.line.passed !== true) retur
 
 ## Versions
 
-- **1** (30 December 2026): the format above.
+- **1** (30 December 2026): the format above. Lot L03 (D-146 point 9, January 2027): three optional names in `switches` (`profile`, `step4`, `r6`), which a reader of version 1 may ignore; the version does not change.

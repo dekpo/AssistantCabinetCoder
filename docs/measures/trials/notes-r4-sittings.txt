@@ -1,0 +1,392 @@
+=== r4-evening/sitting.log
+11:24:04 status before: {"gate":{"limit":1,"running":0,"waiting":0,"max_waiting":16,"wait_seconds":120},"caller":{"running":0,"waiting":0,"concurrency":1,"queue":4}}
+11:24:04 R4 evening sitting starts
+11:24:04 start coder-compact 50 1 mission
+11:27:51 done coder-compact 50 1 mission exit=0
+11:27:51 start coder-compact 51 1 mission
+11:45:32 done coder-compact 51 1 mission exit=0
+11:45:32 start coder-compact 52 1 mission
+11:49:08 done coder-compact 52 1 mission exit=0
+11:49:08 start coder-compact 53 1 mission
+11:52:15 done coder-compact 53 1 mission exit=0
+11:52:15 start coder-compact 54 1 mission
+12:00:14 done coder-compact 54 1 mission exit=0
+12:00:14 start coder-compact 38 1 mission
+12:01:35 done coder-compact 38 1 mission exit=0
+12:01:35 start coder-compact 39 1 mission
+12:02:26 done coder-compact 39 1 mission exit=0
+12:02:26 start coder-compact 40 1 mission
+12:03:17 done coder-compact 40 1 mission exit=0
+12:03:17 start coder-compact 41 1 mission
+12:03:47 done coder-compact 41 1 mission exit=0
+12:03:48 start coder-compact 42 1 mission
+12:06:00 done coder-compact 42 1 mission exit=0
+12:06:00 start coder-compact 43 1 mission
+12:09:47 done coder-compact 43 1 mission exit=0
+12:09:47 start coder-compact 44 1 mission
+12:10:17 done coder-compact 44 1 mission exit=0
+12:10:17 start coder-compact 45 1 mission
+12:10:38 done coder-compact 45 1 mission exit=0
+12:10:38 start coder-compact 50 2 mission
+12:20:11 done coder-compact 50 2 mission exit=0
+12:20:11 start coder-compact 51 2 mission
+12:28:34 done coder-compact 51 2 mission exit=0
+12:28:34 start coder-compact 52 2 mission
+12:37:52 done coder-compact 52 2 mission exit=0
+12:37:52 start coder-compact 53 2 mission
+12:40:08 done coder-compact 53 2 mission exit=0
+12:40:08 start coder-compact 54 2 mission
+12:43:50 done coder-compact 54 2 mission exit=0
+12:43:50 start coder-compact 38 2 mission
+12:45:20 done coder-compact 38 2 mission exit=0
+12:45:20 start coder-compact 39 2 mission
+12:53:18 done coder-compact 39 2 mission exit=0
+12:53:18 start coder-compact 40 2 mission
+12:56:09 done coder-compact 40 2 mission exit=0
+12:56:09 start coder-compact 41 2 mission
+12:56:50 done coder-compact 41 2 mission exit=0
+12:56:50 start coder-compact 42 2 mission
+12:58:46 done coder-compact 42 2 mission exit=0
+12:58:46 start coder-compact 43 2 mission
+12:59:36 done coder-compact 43 2 mission exit=0
+12:59:36 start coder-compact 44 2 mission
+13:07:24 done coder-compact 44 2 mission exit=0
+13:07:24 start coder-compact 45 2 mission
+13:07:59 done coder-compact 45 2 mission exit=0
+13:07:59 start coder-compact 50 3 mission
+13:21:59 done coder-compact 50 3 mission exit=0
+13:21:59 start coder-compact 51 3 mission
+13:35:03 done coder-compact 51 3 mission exit=0
+13:35:03 start coder-compact 52 3 mission
+13:42:25 done coder-compact 52 3 mission exit=0
+13:42:25 start coder-compact 53 3 mission
+13:44:21 done coder-compact 53 3 mission exit=0
+13:44:21 start coder-compact 54 3 mission
+13:48:43 done coder-compact 54 3 mission exit=0
+13:48:43 start coder-compact 38 3 mission
+13:49:48 done coder-compact 38 3 mission exit=0
+13:49:48 start coder-compact 39 3 mission
+13:53:15 done coder-compact 39 3 mission exit=0
+13:53:15 start coder-compact 40 3 mission
+13:56:01 done coder-compact 40 3 mission exit=0
+13:56:01 start coder-compact 41 3 mission
+13:56:36 done coder-compact 41 3 mission exit=0
+13:56:36 start coder-compact 42 3 mission
+14:09:00 done coder-compact 42 3 mission exit=0
+14:09:01 start coder-compact 43 3 mission
+14:09:56 done coder-compact 43 3 mission exit=0
+14:09:56 start coder-compact 44 3 mission
+14:16:43 done coder-compact 44 3 mission exit=0
+14:16:43 start coder-compact 45 3 mission
+14:17:14 done coder-compact 45 3 mission exit=0
+14:17:14 start coder-compact 15 1 battery
+14:17:44 done coder-compact 15 1 battery exit=0
+14:17:44 start coder-compact 15 2 battery
+14:18:10 done coder-compact 15 2 battery exit=0
+14:18:10 start coder-compact 15 3 battery
+14:18:35 done coder-compact 15 3 battery exit=0
+14:18:35 start coder-compact 16 1 battery
+14:19:16 done coder-compact 16 1 battery exit=0
+14:19:16 start coder-compact 16 2 battery
+14:25:28 done coder-compact 16 2 battery exit=0
+14:25:28 start coder-compact 16 3 battery
+14:26:23 done coder-compact 16 3 battery exit=0
+14:26:23 start coder-compact 24 1 battery
+14:26:39 done coder-compact 24 1 battery exit=0
+14:26:39 start coder-compact 24 2 battery
+14:27:09 done coder-compact 24 2 battery exit=0
+14:27:09 start coder-compact 24 3 battery
+14:27:24 done coder-compact 24 3 battery exit=0
+14:27:25 start coder-compact 27 1 battery
+14:28:20 done coder-compact 27 1 battery exit=0
+14:28:20 start coder-compact 27 2 battery
+14:29:16 done coder-compact 27 2 battery exit=0
+14:29:16 start coder-compact 27 3 battery
+14:30:56 done coder-compact 27 3 battery exit=0
+14:30:56 start coder-compact 34 1 battery
+14:31:12 done coder-compact 34 1 battery exit=0
+14:31:12 start coder-compact 34 2 battery
+14:31:22 done coder-compact 34 2 battery exit=0
+14:31:22 start coder-compact 34 3 battery
+14:31:37 done coder-compact 34 3 battery exit=0
+14:31:38 start coder-compact 35 1 battery
+14:32:28 done coder-compact 35 1 battery exit=0
+14:32:28 start coder-compact 35 2 battery
+14:33:34 done coder-compact 35 2 battery exit=0
+14:33:34 start coder-compact 35 3 battery
+14:34:39 done coder-compact 35 3 battery exit=0
+14:34:39 start coder-compact 36 1 battery
+14:34:55 done coder-compact 36 1 battery exit=0
+14:34:55 start coder-compact 36 2 battery
+14:35:20 done coder-compact 36 2 battery exit=0
+14:35:20 start coder-compact 36 3 battery
+14:35:51 done coder-compact 36 3 battery exit=0
+14:35:51 start coder-mini 50 1 mission
+14:50:55 done coder-mini 50 1 mission exit=0
+14:50:55 start coder-mini 51 1 mission
+15:00:54 done coder-mini 51 1 mission exit=0
+15:00:54 start coder-mini 52 1 mission
+15:04:30 done coder-mini 52 1 mission exit=0
+15:04:30 start coder-mini 53 1 mission
+15:06:06 done coder-mini 53 1 mission exit=0
+15:06:06 start coder-mini 54 1 mission
+15:07:29 STOPPED by the agent, owner's decision: switch to 4a (coder-mini) and 4b (coder-compact); coder-mini step-2 partial
+=== r4-4ab/sitting.log
+15:10:38 status before: {"gate":{"limit":1,"running":0,"waiting":0,"max_waiting":16,"wait_seconds":120},"caller":{"running":0,"waiting":0,"concurrency":1,"queue":4}}
+15:10:38 R4 step 4 sitting starts
+15:10:38 start coder-mini 50 1 mission
+15:26:29 done coder-mini 50 1 mission exit=0
+15:26:29 start coder-mini 51 1 mission
+15:27:54 STOPPED by the agent: coder-mini 50 run 1 shows 4a does not stop the copying (54 placeholder edits refused); coder-mini 51 run 1 cut; coder-compact 4b goes first while 4c is built
+15:27:59 status before: {"gate":{"limit":1,"running":0,"waiting":0,"max_waiting":16,"wait_seconds":120},"caller":{"running":0,"waiting":0,"concurrency":1,"queue":4}}
+15:27:59 R4 step 4 sitting starts
+15:27:59 start coder-compact 50 1 mission
+15:29:35 done coder-compact 50 1 mission exit=0
+15:29:35 start coder-compact 51 1 mission
+15:31:21 STOPPED by the agent: coder-compact 51 run 1 cut, coder-mini 4c (tasks 50, 51) goes first, then this sitting goes on
+15:39:14 status before: {"gate":{"limit":1,"running":0,"waiting":0,"max_waiting":16,"wait_seconds":120},"caller":{"running":0,"waiting":0,"concurrency":1,"queue":4}}
+15:39:14 R4 step 4 sitting starts
+15:39:15 start coder-compact 51 1 mission
+15:39:38 STOPPED by the agent: coder-compact 51 run 1 cut again, coder-mini 4d (tasks 50, 51, 52) goes first, then this sitting goes on
+16:30:22 status before: {"gate":{"limit":1,"running":0,"waiting":0,"max_waiting":16,"wait_seconds":120},"caller":{"running":0,"waiting":0,"concurrency":1,"queue":4}}
+16:30:22 R4 step 4 sitting starts
+16:30:22 start coder-compact 51 1 mission
+16:32:08 done coder-compact 51 1 mission exit=0
+16:32:08 start coder-compact 52 1 mission
+16:34:19 done coder-compact 52 1 mission exit=0
+16:34:19 start coder-compact 53 1 mission
+16:41:46 done coder-compact 53 1 mission exit=0
+16:41:46 start coder-compact 54 1 mission
+16:45:23 done coder-compact 54 1 mission exit=0
+16:45:23 start coder-compact 38 1 mission
+16:46:03 done coder-compact 38 1 mission exit=0
+16:46:03 start coder-compact 39 1 mission
+16:46:54 done coder-compact 39 1 mission exit=0
+16:46:54 start coder-compact 40 1 mission
+16:49:25 done coder-compact 40 1 mission exit=0
+16:49:25 start coder-compact 41 1 mission
+16:49:50 done coder-compact 41 1 mission exit=0
+16:49:51 start coder-compact 42 1 mission
+16:54:47 done coder-compact 42 1 mission exit=0
+16:54:48 start coder-compact 43 1 mission
+16:55:18 done coder-compact 43 1 mission exit=0
+16:55:18 start coder-compact 44 1 mission
+16:56:08 done coder-compact 44 1 mission exit=0
+16:56:09 start coder-compact 45 1 mission
+16:56:19 done coder-compact 45 1 mission exit=0
+16:56:19 status after: {"gate":{"limit":1,"running":0,"waiting":0,"max_waiting":16,"wait_seconds":120},"caller":{"running":0,"waiting":0,"concurrency":1,"queue":4}}
+16:56:19 R4 step 4 sitting ended
+16:58:00 NOTE: from run 2 on, coder-compact runs from trialout7 with --step4 tolerant,bounded (stray backticks read, ceiling of 4096 tokens on the list of requirements)
+17:14:40 status before: {"gate":{"limit":1,"running":0,"waiting":0,"max_waiting":16,"wait_seconds":120},"caller":{"running":0,"waiting":0,"concurrency":1,"queue":4}}
+17:14:40 R4 step 4 sitting starts
+17:14:40 start coder-compact 50 2 mission
+17:19:57 done coder-compact 50 2 mission exit=0
+17:19:57 start coder-compact 51 2 mission
+17:25:34 done coder-compact 51 2 mission exit=0
+17:25:34 start coder-compact 52 2 mission
+17:28:10 done coder-compact 52 2 mission exit=0
+17:28:11 start coder-compact 53 2 mission
+17:29:21 done coder-compact 53 2 mission exit=0
+17:29:21 start coder-compact 54 2 mission
+17:32:38 done coder-compact 54 2 mission exit=0
+17:32:38 start coder-compact 38 2 mission
+17:33:18 done coder-compact 38 2 mission exit=0
+17:33:18 start coder-compact 39 2 mission
+17:34:54 done coder-compact 39 2 mission exit=0
+17:34:54 start coder-compact 40 2 mission
+17:35:29 done coder-compact 40 2 mission exit=0
+17:35:29 start coder-compact 41 2 mission
+17:35:50 done coder-compact 41 2 mission exit=0
+17:35:50 start coder-compact 42 2 mission
+17:37:06 done coder-compact 42 2 mission exit=0
+17:37:06 start coder-compact 43 2 mission
+17:38:31 done coder-compact 43 2 mission exit=0
+17:38:31 start coder-compact 44 2 mission
+17:40:52 done coder-compact 44 2 mission exit=0
+17:40:52 start coder-compact 45 2 mission
+17:41:13 done coder-compact 45 2 mission exit=0
+17:41:13 status after: {"gate":{"limit":1,"running":0,"waiting":0,"max_waiting":16,"wait_seconds":120},"caller":{"running":0,"waiting":0,"concurrency":1,"queue":4}}
+17:41:13 R4 step 4 sitting ended
+=== r4-4c/sitting.log
+15:31:25 status before: {"gate":{"limit":1,"running":0,"waiting":0,"max_waiting":16,"wait_seconds":120},"caller":{"running":0,"waiting":0,"concurrency":1,"queue":4}}
+15:31:25 R4 step 4c sitting starts
+15:31:25 start coder-mini 50 1 mission
+15:35:22 done coder-mini 50 1 mission exit=0
+15:35:22 start coder-mini 51 1 mission
+15:39:14 done coder-mini 51 1 mission exit=0
+15:39:14 status after: {"gate":{"limit":1,"running":0,"waiting":0,"max_waiting":16,"wait_seconds":120},"caller":{"running":0,"waiting":0,"concurrency":1,"queue":4}}
+15:39:14 R4 step 4c sitting ended
+=== r4-4d/sitting.log
+15:39:43 status before: {"gate":{"limit":1,"running":0,"waiting":0,"max_waiting":16,"wait_seconds":120},"caller":{"running":0,"waiting":0,"concurrency":1,"queue":4}}
+15:39:43 R4 step 4d sitting starts
+15:39:43 start coder-mini 50 1 mission
+15:58:15 done coder-mini 50 1 mission exit=0
+15:58:15 start coder-mini 51 1 mission
+16:03:38 done coder-mini 51 1 mission exit=0
+16:03:38 start coder-mini 52 1 mission
+16:03:44 paused, run cut: coder-mini 52 1 mission
+16:03:58 STOPPED by the agent after coder-mini 51: the combined run (left-out, whole-file, timed-out) goes next
+=== r4-4e/sitting.log
+16:04:06 status before: {"gate":{"limit":1,"running":0,"waiting":0,"max_waiting":16,"wait_seconds":120},"caller":{"running":0,"waiting":0,"concurrency":1,"queue":4}}
+16:04:06 R4 step 4e sitting starts
+16:04:06 start coder-mini 50 1 mission
+16:08:38 done coder-mini 50 1 mission exit=0
+16:08:39 start coder-mini 51 1 mission
+16:08:54 STOPPED by the agent: coder-mini 51 cut; 62 placeholder edits in task 50, so the hand-over (4f) goes next
+=== r4-4f/sitting.log
+16:08:58 status before: {"gate":{"limit":1,"running":0,"waiting":0,"max_waiting":16,"wait_seconds":120},"caller":{"running":0,"waiting":0,"concurrency":1,"queue":4}}
+16:08:58 R4 step 4f sitting starts
+16:08:58 start coder-mini 50 1 mission
+16:17:07 done coder-mini 50 1 mission exit=0
+16:17:07 start coder-mini 51 1 mission
+16:29:51 done coder-mini 51 1 mission exit=0
+16:29:51 start coder-mini 40 1 mission
+16:30:22 done coder-mini 40 1 mission exit=0
+16:30:22 status after: {"gate":{"limit":1,"running":0,"waiting":0,"max_waiting":16,"wait_seconds":120},"caller":{"running":0,"waiting":0,"concurrency":1,"queue":4}}
+16:30:22 R4 step 4f sitting ended
+16:56:26 status before: {"gate":{"limit":1,"running":0,"waiting":0,"max_waiting":16,"wait_seconds":120},"caller":{"running":0,"waiting":0,"concurrency":1,"queue":4}}
+16:56:26 R4 step 4f sitting starts
+16:56:26 start coder-mini 52 1 mission
+17:00:48 done coder-mini 52 1 mission exit=0
+17:00:48 start coder-mini 53 1 mission
+17:02:09 done coder-mini 53 1 mission exit=0
+17:02:09 start coder-mini 54 1 mission
+17:06:30 done coder-mini 54 1 mission exit=0
+17:06:30 start coder-mini 38 1 mission
+17:07:26 done coder-mini 38 1 mission exit=0
+17:07:26 start coder-mini 39 1 mission
+17:07:56 done coder-mini 39 1 mission exit=0
+17:07:56 start coder-mini 41 1 mission
+17:08:42 done coder-mini 41 1 mission exit=0
+17:08:42 start coder-mini 42 1 mission
+17:10:08 done coder-mini 42 1 mission exit=0
+17:10:08 start coder-mini 43 1 mission
+17:10:38 done coder-mini 43 1 mission exit=0
+17:10:38 start coder-mini 44 1 mission
+17:14:19 done coder-mini 44 1 mission exit=0
+17:14:19 start coder-mini 45 1 mission
+17:14:40 done coder-mini 45 1 mission exit=0
+17:14:40 status after: {"gate":{"limit":1,"running":0,"waiting":0,"max_waiting":16,"wait_seconds":120},"caller":{"running":0,"waiting":0,"concurrency":1,"queue":4}}
+17:14:40 R4 step 4f sitting ended
+17:41:13 status before: {"gate":{"limit":1,"running":0,"waiting":0,"max_waiting":16,"wait_seconds":120},"caller":{"running":0,"waiting":0,"concurrency":1,"queue":4}}
+17:41:13 R4 step 4f sitting starts
+17:41:13 start coder-mini 50 2 mission
+17:52:27 done coder-mini 50 2 mission exit=0
+17:52:27 start coder-mini 51 2 mission
+17:57:44 done coder-mini 51 2 mission exit=0
+17:57:44 start coder-mini 52 2 mission
+17:59:20 done coder-mini 52 2 mission exit=0
+17:59:20 start coder-mini 53 2 mission
+18:00:25 done coder-mini 53 2 mission exit=0
+18:00:25 start coder-mini 54 2 mission
+18:02:57 done coder-mini 54 2 mission exit=0
+18:02:57 start coder-mini 38 2 mission
+18:03:42 done coder-mini 38 2 mission exit=0
+18:03:42 start coder-mini 39 2 mission
+18:09:29 done coder-mini 39 2 mission exit=0
+18:09:29 start coder-mini 40 2 mission
+18:11:00 done coder-mini 40 2 mission exit=0
+18:11:00 start coder-mini 41 2 mission
+18:12:06 done coder-mini 41 2 mission exit=0
+18:12:06 start coder-mini 42 2 mission
+18:13:27 done coder-mini 42 2 mission exit=0
+18:13:27 start coder-mini 43 2 mission
+18:16:28 done coder-mini 43 2 mission exit=0
+18:16:28 start coder-mini 44 2 mission
+18:16:58 done coder-mini 44 2 mission exit=0
+18:16:58 start coder-mini 45 2 mission
+18:17:14 done coder-mini 45 2 mission exit=0
+18:17:14 status after: {"gate":{"limit":1,"running":0,"waiting":0,"max_waiting":16,"wait_seconds":120},"caller":{"running":0,"waiting":0,"concurrency":1,"queue":4}}
+18:17:14 R4 step 4f sitting ended
+18:44:52 status before: {"gate":{"limit":1,"running":0,"waiting":0,"max_waiting":16,"wait_seconds":120},"caller":{"running":0,"waiting":0,"concurrency":1,"queue":4}}
+18:44:52 R4 step 4f sitting starts
+18:44:52 start coder-mini 50 3 mission
+18:56:41 done coder-mini 50 3 mission exit=0
+18:56:41 start coder-mini 51 3 mission
+19:03:03 done coder-mini 51 3 mission exit=0
+19:03:03 start coder-mini 52 3 mission
+19:05:54 done coder-mini 52 3 mission exit=0
+19:05:54 start coder-mini 53 3 mission
+19:07:05 done coder-mini 53 3 mission exit=0
+19:07:05 start coder-mini 54 3 mission
+19:10:36 done coder-mini 54 3 mission exit=0
+19:10:36 start coder-mini 38 3 mission
+19:10:47 done coder-mini 38 3 mission exit=0
+19:10:47 start coder-mini 39 3 mission
+19:16:24 done coder-mini 39 3 mission exit=0
+19:16:24 start coder-mini 40 3 mission
+19:16:54 done coder-mini 40 3 mission exit=0
+19:16:54 start coder-mini 41 3 mission
+19:18:05 done coder-mini 41 3 mission exit=0
+19:18:05 start coder-mini 42 3 mission
+19:19:06 done coder-mini 42 3 mission exit=0
+19:19:06 start coder-mini 43 3 mission
+19:19:26 done coder-mini 43 3 mission exit=0
+19:19:26 start coder-mini 44 3 mission
+19:20:07 done coder-mini 44 3 mission exit=0
+19:20:07 start coder-mini 45 3 mission
+19:20:32 done coder-mini 45 3 mission exit=0
+19:20:32 status after: {"gate":{"limit":1,"running":0,"waiting":0,"max_waiting":16,"wait_seconds":120},"caller":{"running":0,"waiting":0,"concurrency":1,"queue":4}}
+19:20:32 R4 step 4f sitting ended
+=== r4-all/sitting.log
+18:17:19 status before: {"gate":{"limit":1,"running":0,"waiting":0,"max_waiting":16,"wait_seconds":120},"caller":{"running":0,"waiting":0,"concurrency":1,"queue":4}}
+18:17:19 R4 all-fixes sitting starts
+18:17:19 start coder-compact 50 1 mission
+18:20:45 done coder-compact 50 1 mission exit=0
+18:20:45 start coder-compact 51 1 mission
+18:25:57 done coder-compact 51 1 mission exit=0
+18:25:57 start coder-compact 52 1 mission
+18:27:08 done coder-compact 52 1 mission exit=0
+18:27:08 start coder-compact 53 1 mission
+18:28:49 done coder-compact 53 1 mission exit=0
+18:28:49 start coder-compact 54 1 mission
+18:34:00 done coder-compact 54 1 mission exit=0
+18:34:01 start coder-compact 38 1 mission
+18:35:01 done coder-compact 38 1 mission exit=0
+18:35:01 start coder-compact 39 1 mission
+18:35:52 done coder-compact 39 1 mission exit=0
+18:35:52 start coder-compact 40 1 mission
+18:36:32 done coder-compact 40 1 mission exit=0
+18:36:32 start coder-compact 41 1 mission
+18:36:58 done coder-compact 41 1 mission exit=0
+18:36:58 start coder-compact 42 1 mission
+18:41:39 done coder-compact 42 1 mission exit=0
+18:41:40 start coder-compact 43 1 mission
+18:44:16 done coder-compact 43 1 mission exit=0
+18:44:16 start coder-compact 44 1 mission
+18:44:36 done coder-compact 44 1 mission exit=0
+18:44:36 start coder-compact 45 1 mission
+18:44:52 done coder-compact 45 1 mission exit=0
+18:44:52 status after: {"gate":{"limit":1,"running":0,"waiting":0,"max_waiting":16,"wait_seconds":120},"caller":{"running":0,"waiting":0,"concurrency":1,"queue":4}}
+18:44:52 R4 all-fixes sitting ended
+19:20:33 status before: {"gate":{"limit":1,"running":0,"waiting":0,"max_waiting":16,"wait_seconds":120},"caller":{"running":0,"waiting":0,"concurrency":1,"queue":4}}
+19:20:33 R4 all-fixes sitting starts
+19:20:33 start coder-compact 50 2 mission
+19:26:50 done coder-compact 50 2 mission exit=0
+19:26:50 start coder-compact 51 2 mission
+19:48:38 done coder-compact 51 2 mission exit=0
+19:48:38 start coder-compact 52 2 mission
+19:50:03 done coder-compact 52 2 mission exit=0
+19:50:03 start coder-compact 53 2 mission
+19:51:09 done coder-compact 53 2 mission exit=0
+19:51:09 start coder-compact 54 2 mission
+19:57:41 done coder-compact 54 2 mission exit=0
+19:57:42 start coder-compact 38 2 mission
+19:58:32 done coder-compact 38 2 mission exit=0
+19:58:32 start coder-compact 39 2 mission
+20:00:53 done coder-compact 39 2 mission exit=0
+20:00:53 start coder-compact 40 2 mission
+20:02:09 done coder-compact 40 2 mission exit=0
+20:02:09 start coder-compact 41 2 mission
+20:02:34 done coder-compact 41 2 mission exit=0
+20:02:34 start coder-compact 42 2 mission
+20:03:40 done coder-compact 42 2 mission exit=0
+20:03:40 start coder-compact 43 2 mission
+20:06:31 done coder-compact 43 2 mission exit=0
+20:06:31 start coder-compact 44 2 mission
+20:08:17 done coder-compact 44 2 mission exit=0
+20:08:17 start coder-compact 45 2 mission
+20:08:43 done coder-compact 45 2 mission exit=0
+20:08:43 status after: {"gate":{"limit":1,"running":0,"waiting":0,"max_waiting":16,"wait_seconds":120},"caller":{"running":0,"waiting":0,"concurrency":1,"queue":4}}
+20:08:43 R4 all-fixes sitting ended
+20:09:19 finished, the engine is empty: {"gate":{"limit":1,"running":0,"waiting":0,"max_waiting":16,"wait_seconds":120},"caller":{"running":0,"waiting":0,"concurrency":1,"queue":4}}

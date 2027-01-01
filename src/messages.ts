@@ -2126,6 +2126,37 @@ export function describeClaims(faults: readonly ClaimFault[]): string {
     .join(" ");
 }
 
+/**
+ * Lot R6 (D-151): what was open when a mission's answer was sent back, in one sentence: the
+ * requirements no change reached, then those a check failed or was stopped for. Ids only.
+ */
+export function describeOpen(
+  open: readonly { requirement: string; kind: "not_done" | "check_failed" | "check_stopped" }[],
+): string {
+  const ids = (kind: string): string[] =>
+    open.filter((one) => one.kind === kind).map((one) => one.requirement);
+  const parts: string[] = [];
+  const notDone = ids("not_done");
+  if (notDone.length > 0) {
+    parts.push(`${listInWords(notDone)} ${notDone.length === 1 ? "was" : "were"} not done`);
+  }
+  const failed = ids("check_failed");
+  if (failed.length > 0) {
+    parts.push(`a check of ${listInWords(failed)} failed`);
+  }
+  const stopped = ids("check_stopped");
+  if (stopped.length > 0) {
+    parts.push(`a check of ${listInWords(stopped)} was stopped before its end`);
+  }
+  return `${parts.join("; ")}.`;
+}
+
+function listInWords(items: readonly string[]): string {
+  return items.length <= 1
+    ? (items[0] ?? "")
+    : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1] ?? ""}`;
+}
+
 /** Lot M1: the texts around an answer the panel sent back once to be corrected. */
 export const CLAIMS_PANEL = {
   sentBack: "The panel sent this answer back once to be corrected:",
@@ -2147,6 +2178,8 @@ export const MISSION_PANEL = {
     "The work ended. Verified means the panel's own checks passed after the last change and a test proves the requirement itself (it failed before the work, or it was written for it); implemented means a change was made without that proof.",
   missionStopped: "The mission stopped before its end.",
   missionFallback: "The list could not be made: one requirement holds the whole message.",
+  /** Lot R6 (D-151): the line under a mission's answer the panel sent back once. */
+  missionSentBack: "The panel sent this answer back once, the mission not being finished:",
   missionStart: "Start",
   missionStartTitle: "Start the work on these requirements",
   missionEdit: "Open as a Document",
@@ -2364,6 +2397,13 @@ export const SERVER_PANEL = {
   writingChange: "Writing a change",
   /** The notice when the server went silent and the request was sent again. */
   silentResent: "The connection to the server was lost, so the request was sent again.",
+  /**
+   * Lot R8 (D-153): the desktop application refused or stopped the request (`desktop_first`,
+   * `stopped_for_desktop`); the panel sends it again by itself, as long as Stop is not pressed.
+   */
+  desktopFirst: "The desktop application is using the server. This step starts again by itself.",
+  /** Lot R8: the same, as the mark of a tab that waits so. */
+  desktopTab: "The desktop application is using the server",
 } as const;
 
 /** "1st", "2nd", "3rd", "4th", ... for a place in a line. */
@@ -2440,6 +2480,10 @@ export const TOOL_NOTES = {
   definitions: (count: number): string =>
     count === 0 ? "none found" : count === 1 ? "1 definition" : `${count} definitions`,
   accepted: "accepted",
+  // Lot R4 (D-149): a command asked again with no file changed since: its earlier result is given.
+  notRunAgain: "not run again, no file changed",
+  // Lot R6 (D-151): a command stopped at the time limit before and after an edit of one file.
+  notRunAgainStopped: "not run again, it was stopped before and after the last edit",
   // Lot P5c: accepted in part, or corrected by the user first.
   reviewed: (applied: number, proposed: number, corrected: number): string =>
     `${applied} of ${proposed} ${proposed === 1 ? "change" : "changes"} accepted${corrected === 0 ? "" : ", with your own text"}`,

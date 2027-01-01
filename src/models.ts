@@ -10,6 +10,12 @@
 export interface CodingRange {
   profileGb: number;
   rank: number;
+  /**
+   * Lot R8 (D-153, server D-198, contract section 2 from 0.3.4): the other profiles in which this
+   * alias is the first choice too (`also_first_for_gb`), ascending, once each. Absent when the
+   * server sends none, sends `[]`, or sends anything that is not such a list.
+   */
+  alsoFirstForGb?: number[];
 }
 
 /** The reasoning levels a request may choose for a model, from the least to the most. */
@@ -44,7 +50,32 @@ export function parseCodingRange(value: unknown): CodingRange | null {
   const record = value as Record<string, unknown>;
   const profileGb = positiveInteger(record["profile_gb"]);
   const rank = positiveInteger(record["rank"]);
-  return profileGb === undefined || rank === undefined ? null : { profileGb, rank };
+  if (profileGb === undefined || rank === undefined) {
+    return null;
+  }
+  const also = alsoFirstFor(record["also_first_for_gb"]);
+  return also === undefined ? { profileGb, rank } : { profileGb, rank, alsoFirstForGb: also };
+}
+
+/**
+ * Lot R8 (D-153): `also_first_for_gb` when it is a non-empty list of positive whole numbers,
+ * strictly ascending; `undefined` for anything else, so that a malformed value is ignored and the
+ * mark stays valid without it.
+ */
+function alsoFirstFor(value: unknown): number[] | undefined {
+  if (!Array.isArray(value) || value.length === 0) {
+    return undefined;
+  }
+  const profiles: number[] = [];
+  for (const item of value) {
+    const profile = positiveInteger(item);
+    const last = profiles[profiles.length - 1];
+    if (profile === undefined || (last !== undefined && profile <= last)) {
+      return undefined;
+    }
+    profiles.push(profile);
+  }
+  return profiles;
 }
 
 /**
@@ -99,6 +130,29 @@ export interface RangeEntry {
   id: string;
   profileGb: number;
   rank: number;
+  /** Lot R8 (D-153): the other profiles in which it is the first choice too, when there are any. */
+  alsoFirstForGb?: number[];
+}
+
+/**
+ * Lot R8 (D-153): every place an entry holds in the range: its own profile and rank, then rank 1
+ * in each profile of `also_first_for_gb`.
+ */
+function placesOf(entry: RangeEntry): { profileGb: number; rank: number }[] {
+  return [
+    { profileGb: entry.profileGb, rank: entry.rank },
+    ...(entry.alsoFirstForGb ?? []).map((profileGb) => ({ profileGb, rank: 1 })),
+  ];
+}
+
+/** Lot R8: the entry's first place in the menu's order, the least of its places. */
+function firstPlace(entry: RangeEntry): { profileGb: number; rank: number } {
+  return placesOf(entry).reduce((best, place) =>
+    place.profileGb < best.profileGb ||
+    (place.profileGb === best.profileGb && place.rank < best.rank)
+      ? place
+      : best,
+  );
 }
 
 export interface ModelMenu {
@@ -114,7 +168,9 @@ export interface ModelMenu {
  * The model menu (D-047 (2), server D-122): when the server sends `coding_range` for any alias,
  * the range comes first, sorted by `profile_gb` then `rank`, every other alias after it in the
  * server's order, and a `cabinet-*` alias whose field is `null` (or absent) is left out, since it
- * is the desktop's. A server that sends the field for no alias gets its list as it is.
+ * is the desktop's. A server that sends the field for no alias gets its list as it is. Lot R8
+ * (D-153): an alias first in other profiles too (`also_first_for_gb`) is shown once, at the
+ * least of its places.
  */
 export function modelMenu(models: readonly MenuModel[]): ModelMenu {
   if (!models.some((model) => model.codingRange !== undefined)) {
@@ -126,7 +182,12 @@ export function modelMenu(models: readonly MenuModel[]): ModelMenu {
   for (const model of models) {
     const mark = model.codingRange ?? null;
     if (mark !== null) {
-      range.push({ id: model.id, profileGb: mark.profileGb, rank: mark.rank });
+      range.push({
+        id: model.id,
+        profileGb: mark.profileGb,
+        rank: mark.rank,
+        ...(mark.alsoFirstForGb === undefined ? {} : { alsoFirstForGb: [...mark.alsoFirstForGb] }),
+      });
     } else if (model.id.startsWith(DESKTOP_ALIAS_PREFIX)) {
       hidden += 1;
     } else {
@@ -134,7 +195,11 @@ export function modelMenu(models: readonly MenuModel[]): ModelMenu {
     }
   }
   // `sort` is stable: a tie keeps the server's order.
-  range.sort((a, b) => a.profileGb - b.profileGb || a.rank - b.rank);
+  range.sort((a, b) => {
+    const first = firstPlace(a);
+    const second = firstPlace(b);
+    return first.profileGb - second.profileGb || first.rank - second.rank;
+  });
   return { order: [...range.map((entry) => entry.id), ...others], range, hidden };
 }
 
@@ -180,7 +245,8 @@ export function listedStartModel(
  * largest profile, then the lowest rank. Without the memory, or when none fits it: the entry of
  * rank 1 at the profile of the server's default when that default is of the range, else the
  * first such entry. Without any: as before (D-064 (1)), the server's default when it is of the
- * range, else the first of the range, else the first model listed.
+ * range, else the first of the range, else the first model listed. Lot R8 (D-153): an entry counts
+ * as rank 1 in each profile of its `also_first_for_gb`, beside its own place.
  */
 export function startModel(
   menu: ModelMenu,
@@ -188,8 +254,12 @@ export function startModel(
   memoryGb?: number,
 ): string | undefined {
   const coders = menu.range.filter((entry) => !entry.id.startsWith(DESKTOP_ALIAS_PREFIX));
+  // Each place of each entry, in the menu's order.
+  const places = coders.flatMap((entry) =>
+    placesOf(entry).map((place) => ({ id: entry.id, ...place })),
+  );
   const fitting =
-    memoryGb === undefined ? [] : coders.filter((entry) => entry.profileGb <= memoryGb);
+    memoryGb === undefined ? [] : places.filter((place) => place.profileGb <= memoryGb);
   // `sort` is stable: a tie keeps the menu's order.
   const best = [...fitting].sort((a, b) => b.profileGb - a.profileGb || a.rank - b.rank)[0];
   if (best !== undefined) {
@@ -199,7 +269,7 @@ export function startModel(
   const atDefault =
     defaultEntry === undefined
       ? undefined
-      : coders.find((entry) => entry.profileGb === defaultEntry.profileGb && entry.rank === 1);
+      : places.find((place) => place.profileGb === defaultEntry.profileGb && place.rank === 1);
   const coder = atDefault ?? coders[0];
   if (coder !== undefined) {
     return coder.id;

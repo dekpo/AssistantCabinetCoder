@@ -17,10 +17,13 @@ import {
   RUN_COMMAND,
   TERMINAL_BACK_RESULT,
   backgroundEndText,
+  oneSpelling,
+  TIMED_OUT_END,
   type BackgroundEnd,
   type CommandState,
 } from "./commands";
 import type { ClaimFault, ClaimRecord } from "./claims";
+import type { OpenRequirement } from "./verify";
 import type { Mode } from "./modes";
 import type { AnswerNote } from "./protocol";
 import type { QuestionAnswer } from "./questions";
@@ -412,6 +415,13 @@ export interface ToolRound {
   correction?: string;
   claims?: ClaimFault[];
   /**
+   * Lot R6 (D-151): this step is a mission's answer the panel sent back once because a requirement
+   * that names a file was open or a check failed: `correction` is the text the model then read
+   * (`verify.returnText`), `open` the requirements it names (ids and a kind), for the line drawn
+   * under it. Saved (format 2 unchanged).
+   */
+  open?: OpenRequirement[];
+  /**
    * Lot M3 (D-139): this step, with no call, ended a mission's test step: `nextStep` is the
    * editor's message the model then read (what the run of the new tests showed, then the
    * implementation). Saved (format 2 unchanged).
@@ -689,6 +699,11 @@ export interface ChatBody {
    * the model card's `reasoning.levels`; absent, the administrator's level, byte for byte.
    */
   reasoning_effort?: string;
+  /**
+   * Lot R4 (D-149, step 4b): a ceiling on the answer, set only on the request that lists a
+   * mission's requirements (the contract clamps it; any other request sends none).
+   */
+  max_tokens?: number;
 }
 
 /** Which images a request sends, and how it says the others were left out. */
@@ -1409,6 +1424,183 @@ export const COMMAND_NOTE: CheckpointNote = {
  */
 export function ranCommand(call: Pick<ToolStep, "name" | "command">): boolean {
   return call.command !== undefined && call.name !== OPEN_REPOSITORY;
+}
+
+/**
+ * Lot R4 (D-149, step 2 point 3): a command asked again, with nothing changed since it last ran.
+ *
+ * `coder-mini` ran `npm test` again with no file changed since the last run, 47 steps a run (R3,
+ * lesson 201). A command that ended, passed or failed, and is asked again with the same spelling
+ * of its spaces, when no edit, creation, deletion or move was accepted since and no other command
+ * ran (a command may change files), is not asked and not run: the model reads the earlier result
+ * with one line that says so. A command still running, in the background, stopped or of an unknown
+ * end is never reused. Pure: it reads the answer's steps, the order they came in.
+ */
+/** The line before the earlier result: what the panel did and why, nothing about the user. */
+export const RERUN_LEAD =
+  "Not run again: no file was edited, created, deleted or moved since this command last ran. Its result then:";
+
+/** The command a `run_command` step asked, as the model wrote it; `undefined` for another call. */
+function commandOf(step: Pick<ToolStep, "name" | "arguments">): string | undefined {
+  if (step.name !== RUN_COMMAND) {
+    return undefined;
+  }
+  try {
+    const parsed: unknown = JSON.parse(step.arguments);
+    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+      const command = (parsed as { command?: unknown }).command;
+      return typeof command === "string" ? command : undefined;
+    }
+  } catch {
+    // Arguments that are not JSON ask nothing.
+  }
+  return undefined;
+}
+
+/** Whether a step's command ended with an exit code the panel read: the only ones reused. */
+function endedCommand(step: ToolStep): boolean {
+  return step.command === "passed" || step.command === "failed";
+}
+
+/**
+ * The earlier run of `command` this answer may reuse: the last run of the same spelling that ended,
+ * when after it no edit was accepted and no other command ran; `undefined` otherwise.
+ */
+export function earlierRun(rounds: readonly ToolRound[], command: string): ToolStep | undefined {
+  const wanted = oneSpelling(command);
+  let last: ToolStep | undefined;
+  for (const round of rounds) {
+    for (const step of round.calls) {
+      if (step.status === "accepted") {
+        // A file was edited, created, deleted or moved.
+        last = undefined;
+        continue;
+      }
+      const asked = commandOf(step);
+      if (asked === undefined || !ranCommand(step)) {
+        continue;
+      }
+      // A command that ran: the same one, ended, is the candidate; any other may have changed a file.
+      last =
+        oneSpelling(asked) === wanted && endedCommand(step) && step.result !== undefined
+          ? step
+          : undefined;
+    }
+  }
+  return last;
+}
+
+/** What the model reads when the earlier result is given again. */
+export function rerunResult(earlier: ToolStep): string {
+  return `${RERUN_LEAD}\n${earlier.result ?? ""}`;
+}
+
+/**
+ * Lot R4 (D-149, step 4e): a command stopped twice at the time limit and asked a third time with
+ * nothing changed. `coder-mini` ran a test that never ended 22 times in one run of task 50, ten of
+ * them in a row without a change, two thirds of the run's time. The first time may be a slow start
+ * (a cache to fill), so it may be run a second time; the third is not run.
+ */
+export const TIMED_OUT_TWICE_RESULT =
+  "Not run again: this command was stopped twice because it took too long, and no file was edited, created, deleted or moved since, so it would be stopped again. A test that never ends usually waits for a server, a thread or an input that nothing closes: read the test and the code it starts, change them, then run the command.";
+
+/** Whether a step's command was stopped at the time limit. */
+function timedOut(step: ToolStep): boolean {
+  return step.command === "stopped" && (step.result ?? "").startsWith(TIMED_OUT_END);
+}
+
+/**
+ * Whether `command`, in the same spelling, was stopped at the time limit at least twice since the
+ * last accepted edit, creation, deletion or move, and since the last command that ended otherwise
+ * (which may have changed a file). Pure, like `earlierRun`.
+ */
+export function timedOutTwice(rounds: readonly ToolRound[], command: string): boolean {
+  return stopsOf(rounds, command, false).times >= 2;
+}
+
+/**
+ * Lot R6 (D-151, D-150 point 8.3): the stops of `command` at the time limit that still count, and
+ * with `acrossOneFile` the one file edited between them. Without it, as `timedOutTwice`: any
+ * accepted change starts the count again. With it, one stop stays counted across edits of one and
+ * the same file: such an edit lets the command through once, not twice (`coder-compact`, task 51:
+ * seven stops in one run, around small edits of the same test file; D-149 point 12: "4e lets two
+ * runs through after every change"). It is never refused for good: each edit gives one run. A
+ * change of another file, a creation, a deletion or a move, and a command that ended by itself,
+ * still start the count again.
+ */
+export function stopsOf(
+  rounds: readonly ToolRound[],
+  command: string,
+  acrossOneFile: boolean,
+): { times: number; file?: string } {
+  const wanted = oneSpelling(command);
+  let times = 0;
+  let file: string | undefined;
+  for (const round of rounds) {
+    for (const step of round.calls) {
+      if (step.status === "accepted") {
+        const edited = acrossOneFile && times > 0 ? editedFileOf(step) : undefined;
+        if (edited !== undefined && (file === undefined || plainPath(file) === plainPath(edited))) {
+          // One stop stays counted: the edit lets one run through, not two.
+          file = edited;
+          times = 1;
+        } else {
+          times = 0;
+          file = undefined;
+        }
+        continue;
+      }
+      const asked = commandOf(step);
+      if (asked === undefined || !ranCommand(step)) {
+        continue;
+      }
+      if (endedCommand(step) || step.command === "unknown") {
+        // A command that ended by itself may have changed a file.
+        times = 0;
+        file = undefined;
+      } else if (timedOut(step) && oneSpelling(asked) === wanted) {
+        times += 1;
+      }
+    }
+  }
+  return file === undefined ? { times } : { times, file };
+}
+
+function plainPath(path: string): string {
+  return path.trim().replace(/\\/g, "/").replace(/^\.\//, "").toLowerCase();
+}
+
+/** The file an accepted `propose_edit` changed when it existed before (never a creation). */
+function editedFileOf(step: ToolStep): string | undefined {
+  if (step.name !== "propose_edit") {
+    return undefined;
+  }
+  try {
+    const parsed: unknown = JSON.parse(step.arguments);
+    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+      const { path, old_text: oldText } = parsed as { path?: unknown; old_text?: unknown };
+      return typeof path === "string" &&
+        path.trim() !== "" &&
+        typeof oldText === "string" &&
+        oldText !== ""
+        ? path
+        : undefined;
+    }
+  } catch {
+    // Arguments that are not JSON name no file.
+  }
+  return undefined;
+}
+
+/** Lot R6: at most this many characters of the file's path in `timedOutAcrossResult`. */
+const MAX_STOP_FILE_CHARS = 200;
+
+/**
+ * Lot R6: what the model reads when a run is refused across an edit of one file: the true reason
+ * (that edit did not make the command end) and the way out.
+ */
+export function timedOutAcrossResult(file: string): string {
+  return `Not run again: this command was stopped because it took too long before and after the edit of ${file.slice(0, MAX_STOP_FILE_CHARS)}, and nothing changed since its last stop, so it would be stopped again. A test that never ends usually waits for a server, a thread or an input that nothing closes: find what stays open in the test and the code it starts and close it, then run the command.`;
 }
 
 /** Lot P5b: whether a command started in an answer after the turn at `index`. */

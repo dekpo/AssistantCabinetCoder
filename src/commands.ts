@@ -668,6 +668,24 @@ export type CommandEnd =
 
 const STILL_RUNNING = " The program may still be running.";
 
+/** How the result of a command stopped at the time limit starts (Lot R4 reads it back, step 4e). */
+export const TIMED_OUT_END = "The command was stopped because it took too long.";
+
+/**
+ * Lot R6 (D-151, D-150 point 8.3): what follows `TIMED_OUT_END` on the first line of a stopped
+ * command's result. A test runner's output so far is a column of ticks, and six times in R5 the
+ * next step began "The tests pass now".
+ */
+export const NOT_A_PASS =
+  "It did not finish: this is not a pass and not a full result, whatever the output shows so far.";
+/**
+ * Lot R6: the line after the output of a command stopped at the time limit: where it was waiting
+ * is after the last line it wrote. It points at that line, inside the marks, and never copies it
+ * out of them (what a program wrote stays between the marks).
+ */
+export const STOPPED_AFTER_LAST_LINE =
+  "The command was stopped after the last line above and was still running: what it was waiting for comes after that line. Nothing above is a pass.";
+
 /** One sentence on how a command ended. An unknown code is never called a success. */
 export function describeEnd(end: CommandEnd): string {
   switch (end.kind) {
@@ -682,7 +700,7 @@ export function describeEnd(end: CommandEnd): string {
     case "stopped":
       return `The user stopped the command before its end.${end.ended ? "" : STILL_RUNNING}`;
     case "timeout":
-      return `The command was stopped because it took too long.${end.ended ? "" : STILL_RUNNING}`;
+      return `${TIMED_OUT_END}${end.ended ? "" : STILL_RUNNING}`;
   }
 }
 
@@ -734,10 +752,20 @@ function boundMiddle(start: string, end: string, dropped: number, room: number):
 /**
  * What the model reads of a command: how it ended, then its output between two marks, the
  * beginning and the end kept, the whole within `maxChars` (the window's share) and never above
- * `MAX_COMMAND_RESULT_CHARS`.
+ * `MAX_COMMAND_RESULT_CHARS`. Lot R6: with `notPass`, a command stopped at the time limit says on
+ * its first line that it is not a pass (`NOT_A_PASS`), and after its output where it was waiting
+ * (`STOPPED_AFTER_LAST_LINE`).
  */
-export function commandResult(end: CommandEnd, output: OutputKeeper, maxChars: number): string {
-  const status = describeEnd(end);
+export function commandResult(
+  end: CommandEnd,
+  output: OutputKeeper,
+  maxChars: number,
+  // Lot R6 (D-151): a command stopped at the time limit says that it is not a pass.
+  notPass = false,
+): string {
+  const stopped = notPass && end.kind === "timeout";
+  const status = stopped ? `${describeEnd(end)} ${NOT_A_PASS}` : describeEnd(end);
+  const close = stopped ? `\n${STOPPED_AFTER_LAST_LINE}` : "";
   const raw = output.parts();
   const unmark = (text: string): string => cleanOutput(text).replace(IMITATED_MARK, "[mark]");
   const start = unmark(raw.start);
@@ -745,11 +773,11 @@ export function commandResult(end: CommandEnd, output: OutputKeeper, maxChars: n
   if (start === "" && last === "") {
     return `${status} It wrote no output.`;
   }
-  const frame = `${status}\n${OUTPUT_LEAD}\n${OUTPUT_START}\n\n${OUTPUT_END}`;
+  const frame = `${status}\n${OUTPUT_LEAD}\n${OUTPUT_START}\n\n${OUTPUT_END}${close}`;
   // 80: the note of what is left out, with its number and its line breaks.
   const room = Math.max(400, Math.min(maxChars, MAX_COMMAND_RESULT_CHARS) - frame.length - 80);
   const body = boundMiddle(start, last, output.dropped, room);
-  return `${status}\n${OUTPUT_LEAD}\n${OUTPUT_START}\n${body}\n${OUTPUT_END}`;
+  return `${status}\n${OUTPUT_LEAD}\n${OUTPUT_START}\n${body}\n${OUTPUT_END}${close}`;
 }
 
 /**
@@ -780,6 +808,132 @@ export const REFUSED_RESULTS: Readonly<Record<RefusedReason, string>> = {
 /** What the model reads when the user rejected a command. */
 export const REJECTED_COMMAND_RESULT =
   "Rejected by the user: the command was not run. Ask the user what to do instead.";
+
+/**
+ * Lot R3 (D-148, the Desktop's IM-7): what the panel knows about a command the user rejected, read
+ * when the rejection happens. `reasons` are the ask reasons of the command's own judgement.
+ */
+export interface RejectedFacts {
+  /** The folder the command would have run in: the project's first folder. */
+  folder: string;
+  reasons: readonly AskReason[];
+  /** The project's test command, as `verify.readProfile` reads it; absent when none is known. */
+  testCommand?: string | undefined;
+  /**
+   * Lot R4 (D-149): name `2>&1` in the one-command fact and add the fact that names the panel's tool
+   * when the command is a shell's way of doing what a tool does. Off by default: the R3 text stays.
+   */
+  named?: boolean | undefined;
+}
+
+/** Lot R3: the line before the facts of a rejected command. */
+export const REJECTED_FACTS_LEAD = "Facts of this project:";
+
+/**
+ * Lot R3: the facts themselves. Each states what the panel knows, never why the user said no: a
+ * small model read "Ask the user what to do instead" and asked the same command again.
+ */
+export const REJECTED_FACT_TEXTS = {
+  folder: (folder: string): string =>
+    `Commands run in the project's folder, ${folder}; a path inside it can be written relative to it.`,
+  plain: "One call runs one command, without |, >, ; or &&.",
+  tests: (command: string): string => `The project's test command: ${command}`,
+} as const;
+
+/**
+ * Lot R4 (D-149, step 2 points 1 and 2): `coder-mini` asked `npm test 2>&1` six times after a fact
+ * naming `|`, `>`, `;` and `&&` (lesson 201), so the symbol is named as the model writes it; and a
+ * command that a panel tool does (`ls`, `cat`, `grep`, `find`, `mkdir`, `touch`) gets one more fact
+ * naming that tool. Still only what the panel knows, never why the user said no.
+ */
+export const REJECTED_NAMED_TEXTS = {
+  plain: "One call runs one command, without |, >, 2>&1, ; or &&.",
+  list_files: "The list_files tool lists the files and folders of a folder of the project.",
+  read_file:
+    "The read_file tool reads a file of the project; start_line and end_line read one part of it.",
+  search_text: "The search_text tool finds a text in the files of the project.",
+  find_files: "The find_files tool finds the files of the project by their name.",
+  mkdir:
+    "The propose_edit tool creates a file with an empty old_text; the folders on the file's path are made with it.",
+  touch:
+    "The propose_edit tool creates a file, with an empty old_text and the file's text as new_text.",
+} as const;
+
+/** The key of `REJECTED_NAMED_TEXTS` that names a tool. */
+export type NamedToolFact = Exclude<keyof typeof REJECTED_NAMED_TEXTS, "plain">;
+
+const SHELL_TOOL_PROGRAMS: Readonly<Record<string, NamedToolFact>> = {
+  ls: "list_files",
+  dir: "list_files",
+  cat: "read_file",
+  head: "read_file",
+  tail: "read_file",
+  type: "read_file",
+  grep: "search_text",
+  rg: "search_text",
+  findstr: "search_text",
+  find: "find_files",
+  mkdir: "mkdir",
+  touch: "touch",
+};
+
+/**
+ * Lot R4: the tool that does what the command's first program does, read in each part of the line
+ * (a `cd` before it is passed over); `undefined` when no program of the line has a tool.
+ */
+export function shellToolOf(command: string): NamedToolFact | undefined {
+  for (const part of command.split(/&&|\|\||;|\||\n/)) {
+    const words = part
+      .trim()
+      .split(/\s+/)
+      .filter((word) => word !== "");
+    const first = words[0];
+    if (first === undefined || programName(first) === "cd") {
+      continue;
+    }
+    const tool = SHELL_TOOL_PROGRAMS[programName(first)];
+    if (tool !== undefined) {
+      return tool;
+    }
+    // The first program that is not a `cd` decides: `npm test | head` is about `npm`.
+    return undefined;
+  }
+  return undefined;
+}
+
+/** One spelling of a command line, to compare two of them. */
+export function oneSpelling(line: string): string {
+  return line.trim().replace(/\s+/g, " ");
+}
+
+/**
+ * Lot R3 (D-148): the result of a rejected command, with the facts that apply to that command
+ * only: the folder when it names a path outside the project, the one command a call runs when it
+ * chains or redirects, the project's test command when one is known and the rejected command is
+ * another. With none of them it is `REJECTED_COMMAND_RESULT`, word for word.
+ */
+export function rejectedCommandResult(command: string, facts: RejectedFacts): string {
+  const lines: string[] = [];
+  if (facts.reasons.includes("outside_project")) {
+    lines.push(REJECTED_FACT_TEXTS.folder(facts.folder));
+  }
+  if (facts.reasons.includes("chained") || facts.reasons.includes("redirection")) {
+    lines.push(facts.named === true ? REJECTED_NAMED_TEXTS.plain : REJECTED_FACT_TEXTS.plain);
+  }
+  const tool = facts.named === true ? shellToolOf(command) : undefined;
+  if (tool !== undefined) {
+    lines.push(REJECTED_NAMED_TEXTS[tool]);
+  }
+  const tests = facts.testCommand === undefined ? "" : oneSpelling(facts.testCommand);
+  if (tests !== "" && tests !== oneSpelling(command)) {
+    lines.push(REJECTED_FACT_TEXTS.tests(tests));
+  }
+  return lines.length === 0
+    ? REJECTED_COMMAND_RESULT
+    : [REJECTED_COMMAND_RESULT, REJECTED_FACTS_LEAD, ...lines.map((line) => `- ${line}`)].join(
+        "\n",
+      );
+}
 
 /** The sentence added to the system prompt when commands are offered. */
 export const RUN_COMMAND_PROMPT =

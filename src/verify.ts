@@ -28,8 +28,10 @@
 import {
   MAX_LISTED_PATHS,
   MAX_OUTPUT_TAIL_CHARS,
+  MAX_REQUIREMENTS,
   addEvidence,
   copyMission,
+  evidenceLine,
   setRequirementState,
   type Evidence,
   type Mission,
@@ -1328,4 +1330,190 @@ export function missionFacts(mission: Mission): MissionFacts {
     outside: [...(mission.outside ?? [])],
     noTestCommand,
   };
+}
+
+// --- Lot R6 (D-151): a mission that ends with something open is sent back once -------------------
+
+/** At most this many returns of a mission's answer per message (as `claims.MAX_CLAIM_RETRIES`). */
+export const MAX_MISSION_RETURNS = 1;
+/** At most this many requirements named in a return; the others are counted. */
+export const MAX_OPEN_NAMED = 6;
+
+/** Why a requirement is open when the mission's work ended. */
+export const OPEN_KINDS = ["not_done", "check_failed", "check_stopped"] as const;
+export type OpenKind = (typeof OPEN_KINDS)[number];
+
+/** One requirement open at the end of the work (saved with the step: ids and a kind, no text). */
+export interface OpenRequirement {
+  requirement: string;
+  kind: OpenKind;
+}
+
+/**
+ * The newest check of a requirement that fails after the last edit: for each planned check, its
+ * newest evidence (never the run before an implementation); one that `failed` or was `interrupted`
+ * is a failure the model can be told. `undefined`: nothing fails.
+ */
+export function failingCheck(requirement: Requirement): Evidence | undefined {
+  const newest = new Map<string, Evidence>();
+  for (const evidence of requirement.evidence) {
+    if (evidence.stage === "before") {
+      continue;
+    }
+    const key = `${evidence.kind}\n${evidence.command ?? ""}`;
+    const known = newest.get(key);
+    if (known === undefined || evidence.at >= known.at) {
+      newest.set(key, evidence);
+    }
+  }
+  let failing: Evidence | undefined;
+  for (const evidence of newest.values()) {
+    if (
+      evidence.afterLastEdit &&
+      (evidence.outcome === "failed" || evidence.outcome === "interrupted") &&
+      (failing === undefined || evidence.at > failing.at)
+    ) {
+      failing = evidence;
+    }
+  }
+  return failing;
+}
+
+/**
+ * The requirements open when a mission's work ended and its checks ran (D-150 point 8.1): one
+ * that names a file and is neither deferred, blocked nor verified, when no change reached one of
+ * its files or a file it needs is not there (`not_done`), or when its newest run check after the
+ * last edit failed or was stopped. A requirement that names a pattern or a folder is never
+ * `not_done`: nothing says which file it meant. A
+ * requirement that names no file only asks for the answer's words: never open here, whatever its
+ * state (15 to 22 of 26 runs end with such a one, D-150).
+ */
+export function openAtEnd(mission: Mission, changed: readonly ChangedFile[]): OpenRequirement[] {
+  const open: OpenRequirement[] = [];
+  for (const requirement of mission.requirements) {
+    if (
+      requirement.files.length === 0 ||
+      requirement.state === "deferred" ||
+      requirement.state === "blocked" ||
+      requirement.state === "verified"
+    ) {
+      continue;
+    }
+    const failing = failingCheck(requirement);
+    // A file that is not there, or that no change reached, is work not done, not a check to read.
+    const ran =
+      failing !== undefined && failing.kind !== "file_exists" && failing.kind !== "file_changed";
+    if (ran) {
+      open.push({
+        requirement: requirement.id,
+        kind: failing.outcome === "interrupted" ? "check_stopped" : "check_failed",
+      });
+    } else if (
+      namesPlainFiles(requirement) &&
+      (failing !== undefined ||
+        ((requirement.state === "pending" || requirement.state === "in_progress") &&
+          !touched(requirement, changed)))
+    ) {
+      open.push({ requirement: requirement.id, kind: "not_done" });
+    }
+  }
+  return open;
+}
+
+/**
+ * Whether every file a requirement names is one file. A pattern ("src/**\/*.ts") or a folder
+ * ("src/", "src") is what the model's list wrote when it knew no name: "does not exist" or "no
+ * change was made to" said of it is false (six of the eleven returns of the measure, D-151
+ * point 7). A name without an extension is taken for a folder: a `Makefile` is then never called
+ * not done, which only loses a return.
+ */
+function namesPlainFiles(requirement: Requirement): boolean {
+  return requirement.files.every(
+    (file) => !/[*?[\]{}]/.test(file) && /\.[A-Za-z0-9_-]+$/.test(file.replace(/[\\/]+$/, "/")),
+  );
+}
+
+/** What the ledger shows of a requirement not done: the file that is not there, else its files. */
+function missingOrUnchanged(requirement: Requirement): string {
+  const failing = failingCheck(requirement);
+  const missing = requirement.verification.flatMap((kind) =>
+    kind.kind === "file_exists" && failing?.kind === "file_exists" ? [kind.path] : [],
+  );
+  return missing.length > 0
+    ? `${missing.slice(0, MAX_LISTED_PATHS).join(", ")} ${missing.length === 1 ? "does" : "do"} not exist`
+    : `no change was made to ${requirement.files.slice(0, MAX_LISTED_PATHS).join(", ")}`;
+}
+
+function idList(ids: readonly string[]): string {
+  const named = ids.slice(0, MAX_OPEN_NAMED).join(", ");
+  return ids.length > MAX_OPEN_NAMED ? `${named} and ${ids.length - MAX_OPEN_NAMED} more` : named;
+}
+
+/**
+ * The editor's message that sends a mission's answer back (model-facing, neutral), with the
+ * ledger's own lines: the requirements no change reached, with their files; each check that does
+ * not pass, once, with the requirements it holds and the end of its output; then the choice between
+ * doing the work and saying plainly what is not done.
+ */
+export function returnText(mission: Mission, open: readonly OpenRequirement[]): string {
+  const byId = new Map(mission.requirements.map((requirement) => [requirement.id, requirement]));
+  const lines: string[] = [];
+  const notDone = open.filter((one) => one.kind === "not_done");
+  for (const one of notDone.slice(0, MAX_OPEN_NAMED)) {
+    const requirement = byId.get(one.requirement);
+    if (requirement !== undefined) {
+      lines.push(`- ${requirement.id} is not done: ${missingOrUnchanged(requirement)}.`);
+    }
+  }
+  if (notDone.length > MAX_OPEN_NAMED) {
+    lines.push(`- ${notDone.length - MAX_OPEN_NAMED} more requirements are not done.`);
+  }
+  const checks = new Map<string, { evidence: Evidence; ids: string[] }>();
+  for (const one of open) {
+    const requirement = byId.get(one.requirement);
+    const failing = requirement === undefined ? undefined : failingCheck(requirement);
+    if (one.kind === "not_done" || failing === undefined) {
+      continue;
+    }
+    const line = evidenceLine(failing);
+    const known = checks.get(line);
+    if (known === undefined) {
+      checks.set(line, { evidence: failing, ids: [one.requirement] });
+    } else {
+      known.ids.push(one.requirement);
+    }
+  }
+  for (const [line, { evidence, ids }] of checks) {
+    const tail = evidence.outputTail?.trim() ?? "";
+    const output = tail === "" ? "" : `\n  The end of its output:\n${tail}`;
+    lines.push(`- A check of ${idList(ids)} does not pass: ${line}.${output}`);
+  }
+  return `[The editor ran the mission's checks after your answer, and the mission is not finished:\n${lines.join("\n")}\nDo this work now and check it; or say plainly in your answer what is not done and why.]`;
+}
+
+const REQUIREMENT_ID = /^R[1-9]\d{0,2}$/;
+
+/** The saved list of a return, read strictly; `undefined` when anything in it is not as written. */
+export function parseOpenRequirements(value: unknown): OpenRequirement[] | undefined {
+  if (!Array.isArray(value) || value.length === 0 || value.length > MAX_REQUIREMENTS) {
+    return undefined;
+  }
+  const open: OpenRequirement[] = [];
+  for (const entry of value) {
+    if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
+      return undefined;
+    }
+    const record = entry as Record<string, unknown>;
+    const requirement = record["requirement"];
+    const kind = record["kind"];
+    if (
+      typeof requirement !== "string" ||
+      !REQUIREMENT_ID.test(requirement) ||
+      !(OPEN_KINDS as readonly unknown[]).includes(kind)
+    ) {
+      return undefined;
+    }
+    open.push({ requirement, kind: kind as OpenKind });
+  }
+  return open;
 }

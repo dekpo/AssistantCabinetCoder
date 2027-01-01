@@ -80,6 +80,17 @@
  * Lot M4c adds the mode `profiles-server` (`STUB_PROFILE_MODELS`: `coder-large` and
  * `coder-medium`, the names the panel's profiles know, D-143; `GET /health` names
  * `STUB_PROFILE_DEFAULT`), for the human test of the profiles.
+ * Lot R8 (D-153) adds the mode `also-first-server` (`STUB_ALSO_FIRST_MODELS`: the range the
+ * server's packages 0.3.4 send, its `CODER-EXTENSION.md` 24.1, with `also_first_for_gb`, and
+ * `features.desktop_first`; `GET /health` names `memory_gb` when `memoryGb` is set; the list
+ * names no `default_model` unless `defaultModel` is set, so that the panel's own start rule shows)
+ * and two scenarios of the desktop application first (the server's section 22, not yet in its
+ * contract): `desktop-first` (every other request, from the first: `server_busy` 503 at once,
+ * `data.reason` `desktop_first`, `retry_after_seconds` `retryAfterSeconds`) and
+ * `stopped-for-desktop` (every other request, from the first: a reasoning, a half text
+ * `STUB_DESKTOP_HALF_TEXT` and, when the request offers `read_file`, a whole call of it, then,
+ * after `phaseMs`, the error event `stopped_for_desktop` and `data: [DONE]`, no `end` event); the
+ * request after each is answered with `STUB_LINE_TEXT`.
  */
 import * as http from "node:http";
 import * as https from "node:https";
@@ -100,7 +111,8 @@ export type StubMode =
   | "queue-server"
   | "status-server"
   | "completion-server"
-  | "profiles-server";
+  | "profiles-server"
+  | "also-first-server";
 
 export const STUB_MODES: readonly StubMode[] = [
   "ok",
@@ -119,6 +131,7 @@ export const STUB_MODES: readonly StubMode[] = [
   "status-server",
   "completion-server",
   "profiles-server",
+  "also-first-server",
 ];
 
 /** Lot P4f: the longest wait in the line `GET /ide/v1/status` names. */
@@ -147,6 +160,8 @@ export type Scenario =
   | "user-busy"
   | "silent"
   | "licence"
+  | "desktop-first"
+  | "stopped-for-desktop"
   | AgentScenario;
 
 /**
@@ -402,8 +417,15 @@ export const SCENARIOS: readonly Scenario[] = [
   "user-busy",
   "silent",
   "licence",
+  "desktop-first",
+  "stopped-for-desktop",
   ...AGENT_SCENARIOS,
 ];
+
+/** Lot R8: the half text `stopped-for-desktop` writes before the desktop application stops it. */
+export const STUB_DESKTOP_HALF_TEXT = "Half an answer the desktop application stopped.";
+/** Lot R8: the half reasoning `stopped-for-desktop` writes first. */
+export const STUB_DESKTOP_HALF_REASONING = "Half a thought the desktop application stopped.";
 
 /** Lot P2r: the reasoning the scenario `agent-reason` writes before step `step` (from 0). */
 export function stubReasoning(step: number): string {
@@ -507,6 +529,11 @@ export interface StubOptions {
    * absent by default, as from a server older than its lot 73.
    */
   defaultModel?: string;
+  /**
+   * Lot R8 (D-153): the `retry_after_seconds` of the scenarios `desktop-first` and
+   * `stopped-for-desktop` (default 5, the server's proposal); `null` leaves the field out.
+   */
+  retryAfterSeconds?: number | null;
 }
 
 /** Lot P7i: the model of completion of mode `completion-server`, the server's own card's shape. */
@@ -590,6 +617,8 @@ interface StubLine {
   waiting: number;
   busy: number;
   silent: number;
+  /** Lot R8: the requests of the two scenarios of the desktop application first. */
+  desktop: number;
 }
 
 export interface Stub {
@@ -653,7 +682,7 @@ export const STUB_SMALL_MODEL = {
  */
 function rangeModel(
   id: string,
-  codingRange: { profile_gb: number; rank: number } | null,
+  codingRange: { profile_gb: number; rank: number; also_first_for_gb?: number[] } | null,
   reasoning?: { levels: string[]; default: string; measured: boolean },
 ) {
   return {
@@ -703,6 +732,42 @@ export const STUB_PROFILE_MODELS = [
     { levels: ["low", "medium", "high"], default: "low", measured: true },
   ),
 ];
+
+/**
+ * Lot R8 (D-153): the list of mode `also-first-server`, the range the server's packages 0.3.4
+ * send (its `CODER-EXTENSION.md` 24.1 and its contract, section 2), in the server's order (by
+ * alias); `coder-xl`'s levels as its 24.2 measured them.
+ */
+export const STUB_ALSO_FIRST_MODELS = [
+  rangeModel(
+    "coder-compact",
+    { profile_gb: 8, rank: 1, also_first_for_gb: [16] },
+    { levels: ["off", "on"], default: "on", measured: true },
+  ),
+  rangeModel(
+    "coder-large",
+    { profile_gb: 32, rank: 1, also_first_for_gb: [] },
+    { levels: ["off", "on"], default: "on", measured: true },
+  ),
+  rangeModel(
+    "coder-medium",
+    { profile_gb: 16, rank: 2, also_first_for_gb: [] },
+    { levels: ["low", "medium", "high"], default: "low", measured: true },
+  ),
+  rangeModel(
+    "coder-mini",
+    { profile_gb: 8, rank: 2, also_first_for_gb: [] },
+    { levels: ["off", "on"], default: "on", measured: true },
+  ),
+  rangeModel(
+    "coder-xl",
+    { profile_gb: 64, rank: 1, also_first_for_gb: [] },
+    { levels: ["low", "high"], default: "high", measured: true },
+  ),
+];
+
+/** Lot R8: the default model `GET /health` names in mode `also-first-server` (the desktop's). */
+export const STUB_ALSO_FIRST_HEALTH_DEFAULT = "cabinet-small";
 
 /** Lot M4c: the default model `GET /health` names in mode `profiles-server`. */
 export const STUB_PROFILE_DEFAULT = "coder-medium";
@@ -1796,6 +1861,78 @@ async function lineScenario(
   }
 }
 
+/**
+ * Lot R8 (D-153): the desktop application first, as the server's `CODER-EXTENSION.md` 22.3
+ * proposes it (not yet in its contract). Every other request, from the first, is refused
+ * (`desktop-first`: 503 at once) or stopped in its stream after a reasoning, a half text and,
+ * when `read_file` is offered, a whole call of it (`stopped-for-desktop`: the error event, then
+ * `data: [DONE]`, no `end` event, no `finish_reason`); the request after it is answered.
+ */
+async function desktopScenario(
+  res: http.ServerResponse,
+  options: StubOptions,
+  request: ChatRequest,
+  usage: Usage | undefined,
+  line: StubLine,
+): Promise<void> {
+  line.desktop += 1;
+  if (line.desktop % 2 === 0) {
+    lineAnswer(res, request, usage);
+    return;
+  }
+  const stopped = request.scenario === "stopped-for-desktop";
+  const retry = options.retryAfterSeconds === undefined ? 5 : options.retryAfterSeconds;
+  const data = {
+    reason: stopped ? "stopped_for_desktop" : "desktop_first",
+    running: 0,
+    waiting: 0,
+    limit: 1,
+    ...(retry === null ? {} : { retry_after_seconds: retry }),
+  };
+  if (!stopped) {
+    sendJson(res, 503, envelope("server_busy", data));
+    return;
+  }
+  sse(res);
+  const call = request.tools.some((tool) => tool.name === "read_file")
+    ? [
+        chunk({
+          tool_calls: [
+            {
+              index: 0,
+              id: "call_000000000000000000000003",
+              type: "function",
+              function: { name: "read_file", arguments: JSON.stringify({ path: "README.md" }) },
+            },
+          ],
+        }),
+      ]
+    : [];
+  res.write(
+    [
+      chunk({ role: "assistant", content: "" }),
+      ...(request.includePhases ? [phaseEvent("reasoning")] : []),
+      chunk({ reasoning: STUB_DESKTOP_HALF_REASONING }),
+      ...(request.includePhases ? [phaseEvent("writing")] : []),
+      chunk({ content: STUB_DESKTOP_HALF_TEXT }),
+      ...call,
+    ].join(""),
+  );
+  // The half answer stays in view for `phaseMs` (with the beats of its phase when phases were
+  // asked, so that the client's silence guard does not fire), then the desktop application stops it.
+  if (request.includePhases) {
+    if (!(await holdPhase(res, options, () => phaseEvent("writing")))) {
+      return;
+    }
+  } else {
+    await sleep(options.phaseMs ?? 5);
+  }
+  if (res.destroyed) {
+    return;
+  }
+  res.end(`data: ${envelope("server_busy", data)}\n\ndata: [DONE]\n\n`);
+}
+
 /** Chat requests seen by this process, for the numbers of `onChat`. */
 let chatCount = 0;
 
@@ -1850,7 +1987,9 @@ async function chat(
     const levels =
       mode === "range-server" || mode === "queue-server" || mode === "status-server"
         ? STUB_RANGE_MODELS.find((model) => model.id === request.model)?.reasoning?.levels
-        : undefined;
+        : mode === "also-first-server"
+          ? STUB_ALSO_FIRST_MODELS.find((model) => model.id === request.model)?.reasoning?.levels
+          : undefined;
     if (levels === undefined || !levels.includes(request.effort)) {
       sendJson(
         res,
@@ -2001,6 +2140,10 @@ async function chat(
     case "user-busy":
     case "silent":
       await lineScenario(res, options, request, usage(STUB_LINE_TEXT.length), line);
+      return;
+    case "desktop-first":
+    case "stopped-for-desktop":
+      await desktopScenario(res, options, request, usage(STUB_LINE_TEXT.length), line);
       return;
     case "refuse": {
       const code = request.wantedTool ?? "context_too_large";
@@ -2209,6 +2352,23 @@ function modelsBody(mode: StubMode, agents = false): string {
             : STUB_RANGE_MODELS,
     });
   }
+  // Lot R8 (D-153): the server's packages 0.3.4: the range with `also_first_for_gb`, and the
+  // desktop application first announced.
+  if (mode === "also-first-server") {
+    return JSON.stringify({
+      object: "list",
+      ide_api: 1,
+      features: {
+        agents: false,
+        document_analysis: false,
+        image_description: false,
+        stop_at_every_stage: true,
+        reasoning_round_trip: true,
+        desktop_first: true,
+      },
+      data: STUB_ALSO_FIRST_MODELS,
+    });
+  }
   // Lot M4c: the names of the measured profiles.
   if (mode === "profiles-server") {
     return JSON.stringify({
@@ -2289,7 +2449,15 @@ async function handle(
             ? { status: "ok", default_model_alias: "" }
             : mode === "profiles-server"
               ? { status: "ok", default_model_alias: STUB_PROFILE_DEFAULT }
-              : { status: "ok" };
+              : mode === "also-first-server"
+                ? {
+                    status: "ok",
+                    default_model_alias: STUB_ALSO_FIRST_HEALTH_DEFAULT,
+                    ...(options.memoryGb === undefined
+                      ? {}
+                      : { recommended_reason: { memory_gb: options.memoryGb } }),
+                  }
+                : { status: "ok" };
     sendJson(res, 200, JSON.stringify(health));
     return;
   }
@@ -2472,7 +2640,7 @@ async function complete(
 export async function startStub(options: StubOptions = {}, port = 0): Promise<Stub> {
   const requests: RecordedRequest[] = [];
   const stub = { connections: 0, aborted: 0 };
-  const line: StubLine = { running: 0, waiting: 0, busy: 0, silent: 0 };
+  const line: StubLine = { running: 0, waiting: 0, busy: 0, silent: 0, desktop: 0 };
   const listener: http.RequestListener = (req, res) => {
     res.on("close", () => {
       if (!res.writableFinished) {

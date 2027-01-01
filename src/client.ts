@@ -101,6 +101,12 @@ export interface ServerFeatures {
    * Absent when the server does not say: then nothing is ever sent there.
    */
   completion?: boolean;
+  /**
+   * Lot R8 (D-153, the server's section 22, `features.desktop_first`): the server puts the desktop
+   * application first and may answer `desktop_first` or `stopped_for_desktop`. Read, never
+   * required: the panel sends such a request again whether the flag is there or not.
+   */
+  desktopFirst?: boolean;
 }
 
 /** Lot P4f: what the panel keeps of `GET /ide/v1/status`: the editor's line, numbers only. */
@@ -353,6 +359,7 @@ export function parseModels(body: unknown): ModelsResult {
     ["queue_status", "queueStatus"],
     ["phases", "phases"],
     ["completion", "completion"],
+    ["desktop_first", "desktopFirst"],
   ] as const) {
     const flag = features[field];
     if (typeof flag === "boolean") {

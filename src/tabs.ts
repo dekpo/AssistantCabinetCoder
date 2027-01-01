@@ -33,6 +33,7 @@ import {
   COMPOSER_PANEL,
   DICTATION_PANEL,
   PANEL,
+  SERVER_PANEL,
   TABS_PANEL,
   describeInLine,
   tabName,
@@ -1012,9 +1013,12 @@ export class ConversationTabs {
       const note =
         status === "line" && tab.session.waitingForCommand
           ? COMMAND_PANEL.commandTurn
-          : place === undefined
-            ? undefined
-            : describeInLine(place);
+          : // Lot R8 (D-153): a tab held back by the desktop application says so.
+            status === "line" && tab.session.inLine?.desktop === true
+            ? SERVER_PANEL.desktopTab
+            : place === undefined
+              ? undefined
+              : describeInLine(place);
       return {
         tab: tab.key,
         title: this.titleOf(tab),

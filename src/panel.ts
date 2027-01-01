@@ -196,6 +196,25 @@ export function registerChatView(
         offerOrchestrator: true,
         // Lot M4c (D-143): each message reads its model's profile (`docs/MODEL-PROFILES.md`).
         modelProfiles: true,
+        // Lot R3 (D-148): a rejected command's result says the facts the panel knows.
+        rejectedFacts: true,
+        // Lot R4 (D-149): the facts name `2>&1` and the panel's tool; a command asked again with no
+        // file changed since is given its earlier result.
+        rejectedNamed: true,
+        rerunCommands: true,
+        // Lot R4 (D-149, step 4a): an edit made of the panel's own note is refused, truthfully.
+        refuseLeftOutText: true,
+        // Lot R4 (D-149, step 4b): the decomposition read with the two faults small models make.
+        tolerantDecomposition: true,
+        // Lot R6 (D-151, the owner's yes on D-150 point 7), for every model: the list of a
+        // mission's requirements has a ceiling; an edit with an empty old_text replaces a whole
+        // file; a command stopped twice at the time limit is not run a third time; the count of
+        // identical calls starts again at a mission's next step. The hand-over before a masked
+        // call is not passed here: it follows the model's profile (`profiles.ModelProfile`).
+        boundedDecomposition: true,
+        wholeFileEdits: true,
+        refuseThirdTimeout: true,
+        repeatsAfterNextStep: true,
       }),
     ...(deps.openChannel === undefined
       ? {}

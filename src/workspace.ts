@@ -1014,17 +1014,31 @@ export type EditPlan =
  * Plans the replacement of one exact, unique occurrence of `oldText`. `current` is the file's text,
  * or `undefined` when the file does not exist: then only an empty `oldText` is accepted, and the
  * file is created with `newText`. Nothing is written here.
+ *
+ * Lot R4 (D-149, step 4d): with `wholeFile`, an empty `oldText` on a file that exists replaces the
+ * whole file by `newText`, as one change from its first character to its last.
  */
-export function planEdit(current: string | undefined, oldText: string, newText: string): EditPlan {
+export function planEdit(
+  current: string | undefined,
+  oldText: string,
+  newText: string,
+  wholeFile = false,
+): EditPlan {
   if (current === undefined) {
     return oldText === ""
       ? { ok: true, kind: "create", before: "", after: newText, start: 0, end: 0 }
       : { ok: false, reason: "file_missing" };
   }
   if (oldText === "") {
-    return current === ""
-      ? { ok: true, kind: "edit", before: "", after: newText, start: 0, end: 0 }
-      : { ok: false, reason: "file_exists" };
+    if (current === "") {
+      return { ok: true, kind: "edit", before: "", after: newText, start: 0, end: 0 };
+    }
+    if (!wholeFile) {
+      return { ok: false, reason: "file_exists" };
+    }
+    return current === newText
+      ? { ok: false, reason: "no_change" }
+      : { ok: true, kind: "edit", before: current, after: newText, start: 0, end: current.length };
   }
   if (oldText === newText) {
     return { ok: false, reason: "no_change" };
