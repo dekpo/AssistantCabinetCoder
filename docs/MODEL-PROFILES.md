@@ -78,6 +78,17 @@ Five more fixes (the mission sent back once, a cut reasoning retried, a stopped 
 - **`coder-mini`** works fast, many small steps (930 in 26 runs), and says "done" more often than it is. Sent back with exact lines it does make the checks pass (3 of 5 real returns) without meeting more of what was asked.
 - **`qwen4:35b-a3b`** needs none of this: its runs do not meet the cases these fixes answer.
 
+### What R7 measured: `coder-compact` without its reasoning (D-152)
+
+The level `off` on every agent step (`--effort off`), against R5's "after", same tasks, flags and server (0.3.3), two rounds:
+
+| `coder-compact` | Requirements met | Tasks 50 to 54 (of 58) | Tasks 38 to 45 (of 104) | "Done" with something missed | Ended in circles | Time    |
+| --------------- | ---------------- | ---------------------- | ----------------------- | ---------------------------- | ---------------- | ------- |
+| level `on`      | 128/162, 79 %    | 30                     | 98                      | 5                            | 2                | 2 723 s |
+| level `off`     | 124/162, 77 %    | 39                     | 85                      | 6                            | 4                | 1 573 s |
+
+**Not kept** (the rule: the requirements met must not fall). What it teaches of the model: its reasoning costs it half of its time and three runs in 26 (cut with no answer), and it is what keeps it out of its shortest loops: without it, two tasks it had never lost each lost a run at its first steps (`write_file`, a tool that does not exist, called five times; one edit sent again and again), while the long build from scratch (task 50) passed twice for the first time. A user who wants the pace can choose `off` in the panel's reasoning level; the panel does not choose it.
+
 ## `coder-large` (32 GB, `qwen3.6:27b-coding`): full
 
 | Measure | Requirements met, 50 to 54  | Tasks 38 to 45 passed    | False claims (by hand) | Median time, 50 to 54 | Wrong verdicts |

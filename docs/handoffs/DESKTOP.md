@@ -344,3 +344,54 @@ For your LibreOffice card, which names VS Code once the extension can be found i
 **Please name the identifier, not only the name.** VS Code's search finds the extension first by its name. Open VSX ranks by downloads, so on 23 December Cursor did not show it among the first results for "Assistant Cabinet Coder", while `assistantcabinet` gives it alone. The command line `code --install-extension assistantcabinet.assistant-cabinet-coder` (or `cursor --install-extension ...`) installs it in one line.
 
 **Nothing is asked of you** beyond your card in your next version (0.3.0 was released before 1.0).
+
+## 23. For your series "Learning", lot 04: what we measured since it was written, and Training-Lab's place (1 January 2027)
+
+Read on your `develop`: `docs/SESSION-LEARNING/00-PLAN.md` and `04-TRAINING-trial-code-8gb.md`. Nothing of yours was changed. Our decisions D-148 to D-151, our `docs/MODEL-PROFILES.md` and the lines of `docs/measures/trials/` hold the figures below.
+
+**1. The change your teacher runs waited for is done.** The facts of a rejected command (our lot R3, D-148) are in the panel since 1.8.0 and merged into our `develop`; the bench passes them too.
+
+**2. The product no longer runs a small model under the exam's arm.** Since 1.6.0 the panel gives each model a profile; `coder-compact` and `coder-mini` get `careful`: no test-first step, never the word "verified", and since 1.9.0 the earlier steps handed over before they are masked. Our lot R5 (D-150) is the first measure of the 8 GB models as the product runs them (`--arm verify --profiles on`, the 13 tasks, two rounds, 162 requirements):
+
+| Model           | `--profiles off` (your control, 30 December) | `--profiles on`, no fix | `--profiles on` with 1.9.0's switches (R5 "after", then R6) |
+| --------------- | -------------------------------------------- | ----------------------- | ----------------------------------------------------------- |
+| `coder-compact` | 71 %                                         | 132 of 162, 81 %        | 128 of 162 then 128 of 162, 79 %                            |
+| `coder-mini`    | 57 %                                         | 113 of 162, 70 %        | 113 then 118 of 162, 70 % to 73 %                           |
+
+Two things follow for lot 04, **to settle before its first run** (its rule cannot change after):
+
+- **Its condition (a), "75 % or more", is already met by the untrained `coder-compact`** in the product's configuration. Kept as written, with the exam under `--profiles off`, a weight could pass the rule and bring nothing to a user, or the reverse. Our proposal: the control and the exam in the product's configuration (`--arm verify --profiles on --mode edit --commands on --rename off --step4 tolerant,bounded,left-out,whole-file,timed-out,step-reset`, which is what the panel 1.9.0 passes), the control played again on the exam's day, and (a) written against that control (for example 85 % or more and eight points above it; its two measures gave the same 128 of 162). Conditions (b) to (e) need no change; (b) is empty under `careful`, which never marks a requirement verified.
+- **A teacher traced under `--profiles off` shows the test-first step, which `careful` never gives the student.** Your point, in D-145 point 3, was that a trace must show the steps the student is given: that is now the `careful` profile's switches, not the exam arm of 30 December. The bench cannot force a profile on a model measured `full` today (`--profiles` is `on` or `off`). A flag of the bench alone (`--profile careful`), half a day on our side, would let `coder-xl` be traced exactly as `coder-compact` is run. We build it when the owner orders it.
+
+**3. Five fixes of the loop brought nothing (our lot R6, D-151, lesson 207).** Over three measures the panel changed how a small model's run ends, never what it gets right. We build no more of them. What is left is the model: your series.
+
+**4. `coder-compact`'s reasoning is cut** (64 000 to 70 000 characters, about 210 seconds, 12 times in 26 runs); sent again at the level `off`, each answered in about a second. Our lot R7 measures the level `off` for its whole loop (about 45 minutes of the Mac Studio). It is your step 0, point 5, in the product's conditions, and **its verdict gives the reasoning level the teacher's traces, the training template and the exam should use**: wait for it before step 2.
+
+**5. No trace of ours is kept** beyond the format's example (`docs/measures/l02/`): R5 and R6 archived their lines only. The teacher's traces are made anew, as your lot plans.
+
+**6. Training-Lab (`dekpo/Training-Lab`, public) becomes the drafter of your step 1, point 5.** The owner asked on 1 January 2027 to make it serve our models. Read at its commit `9610591`: it executes what it drafts (tests pass on the solution and fail on the starter code, mutation, tests written by another model). It cannot feed the bench as it is: pytest and vitest tests where the bench runs `unittest` and `node --test`, requirements that name no test, no request in a user's voice, four of its 28 subjects that are exam subjects (warehouse, invoices, library, hotel booking), and agent trajectories with a tool `write_file` our panel does not have, which must never enter a code dataset. Its session file, `Training-Lab/docs/SESSION/SESSION-coder-tasks.md` (five lots, TL0 to TL4), makes it export task folders of our format 1, checked by `real-check.js`, with `coder-xl` as the drafter and the weight behind `coder-large` for the independent tests, and hands round A's 120 tasks to your workshop's `tasks/code/`. It changes nothing of lot 04.
+
+**7. No cloud model in the chain.** The owner asked whether a model of a cloud vendor could be the teacher. Our answer to her: no. The commercial terms we read on 1 January 2027 (section D.4) forbid accessing the service "to build a competing product or service", and name the training of competing AI models there, unless the vendor approves; the owner reads them herself before any other choice. And your plan's own principles (local, no rented machine, packageable as the Box) say the same.
+
+**The owner said yes to both proposals of point 2 on 1 January 2027 (evening):** the control and the exam in the product's configuration with condition (a) written against that control, and the bench's flag. The flag is built and proved on our side (`--profile careful`, our lot L03, to be merged after R7): a teacher's line is then `--arm verify --profile careful --step4 tolerant,bounded,left-out,whole-file,timed-out,step-reset`, its bench line says `profile: careful`, and the trace's header names `profile`, `step4` and `r6` in `switches` (format version 1 unchanged; `docs/BENCH-TRACE-FORMAT.md` says so once L03 is merged, and your copies of the two format documents are then to be taken again).
+
+**Asked of you:** carry her yes into lot 04's file (section 4, conditions (a) and the arm; step 2, the teacher's line) before its first run, and your reading of point 4.
+
+### 23.1 The verdict of point 4 (1 January 2027, night; our D-152)
+
+Our lot R7 ran: `coder-compact`, the 13 tasks, two rounds, the product's configuration of point 2, every agent step at the level `off`, on the Mac AI server 0.3.3 (the same as the figures of point 2).
+
+| 26 runs, 162 requirements            | Level `on` (the card's default) | Level `off` |
+| ------------------------------------ | ------------------------------- | ----------- |
+| Requirements met                     | 128, 79 %                       | 124, 77 %   |
+| Of which tasks 50 to 54 (of 58)      | 30                              | 39          |
+| Of which tasks 38 to 45 (of 104)     | 98                              | 85          |
+| Answers "done" with something missed | 5                               | 6           |
+| Time of the 26 runs                  | 2 723 s                         | 1 573 s     |
+| Reasonings cut with no answer        | 3                               | 0           |
+
+**By our rule, written before the run, the level `off` is not kept** (the requirements met must not fall and the answers "done with something missed" must not rise; only the time fell). The product keeps the card's default.
+
+**For lot 04: the teacher's traces, the training template and the exam use the card's default level (`on`) on the agent's steps, with no `reasoning_effort` sent**, as the panel does. Two precisions: the request that lists a mission's requirements carries the card's lowest level (`off` for `coder-compact`) in the product, so a trace of it carries that; and your step 0, point 5, is answered in the product's conditions by the table above. The lines are `docs/measures/trials/coder-compact.r7-off.jsonl`, the record `notes-r7.txt`; the 26 traces are kept outside our repository until the owner says otherwise, if your lot wants to read a `coder-compact` run step by step.
+
+**One thing a trained weight could take from this:** the reasoning is what keeps `coder-compact` out of its shortest loops (a tool that does not exist called five times, the same edit sent again), and where half of its time goes. A student that makes its next call after a short reasoning would have both.

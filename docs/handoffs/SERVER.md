@@ -952,3 +952,18 @@ Our section 37 said that 1.9.0 would read `also_first_for_gb` and the two reason
 1. **The measure ran on 0.3.3**: the Mac AI server answered `0.3.3` at `/health` when the owner gave it to us (14:22), your packages 0.3.4 not being what answered yet. Point 3 above is therefore still to come: our next measure will be the first on 0.3.4.
 2. **The retry after a cut reasoning is not kept** (our D-151 point 8): 1.9.0 never sends that second request. Point 2 above keeps only its first half (`max_tokens` 4 096 on the request that lists a mission's requirements).
 3. **One figure for you, about `coder-compact`.** In 26 runs of our agent's loop it had 12 answers cut in the reasoning phase with no answer (`empty_answer`, our `cut_reasoning`): 64 000 to 70 000 characters of reasoning, about 210 seconds each, at its default level `on` and a window of 32 768. Sent again at the level `off`, every one of the 12 answered in about a second. `coder-mini` and `qwen4:35b-a3b` had none. We do not ask for anything yet: we will first measure `coder-compact` at the level `off` in the loop. If you already know a ceiling of the reasoning for that model (a `num_predict` of the thinking, a default level), tell us in your handoff.
+
+### 38.2 `coder-compact` at the level `off`, measured (1 January 2027, night; our D-152)
+
+The measure our 38.1 point 3 announced ran on **0.3.3** (read at `/health` at 20:43), so our first measure on 0.3.4 is still to come. `coder-compact`, the same 13 tasks and flags as our earlier lines, two rounds, 26 runs, every agent step with `reasoning_effort: "off"`:
+
+| 26 runs                              | Level `on` (its default) | Level `off`                      |
+| ------------------------------------ | ------------------------ | -------------------------------- |
+| Requirements met, of 162             | 128                      | 124                              |
+| Time of the 26 runs                  | 2 723 s                  | 1 573 s                          |
+| Answers cut with no end              | 3 runs ended on one      | 1 (16 384 tokens of text, 217 s) |
+| Answers "done" with something missed | 5                        | 6                                |
+
+**We keep its default level (`on`) in our loop and send no level of our own** (our rule, written before the run: the requirements met must not fall). Without its reasoning the model is almost twice as fast and better on the long tasks, and it falls into short loops on tasks it never lost (the same call five times).
+
+**What would help, if you have it:** a ceiling on the reasoning of `coder-compact` at the level `on`. Each cut reasoning costs about 210 seconds (64 000 to 70 000 characters) and gives nothing; a reasoning stopped far earlier, with the answer asked for, would give back most of the time the level `off` saves without what it loses. We ask for nothing: tell us in your handoff whether the engine allows it.
