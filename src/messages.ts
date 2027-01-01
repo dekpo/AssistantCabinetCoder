@@ -2397,6 +2397,13 @@ export const SERVER_PANEL = {
   writingChange: "Writing a change",
   /** The notice when the server went silent and the request was sent again. */
   silentResent: "The connection to the server was lost, so the request was sent again.",
+  /**
+   * Lot R8 (D-153): the desktop application refused or stopped the request (`desktop_first`,
+   * `stopped_for_desktop`); the panel sends it again by itself, as long as Stop is not pressed.
+   */
+  desktopFirst: "The desktop application is using the server. This step starts again by itself.",
+  /** Lot R8: the same, as the mark of a tab that waits so. */
+  desktopTab: "The desktop application is using the server",
 } as const;
 
 /** "1st", "2nd", "3rd", "4th", ... for a place in a line. */

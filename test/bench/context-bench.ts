@@ -20,6 +20,9 @@
  * requests the engine failed (`engineFailures`, with their kinds), the steps tried again
  * (`retries`), the reasoning given back (`reasoningSent`, characters) and the summaries of the
  * answer's own steps (`stepsSummaries`); and whether the message ended without the user.
+ * Lot R8 (D-153) adds, only when not zero, the requests the desktop application refused
+ * (`desktopFirst`) or stopped (`stoppedForDesktop`): the panel sends each again, so they are
+ * neither engine failures nor retries.
  *
  * Lot P2w adds task 16 (`big-edit-task.ts`: two messages in a project of large files, the second
  * asking for a comment at the top of the three largest, the task that overflowed the window on 2
@@ -1502,6 +1505,18 @@ async function main(): Promise<void> {
     const retries = chats.filter((record) => record.retry !== undefined).length;
     if (retries > 0) {
       extra["retries"] = retries;
+    }
+    // Lot R8 (D-153): the requests the desktop application refused or stopped, each sent again by
+    // the panel: counted apart, never as an engine failure or a retry of the model's.
+    const desktopFirst = chats.filter((record) => record.desktop === "desktop_first").length;
+    if (desktopFirst > 0) {
+      extra["desktopFirst"] = desktopFirst;
+    }
+    const stoppedForDesktop = chats.filter(
+      (record) => record.desktop === "stopped_for_desktop",
+    ).length;
+    if (stoppedForDesktop > 0) {
+      extra["stoppedForDesktop"] = stoppedForDesktop;
     }
     const given = steps.reduce((sum, record) => sum + (record.reasoningSent ?? 0), 0);
     if (given > 0) {

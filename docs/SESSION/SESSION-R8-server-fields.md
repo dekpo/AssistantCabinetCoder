@@ -13,14 +13,16 @@ Our section 37 promised the server that one version of ours reads `also_first_fo
 - **`also_first_for_gb` is built on the server** (its lot 80, D-198, packages 0.3.4) and is in its `docs/IDE-CONTRACT.md`, section 2: always present in `coding_range`, a list of whole numbers, ascending; `coder-compact` is `{8, 1, [16]}`, no alias holds `{16, 1}`. Its `default_model` already names the best model of the range the server serves (D-200): **our order, `default_model` first, needs no change** (its 24.4).
 - **The two reasons are not built on the server**: its section 22 is a proposal our section 37.2 accepted, its 24.4 calls it another lot, and its contract on `develop` holds neither `desktop_first` nor `stopped_for_desktop`. Step 2 is therefore built from section 22's names, against the stub only.
 - **The Mac AI server answered 0.3.3** at `/health` (21:16). Read it again: the human test of step 1 needs a server on 0.3.4, else the stub.
-- **Our copy of the contract is behind the server's**: the guard "byte-identical to the server's copy" has failed since D-149 point 4. Copying it is the owner's word (question 1 below).
+- **Our copy of the contract is behind the server's**: the guard "byte-identical to the server's copy" has failed since D-149 point 4. The owner said yes to its copy (answer 1 below).
 
-## Two questions to the owner before the first line of code (lesson 206)
+## The owner's two answers, given on 1 January 2027 with the order of this lot (lesson 206)
 
-1. **May `docs/IDE-CONTRACT.md` be copied whole from the server's `develop`?** (`AGENTS.md`: never touched unless she asks.) It carries 0.3.4's fields and makes the guard pass again.
-2. **May the version's line of `test/manifest.test.ts` (an existing test) be changed to 1.10.0?**
+Both were asked when this file was written, and **she said yes to both**: the lot starts without a question on them.
 
-Searched on 1 January 2027, no other existing test has to change if the lot is built as below: `test/models.test.ts` holds `parseCodingRange({ profile_gb: 16, rank: 1 })` deep-equal to `{ profileGb: 16, rank: 1 }` and twenty menu entries of that shape, so **the new field is optional and absent when the list is missing or empty**; `test/phases.test.ts` reads `busyFrom` and `busyPause`. Search again before writing (`grep -rn "BUSY_REASONS\|busyFrom\|busyPause\|codingRange" test`), and stop and ask if another test would have to change.
+1. **`docs/IDE-CONTRACT.md` is copied whole from the server's `develop`** (`AGENTS.md`: never touched unless she asks; she asked). It carries 0.3.4's fields and makes the guard "byte-identical to the server's copy" pass again. Copy it after a `git fetch` there, and say in the decision the commit it was copied at.
+2. **The version's line of `test/manifest.test.ts` (an existing test) is changed to 1.10.0**, that line and nothing else of the test.
+
+Her yes covers these two and no other existing test. Searched on 1 January 2027, no other existing test has to change if the lot is built as below: `test/models.test.ts` holds `parseCodingRange({ profile_gb: 16, rank: 1 })` deep-equal to `{ profileGb: 16, rank: 1 }` and twenty menu entries of that shape, so **the new field is optional and absent when the list is missing or empty**; `test/phases.test.ts` reads `busyFrom` and `busyPause`. Search again before writing (`grep -rn "BUSY_REASONS\|busyFrom\|busyPause\|codingRange" test`), and stop and ask if another test would have to change.
 
 ## Step 1: `also_first_for_gb` (our section 37.1)
 

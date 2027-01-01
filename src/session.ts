@@ -26,6 +26,7 @@ import {
   STATUS_EVERY_MS,
   WindowLine,
   busyPause,
+  desktopPause,
   streamChat,
   type ChatResult,
   type ServerPhase,
@@ -61,7 +62,7 @@ import {
   type RangeEntry,
   type ReasoningCard,
 } from "./models";
-import { codeOf, type FailureReason } from "./codes";
+import { codeOf, isDesktopReason, type FailureReason } from "./codes";
 import {
   BACKGROUND_AFTER_MS,
   BACKGROUND_FULL_RESULT,
@@ -1467,6 +1468,11 @@ export class ChatSession {
   };
   /** Lot P4f: what the server said last of the request in progress. */
   private serverSays: ServerPhase | undefined;
+  /**
+   * Lot R8 (D-153): the request waits because the desktop application refused or stopped it; it
+   * goes again by itself. Cleared at the next try's first word and when the request ends.
+   */
+  private desktopWait = false;
   private readonly line: WindowLine;
   private readonly random: () => number;
   private readonly statusEveryMs: number;
@@ -1838,7 +1844,11 @@ export class ChatSession {
   }
 
   /** Lot P4f: this tab's request waits in the server's line, at this place when it is known. */
-  get inLine(): { position?: number } | undefined {
+  get inLine(): { position?: number; desktop?: true } | undefined {
+    // Lot R8 (D-153): a request the desktop application holds back waits in a line too.
+    if (this.busy && this.desktopWait) {
+      return { desktop: true };
+    }
     const said = this.serverSays;
     if (!this.busy || said?.phase !== "queued") {
       return undefined;
@@ -2391,6 +2401,10 @@ export class ChatSession {
           onFirstEvent: onFirst,
           onText: (delta) => {
             answer += delta;
+          },
+          // Lot R8 (D-153): a request the desktop application stopped goes again from nothing.
+          onDropped: () => {
+            answer = "";
           },
         },
         signal,
@@ -3810,6 +3824,10 @@ export class ChatSession {
         onFirstEvent: () => undefined,
         onText: (delta) => {
           text += delta;
+        },
+        // Lot R8 (D-153): a request the desktop application stopped goes again from nothing.
+        onDropped: () => {
+          text = "";
         },
       },
       controller.signal,
@@ -5461,6 +5479,10 @@ export class ChatSession {
           onFirstEvent: () => undefined,
           onText: (delta) => {
             written += delta;
+          },
+          // Lot R8 (D-153): a request the desktop application stopped goes again from nothing.
+          onDropped: () => {
+            written = "";
           },
         },
         controller.signal,
@@ -9044,8 +9066,25 @@ export class ChatSession {
    * before. A refusal of the line is not a failure of the answer: `server_busy` goes again by the
    * server's rule (`busyPause`), `user_busy` once another request of this window has ended, never
    * on a timer; the panel says it waits in line the whole time, and Stop ends the wait at once.
+   * Lot R8 (D-153): a request the desktop application refused (`desktop_first`) or stopped
+   * (`stopped_for_desktop`) goes again after the server's `retry_after_seconds` and a random part
+   * (`desktopPause`), with no limit of tries while Stop is not pressed, whether the server
+   * announces `features.desktop_first` or not; it is neither a failure of the model nor a retry.
+   * What that request showed is dropped first (`onDropped`), so nothing is shown twice; a stopped
+   * stream gave no tool call (`streamChat` gives them only to a complete answer), so none runs.
    */
   private async sendInLine(
+    send: typeof streamChat,
+    ...[options, body, handlers, signal, log, clock]: Parameters<typeof streamChat>
+  ): Promise<ChatResult> {
+    try {
+      return await this.sendInLineOnce(send, options, body, handlers, signal, log, clock);
+    } finally {
+      this.desktopWait = false;
+    }
+  }
+
+  private async sendInLineOnce(
     send: typeof streamChat,
     ...[options, body, handlers, signal, log, clock]: Parameters<typeof streamChat>
   ): Promise<ChatResult> {
@@ -9070,6 +9109,10 @@ export class ChatSession {
       const stopWatching = watched ? this.watchLine(given, signal, () => started) : undefined;
       const end = this.line.begin();
       let result: ChatResult | undefined;
+      // Lot R8: the request's log line, held until it is known whether the desktop application
+      // refused or stopped it: such a line is written at once with its reason, since the caller
+      // keeps only the line of the request that ends its step.
+      let record: CallRecord | undefined;
       try {
         result = await send(
           attempt,
@@ -9081,15 +9124,19 @@ export class ChatSession {
               if (watched) {
                 this.serverSays = undefined;
               }
+              this.desktopWait = false;
               handlers.onFirstEvent();
             },
             onPhase: (phase) => {
+              this.desktopWait = false;
               this.serverSaid(phase);
               handlers.onPhase?.(phase);
             },
           },
           signal,
-          log,
+          (given) => {
+            record = given;
+          },
           clock,
         );
       } finally {
@@ -9098,10 +9145,30 @@ export class ChatSession {
         end(result?.code === "server_busy" || result?.code === "user_busy");
         this.serverSays = undefined;
       }
+      const desktop =
+        result.outcome === "failed" &&
+        !signal.aborted &&
+        result.code === "server_busy" &&
+        isDesktopReason(result.busy?.reason)
+          ? result.busy?.reason
+          : undefined;
+      if (record !== undefined) {
+        if (desktop === undefined) {
+          log(record);
+        } else {
+          this.host.log({ ...record, desktop });
+        }
+      }
       if (result.outcome !== "failed" || signal.aborted) {
         return result;
       }
-      if (result.code === "server_busy" && facts.queueStatus === true) {
+      if (desktop !== undefined) {
+        // Lot R8: what the stopped request showed goes; the panel says why it waits.
+        handlers.onDropped?.();
+        this.desktopWait = true;
+        this.postState();
+        await this.sleep(desktopPause(result.busy, this.random), signal);
+      } else if (result.code === "server_busy" && facts.queueStatus === true) {
         const wait = busyPause(result.busy, tried, this.random);
         if (wait === undefined) {
           return result;
@@ -9162,6 +9229,10 @@ export class ChatSession {
 
   /** The server's own sentence for the phase line, or `undefined` for the panel's usual word. */
   private serverSentence(): string | undefined {
+    // Lot R8 (D-153): whatever the panel's phase, the step waits for the desktop application.
+    if (this.desktopWait) {
+      return SERVER_PANEL.desktopFirst;
+    }
     const said = this.serverSays;
     if (
       said === undefined ||
@@ -9376,6 +9447,21 @@ export class ChatSession {
               this.scheduleAnswer(conversation);
             }
           },
+          // Lot R8 (D-153): the desktop application stopped this request, which goes again: the
+          // half text and the half reasoning it showed go, so nothing is shown twice.
+          onDropped: () => {
+            this.clearTimers();
+            if (answer !== undefined) {
+              answer.text = written;
+            }
+            thinking = false;
+            texted = false;
+            this.liveReasoning = "";
+            this.save(conversation);
+            this.phase = "reading";
+            this.since = this.host.clock();
+            this.postAnswer(conversation);
+          },
         },
         controller.signal,
         (record) => {
@@ -9551,6 +9637,10 @@ export class ChatSession {
         onText: (delta) => {
           text += delta;
         },
+        // Lot R8 (D-153): a request the desktop application stopped goes again from nothing.
+        onDropped: () => {
+          text = "";
+        },
       },
       controller.signal,
       (record) => this.host.log({ ...record, stepsSummary: rounds }),
@@ -9622,6 +9712,10 @@ export class ChatSession {
         onFirstEvent: () => undefined,
         onText: (delta) => {
           text += delta;
+        },
+        // Lot R8 (D-153): a request the desktop application stopped goes again from nothing.
+        onDropped: () => {
+          text = "";
         },
       },
       controller.signal,
@@ -10816,7 +10910,8 @@ export class ChatSession {
     }
     // Lot P4a: the tested range at the top of the model menu, and the chosen model's levels.
     if (this.range.length > 0) {
-      state.range = this.range.map((entry) => ({ ...entry }));
+      // Lot R8 (D-153): the page needs no `also_first_for_gb`: the menu's order already says it.
+      state.range = this.range.map(({ id, profileGb, rank }) => ({ id, profileGb, rank }));
     }
     const levels = this.levelsFor(this.model);
     if (levels !== undefined && this.model !== undefined) {
