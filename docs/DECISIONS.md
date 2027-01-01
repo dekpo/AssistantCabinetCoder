@@ -3117,6 +3117,6 @@ Lot R7 (`docs/SESSION/SESSION-R7-compact-reasoning.md`), ordered by the owner on
 
 9. **Tests.** None added, none changed (no code of `src/`). The full suite: 2 954 tests, 2 941 pass, 12 skipped, and the contract guard ("byte-identical to the server's copy") fails as before this lot (D-149 point 4).
 
-10. **The owner's answer (1 January 2027, night).** Step 2 is not asked for; the next lot is the server's fields, version 1.10.0. Its prompt file is `docs/SESSION/SESSION-R8-server-fields.md` (branch `feat/r8-server-fields`), with the two questions it must put to her first: the copy of `docs/IDE-CONTRACT.md` and the version's line of `test/manifest.test.ts`.
+10. **The owner's answer (1 January 2027, night).** Step 2 is not asked for; the next lot is the server's fields, version 1.10.0. Its prompt file is `docs/SESSION/SESSION-R8-server-fields.md` (branch `feat/r8-server-fields`), with her yes, given the same night, to the two things it could not do without her word: the copy of `docs/IDE-CONTRACT.md` from the server's `develop`, and the version's line of `test/manifest.test.ts` changed to 1.10.0.
 
 Version 1.9.0. Next free decision D-153, lesson 209, bench task 55.
