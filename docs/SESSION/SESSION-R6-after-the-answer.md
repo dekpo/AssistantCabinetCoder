@@ -1,10 +1,10 @@
 # Lot R6: the fixes of D-149 turned on, and a mission that does not end with something open
 
-Version **1.8.0** in `develop` plus Lot R5's branch `feat/r5-product-configuration` once the owner merged it (D-150). This lot makes **1.9.0**; the server's fields promised for 1.9.0 in `docs/handoffs/SERVER.md` section 37 then move to 1.10.0 (write section 38).
+Branch `feat/r6-after-the-answer`, created from `develop` after the owner merged Lot R5's branch `feat/r5-product-configuration` into it (check with `git log`; if the branch is not there, give her the commands in full before anything else). Version **1.8.0** (D-150). This lot makes **1.9.0**; the server's fields promised for 1.9.0 in `docs/handoffs/SERVER.md` section 37 then move to 1.10.0 (write section 38).
 
 Read first: `AGENTS.md`, `docs/PRODUCT-VISION.md`, D-143, D-149 and D-150 in `docs/DECISIONS.md`, lessons 140, 199, 201 to 205, `docs/MODEL-PROFILES.md` (the section of R5). The owner is spoken to in French, in plain words; she is told every thirty minutes of a sitting what was measured and what it brings to the product.
 
-**Nothing of this lot starts without the owner's yes on D-150 point 7 (what is turned on) and point 8 (which of the next fixes, in which order).** Ask her at once, with the two lists, if her message does not say.
+**The owner said yes on 1 January 2027 (D-150 point 10): all of point 7 and all of point 8, in the order written.** Steps 1 and 2 are built without a question to her. Two things still go through her: a sitting on the Mac AI server (ask with its length and what it serves), and any existing test that would have to be edited. The pre-existing failure of the contract guard ("byte-identical to the server's copy", D-149 point 4) is not this lot's: say it, do not touch `docs/IDE-CONTRACT.md`.
 
 ## Step 1: what D-150 point 7 turns on (code, on the PC, stub only)
 
@@ -17,7 +17,7 @@ Read first: `AGENTS.md`, `docs/PRODUCT-VISION.md`, D-143, D-149 and D-150 in `do
 
 In the order the traces give, each read in two or three of R5's traces before it is written (lesson 202; the traces are in `C:\Users\elise\trials-measure\r5\traces` until this lot ends):
 
-1. **A mission that ends with a requirement open or a check failed is sent back once** (`session.loopWithMission`, the loop without the orchestrator): after `checkMission`, when a requirement that names a file is not implemented or one of its checks failed, one more stretch of the loop with the ledger's own lines, at most once a message (as `claims.MAX_CLAIM_RETRIES`). Never for a requirement that only asks for the answer's words. To design with the owner: what the thread shows (a line as the claims' "sent back").
+1. **A mission that ends with a requirement open or a check failed is sent back once** (`session.loopWithMission`, the loop without the orchestrator): after `checkMission`, when a requirement that names a file is not implemented or one of its checks failed, one more stretch of the loop with the ledger's own lines, at most once a message (as `claims.MAX_CLAIM_RETRIES`). Never for a requirement that only asks for the answer's words. What the thread shows: the same line as the claims' "sent back" (`ViewRound.sentBack`), no new design; show it to the owner at the human test.
 2. **A reasoning cut with no answer is tried again another way** (`cut_reasoning`, in `session.NOT_RESENT_REASONS` today): once, with the card's lowest reasoning level when it has levels, else the resend's temperature and a line that asks for the next tool call.
 3. **A command stopped at the time limit says that it is not a pass**, names the last line written before the stop, and 4e counts a stop across an edit of the same file.
 4. **"old_text and new_text are the same" says the way out** (with `wholeFileEdits`: an empty `old_text` and the whole new file).

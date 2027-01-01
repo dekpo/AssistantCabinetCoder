@@ -3030,4 +3030,6 @@ Lot R5 (`docs/SESSION/SESSION-R5-product-configuration.md`), the owner's leave f
 
 9. **Where this leaves each model** (`docs/MODEL-PROFILES.md`): `coder-compact` 79 to 81 in a hundred of the 13 tasks in the product's configuration, its losses in tasks 50 to 52 (an engine cut, a test that never ends, one text sent twice); `coder-mini` 70, tasks 50 and 51 at 6 of 48 whatever the panel does (D-149 point 12 stands), its other losses in answers that stop early; `qwen4:35b-a3b` 94 to 99, in eleven to fourteen minutes for the 13 tasks.
 
+10. **The owner's answer (1 January 2027).** She validated all of point 7 and all of point 8, in the order written: the four switches on for every model and `handOverBeforeMask` for `careful` only, then the five fixes, 1 to 5. Lot R6 builds them (`docs/SESSION/SESSION-R6-after-the-answer.md`, branch `feat/r6-after-the-answer`). Her yes covers the building; a sitting on the Mac AI server is still asked for, with its length and what it serves, before it starts.
+
 Version 1.8.0. Next free decision D-151, lesson 206, bench task 55.
