@@ -3,6 +3,7 @@
  * not have the expected shape is dropped, so no text can reach the output channel through here.
  */
 import {
+  DESKTOP_REASONS,
   LICENCE_REASONS,
   SERVER_PHASES,
   isFailureReason,
@@ -278,6 +279,11 @@ export interface CallRecord {
    * the general case. The end date is never logged.
    */
   licence?: string | undefined;
+  /**
+   * Lot R8 (D-153): on `call=chat`, the reason the desktop application refused or stopped the
+   * request (`codes.DESKTOP_REASONS`); the panel sends it again.
+   */
+  desktop?: string | undefined;
   /** Lot P2w: how many earlier calls' arguments a request left out. */
   argsMasked?: number | undefined;
   /** Lot P2w: after a hand-over to a fresh window, how many of the answer's steps it stands for. */
@@ -667,6 +673,7 @@ export function formatCallLine(record: CallRecord, now: Date): string {
     ["gate", oneOf(record.gate, GATE_VERDICTS)],
     ["profile", oneOf(record.profile, PROFILE_NAMES)],
     ["licence", oneOf(record.licence, LICENCE_REASONS)],
+    ["desktop", oneOf(record.desktop, DESKTOP_REASONS)],
     [
       "action",
       record.call === "tab"
