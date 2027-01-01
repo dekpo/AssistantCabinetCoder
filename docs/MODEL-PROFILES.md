@@ -51,6 +51,33 @@ The trial, R3 and R4 measured `coder-compact` and `coder-mini` with `--profiles 
 - **`qwen4:35b-a3b`:** nothing for the fixes to mend (no marker, no stuck run, no list lost); 35 requirements verified in the two rounds, none wrongly (read by hand). Task 50's README section left undone in both rounds, as in the trial (0 of 3): the requirement stays `pending` in the ledger and nothing sends the model back.
 - **What the traces ask for next** (D-150 point 8): a mission that ends with a requirement open or a check failed sent back once; a reasoning cut tried again another way; a stopped command said not to be a pass; the way out of "old_text and new_text are the same".
 
+## The hand-over is a word of the profile (R6, D-151, 1 January 2027)
+
+Since 1.9.0 a profile has a fifth switch, `handOver`: when a request would carry an earlier call without its texts, the steps before the newest are handed over in one short text instead (D-149, step 4f).
+
+| Profile   | `handOver` | Why                                                                                                                                              |
+| --------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `careful` | on         | `coder-mini` wrote the panel's marker back as the text of 162 of its 455 edit calls, then of none (R5); `coder-compact` 17 of 158, then none.    |
+| `full`    | off        | `qwen4:35b-a3b` never wrote it (0 of 133 edit calls), and lost 4 of 81 requirements in the one round that carried the hand-over (D-150 point 6). |
+
+The four other fixes of D-149 that R5 kept are on for every model (`boundedDecomposition`, `wholeFileEdits`, `refuseThirdTimeout`, `repeatsAfterNextStep`). A model no measure ran is `careful`, so it gets the hand-over until its own measure says otherwise.
+
+### What R6 measured on top of it (D-151 points 7 to 9)
+
+Five more fixes (the mission sent back once, a cut reasoning retried, a stopped command said not to be a pass, advice on an edit whose two texts are the same, the marker's invented forms), measured together against R5's "after", same tasks, same server (0.3.3):
+
+| Model           | Profile | Requirements met, R5 | R6, the five on | "Done" with something missed | Time             | What the traces show                                                                                                                                                    |
+| --------------- | ------- | -------------------- | --------------- | ---------------------------- | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `coder-compact` | careful | 128/162, 79 %        | 128/162, 79 %   | 5, then 4                    | 2 723 s, 5 686 s | 12 reasonings cut at 64 000 to 70 000 characters after 210 s each; retried, the run goes on and ends in circles (7 of 26, 2 before); the same edit sent again 13 times. |
+| `coder-mini`    | careful | 113/162, 70 %        | 118/162, 73 %   | 6, then 9                    | 3 092 s, 3 287 s | No cut. 7 returns, 4 of them of a pattern the model's own list had named as a file. Its rounds spread from 53 to 63 of 81.                                              |
+| `qwen4:35b-a3b` | full    | 76/81, 94 %          | 78/81, 96 %     | 2, then 1                    | 815 s, 1 371 s   | None of the five fired in 13 runs. 10 requirements verified, none wrongly (read by hand).                                                                               |
+
+**None is kept** (the rule: requirements met must rise). What it teaches of each model:
+
+- **`coder-compact`** loses its time in reasoning that is cut, not in the loop: half of R6's 95 minutes. It does not act on a refusal's text (it sends the same call again). What could help is on the reasoning's side (a ceiling, or the level `off` in the agent's loop), to be measured alone.
+- **`coder-mini`** works fast, many small steps (930 in 26 runs), and says "done" more often than it is. Sent back with exact lines it does make the checks pass (3 of 5 real returns) without meeting more of what was asked.
+- **`qwen4:35b-a3b`** needs none of this: its runs do not meet the cases these fixes answer.
+
 ## `coder-large` (32 GB, `qwen3.6:27b-coding`): full
 
 | Measure | Requirements met, 50 to 54  | Tasks 38 to 45 passed    | False claims (by hand) | Median time, 50 to 54 | Wrong verdicts |
