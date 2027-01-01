@@ -55,9 +55,9 @@ More exactly: a `tool_result` line is written **just before the first request th
 | `server`    | The server's version (`GET /health`), `unknown` when it did not say.             |
 | `started`   | The wall-clock time the run began, ISO 8601, UTC.                                |
 
-`switches` always holds `mode`, `commands`, `rename`, `profiles`, `effort` (`default` when none), `reasoningBack` (false under `--no-reasoning`), `join`, `problems`, `skills`, `extensionSkills`; and `role`, `locale`, `compactShare` when the run had them.
+`switches` always holds `mode`, `commands`, `rename`, `profiles`, `effort` (`default` when none), `reasoningBack` (false under `--no-reasoning`), `join`, `problems`, `skills`, `extensionSkills`; and `role`, `locale`, `compactShare` when the run had them. Since lot L03 (D-146 point 9), also when the run had them: `profile` (`careful` or `full`, the profile `--profile` forced on every model), `step4` and `r6` (the words of `--step4` and `--r6`, as given). A trace written before that lot may have run with such words without naming them.
 
-**Which arm to trace a teacher under** (D-145 point 3): the exam's own, `--arm verify --profiles off`: the mission ledger, the engine's checks and the test step. A trace made under `--arm full` adds the orchestrator (its focus messages and the tool `finish_requirement`), which the careful profile never offers a small model: it would teach steps the small model is never given.
+**Which switches to trace a teacher under** (D-146 point 9, which replaces D-145 point 3): the ones the student is run with in the product. The panel gives a small model the profile `careful` (no test step, never the word verified, the earlier steps handed over), so a teacher measured `full` is traced with that profile forced: `--arm verify --profile careful --step4 tolerant,bounded,left-out,whole-file,timed-out,step-reset` (the words the panel 1.9.0 passes). The exam and its control run the same line with `--profiles on` and no `--profile`: the student's own profile is `careful`. Never under `--arm full`, which adds the orchestrator (its focus messages and the tool `finish_requirement`), and never under `--profiles off`, which gives the test step: both would teach steps the small model is never given.
 
 ### `request`: a request exactly as sent
 
@@ -130,4 +130,4 @@ if (header.format !== 1 || end.kind !== "end" || end.line.passed !== true) retur
 
 ## Versions
 
-- **1** (30 December 2026): the format above.
+- **1** (30 December 2026): the format above. Lot L03 (D-146 point 9, January 2027): three optional names in `switches` (`profile`, `step4`, `r6`), which a reader of version 1 may ignore; the version does not change.

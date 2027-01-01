@@ -540,7 +540,13 @@ import {
   type StepRefusal,
   type UnattendedRefusal,
 } from "./verify";
-import { PROFILES, modelProfileOf, type ModelProfile } from "./profiles";
+import {
+  PROFILES,
+  modelProfileOf,
+  profileNamed,
+  type ModelProfile,
+  type ProfileName,
+} from "./profiles";
 import {
   MAX_PLAN_CHARS,
   isChanged,
@@ -1143,6 +1149,14 @@ export interface SessionOptions {
    */
   modelProfiles?: boolean;
   /**
+   * Lot L03 (D-146 point 9), the bench only: every model runs under this profile, whatever its
+   * own and whether or not the session reads profiles (`modelProfiles`). It lets the bench run a
+   * model measured `full` with the switches a small model is run with (`careful`: no test step,
+   * never the word verified, the hand-over). Absent for a session built without it, and the
+   * panel never passes it (held by `test/forced-profile.test.ts`).
+   */
+  forcedProfile?: ProfileName;
+  /**
    * Lot R3 (D-148): whether a rejected command's result adds the facts the panel knows
    * (`commands.rejectedCommandResult`); off for a session built without it (lesson 140), so the
    * results the tests pin stay as they were; the panel and the bench turn it on.
@@ -1651,6 +1665,7 @@ export class ChatSession {
   private readonly offerOrchestrator: boolean;
   /** Lot M4c (D-143): whether each message reads its model's profile. */
   private readonly modelProfiles: boolean;
+  private readonly forcedProfile: ProfileName | undefined;
   private readonly rejectedFacts: boolean;
   private readonly rejectedNamed: boolean;
   private readonly rerunCommands: boolean;
@@ -1711,6 +1726,7 @@ export class ChatSession {
     this.offerMission = options.offerMission ?? OFFER_MISSION;
     this.offerOrchestrator = options.offerOrchestrator ?? OFFER_ORCHESTRATOR;
     this.modelProfiles = options.modelProfiles ?? MODEL_PROFILES;
+    this.forcedProfile = options.forcedProfile;
     this.rejectedFacts = options.rejectedFacts ?? REJECTED_FACTS;
     this.rejectedNamed = options.rejectedNamed ?? REJECTED_NAMED;
     this.rerunCommands = options.rerunCommands ?? RERUN_COMMANDS;
@@ -5518,8 +5534,14 @@ export class ChatSession {
     return mission.state === "proposed" && mode !== "plan" ? { waits: true } : {};
   }
 
-  /** Lot M4c (D-143): the profile of a message's model, when the session reads profiles. */
+  /**
+   * Lot M4c (D-143): the profile of a message's model, when the session reads profiles. Lot L03
+   * (D-146 point 9): the bench's forced profile comes first, for every model.
+   */
   private profileFor(model: string): ModelProfile | undefined {
+    if (this.forcedProfile !== undefined) {
+      return profileNamed(this.forcedProfile);
+    }
     return this.modelProfiles ? modelProfileOf(model) : undefined;
   }
 

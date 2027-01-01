@@ -284,7 +284,7 @@ import { PROBLEMS_AFTER_EDIT_LEAD } from "../../src/problems";
 import { LIST_PROBLEMS_PROMPT, LIST_PROBLEMS_PROMPT_PLAN } from "../../src/tools";
 import type { Mission } from "../../src/ledger";
 import { FINISH_REQUIREMENT } from "../../src/orchestrator";
-import { modelProfileOf } from "../../src/profiles";
+import { isProfileName, modelProfileOf, profileNamed } from "../../src/profiles";
 import { proofTraces, type ProofTrace } from "./proof-trace";
 import type { CallRecord } from "../../src/log";
 import { parseWebviewMessage, type HostMessage, type ViewState } from "../../src/protocol";
@@ -892,6 +892,10 @@ async function main(): Promise<void> {
       // Lot M4c (D-143): `on` reads each model's profile as the panel does from 1.6.0; `off` (the
       // default) keeps the earlier lines' sessions, every switch set by `--arm`.
       profiles: { type: "string", default: "off" },
+      // Lot L03 (D-146 point 9): `careful` or `full` runs every model under that profile,
+      // whatever its own: a teacher measured `full` traced with the switches the student is run
+      // with. Absent (the default), `--profiles` decides, as in every earlier line.
+      profile: { type: "string" },
       questions: { type: "string", default: "none" },
       "questions-set": { type: "string", default: "main" },
       // Lot L02 (D-146): the steps of each run, and tasks kept outside the repository.
@@ -1083,6 +1087,10 @@ async function main(): Promise<void> {
   if (profiles !== "on" && profiles !== "off") {
     throw new Error("--profiles takes on or off.");
   }
+  const forcedProfile = values.profile;
+  if (forcedProfile !== undefined && !isProfileName(forcedProfile)) {
+    throw new Error("--profile takes careful or full.");
+  }
   // Lot L02: each task of the outside folder is scored as given, right and wrong before the first
   // run, as `real-check.js` does: a task whose hidden tests do not fail on the given project and
   // pass on its reference would make every trace of it worthless. Done by the workshop's own
@@ -1136,7 +1144,11 @@ async function main(): Promise<void> {
     ...(questioning ? [ASK_USER] : []),
     // Lot M4c (D-143): the orchestrator's tool, offered by `--arm full` unless the model's profile
     // turns the orchestrator off; M4b's lines counted it as invented.
-    ...(missionArm === "full" && (profiles === "off" || modelProfileOf(model).orchestrator)
+    // Lot L03: a forced profile decides it for every model.
+    ...(missionArm === "full" &&
+    (forcedProfile !== undefined
+      ? profileNamed(forcedProfile).orchestrator
+      : profiles === "off" || modelProfileOf(model).orchestrator)
       ? [FINISH_REQUIREMENT]
       : []),
   ];
@@ -1296,6 +1308,8 @@ async function main(): Promise<void> {
     offerOrchestrator: missionArm === "full",
     // Lot M4c (D-143): each model's profile, with `--profiles on`.
     modelProfiles: profiles === "on",
+    // Lot L03 (D-146 point 9): one profile for every model, with `--profile`.
+    ...(forcedProfile === undefined ? {} : { forcedProfile }),
     // Lot R3 (D-148): as the panel, a rejected command's result says the facts the panel knows.
     rejectedFacts: true,
     // Lot R4 (D-149): as the panel, the facts name the tool and a command asked again is not run.
@@ -1395,6 +1409,7 @@ async function main(): Promise<void> {
             commands,
             rename,
             profiles,
+            ...(forcedProfile === undefined ? {} : { profile: forcedProfile }),
             effort: effort ?? "default",
             reasoningBack: !noReasoning,
             join,
@@ -1404,6 +1419,9 @@ async function main(): Promise<void> {
             ...(role === undefined ? {} : { role }),
             ...(values.locale === undefined ? {} : { locale: values.locale }),
             ...(compactShare === undefined ? {} : { compactShare }),
+            // Lot L03 (D-146 point 9): the words of `--step4` and `--r6` shape the session too.
+            ...(values.step4 === "" ? {} : { step4: values.step4 }),
+            ...(values.r6 === "" ? {} : { r6: values.r6 }),
           },
           extension: traceFacts.extension,
           server: traceFacts.server,
