@@ -1,0 +1,58 @@
+Lot R7 (D-152), evening of 1 January 2027: coder-compact at the reasoning level off for its whole loop
+(--effort off: every agent step carries reasoning_effort "off"; the request that lists a mission's requirements
+already asks for the card's lowest level, off, in every measure; a summary names none), as the product runs it
+otherwise: --mode edit --commands on --rename off --arm verify --profiles on
+--step4 tolerant,bounded,left-out,whole-file,timed-out,step-reset (what the panel 1.9.0 passes; the hand-over comes
+from the profile, careful), traced, one run at a time, from the compiled copy of the branch feat/r7-compact-reasoning
+(develop at a43a718, version 1.9.0). No word of --r6.
+Mac AI server 0.3.3 (read at /health before the first run: the same version as R5's and R6's sittings, so the lines
+compare and no round of the "before" was run again), Ollama behind it; coder-compact at a window of 32 768, its
+card's levels off and on, default on.
+The owner's leave: "Oui, lance maintenant" (asked with its length, 45 minutes at most, and what it serves).
+Each of the 13 kinds of unit was played once against the stub from the very copy (lesson 199), with --effort off:
+13 lines; the traced requests carried the level on the agent's steps and not on the others.
+The driver is tools/drive-r7.sh (drive-r6.sh with the level as one more word of a unit); the reader is tools/r7.js.
+
+Status before (20:46:10): {"gate":{"limit":1,"running":0,"waiting":0,"max_waiting":16,"wait_seconds":120},"caller":{"running":0,"waiting":0,"concurrency":1,"queue":4}}
+Started 20:46:10, ended 21:15:45 (30 minutes). 26 units, none lost, none retried, none cut by the driver's limit;
+the .err file empty. Status after (21:15:45), and again read at 21:16: the same line. Finished, the engine is empty.
+Round 1: 20:46:10 - 20:59:23. Round 2: 20:59:23 - 21:15:45.
+
+The rule, written before the first run (the session file): the level off is proposed as coder-compact's level in
+the agent's loop only if the requirements met do not fall (128 of 162 or more over the two rounds), the answers
+"done with something missed" do not rise, and the time falls. Otherwise nothing changes and the figure goes to the
+server's side.
+
+                          requirements met    right  circles  engine ends  overclaim  false claims  steps  seconds
+  coder-compact R5 after   63 + 65 = 128/162    13       2         3           5           6         423    2 723
+  coder-compact R6 after   62 + 66 = 128/162    12       7         0           4           1         547    5 686
+  coder-compact R7 off     65 + 59 = 124/162    12       4         1           6           5         468    1 573
+Task by task (the two rounds added: R5 after, R6 after, R7 off):
+  50: 4, 7, 12   51: 5, 4, 2   52: 4, 5, 8   53: 9, 10, 9   54: 8, 9, 8
+  38: 16, 16, 8   39: 14, 14, 14   40: 10, 4, 9   41: 12, 12, 12   42: 8, 10, 8   43: 20, 20, 17   44: 8, 8, 8
+  45: 10, 9, 9
+  tasks 50 to 54 (the missions, of 58): 30, 35, 39, in 2 032 s, 5 087 s, 1 094 s
+  tasks 38 to 45 (of 104):              98, 93, 85, in   690 s,   599 s,   479 s
+
+What the 26 traces show (tools/r7.js):
+  468 requests: 440 agent steps, all at the level off; 28 without tools. No character of reasoning came back, no
+  reasoning was cut (R5 after: 3 runs ended on one; R6: 12 cut and retried). 144 edit calls, 4 failed "text not
+  found"; 17 commands rejected; "already made twice" 14 times.
+  The answer with no end is still there, once: task 51, round 2, step 23: 16 384 tokens of output in 217 s
+  (thinkMs 0), the ceiling; the run ended lengthReached at 2 of 6. The level off moves the runaway from the reasoning
+  to the text and makes it rare (1 request of 468), it does not remove it.
+  The two runs lost on tasks the model had never lost (38: 16 of 16 in R5 before, R5 after and R6; 43: 20 of 20):
+    38, round 2: a tool that does not exist (write_file) called five times with the same arguments, through "there
+        is no tool with that name" twice and "already made twice" twice; circles at step 6, 0 of 8.
+    43, round 2: one edit applied, then the same two reads and the same edit in turn, through "old_text was not
+        found", "old_text and new_text are the same" and "already made twice"; circles at step 12, 7 of 10.
+  Task 50, the build from scratch, 6 of 6 in both rounds (148 s and 162 s): its first two passes in any measure of
+  the product's configuration.
+
+Verdict by the rule: the level off is not proposed. The requirements met fall (124 against 128), the answers "done
+with something missed" rise (6 against 5); only the time falls (1 573 s against 2 723 s, 42 in a hundred less).
+Nothing changes in the panel; coder-compact keeps its card's default level (on) in the agent's loop.
+Four of 162 is inside the spread of this model's own rounds (59 to 66 of 81 over the eight rounds of R5, R6 and R7); what the rule catches
+is where they went: 13 lost on the tasks 38 to 45, 9 won on the missions.
+The 26 traces (13 MB) stay outside the repository, in C:\Users\elise\trials-measure\r7\traces, until the owner says
+otherwise (the session file); the compiled copy and the stub's lines were removed at the end of the lot.
