@@ -52,12 +52,12 @@ describe("the count of identical calls across a mission's steps", () => {
     assert.equal(timesCalled(answerOf(refused(), refused(), plain), call, true), 2);
   });
 
-  it("is a switch of the bench, off in the panel until its measure", () => {
+  it("is a switch of the bench, on in the panel since Lot R6 (D-151)", () => {
     assert.match(
       readText("test/bench/context-bench.ts"),
       /repeatsAfterNextStep: step4\.has\("step-reset"\)/,
     );
-    assert.doesNotMatch(readText("src/panel.ts"), /repeatsAfterNextStep/);
+    assert.match(readText("src/panel.ts"), /repeatsAfterNextStep: true/);
     assert.match(
       readText("src/session.ts"),
       /timesCalled\(answer, call, this\.repeatsAfterNextStep\)/,

@@ -170,12 +170,12 @@ describe("the refusal of an edit out of proportion", () => {
     );
   });
 
-  it("is a switch of the bench, off in the panel until its measure", () => {
+  it("is a switch of the bench, on in the panel since Lot R6 (D-151)", () => {
     assert.match(
       readText("test/bench/context-bench.ts"),
       /wholeFileEdits: step4\.has\("whole-file"\)/,
     );
-    assert.doesNotMatch(readText("src/panel.ts"), /wholeFileEdits/);
+    assert.match(readText("src/panel.ts"), /wholeFileEdits: true/);
     assert.match(
       readText("src/session.ts"),
       /oversizedCallResult\([^)]*this\.wholeFileEdits,?\s*\)/,

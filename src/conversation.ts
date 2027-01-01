@@ -23,6 +23,7 @@ import {
   type CommandState,
 } from "./commands";
 import type { ClaimFault, ClaimRecord } from "./claims";
+import type { OpenRequirement } from "./verify";
 import type { Mode } from "./modes";
 import type { AnswerNote } from "./protocol";
 import type { QuestionAnswer } from "./questions";
@@ -413,6 +414,13 @@ export interface ToolRound {
    */
   correction?: string;
   claims?: ClaimFault[];
+  /**
+   * Lot R6 (D-151): this step is a mission's answer the panel sent back once because a requirement
+   * that names a file was open or a check failed: `correction` is the text the model then read
+   * (`verify.returnText`), `open` the requirements it names (ids and a kind), for the line drawn
+   * under it. Saved (format 2 unchanged).
+   */
+  open?: OpenRequirement[];
   /**
    * Lot M3 (D-139): this step, with no call, ended a mission's test step: `nextStep` is the
    * editor's message the model then read (what the run of the new tests showed, then the
@@ -1507,12 +1515,39 @@ function timedOut(step: ToolStep): boolean {
  * (which may have changed a file). Pure, like `earlierRun`.
  */
 export function timedOutTwice(rounds: readonly ToolRound[], command: string): boolean {
+  return stopsOf(rounds, command, false).times >= 2;
+}
+
+/**
+ * Lot R6 (D-151, D-150 point 8.3): the stops of `command` at the time limit that still count, and
+ * with `acrossOneFile` the one file edited between them. Without it, as `timedOutTwice`: any
+ * accepted change starts the count again. With it, one stop stays counted across edits of one and
+ * the same file: such an edit lets the command through once, not twice (`coder-compact`, task 51:
+ * seven stops in one run, around small edits of the same test file; D-149 point 12: "4e lets two
+ * runs through after every change"). It is never refused for good: each edit gives one run. A
+ * change of another file, a creation, a deletion or a move, and a command that ended by itself,
+ * still start the count again.
+ */
+export function stopsOf(
+  rounds: readonly ToolRound[],
+  command: string,
+  acrossOneFile: boolean,
+): { times: number; file?: string } {
   const wanted = oneSpelling(command);
   let times = 0;
+  let file: string | undefined;
   for (const round of rounds) {
     for (const step of round.calls) {
       if (step.status === "accepted") {
-        times = 0;
+        const edited = acrossOneFile && times > 0 ? editedFileOf(step) : undefined;
+        if (edited !== undefined && (file === undefined || plainPath(file) === plainPath(edited))) {
+          // One stop stays counted: the edit lets one run through, not two.
+          file = edited;
+          times = 1;
+        } else {
+          times = 0;
+          file = undefined;
+        }
         continue;
       }
       const asked = commandOf(step);
@@ -1522,12 +1557,50 @@ export function timedOutTwice(rounds: readonly ToolRound[], command: string): bo
       if (endedCommand(step) || step.command === "unknown") {
         // A command that ended by itself may have changed a file.
         times = 0;
+        file = undefined;
       } else if (timedOut(step) && oneSpelling(asked) === wanted) {
         times += 1;
       }
     }
   }
-  return times >= 2;
+  return file === undefined ? { times } : { times, file };
+}
+
+function plainPath(path: string): string {
+  return path.trim().replace(/\\/g, "/").replace(/^\.\//, "").toLowerCase();
+}
+
+/** The file an accepted `propose_edit` changed when it existed before (never a creation). */
+function editedFileOf(step: ToolStep): string | undefined {
+  if (step.name !== "propose_edit") {
+    return undefined;
+  }
+  try {
+    const parsed: unknown = JSON.parse(step.arguments);
+    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+      const { path, old_text: oldText } = parsed as { path?: unknown; old_text?: unknown };
+      return typeof path === "string" &&
+        path.trim() !== "" &&
+        typeof oldText === "string" &&
+        oldText !== ""
+        ? path
+        : undefined;
+    }
+  } catch {
+    // Arguments that are not JSON name no file.
+  }
+  return undefined;
+}
+
+/** Lot R6: at most this many characters of the file's path in `timedOutAcrossResult`. */
+const MAX_STOP_FILE_CHARS = 200;
+
+/**
+ * Lot R6: what the model reads when a run is refused across an edit of one file: the true reason
+ * (that edit did not make the command end) and the way out.
+ */
+export function timedOutAcrossResult(file: string): string {
+  return `Not run again: this command was stopped because it took too long before and after the edit of ${file.slice(0, MAX_STOP_FILE_CHARS)}, and nothing changed since its last stop, so it would be stopped again. A test that never ends usually waits for a server, a thread or an input that nothing closes: find what stays open in the test and the code it starts and close it, then run the command.`;
 }
 
 /** Lot P5b: whether a command started in an answer after the turn at `index`. */

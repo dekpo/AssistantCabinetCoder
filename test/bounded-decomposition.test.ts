@@ -64,12 +64,12 @@ describe("the ceiling of the request that lists the requirements", () => {
     assert.deepEqual({ ...body, max_tokens: undefined }, { ...plain, max_tokens: undefined });
   });
 
-  it("is a switch of the bench, off in the panel until its measure", () => {
+  it("is a switch of the bench, on in the panel since Lot R6 (D-151)", () => {
     assert.match(
       readText("test/bench/context-bench.ts"),
       /boundedDecomposition: step4\.has\("bounded"\)/,
     );
-    assert.doesNotMatch(readText("src/panel.ts"), /boundedDecomposition/);
+    assert.match(readText("src/panel.ts"), /boundedDecomposition: true/);
     assert.match(
       readText("src/session.ts"),
       /this\.boundedDecomposition \? DECOMPOSITION_MAX_TOKENS : undefined/,

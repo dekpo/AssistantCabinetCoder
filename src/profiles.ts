@@ -1,8 +1,8 @@
 /**
  * Lot M4c (D-143): the agent's rules adapted model by model, from what the measures showed
  * (`docs/MODEL-PROFILES.md`). Per model alias, the switches the measures justify: the mission
- * ledger (M2), the orchestrator (M4, one requirement at a time), and whether the verification
- * engine (M3) may call a requirement verified. A model no measure ran gets the careful profile
+ * ledger (M2), the orchestrator (M4, one requirement at a time), whether the verification
+ * engine (M3) may call a requirement verified, and the hand-over before a masked call (R6). A model no measure ran gets the careful profile
  * until it is measured (the owner's choice, D-143 point 2). Pure: no editor, no network, no
  * sentence.
  */
@@ -27,17 +27,34 @@ export interface ModelProfile {
    * is what lowered `coder-medium` in M3 and again in this lot's first measure).
    */
   testFirst: boolean;
+  /**
+   * Lot R6 (D-151): when a request would carry an earlier call without its texts, the open
+   * answer's steps before the newest are handed over in one short text instead
+   * (`session.handOverEarlierSteps`, D-149 step 4f). On for `careful`: the 8 GB models write the
+   * panel's marker back as the text of their next edit (162 of 455 edit calls, then none, D-150
+   * point 5). Off for `full`: `qwen4:35b-a3b` never wrote it and keeps more of its history
+   * without the hand-over (D-150 point 6).
+   */
+  handOver: boolean;
 }
 
 /** Each profile's switches. */
 export const PROFILES: Readonly<Record<ProfileName, Readonly<ModelProfile>>> = {
-  full: { name: "full", mission: true, orchestrator: true, verified: true, testFirst: true },
+  full: {
+    name: "full",
+    mission: true,
+    orchestrator: true,
+    verified: true,
+    testFirst: true,
+    handOver: false,
+  },
   careful: {
     name: "careful",
     mission: true,
     orchestrator: false,
     verified: false,
     testFirst: false,
+    handOver: true,
   },
 };
 

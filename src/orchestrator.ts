@@ -24,7 +24,7 @@ import {
   type Requirement,
   type RequirementState,
 } from "./ledger";
-import { samePath } from "./verify";
+import { failingCheck, samePath } from "./verify";
 
 /** The most steps (requests to the model) of one attempt at one requirement. */
 export const REQUIREMENT_STEPS = 30;
@@ -146,35 +146,8 @@ export function isOrchestrated(mission: Mission): boolean {
   );
 }
 
-/**
- * The newest check of a requirement that fails after the last edit: for each planned check, its
- * newest evidence (never the run before an implementation); one that `failed` or was `interrupted`
- * is a failure the model can be told. `undefined`: nothing fails.
- */
-export function failingCheck(requirement: Requirement): Evidence | undefined {
-  const newest = new Map<string, Evidence>();
-  for (const evidence of requirement.evidence) {
-    if (evidence.stage === "before") {
-      continue;
-    }
-    const key = `${evidence.kind}\n${evidence.command ?? ""}`;
-    const known = newest.get(key);
-    if (known === undefined || evidence.at >= known.at) {
-      newest.set(key, evidence);
-    }
-  }
-  let failing: Evidence | undefined;
-  for (const evidence of newest.values()) {
-    if (
-      evidence.afterLastEdit &&
-      (evidence.outcome === "failed" || evidence.outcome === "interrupted") &&
-      (failing === undefined || evidence.at > failing.at)
-    ) {
-      failing = evidence;
-    }
-  }
-  return failing;
-}
+// Lot R6 (D-151): `failingCheck` lives in `verify`, which the loop without the orchestrator reads too.
+export { failingCheck };
 
 /**
  * The blocked requirement a failing check comes from (D-140, found by the agent's walk): the

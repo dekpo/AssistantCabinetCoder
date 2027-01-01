@@ -390,11 +390,11 @@ describe("the panel's command stopped at the time limit", () => {
     assert.equal(played.terminal.starts.length, 4);
   });
 
-  it("is a switch of the bench, off in the panel until its measure", () => {
+  it("is a switch of the bench, on in the panel since Lot R6 (D-151)", () => {
     assert.match(
       readText("test/bench/context-bench.ts"),
       /refuseThirdTimeout: step4\.has\("timed-out"\)/,
     );
-    assert.doesNotMatch(readText("src/panel.ts"), /refuseThirdTimeout/);
+    assert.match(readText("src/panel.ts"), /refuseThirdTimeout: true/);
   });
 });

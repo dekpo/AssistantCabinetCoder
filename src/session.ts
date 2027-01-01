@@ -133,7 +133,8 @@ import {
   ranCommand,
   rerunResult,
   TIMED_OUT_TWICE_RESULT,
-  timedOutTwice,
+  stopsOf,
+  timedOutAcrossResult,
   cutConversation,
   finishAnswer,
   forkConversation,
@@ -268,6 +269,7 @@ import {
   describeCommandEnd,
   describeLastCommand,
   describeClaims,
+  describeOpen,
   CLAIMS_PANEL,
   describeMission,
   describeFocus,
@@ -525,6 +527,10 @@ import {
   withPlans,
   withTestFiles,
   withVerdicts,
+  MAX_MISSION_RETURNS,
+  openAtEnd,
+  returnText,
+  type OpenRequirement,
   withoutTestFirst,
   type ChangedFile,
   type CheckRun,
@@ -1187,7 +1193,9 @@ export interface SessionOptions {
   /**
    * Lot R4 (D-149, step 4f): whether, when a request would carry an earlier call without its
    * texts, the open answer's steps before the newest are handed over in one short text instead
-   * (`summary.handOver`). Off by default (lesson 140).
+   * (`summary.handOver`). Off by default (lesson 140). Lot R6 (D-151): `true` forces it for every
+   * model (the bench's word `hand-over`); otherwise a session that reads profiles
+   * (`modelProfiles`) takes the value of the model's profile (`ModelProfile.handOver`).
    */
   handOverBeforeMask?: boolean;
   /**
@@ -1201,6 +1209,40 @@ export interface SessionOptions {
    * was then refused for ever as a repeated call. Off by default (lesson 140).
    */
   repeatsAfterNextStep?: boolean;
+  /**
+   * Lot R6 (D-151, D-150 point 8.1): whether a mission worked without the orchestrator whose
+   * answer ends with a requirement that names a file not done, or a check failed, is sent back
+   * once with the ledger's own lines (`verify.openAtEnd`, `returnText`), in Accept edits and Auto.
+   * Off by default (lesson 140).
+   */
+  returnOpenMission?: boolean;
+  /**
+   * Lot R6 (D-151, D-150 point 8.2): whether a request whose reasoning was cut with no answer
+   * (`cut_reasoning`, never sent again as it is) is tried once more another way: the card's lowest
+   * reasoning level when it has levels and that level was not the one in force (the one sent, else
+   * the card's default), else the resend's temperature and one line that asks for the next tool
+   * call (`CUT_REASONING_LINE`). Off by default (lesson 140).
+   */
+  retryCutReasoning?: boolean;
+  /**
+   * Lot R6 (D-151, D-150 point 8.3): whether the result of a command stopped at the time limit
+   * says that it is not a pass and where it was waiting (`commands.NOT_A_PASS`,
+   * `STOPPED_AFTER_LAST_LINE`), and whether `refuseThirdTimeout` counts the stops across edits of
+   * one and the same file (`conversation.stopsOf`). Off by default (lesson 140).
+   */
+  stoppedNotPass?: boolean;
+  /**
+   * Lot R6 (D-151, D-150 point 8.4): whether an edit whose `old_text` and `new_text` are the same
+   * is told its way out (`tools.sameTextsResult`; with `wholeFileEdits`, an empty `old_text` and
+   * the whole new file). Off by default (lesson 140).
+   */
+  sameTextsAdvice?: boolean;
+  /**
+   * Lot R6 (D-151, D-150 point 8.5): whether the guard of `refuseLeftOutText` also reads the forms
+   * of the panel's note a model invents (`tools.isLeftOutText(text, true)`). Off by default
+   * (lesson 140).
+   */
+  inventedLeftOutText?: boolean;
 }
 
 /** Lot M4: a session made without the option drives no mission itself. */
@@ -1235,6 +1277,22 @@ export const HAND_OVER_BEFORE_MASK = false;
 export const BOUNDED_DECOMPOSITION = false;
 /** Lot R4 (D-149, step 4g): the count of identical calls starts again at a mission's next step. */
 export const REPEATS_AFTER_NEXT_STEP = false;
+/** Lot R6 (D-151): a mission's answer that ends with something open is sent back once. */
+export const RETURN_OPEN_MISSION = false;
+/** Lot R6 (D-151): a reasoning cut with no answer is tried once more another way. */
+export const RETRY_CUT_REASONING = false;
+/** Lot R6 (D-151): a command stopped at the time limit says that it is not a pass. */
+export const STOPPED_NOT_PASS = false;
+/** Lot R6 (D-151): an edit whose two texts are the same is told its way out. */
+export const SAME_TEXTS_ADVICE = false;
+/** Lot R6 (D-151): the marker's guard reads the forms a model invents. */
+export const INVENTED_LEFT_OUT_TEXT = false;
+/**
+ * Lot R6: the line that ends the request tried again after a cut reasoning, when the card has no
+ * lower level to ask for (model-facing, neutral; never saved, never shown).
+ */
+export const CUT_REASONING_LINE =
+  "[The editor stopped your last reasoning: it reached the output ceiling before any answer. Reason in a few lines only, then make the next tool call now, or write the answer.]";
 
 /** Lot M2: a session made without the option makes no mission. */
 export const OFFER_MISSION = false;
@@ -1604,6 +1662,11 @@ export class ChatSession {
   private readonly handOverBeforeMask: boolean;
   private readonly boundedDecomposition: boolean;
   private readonly repeatsAfterNextStep: boolean;
+  private readonly returnOpenMission: boolean;
+  private readonly retryCutReasoning: boolean;
+  private readonly stoppedNotPass: boolean;
+  private readonly sameTextsAdvice: boolean;
+  private readonly inventedLeftOutText: boolean;
   private focus:
     | { id: string; requirement?: string; text: string; finished?: Finish; changed: string[] }
     | undefined;
@@ -1659,6 +1722,11 @@ export class ChatSession {
     this.handOverBeforeMask = options.handOverBeforeMask ?? HAND_OVER_BEFORE_MASK;
     this.boundedDecomposition = options.boundedDecomposition ?? BOUNDED_DECOMPOSITION;
     this.repeatsAfterNextStep = options.repeatsAfterNextStep ?? REPEATS_AFTER_NEXT_STEP;
+    this.returnOpenMission = options.returnOpenMission ?? RETURN_OPEN_MISSION;
+    this.retryCutReasoning = options.retryCutReasoning ?? RETRY_CUT_REASONING;
+    this.stoppedNotPass = options.stoppedNotPass ?? STOPPED_NOT_PASS;
+    this.sameTextsAdvice = options.sameTextsAdvice ?? SAME_TEXTS_ADVICE;
+    this.inventedLeftOutText = options.inventedLeftOutText ?? INVENTED_LEFT_OUT_TEXT;
     // A command that went on, or ended: the line above the message box, and the end in its thread.
     this.leaveBackground = this.background.onChange(() => {
       if (!this.closing) {
@@ -4582,11 +4650,16 @@ export class ChatSession {
     if (background === true || answer === undefined) {
       return undefined;
     }
-    if (this.refuseThirdTimeout && timedOutTwice(answer.steps ?? [], command)) {
+    // Lot R6 (D-151): with `stoppedNotPass`, the stops count across edits of one and the same file.
+    const stops = this.refuseThirdTimeout
+      ? stopsOf(answer.steps ?? [], command, this.stoppedNotPass)
+      : undefined;
+    if (stops !== undefined && stops.times >= 2) {
       return Promise.resolve({
         status: "failed",
-        result: TIMED_OUT_TWICE_RESULT,
-        note: TOOL_NOTES.notRunAgain,
+        result:
+          stops.file === undefined ? TIMED_OUT_TWICE_RESULT : timedOutAcrossResult(stops.file),
+        note: stops.file === undefined ? TOOL_NOTES.notRunAgain : TOOL_NOTES.notRunAgainStopped,
         rerun: true,
       });
     }
@@ -5450,6 +5523,14 @@ export class ChatSession {
     return this.modelProfiles ? modelProfileOf(model) : undefined;
   }
 
+  /**
+   * Lot R6 (D-151): whether this model's earlier steps are handed over rather than sent with a
+   * call without its texts: forced by the option, else the profile's word when profiles are read.
+   */
+  private handsOver(model: string): boolean {
+    return this.handOverBeforeMask || (this.profileFor(model)?.handOver ?? false);
+  }
+
   /** Lot M4c: the mission marked with the profile of its message's model (unchanged without one). */
   private withProfile(mission: Mission, profile: ModelProfile | undefined): Mission {
     return profile === undefined ? mission : { ...mission, profile: profile.name };
@@ -5675,6 +5756,45 @@ export class ChatSession {
       this.missionStep = undefined;
       if (end.outcome === "complete" && !end.stepLimit && !signal.aborted) {
         await this.checkMission(conversation, signal, profile, refusal);
+        // Lot R6 (D-151): the checks ran after the model's last answer and nothing told it; a
+        // requirement that names a file left undone, or a check that failed, sends it back once.
+        const open = this.openToReturn(conversation, mode, end, signal);
+        if (open !== undefined) {
+          const first = end;
+          const answer = pendingAnswer(conversation);
+          const corrected = answer?.claims?.corrected === 1;
+          recordCalls(conversation, [], first.last.reasoning, this.stepElapsed());
+          const round = answer?.steps?.[answer.steps.length - 1];
+          if (round !== undefined) {
+            round.correction = returnText(open.mission, open.open);
+            round.open = open.open;
+          }
+          this.host.log({
+            call: "mission",
+            durationMs: 0,
+            requirements: open.mission.requirements.length,
+            sentBack: open.open.length,
+          });
+          this.save(conversation);
+          continueFrom(first.steps);
+          const again = await this.loopWithClaims(
+            conversation,
+            mode,
+            signal,
+            run,
+            (steps) => continueFrom(first.steps + steps),
+            MAX_STEPS - first.steps,
+            { corrected },
+          );
+          end = {
+            ...again,
+            steps: first.steps + again.steps,
+            toolsRan: first.toolsRan || again.toolsRan,
+          };
+          if (end.outcome === "complete" && !end.stepLimit && !signal.aborted) {
+            await this.checkMission(conversation, signal, profile, refusal);
+          }
+        }
       }
       return end;
     } finally {
@@ -5683,6 +5803,37 @@ export class ChatSession {
       this.checking = undefined;
       this.focus = undefined;
     }
+  }
+
+  /**
+   * Lot R6 (D-151): what sends a mission's answer back, when the session has the switch: in Accept
+   * edits and Auto, the answer ended by itself with steps left, and the ledger holds a requirement
+   * that names a file and is open (`verify.openAtEnd`). `undefined`: the answer stands.
+   */
+  private openToReturn(
+    conversation: Conversation,
+    mode: Mode,
+    end: AgentEnd,
+    signal: AbortSignal,
+  ): { mission: Mission; open: OpenRequirement[] } | undefined {
+    if (
+      !this.returnOpenMission ||
+      MAX_MISSION_RETURNS < 1 ||
+      (mode !== "edit" && mode !== "auto") ||
+      signal.aborted ||
+      end.outcome !== "complete" ||
+      end.stepLimit ||
+      end.circles === true ||
+      end.steps >= MAX_STEPS
+    ) {
+      return undefined;
+    }
+    const mission = this.runningMission(conversation);
+    if (mission === undefined) {
+      return undefined;
+    }
+    const open = openAtEnd(mission, this.changedFiles(mission.id));
+    return open.length === 0 ? undefined : { mission, open };
   }
 
   // --- Lot M4 (D-140): the orchestrator and the completion gate ----------------------------------
@@ -6895,7 +7046,7 @@ export class ChatSession {
           : state === "stopped" || state === "still_running"
             ? "stopped"
             : "done",
-      result: commandResult(end, keeper, maxChars),
+      result: commandResult(end, keeper, maxChars, this.stoppedNotPass),
       note: describeCommandEnd(end),
       command: state,
     };
@@ -8574,7 +8725,7 @@ export class ChatSession {
     // Lot R4 (D-149, step 4f): rather than send an earlier edit without its texts, which a small
     // model writes back as if the marker were a text, the steps before the newest are handed over.
     if (
-      this.handOverBeforeMask &&
+      this.handsOver(model) &&
       answer !== undefined &&
       (built.argumentsMasked ?? 0) > 0 &&
       this.handOverEarlierSteps(answer, model)
@@ -9139,18 +9290,39 @@ export class ChatSession {
     // Lot P4a (D-064): the conversation's reasoning level, named on each request of a step (never
     // on a summary) until the server refuses it.
     let level = this.effortFor(conversation, model);
+    // Lot R6 (D-151): the one other way a request goes again after its reasoning was cut: `level`
+    // the card's lowest level, else the line and the resend's temperature.
+    let cut: { level?: string } | undefined;
+    let cutTried = false;
     for (;;) {
       let thinking = false;
       let texted = false;
       this.liveReasoning = "";
-      const label = retry > 0 ? { retry } : resend > 0 ? { resend } : {};
-      const sentLevel = level;
+      const cutNow = cut;
+      cut = undefined;
+      const label =
+        cutNow !== undefined
+          ? { resend: resend + 1 }
+          : retry > 0
+            ? { retry }
+            : resend > 0
+              ? { resend }
+              : {};
+      const sentLevel = cutNow?.level ?? level;
       const levelled = sentLevel === undefined ? body : { ...body, reasoning_effort: sentLevel };
       // Lot P8a: the request's log line waits for the answer's end, which may be a lost call.
       let logged: CallRecord | undefined;
       let result = await this.send(
         options,
-        resend === 0 ? levelled : { ...levelled, temperature: RESEND_TEMPERATURE },
+        cutNow !== undefined && cutNow.level === undefined
+          ? {
+              ...levelled,
+              temperature: RESEND_TEMPERATURE,
+              messages: [...levelled.messages, { role: "user", content: CUT_REASONING_LINE }],
+            }
+          : resend === 0
+            ? levelled
+            : { ...levelled, temperature: RESEND_TEMPERATURE },
         {
           onFirstEvent: () => {
             this.phase = "answering";
@@ -9230,6 +9402,7 @@ export class ChatSession {
       // same request goes again without it, once; a second refusal is another failure.
       if (
         sentLevel !== undefined &&
+        cutNow === undefined &&
         result.outcome === "failed" &&
         result.code === "invalid_request" &&
         !controller.signal.aborted
@@ -9238,6 +9411,32 @@ export class ChatSession {
         delete conversation.effort;
         this.notice = MODEL_PANEL.effortRefused;
         this.save(conversation);
+        this.postState();
+        continue;
+      }
+      // Lot R6 (D-151): a reasoning cut with no answer would be cut again by the same request
+      // (`NOT_RESENT_REASONS`); it goes again once, another way.
+      if (
+        this.retryCutReasoning &&
+        !cutTried &&
+        result.outcome === "failed" &&
+        result.reason === "cut_reasoning" &&
+        !controller.signal.aborted
+      ) {
+        cutTried = true;
+        // The level in force was the one sent, else the card's default: the lowest level is
+        // another way only when it is not that one.
+        const lowest = this.levelsFor(model)?.[0];
+        const inForce = sentLevel ?? this.reasoningCards.get(model)?.default;
+        cut = lowest !== undefined && lowest !== inForce ? { level: lowest } : {};
+        this.clearTimers();
+        if (answer !== undefined) {
+          answer.text = written;
+          answer.resends = (answer.resends ?? 0) + 1;
+        }
+        this.save(conversation);
+        this.phase = "reading";
+        this.since = this.host.clock();
         this.postState();
         continue;
       }
@@ -9667,6 +9866,8 @@ export class ChatSession {
                         fs: call.name === "read_file" ? noting : workspace.fs,
                         roots: workspace.roots(),
                         ...(this.refuseLeftOutText ? { refuseLeftOutText: true } : {}),
+                        ...(this.inventedLeftOutText ? { inventedLeftOutText: true } : {}),
+                        ...(this.sameTextsAdvice ? { sameTextsAdvice: true } : {}),
                         ...(this.wholeFileEdits ? { wholeFileEdits: true } : {}),
                         proposeEdit: async (proposal) => {
                           // Lot M3 (D-139): a step of "fails before, passes after" refuses the file.
@@ -9992,12 +10193,16 @@ export class ChatSession {
     continueFrom: (steps: number) => void,
     // Lot M3 (D-139): the steps left after a mission's test step.
     budget = MAX_STEPS,
+    // Lot R6 (D-151): the stretch after a mission's return: whether the claims' correction was
+    // already sent in this message (it is sent once a message), and the answer's text is new.
+    earlier?: { corrected: boolean },
   ): Promise<AgentEnd> {
     let end = await run(budget);
     let faults = await this.claimsAtEnd(conversation, end, mode, signal);
     let corrected = false;
     if (
       faults.length > 0 &&
+      earlier?.corrected !== true &&
       (mode === "edit" || mode === "auto") &&
       MAX_CLAIM_RETRIES > 0 &&
       end.steps < budget
@@ -10022,6 +10227,13 @@ export class ChatSession {
       corrected = true;
     }
     const answer = pendingAnswer(conversation);
+    if (earlier !== undefined) {
+      // The claims kept with the answer are those of its last text.
+      corrected = corrected || earlier.corrected;
+      if (answer !== undefined && faults.length === 0 && !corrected) {
+        delete answer.claims;
+      }
+    }
     if (answer !== undefined && (faults.length > 0 || corrected)) {
       answer.claims = corrected ? { faults, corrected: 1 } : { faults };
     }
@@ -11627,7 +11839,11 @@ export function viewTurn(turn: Turn, awaitingCallId?: string, context: ViewConte
       }
       // Lot M1 (D-137): an answer the panel sent back once, and why.
       if (round.correction !== undefined) {
-        shown.sentBack = `${CLAIMS_PANEL.sentBack} ${describeClaims(round.claims ?? [])}`.trim();
+        // Lot R6 (D-151): the same line for a mission's answer sent back with something open.
+        shown.sentBack =
+          round.open === undefined
+            ? `${CLAIMS_PANEL.sentBack} ${describeClaims(round.claims ?? [])}`.trim()
+            : `${MISSION_PANEL.missionSentBack} ${describeOpen(round.open)}`;
       }
       // Lot M3 (D-139): the editor's message after a mission's test step, said in one line.
       if (round.nextStep !== undefined) {

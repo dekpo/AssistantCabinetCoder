@@ -68,6 +68,7 @@ describe("the profiles' table", () => {
       orchestrator: true,
       verified: true,
       testFirst: true,
+      handOver: false,
     });
     assert.deepEqual(PROFILES.careful, {
       name: "careful",
@@ -75,6 +76,7 @@ describe("the profiles' table", () => {
       orchestrator: false,
       verified: false,
       testFirst: false,
+      handOver: true,
     });
     for (const name of Object.values(MEASURED_PROFILES)) {
       assert.ok(isProfileName(name));
